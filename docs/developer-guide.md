@@ -1,6 +1,6 @@
 # Seed Bible Developer Guide
 
-This guide is for developers who want to build an extension for Seed Bible: a toolbar button, a panel, a source of study content, a chat assistant, or anything else that adds to the reader. You build it in your own project, test it on your own machine, and ship it from wherever you like. Users install it from a link. You don't need a copy of the Seed Bible source code, and you don't need anyone's approval to publish.
+This guide is for developers who want to build an extension for Seed Bible: a toolbar button, a panel, a source of study content, a chat assistant, or anything else that adds to the reader. You build it in your own project, test it on your own machine, and ship it from wherever you like. You can share a direct install link without approval or submit a release for review in the Extensions store. You don't need a copy of the Seed Bible source code.
 
 It assumes you're comfortable with web development (HTML, TypeScript, npm packages). It doesn't assume you know **Preact**, **JSX** or **signals**, the tools extensions are written with; [§2](#2-what-is-seed-bible) explains each in a few lines.
 
@@ -89,10 +89,10 @@ This runs `src/init.test.tsx`, which runs your extension against a stand-in for 
 
 When you're ready for other people to use it, there are two ways to ship it:
 
-- **`npm run publish`** uploads it to Seed Bible's own storage, so you don't need a host. The first time, it asks you to log in with your email address. It prints a link.
+- **`npm run publish`** uploads it to Seed Bible's own storage, so you don't need a host. The first time, it asks you to log in with your email address. It prints a direct install link and an extension set URL.
 - **`npm run package`** writes a folder of files you can put on any static host: GitHub Pages, Cloudflare, Netlify, your own server. The project already includes a GitHub Actions workflow that does this on every push to `main`.
 
-Either way, you get a link. People paste it into Seed Bible under **Settings → Extensions → Add extensions from a link**, then install your extension from the list. Before it runs, Seed Bible shows them what it asks permission for. When you publish a new version, everyone who installed it gets it on their next visit. [§6](#6-running-building-and-shipping) has the details.
+Share the direct install link or your hosted install page. Seed Bible shows readers the requested permissions before they install. For store review, sign in to Seed Bible and open **Extensions → My submissions**. [§6](#6-running-building-and-shipping) has the details.
 
 ---
 
@@ -140,7 +140,7 @@ Extensions are written in TypeScript with three tools. If you've used React, you
 
 **Your extension's life:**
 
-1. **Install.** The user adds your link and selects Install. They see what it asks permission for and agree.
+1. **Install.** The reader opens a direct install link or chooses Install in the store, then reviews the requested permissions.
 2. **Start.** Seed Bible downloads your bundle, checks it against the hash in your manifest (so the code can't be swapped after the fact), and runs `main`. This happens again on every visit, on every device the user is signed in on.
 3. **Use.** The user selects your buttons and opens your panes. Your code calls `sb`.
 4. **Update.** When you publish a new version, it's used on the user's next visit. If it asks for no new permissions, it loads without a prompt. If it asks for more, the user sees only what's new, and it doesn't load until they agree.
@@ -403,7 +403,7 @@ Writes `dist/site/`, a folder of static files that installs your extension from 
 - an `index.html` with an "Install in Seed Bible" button;
 - the host config Seed Bible needs to fetch the files (`_headers` for Cloudflare and Netlify, `.nojekyll` for GitHub Pages).
 
-A new project can deploy it three ways: to GitHub Pages with the included `.github/workflows/deploy-pages.yml` (on every push to `main`, once the repository's Pages source is set to GitHub Actions), or with `npm run deploy:cloudflare-pages` or `npm run deploy:cloudflare-workers`. Share the hosted page, or its `extension-set.json` link. `--app-url` points the install button at another Seed Bible.
+A new project can deploy it three ways: to GitHub Pages with the included `.github/workflows/deploy-pages.yml` (on every push to `main`, once the repository's Pages source is set to GitHub Actions), or with `npm run deploy:cloudflare-pages` or `npm run deploy:cloudflare-workers`. Share the hosted page. Its **Install in Seed Bible** button opens the permission prompt. `--app-url` points the install button at another Seed Bible.
 
 ### `publish`: no host needed
 
@@ -411,7 +411,9 @@ Runs `build`, uploads the bundle to Seed Bible's own storage, and prints the ext
 
 ### How users install it
 
-A user pastes your link into **Settings → Extensions → Add extensions from a link**, which lists your extension under Available; installing it then shows the consent dialog. A link to Seed Bible with `?extensionSet=<your link>&autoinstall-<id>=true` opens that dialog directly. Either way, Seed Bible remembers where the extension came from (on the device and in the user's account), so it loads again on their next visit and on their other devices. Only `https:` links can be added, plus `http://localhost` while you develop.
+**Direct install.** Share the install link printed by `publish` or the install page created by `package`. Both open Seed Bible with `?extensionSet=<encoded set URL>&autoinstall-<id>=true`. Readers review permissions and can decline before any extension code runs. Seed Bible remembers the source of an accepted install on the device and in the user's profile. Use HTTPS for the set and bundle, or HTTP on localhost during development.
+
+**Store install.** On the main Seed Bible site, open **Extensions → My submissions** with your existing account. [Submit the packaged files](../registry/README.md#submit-a-release) and check the same view for private feedback. An administrator reviews each release in **Admin → Extension submissions**. Approval publishes the immutable release and updates the public catalog. Direct installations continue to follow the publisher’s source. To switch, open the installed extension, choose **View store version**, review its permissions and choose **Switch to store version**.
 
 The Seed Bible apps for iPhone and Android can't install extensions from a link, because app store rules don't let an app run code that wasn't reviewed with it. There, users only get the extensions built into Seed Bible. An extension someone installed on the website keeps working there, but doesn't load in the apps.
 

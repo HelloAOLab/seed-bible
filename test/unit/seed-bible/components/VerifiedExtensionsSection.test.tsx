@@ -2,7 +2,11 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
 import { VerifiedExtensionsSection } from "@packages/seed-bible/seed-bible/components/AdminPage/VerifiedExtensionsSection";
-import { createExtensionReviewsManager } from "@packages/seed-bible/seed-bible/managers/ExtensionReviewsManager";
+import { registryReleaseId } from "@packages/seed-bible/seed-bible/managers/extensionRegistrySchema";
+import {
+  createExtensionReviewsManager,
+  extensionReviewAddress,
+} from "@packages/seed-bible/seed-bible/managers/ExtensionReviewsManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 
 vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
@@ -78,22 +82,35 @@ describe("VerifiedExtensionsSection", () => {
   afterEach(() => {
     render(null, container);
     container.remove();
+    vi.unstubAllGlobals();
   });
 
   async function renderSection(
     options: Parameters<typeof fakeRecord>[0] & {
       recordName?: string | null;
+      addresses?: string[];
+      registry?: { listings: unknown[]; getData: ReturnType<typeof vi.fn> };
     } = {}
   ) {
     const { os, entries } = fakeRecord(options);
+    for (const address of options.addresses ?? [])
+      entries.set(address, { verified: true });
     const reviews = createExtensionReviewsManager(
       os as unknown as Parameters<typeof createExtensionReviewsManager>[0],
       { userId: signal<string | null>("ann") },
       options.recordName === undefined ? RECORD : options.recordName
     );
     openModal = vi.fn();
+    if (options.registry) vi.stubGlobal("fetch", options.registry.getData);
     const state = {
       extensionReviews: reviews,
+      extensions: {
+        registry: options.registry && {
+          baseUrl: "https://assets.example.org/",
+          listings: signal(options.registry.listings),
+        },
+      },
+
       modals: { openModal, closeModal: vi.fn() },
     } as unknown as SeedBibleState;
     act(() => {
@@ -122,6 +139,94 @@ describe("VerifiedExtensionsSection", () => {
       "Published by the Verse Art team."
     );
     expect(item(MAPS).textContent).toContain("Verified, no date given");
+  });
+
+  it("labels cached releases by title and digest but keeps the original review address for actions", async () => {
+    const digest = "a".repeat(64);
+    const key = extensionReviewAddress(VERSE_ART, digest);
+    const listing = {
+      id: VERSE_ART,
+      kind: "hosted",
+      releaseId: digest,
+      version: "2.0",
+      translations: { en: { title: "Verse Art" } },
+    };
+    const getData = vi.fn();
+    const { entries } = await renderSection({
+      addresses: [key],
+      registry: { listings: [listing], getData },
+    });
+    const row = item(digest.slice(0, 12));
+    expect(row.querySelector(".sb-admin-verified-name")?.textContent).toBe(
+      "Verse Art"
+    );
+    expect(row.textContent).toContain("2.0");
+    expect(row.textContent).not.toContain(key);
+    expect(getData).not.toHaveBeenCalled();
+    act(() => buttonIn(row, "Remove verification").click());
+    await settle();
+    expect(entries.get(key)).toMatchObject({ verified: false });
+    expect(entries.get(VERSE_ART)).toMatchObject({ verified: true });
+  });
+
+  it("loads an unlisted snapshot once to resolve a digest-only review", async () => {
+    const source = "https://example.org/" + "a".repeat(450) + "/";
+    const id = source + "#verse-art";
+    const snapshot = {
+      schemaVersion: 1,
+      id,
+      publisherId: "publisher",
+      extension: {
+        url: source + "index.js",
+        meta: {
+          id,
+          version: "1",
+          integrity: "sha384-" + "A".repeat(64),
+          translations: {
+            en: { title: "Archived Verse Art", description: "Art" },
+          },
+        },
+      },
+    } as const;
+    const releaseId = registryReleaseId(snapshot);
+    const key = extensionReviewAddress(id, releaseId);
+    expect(key).toBe("registry/" + releaseId);
+    const getData = vi
+      .fn()
+      .mockResolvedValue(Response.json({ ...snapshot, releaseId }));
+    const { entries } = await renderSection({
+      addresses: [key],
+      registry: { listings: [], getData },
+    });
+    const row = item(releaseId.slice(0, 12));
+    expect(row.querySelector(".sb-admin-verified-name")?.textContent).toBe(
+      "Archived Verse Art"
+    );
+    expect(row.textContent).not.toContain(key);
+    act(() => buttonIn(row, "Remove verification").click());
+    await settle();
+    expect(entries.get(key)).toMatchObject({ verified: false });
+    expect(getData).toHaveBeenCalledExactlyOnceWith(
+      "https://assets.example.org/releases/" + releaseId + ".json",
+      expect.objectContaining({ redirect: "error" })
+    );
+  });
+
+  it("shows a declared ID and short digest when the snapshot is unavailable", async () => {
+    const digest = "b".repeat(64);
+    const key = extensionReviewAddress(VERSE_ART, digest);
+    await renderSection({
+      addresses: [key],
+      registry: {
+        listings: [],
+        getData: vi.fn().mockRejectedValue(new Error("offline")),
+      },
+    });
+    const row = item(digest.slice(0, 12));
+    expect(row.querySelector(".sb-admin-verified-name")?.textContent).toBe(
+      "ext.verse-art"
+    );
+    expect(row.textContent).not.toContain(key);
   });
 
   it("takes the mark away and offers to put it back", async () => {

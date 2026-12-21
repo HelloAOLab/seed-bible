@@ -261,7 +261,13 @@ export async function fetchSandboxBundle(
       `Couldn't download the bundle: ${response.status} ${response.statusText}`
     );
   }
-  const bytes = await response.arrayBuffer();
+  return verifySandboxBundle(await response.arrayBuffer(), integrity);
+}
+
+export async function verifySandboxBundle(
+  bytes: ArrayBuffer,
+  integrity: string
+): Promise<string> {
   const separator = integrity.indexOf("-");
   const algorithm = DIGEST_ALGORITHMS[integrity.slice(0, separator)];
   if (!algorithm) {

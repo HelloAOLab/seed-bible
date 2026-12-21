@@ -1,0 +1,112 @@
+[
+  {
+    "id": "bible-stack",
+    "editorial": {
+      "category": "visual",
+      "feature": {
+        "rank": 1,
+        "copy": {
+          "en": "Explore the books of the Bible in 3D."
+        },
+        "artwork": "bible-stack.svg"
+      }
+    }
+  },
+  {
+    "id": "scripture-map",
+    "editorial": {
+      "category": "visual"
+    }
+  },
+  {
+    "id": "house-of-the-lord",
+    "editorial": {
+      "category": "visual"
+    }
+  },
+  {
+    "id": "find-the-verse-extension",
+    "editorial": {
+      "category": "games",
+      "feature": {
+        "rank": 2,
+        "copy": {
+          "en": "Can you guess the hidden verse?"
+        },
+        "artwork": "find-the-verse-extension.svg"
+      }
+    }
+  },
+  {
+    "id": "ext_Apologist",
+    "editorial": {
+      "category": "study"
+    }
+  },
+  {
+    "id": "compare-extension",
+    "editorial": {
+      "category": "study"
+    }
+  },
+  {
+    "id": "ext_references",
+    "editorial": {
+      "category": "study"
+    }
+  },
+  {
+    "id": "theographic-extension",
+    "editorial": {
+      "category": "study"
+    }
+  },
+  {
+    "id": "default-content-extension",
+    "editorial": {
+      "category": "study"
+    }
+  },
+  {
+    "id": "ext_audioReader",
+    "editorial": {
+      "category": "media"
+    }
+  },
+  {
+    "id": "ext_AI_Transcript_UI",
+    "editorial": {
+      "category": "media"
+    }
+  },
+  {
+    "id": "ext_twitchPub",
+    "editorial": {
+      "category": "media"
+    }
+  },
+  {
+    "id": "ext_twitchSub",
+    "editorial": {
+      "category": "media"
+    }
+  },
+  {
+    "id": "ext_Bonfire",
+    "editorial": {
+      "category": "tools"
+    }
+  },
+  {
+    "id": "mcp-extension",
+    "editorial": {
+      "category": "tools"
+    }
+  },
+  {
+    "id": "word-study-extension",
+    "editorial": {
+      "category": "study"
+    }
+  }
+]
