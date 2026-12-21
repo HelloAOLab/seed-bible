@@ -1,4 +1,5 @@
 import {
+  itemType,
   matchesItemFilters,
   matchesNoteFilters,
   NO_FILTERS,
@@ -152,6 +153,60 @@ describe("content item filters", () => {
   });
 });
 
+describe("item types", () => {
+  it("tells videos, audio and other pages apart by where they lead", () => {
+    expect(
+      itemType(item({ url: "https://www.youtube.com/watch?v=abc123" }))
+    ).toBe("video");
+    expect(itemType(item({ url: "https://example.org/sermon.mp4" }))).toBe(
+      "video"
+    );
+    expect(itemType(item({ url: "https://example.org/episode-12.MP3" }))).toBe(
+      "audio"
+    );
+    expect(itemType(item({ url: "https://example.org/sermons/grace" }))).toBe(
+      "article"
+    );
+    expect(itemType(item({ url: "not a url" }))).toBe("article");
+  });
+
+  it("goes by the video embedded in a page, when there is one", () => {
+    expect(
+      itemType(
+        item({
+          url: "https://example.org/sermons/grace",
+          mediaUrl: "https://vimeo.com/123456",
+        })
+      )
+    ).toBe("video");
+  });
+
+  it("keeps only the chosen types", () => {
+    const filters = {
+      ...NO_FILTERS,
+      types: new Set(["video" as const, "note" as const]),
+    };
+    const context = {
+      passage: parsePassageQuery("", undefined),
+      categories: new Set<string>(),
+    };
+    expect(
+      matchesItemFilters(
+        item({ url: "https://youtu.be/abc123" }),
+        filters,
+        context
+      )
+    ).toBe(true);
+    expect(
+      matchesItemFilters(
+        item({ url: "https://example.org/sermons/grace" }),
+        filters,
+        context
+      )
+    ).toBe(false);
+  });
+});
+
 describe("note filters", () => {
   const note: Annotation = {
     id: "annotation_1",
@@ -177,6 +232,12 @@ describe("note filters", () => {
     expect(matches({ passage: "John 1-3" })).toBe(true);
     expect(matches({ passage: "John 4" })).toBe(false);
     expect(matches({ passage: "Romans" })).toBe(false);
+  });
+
+  it("keeps notes when Note is among the chosen types, and only then", () => {
+    expect(matches({ types: new Set(["note"]) })).toBe(true);
+    expect(matches({ types: new Set(["note", "video"]) })).toBe(true);
+    expect(matches({ types: new Set(["video", "article"]) })).toBe(false);
   });
 
   it("leaves notes out of filters only items can match", () => {

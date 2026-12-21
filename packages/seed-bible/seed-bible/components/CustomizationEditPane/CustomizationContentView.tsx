@@ -919,6 +919,7 @@ function ContentLibraryEditor(props: { state: SeedBibleState }) {
                   }}
                   categories={manifest.categories}
                   items={items}
+                  noteCount={notes.length}
                   passage={passageQuery}
                 />
               </>

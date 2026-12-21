@@ -1593,6 +1593,56 @@ describe("CustomizationContentView", () => {
       });
     }
 
+    it("narrows the table to the chosen types, notes among them", async () => {
+      const server = fakeRecordsServer();
+      const { customContent } = await renderEditor(server);
+      await createLibrary();
+      for (const [title, url] of [
+        ["A video", "https://www.youtube.com/watch?v=abc123"],
+        ["An episode", "https://example.org/episode.mp3"],
+        ["An article", "https://example.org/sermons/grace"],
+      ] as const) {
+        await act(async () => {
+          await customContent.saveItem({
+            url,
+            title,
+            description: "",
+            categoryIds: [],
+            references: [],
+          });
+        });
+      }
+      const note: Annotation = {
+        id: "annotation_1",
+        bookId: "JHN",
+        chapterNumber: 3,
+        data: { type: "comment", html: "<p>A note</p>", createdAtMs: 1 },
+      };
+      server.records.get(customContent.recordName.value!)!.set(note.id, {
+        data: note,
+        markers: [getAnnotationMarker("JHN", 3), BRANDING_ANNOTATION_MARKER],
+      });
+      await act(() => customContent.refreshNotes());
+
+      await click(chip("Type"));
+      const counts = [
+        ...document.body.querySelectorAll(
+          '[role="dialog"][aria-label="Type"] label'
+        ),
+      ].map((l) => l.textContent);
+      expect(counts).toEqual(["Article1", "Video1", "Audio1", "Note1"]);
+
+      await choose("Type", "Note");
+      expect(titles()).toEqual(["A note"]);
+      expect(label(chip("Type"))).toBe("Type: Note");
+
+      await choose("Type", "Video");
+      expect(titles().sort()).toEqual(["A note", "A video"]);
+
+      await choose("Type", "Note");
+      expect(titles()).toEqual(["A video"]);
+    });
+
     it("narrows the table by search, and counts each status within it", async () => {
       const server = fakeRecordsServer();
       const { customContent } = await renderEditor(server);
