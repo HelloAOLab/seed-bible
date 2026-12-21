@@ -1,3 +1,4 @@
+import { PLAYLIST_READING_EXTENSION_ID } from "./playlistReadingExtensionId";
 import { z } from "zod";
 import type { LoginManager } from "./LoginManager";
 import {
@@ -1463,13 +1464,6 @@ function PauseAudioReaderConfirm(props: {
     </div>
   );
 }
-
-/**
- * Id of the reading extension that lets a reading state's own next/previous-
- * chapter controls (keyboard, swipe, toolbar) advance playlist playback
- * instead, and lets its URL query params include `playlist`/`playlistStep`.
- */
-const PLAYLIST_READING_EXTENSION_ID = "playlist";
 
 /**
  * The Custom Branding (`recordName.id`) of the saved playlist `locator` names,

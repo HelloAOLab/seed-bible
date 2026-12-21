@@ -13,11 +13,8 @@ import {
   buildEmbedUrl,
   type EmbedThemeChoice,
 } from "../../managers/EmbedMode";
-import {
-  DARK_THEME,
-  LIGHT_THEME,
-  SYSTEM_THEME_ID,
-} from "../../managers/ThemeManager";
+import { SYSTEM_THEME_ID } from "../../managers/ThemeManager";
+import { localizedThemeName } from "../SettingsPage/localizedThemeName";
 import {
   getSessionUrl,
   type BibleReadingSession,
@@ -67,22 +64,6 @@ export interface ShareModalProps {
    * its tab), before the invite link is copied.
    */
   onSessionStarted?: (session: BibleReadingSession) => void;
-}
-
-function embedThemeLabel(
-  t: (key: string, options?: Record<string, unknown>) => string,
-  theme: EmbedThemeChoice
-): string {
-  if (theme.id === LIGHT_THEME.id) {
-    return t("theme-light", { defaultValue: theme.name });
-  }
-  if (theme.id === DARK_THEME.id) {
-    return t("theme-dark", { defaultValue: theme.name });
-  }
-  if (theme.id === SYSTEM_THEME_ID) {
-    return t("theme-system", { defaultValue: theme.name });
-  }
-  return theme.name;
 }
 
 export const ShareModal = (props: ShareModalProps) => {
@@ -284,11 +265,11 @@ export const ShareModal = (props: ShareModalProps) => {
             onValueChange={setThemeId}
           >
             <option value={SYSTEM_THEME_ID}>
-              {embedThemeLabel(t, { id: SYSTEM_THEME_ID, name: "System" })}
+              {localizedThemeName(t, { id: SYSTEM_THEME_ID, name: "System" })}
             </option>
             {themeChoices.map((theme) => (
               <option key={theme.id} value={theme.id}>
-                {embedThemeLabel(t, theme)}
+                {localizedThemeName(t, theme)}
               </option>
             ))}
           </SelectField>

@@ -822,6 +822,7 @@ describe("sandboxed extension services", () => {
           contentType: "video",
           title: "Overview of John",
           image: "https://img.example.com/thumb.jpg",
+          durationSeconds: 485,
         }),
         expect.objectContaining({
           contentType: "website",
@@ -830,8 +831,9 @@ describe("sandboxed extension services", () => {
           image: undefined,
         }),
       ]);
+      // The thumbnail shows the duration, so the line under it doesn't.
       expect(renderContent(results[0]).textContent).toBe(
-        "Example Studio · video.example.org · 8:05"
+        "Example Studio · video.example.org"
       );
       expect(renderContent(results[1]).textContent).toBe(
         "articles.example.org"
@@ -843,6 +845,36 @@ describe("sandboxed extension services", () => {
         "https://articles.example.org/born-again",
         "_blank",
         "noopener,noreferrer"
+      );
+    });
+
+    it("keeps a video's duration beside its host when it has no thumbnail to show it on", async () => {
+      const { sb } = await install({
+        id: "ext.bare-video",
+        permissions: ["reading:position"],
+      });
+      await sb.discover.registerProvider({
+        id: "p",
+        title: "Videos",
+        description: "",
+        discover: () => [
+          {
+            type: "video",
+            title: "Overview of John",
+            reference: { bookId: "JHN", chapter: 3 },
+            url: "https://video.example.org/watch?v=1",
+            durationSeconds: 485,
+          },
+        ],
+      });
+
+      const results = await discover();
+
+      expect(results[0]).toEqual(
+        expect.objectContaining({ image: undefined, durationSeconds: 485 })
+      );
+      expect(renderContent(results[0]).textContent).toBe(
+        "video.example.org · 8:05"
       );
     });
 
