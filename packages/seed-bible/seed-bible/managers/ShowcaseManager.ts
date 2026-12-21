@@ -30,36 +30,25 @@ const REMEMBERED_SHOWCASE_KEY_PREFIX = "sb-sample-showcase:";
 
 /**
  * Notes that this browser has seen `token`'s showcase for the sample
- * `customizationLocator` names, so the sample's tutorial offer can take its
+ * `brandingId`, so the sample's tutorial offer can take its
  * visitor back there. Only kept in this browser: the token also lets its
  * holder delete the sample, so it's never handed to anyone who didn't
  * already have it.
  */
-export function rememberShowcase(
-  customizationLocator: string,
-  token: string
-): void {
-  safeLocalStorage.setItem(
-    REMEMBERED_SHOWCASE_KEY_PREFIX + customizationLocator,
-    token
-  );
+export function rememberShowcase(brandingId: string, token: string): void {
+  safeLocalStorage.setItem(REMEMBERED_SHOWCASE_KEY_PREFIX + brandingId, token);
 }
 
 /** The token {@link rememberShowcase} noted for this sample, if any. */
-export function rememberedShowcase(
-  customizationLocator: string
-): string | null {
+export function rememberedShowcase(brandingId: string): string | null {
   return (
-    safeLocalStorage.getItem(
-      REMEMBERED_SHOWCASE_KEY_PREFIX + customizationLocator
-    ) || null
+    safeLocalStorage.getItem(REMEMBERED_SHOWCASE_KEY_PREFIX + brandingId) ||
+    null
   );
 }
 
-function forgetShowcase(customizationLocator: string): void {
-  safeLocalStorage.removeItem(
-    REMEMBERED_SHOWCASE_KEY_PREFIX + customizationLocator
-  );
+function forgetShowcase(brandingId: string): void {
+  safeLocalStorage.removeItem(REMEMBERED_SHOWCASE_KEY_PREFIX + brandingId);
 }
 
 /** Where the page's reader frames open when its showcase names no passage. */
@@ -205,6 +194,14 @@ export function createShowcaseManager(deps: {
   const isRemoving = signal(false);
   const removeError = signal<ShowcaseRemoveFailure | null>(null);
 
+  // Done in the browser, whichever way the read arrived: from the worker, or
+  // embedded by the server, which is how the page usually starts.
+  const remember = (read: Showcase | null) => {
+    if (!import.meta.env.SSR && read && !read.claimed) {
+      rememberShowcase(read.brandingId, deps.token);
+    }
+  };
+
   const load = async () => {
     try {
       const found = await deps.service.getShowcase(deps.token);
@@ -214,9 +211,7 @@ export function createShowcaseManager(deps: {
       }
       showcase.value = found;
       status.value = "ready";
-      if (!import.meta.env.SSR && !found.claimed) {
-        rememberShowcase(`${found.studioId}.${found.brandingId}`, deps.token);
-      }
+      remember(found);
       const contactUserId = found.contact?.userId;
       await Promise.all([
         found.playlist &&
@@ -282,7 +277,7 @@ export function createShowcaseManager(deps: {
     const removed = showcase.value;
     const forget = () => {
       if (removed) {
-        forgetShowcase(`${removed.studioId}.${removed.brandingId}`);
+        forgetShowcase(removed.brandingId);
       }
     };
     try {
@@ -323,6 +318,7 @@ export function createShowcaseManager(deps: {
     playlist.value = seed.data.playlist;
     contactPicture.value = seed.data.contactPicture;
     status.value = seed.data.status;
+    remember(seed.data.showcase);
     firstLoadDone = true;
     initialLoadPromise = Promise.resolve();
   } else {

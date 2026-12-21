@@ -15,7 +15,11 @@ const STUDIO = "studio-grace";
 const BRANDING = "customization_grace";
 const LOCATOR = `${STUDIO}.${BRANDING}`;
 const TOKEN = "tok_123";
-const SAMPLE = { ministry: "Grace Fellowship", customizationLocator: LOCATOR };
+const SAMPLE = {
+  ministry: "Grace Fellowship",
+  brandingId: BRANDING,
+  customizationLocator: LOCATOR,
+};
 
 /** Only the members `TutorialPrompt` reads. */
 function createFakeTutorial() {
@@ -50,9 +54,14 @@ const showcaseRead = () =>
     updatedAt: 1,
   });
 
-/** Opens the sample's showcase page in this browser, as a visitor would. */
+/**
+ * Opens the sample's showcase page in this browser, as a visitor would. The
+ * server usually reads the showcase and embeds that read in the page, so the
+ * browser starts from `initialSeed` instead of asking the worker.
+ */
 async function visitShowcase(
-  answer: (path: string) => Response = showcaseRead
+  answer: (path: string) => Response = showcaseRead,
+  initialSeed?: unknown
 ) {
   const manager = createShowcaseManager({
     token: TOKEN,
@@ -61,6 +70,7 @@ async function visitShowcase(
       answer(new URL(String(input)).pathname)
     ),
     getData: async () => ({ success: false }),
+    initialSeed,
   });
   await manager.initialLoadPromise;
   return manager;
@@ -130,6 +140,30 @@ describe("TutorialPrompt", () => {
     act(() => link.click());
     expect(dismissPrompt).toHaveBeenCalledTimes(1);
     expect(acceptPrompt).not.toHaveBeenCalled();
+  });
+
+  it("takes the tour to a showcase whose page started from the server's read", async () => {
+    const seed = await (await showcaseRead()).json();
+    await visitShowcase(
+      () => {
+        throw new Error("The page shouldn't ask the worker again.");
+      },
+      {
+        token: TOKEN,
+        status: "ready",
+        showcase: seed,
+        playlist: null,
+        contactPicture: null,
+      }
+    );
+    const { tutorial } = createFakeTutorial();
+    act(() =>
+      render(<TutorialPrompt tutorial={tutorial} sample={SAMPLE} />, container)
+    );
+
+    expect(tourButton().getAttribute("href")).toBe(
+      `/?customization=${LOCATOR}&showcase=${TOKEN}`
+    );
   });
 
   it("starts the usual tour in a sample whose showcase this browser hasn't seen", () => {

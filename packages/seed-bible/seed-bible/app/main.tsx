@@ -256,10 +256,14 @@ function MainBody({
 function tutorialPromptSample(
   state: SeedBibleState
 ): TutorialPromptSample | null {
-  const sample = state.customizations.activeCustomization.value?.sample;
+  const customization = state.customizations.activeCustomization.value;
   const locator = state.customizations.activeCustomizationLocator.value;
-  return sample && locator
-    ? { ministry: sample.preparedFor, customizationLocator: locator }
+  return customization?.sample && locator
+    ? {
+        ministry: customization.sample.preparedFor,
+        brandingId: customization.id,
+        customizationLocator: locator,
+      }
     : null;
 }
 

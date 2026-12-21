@@ -12,6 +12,7 @@ import {
 export interface TutorialPromptSample {
   /** The ministry it was prepared for. */
   ministry: string;
+  brandingId: string;
   /** `studioId.brandingId`, the sample's link. */
   customizationLocator: string;
 }
@@ -46,8 +47,7 @@ export function TutorialPrompt({
     return null;
   }
 
-  const showcaseToken =
-    sample && rememberedShowcase(sample.customizationLocator);
+  const showcaseToken = sample && rememberedShowcase(sample.brandingId);
   const showcaseUrl =
     sample && showcaseToken
       ? showcasePageUrl(basePath, sample.customizationLocator, showcaseToken)
