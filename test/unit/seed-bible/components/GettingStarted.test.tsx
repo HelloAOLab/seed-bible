@@ -229,6 +229,56 @@ describe("Getting started", () => {
     );
   });
 
+  it("spells out the contact's email address, ready to copy", async () => {
+    const copied: string[] = [];
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (text: string) => {
+          copied.push(text);
+        },
+      },
+    });
+    const state = editor(branding({ studioId: STUDIO }), {
+      gettingStarted: createGettingStartedManager(
+        showcaseService({ name: "Sam Rivera", email: "sam@aolab.test" }),
+        () => "session"
+      ),
+    });
+    await waitFor(() =>
+      container.textContent!.includes("Questions? Talk to Sam Rivera")
+    );
+
+    const details = container.querySelector(".sb-gs-contact dl");
+    expect(details?.querySelector("dt")?.textContent).toBe("Email");
+    expect(details?.querySelector("a")?.textContent).toBe("sam@aolab.test");
+    expect(details?.querySelector("a")?.getAttribute("href")).toBe(
+      "mailto:sam@aolab.test"
+    );
+
+    const copy = container.querySelector(
+      'button[aria-label="Copy Sam Rivera\'s email address"]'
+    );
+    click(copy);
+    await waitFor(() => copied.length > 0);
+    expect(copied).toEqual(["sam@aolab.test"]);
+    expect(state.app.toast).toHaveBeenCalledWith("Copied");
+  });
+
+  it("leaves out the email details when the contact gave none", async () => {
+    editor(branding({ studioId: STUDIO }), {
+      gettingStarted: createGettingStartedManager(
+        showcaseService({ name: "Sam Rivera", email: null }),
+        () => "session"
+      ),
+    });
+    await waitFor(() =>
+      container.textContent!.includes("Questions? Talk to Sam Rivera")
+    );
+    expect(container.querySelector(".sb-gs-contact dl")).toBeNull();
+    expect(button("Email Sam Rivera")).toBeUndefined();
+  });
+
   it("has no contact card when no one is named", async () => {
     editor(branding({ studioId: STUDIO }));
     await waitFor(() => !!openStep());
@@ -311,9 +361,13 @@ describe("Getting started", () => {
         )
       );
       await waitFor(() => kitText().includes("Questions? Talk to Sam Rivera"));
+      const link = document.querySelector(
+        '.sb-welcome-kit dl a[href="mailto:sam@aolab.test"]'
+      );
+      expect(link?.textContent).toBe("sam@aolab.test");
       expect(
         document.querySelector(
-          '.sb-welcome-kit a[href="mailto:sam@aolab.test"]'
+          '.sb-welcome-kit button[aria-label="Copy Sam Rivera\'s email address"]'
         )
       ).not.toBeNull();
     });

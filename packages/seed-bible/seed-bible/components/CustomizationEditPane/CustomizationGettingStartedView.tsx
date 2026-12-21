@@ -11,6 +11,7 @@ import {
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import { Button } from "../Button/Button";
 import { ContactAvatar } from "../GettingStarted/ContactAvatar";
+import { ContactDetails } from "../GettingStarted/ContactDetails";
 import { CopyField } from "../GettingStarted/CopyField";
 import {
   copyWithToast,
@@ -134,6 +135,7 @@ function GettingStarted(props: {
                       "{{name}} at AO Lab put together this initial setup for {{ministry}}. Reach out anytime if you hit a snag or want help tailoring it for your church.",
                   })}
                 </p>
+                <ContactDetails state={state} contact={contact} />
                 {contact.email && (
                   <Button
                     variant="primary"

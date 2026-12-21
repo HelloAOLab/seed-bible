@@ -9,6 +9,7 @@ import { Dialog } from "../Dialog/Dialog";
 import { MaterialIcon } from "../icons";
 import { CopyField } from "./CopyField";
 import { ContactAvatar } from "./ContactAvatar";
+import { ContactDetails } from "./ContactDetails";
 import { useBrandingContact } from "./gettingStarted";
 
 /**
@@ -153,11 +154,7 @@ export function WelcomeKitDialog(props: {
                     "{{name}} at AO Lab put together this initial setup for {{ministry}}. Reach out anytime if you hit a snag or want help tailoring it for your church.",
                 })}
               </p>
-              {contact.email && (
-                <a href={`mailto:${contact.email}`} dir="ltr">
-                  {contact.email}
-                </a>
-              )}
+              <ContactDetails state={state} contact={contact} />
             </div>
           </li>
         )}

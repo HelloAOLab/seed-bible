@@ -2327,6 +2327,8 @@
   "getting-started-contact-title": "Questions? Talk to {{name}}",
   "getting-started-contact-text": "{{name}} at AO Lab put together this initial setup for {{ministry}}. Reach out anytime if you hit a snag or want help tailoring it for your church.",
   "getting-started-contact-email": "Email {{name}}",
+  "getting-started-contact-email-label": "Email",
+  "getting-started-contact-copy-email": "Copy {{name}}'s email address",
   "getting-started-hide": "Hide Getting started",
   "getting-started-assistant-title": "Let an AI assistant handle the setup",
   "getting-started-team-title": "Bring in your team",
