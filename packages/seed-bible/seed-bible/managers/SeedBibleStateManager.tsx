@@ -232,6 +232,7 @@ import {
   signal,
   untracked,
   type ReadonlySignal,
+  type Signal,
 } from "@preact/signals";
 import {
   createReadingHistoryManager,
@@ -912,6 +913,11 @@ export interface SeedBibleState {
   ) => void;
   /** The content import worker, which also hands samples over. Null when the build has none. */
   contentImportService: ContentImportService | null;
+  /**
+   * Whether the dialog for claiming the active sample branding is open. Today's
+   * sample card opens it, and so does arriving at a sample's claim link.
+   */
+  sampleClaimOpen: Signal<boolean>;
   /** The welcome kit after claiming a sample, and the editor's Getting started screen. */
   gettingStarted: GettingStartedManager;
   /**
@@ -1253,6 +1259,7 @@ export function createSeedBibleState(
     typeof contentImportUrl === "string" && contentImportUrl
       ? createContentImportClient(contentImportUrl)
       : null;
+  const sampleClaimOpen = signal(false);
   const gettingStarted = createGettingStartedManager(
     contentImportService,
     os.sessionKey
@@ -4949,6 +4956,7 @@ export function createSeedBibleState(
     customizationEditorBack,
     openCustomizationEditor,
     contentImportService,
+    sampleClaimOpen,
     gettingStarted,
     showcase,
     showCustomizationEditorSection,
@@ -5233,6 +5241,11 @@ export function createSeedBibleState(
     onOpenBookSelector: openTodayBookSelector,
     onTakeTour: () => tutorial.acceptPrompt(),
     onClose: () => today.close(),
+    onClaimSample: contentImportService
+      ? () => {
+          sampleClaimOpen.value = true;
+        }
+      : undefined,
     church: todayChurchSources,
   };
   // A function declaration so the `state` object above can refer to it.
