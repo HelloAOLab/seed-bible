@@ -424,9 +424,7 @@ function MainContent(props: {
           />
         )}
 
-        {!isMinimalEmbed && (
-          <SampleClaim state={state} className={`${webkitClass}`} />
-        )}
+        {!isMinimalEmbed && <SampleClaim state={state} />}
 
         <OfflineDownloadPrompt
           offline={state.bibleData.offline}
