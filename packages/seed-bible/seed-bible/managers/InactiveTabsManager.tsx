@@ -13,7 +13,15 @@ import {
 } from "./SettingsManager";
 import type { TabsLayoutManager } from "./TabsLayoutManager";
 import type { ReaderTab, TabsManager } from "./TabsManager";
-import { INACTIVE_TAB_AGE_MS, writeAppLastActive } from "./TabsPersistence";
+import {
+  type AwayPeriod,
+  INACTIVE_TAB_AGE_MS,
+  readAppLastActive,
+  readAwayPeriods,
+  recordAbsence,
+  timeInUseSince,
+  writeAppLastActive,
+} from "./TabsPersistence";
 import { captureEvent } from "./Utils";
 
 /** The PostHog flag the sweep runs behind while it's an experiment. */
@@ -32,7 +40,10 @@ const PROFILE_INACTIVE_TABS_EXPLAINED = "inactiveTabsExplained";
  */
 export const SWEEP_WINDOW_MS = 15_000;
 
-/** How often an open, visible app records that it's still in use. */
+/**
+ * How often an open, visible app records that it's still in use, as long as
+ * the reader has clicked, typed or scrolled since the last time.
+ */
 const ACTIVE_HEARTBEAT_MS = 60 * 60 * 1000;
 
 /**
@@ -45,7 +56,9 @@ const UNSEEN_COUNT_KEY = "sb-inactive-tabs-unseen";
 /**
  * localStorage key: the tabs the last sweep moved. Another window of the app
  * still holds them, and would write them back into the shared tab list; it
- * hears this key change and closes them too.
+ * hears this key change and closes them too. Tabs are matched on chapter, not
+ * id, since each window renumbers its tabs on load, and only closed if they're
+ * inactive in this window too.
  */
 const MOVED_TABS_KEY = "sb-inactive-tabs-moved";
 
@@ -54,7 +67,6 @@ const movedTabsSchema = z.array(
     translationId: z.string(),
     bookId: z.string(),
     chapterNumber: z.number(),
-    lastUsedAt: z.number(),
   })
 );
 type MovedTab = z.infer<typeof movedTabsSchema>[number];
@@ -62,25 +74,25 @@ type MovedTab = z.infer<typeof movedTabsSchema>[number];
 /**
  * The tabs the sweep may move: shown in the tab strip, not a shared session,
  * on a resolved chapter, and both opened and last used more than
- * {@link INACTIVE_TAB_AGE_MS} ago. Tabs in `keepIds` (the selected tab and
- * any shown in a panel) always stay.
+ * {@link INACTIVE_TAB_AGE_MS} of app use ago, not counting the `away` periods.
+ * Tabs in `keepIds` (the selected tab and any shown in a panel) always stay.
  */
 export function findInactiveTabs(
   tabs: readonly ReaderTab[],
   keepIds: ReadonlySet<string>,
-  now: number
+  now: number,
+  away: readonly AwayPeriod[] = []
 ): ReaderTab[] {
-  const cutoff = now - INACTIVE_TAB_AGE_MS;
+  const old = (time: number | undefined) =>
+    time !== undefined && timeInUseSince(time, now, away) > INACTIVE_TAB_AGE_MS;
   return tabs.filter(
     (tab) =>
       !tab.slotOnly &&
       !tab.sharedSession &&
       !keepIds.has(tab.id) &&
       tab.readingState.bookId.peek() !== null &&
-      tab.createdAt !== undefined &&
-      tab.createdAt < cutoff &&
-      tab.lastUsedAt !== undefined &&
-      tab.lastUsedAt.peek() < cutoff
+      old(tab.createdAt) &&
+      old(tab.lastUsedAt?.peek())
   );
 }
 
@@ -190,13 +202,12 @@ export function createInactiveTabsManager(deps: {
   };
 
   const tabsToMove = (now: number) =>
-    findInactiveTabs(tabs.tabs.peek(), keptTabIds(), now);
+    findInactiveTabs(tabs.tabs.peek(), keptTabIds(), now, readAwayPeriods());
 
   const describeMoved = (tab: ReaderTab): MovedTab => ({
     translationId: tab.readingState.translationId.peek(),
     bookId: tab.readingState.bookId.peek()!,
     chapterNumber: tab.readingState.chapterNumber.peek(),
-    lastUsedAt: tab.lastUsedAt!.peek(),
   });
 
   const sweep = async () => {
@@ -229,6 +240,30 @@ export function createInactiveTabsManager(deps: {
     captureEvent("inactive_tabs_moved", { count: moved.length });
   };
 
+  /**
+   * Records that the app is in use. A page left open counts as visible on a
+   * locked screen or a sleeping computer, so a long gap since any window last
+   * did this was really time away, and is recorded as such.
+   */
+  const markActive = () => {
+    if (document.visibilityState !== "visible") return;
+    const now = Date.now();
+    const since = readAppLastActive();
+    if (since !== null) recordAbsence(since, now);
+    writeAppLastActive(now);
+  };
+
+  // A locked but awake computer leaves the page visible, so the heartbeat
+  // only counts while the reader is clicking, typing or scrolling. The first
+  // input after a quiet spell counts at once, so a return is noticed then.
+  let lastInputAt = Date.now();
+  const noteInput = () => {
+    const now = Date.now();
+    const wasQuiet = now - lastInputAt >= ACTIVE_HEARTBEAT_MS;
+    lastInputAt = now;
+    if (wasQuiet) markActive();
+  };
+
   // Whoever was signed in when the stored tabs loaded; undefined until then.
   const userAtLoad = signal<string | null | undefined>(undefined);
   const sweepWindowOpen = signal(true);
@@ -243,16 +278,23 @@ export function createInactiveTabsManager(deps: {
     }, SWEEP_WINDOW_MS);
 
     // Records that the app is in use, so time it sits unopened can be told
-    // apart from time a tab goes unused (see `pauseTabClocksDuringAbsence`).
-    // Runs after the stored tabs have read the previous value.
-    const markActive = () => {
-      if (document.visibilityState === "visible") {
-        writeAppLastActive(Date.now());
-      }
-    };
+    // apart from time a tab goes unused (see `recordAbsence`). Runs after the
+    // stored tabs have recorded the absence before this load.
+    lastInputAt = Date.now();
     markActive();
-    document.addEventListener("visibilitychange", markActive);
-    setInterval(markActive, ACTIVE_HEARTBEAT_MS);
+    document.addEventListener("visibilitychange", () => {
+      lastInputAt = Date.now();
+      markActive();
+    });
+    for (const type of ["pointerdown", "keydown", "wheel", "scroll"]) {
+      document.addEventListener(type, noteInput, {
+        capture: true,
+        passive: true,
+      });
+    }
+    setInterval(() => {
+      if (Date.now() - lastInputAt < ACTIVE_HEARTBEAT_MS) markActive();
+    }, ACTIVE_HEARTBEAT_MS);
   });
 
   effect(() => {
@@ -287,20 +329,17 @@ export function createInactiveTabsManager(deps: {
     } catch {
       return;
     }
-    const keepIds = keptTabIds();
+    const inactive = tabsToMove(Date.now());
     for (const moved of parsed) {
-      const match = tabs.tabs
-        .peek()
-        .find(
-          (tab) =>
-            !tab.slotOnly &&
-            !keepIds.has(tab.id) &&
-            tab.lastUsedAt?.peek() === moved.lastUsedAt &&
-            tab.readingState.translationId.peek() === moved.translationId &&
-            tab.readingState.bookId.peek() === moved.bookId &&
-            tab.readingState.chapterNumber.peek() === moved.chapterNumber
-        );
-      if (match) tabs.removeTab(match.id);
+      const index = inactive.findIndex(
+        (tab) =>
+          tab.readingState.translationId.peek() === moved.translationId &&
+          tab.readingState.bookId.peek() === moved.bookId &&
+          tab.readingState.chapterNumber.peek() === moved.chapterNumber
+      );
+      if (index === -1) continue;
+      const [match] = inactive.splice(index, 1);
+      tabs.removeTab(match!.id);
     }
   });
 

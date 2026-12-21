@@ -80,7 +80,7 @@ export function InactiveTabsExplainer(props: { state: SeedBibleState }) {
         className="sb-inactive-tabs-explainer-done"
         onClick={inactiveTabs.markExplained}
       >
-        {t("got-it", { defaultValue: "Got it" })}
+        {t("onboarding.gotIt", { defaultValue: "Got it" })}
       </Button>
     </div>
   );

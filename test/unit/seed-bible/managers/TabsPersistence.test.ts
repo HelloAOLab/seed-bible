@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
 import {
   normalizeStoredTabsState,
-  pauseTabClocksDuringAbsence,
+  readAwayPeriods,
   readQueryReadingParams,
+  recordAbsence,
+  recordAbsenceSinceLastVisit,
   readStoredTabsState,
   reconcileStoredTabs,
+  timeInUseSince,
   writeStoredTabsState,
   type PersistedTabsState,
 } from "@packages/seed-bible/seed-bible/managers/TabsPersistence";
@@ -585,64 +588,89 @@ describe("read/write round-trip", () => {
   });
 });
 
-describe("pauseTabClocksDuringAbsence", () => {
+describe("time away from the app", () => {
   const DAY = 24 * 60 * 60 * 1000;
   const NOW = 100 * DAY;
 
-  const stateWithTimes = (
+  const tabsWithTimes = (
     times: { createdAt?: number; lastUsedAt?: number }[]
-  ): PersistedTabsState =>
-    makeState({
-      tabs: times.map((time, index) => ({
-        id: `tab-${index + 1}`,
-        translationId: "AAB",
-        bookId: "GEN",
-        chapterNumber: 1,
-        ...time,
-      })),
-    });
+  ) =>
+    times.map((time, index) => ({
+      id: `tab-${index + 1}`,
+      translationId: "AAB",
+      bookId: "GEN",
+      chapterNumber: 1,
+      ...time,
+    }));
+  /** How long each tab has gone unused, once the absence is recorded. */
+  const unusedDays = (tabs: ReturnType<typeof tabsWithTimes>) =>
+    tabs.map(
+      (tab) => timeInUseSince(tab.lastUsedAt!, NOW, readAwayPeriods()) / DAY
+    );
 
-  it("leaves the clocks alone when the app was used within 20 days", () => {
-    const state = stateWithTimes([
+  it("counts the time in full when the app was used within 2 days", () => {
+    const tabs = tabsWithTimes([
       { createdAt: NOW - 30 * DAY, lastUsedAt: NOW - 30 * DAY },
-      { createdAt: NOW - 19 * DAY, lastUsedAt: NOW - 19 * DAY },
+      { createdAt: NOW - 2 * DAY, lastUsedAt: NOW - 2 * DAY },
     ]);
 
-    expect(pauseTabClocksDuringAbsence(state, NOW)).toEqual(state);
+    recordAbsenceSinceLastVisit(tabs, NOW, null);
+
+    expect(unusedDays(tabs)).toEqual([30, 2]);
   });
 
   it("doesn't count a long absence as time the tabs went unused", () => {
     // Last used 30 days ago; the other tab had been idle 5 days before that.
-    const state = stateWithTimes([
+    const tabs = tabsWithTimes([
       { createdAt: NOW - 40 * DAY, lastUsedAt: NOW - 30 * DAY },
       { createdAt: NOW - 35 * DAY, lastUsedAt: NOW - 35 * DAY },
     ]);
 
-    const paused = pauseTabClocksDuringAbsence(state, NOW);
+    recordAbsenceSinceLastVisit(tabs, NOW, null);
 
-    expect(paused.tabs.map((tab) => NOW - tab.lastUsedAt!)).toEqual([
-      0,
-      5 * DAY,
+    // The first 2 days away still count; the other 28 don't.
+    expect(unusedDays(tabs)).toEqual([2, 7]);
+    expect(timeInUseSince(NOW - 40 * DAY, NOW, readAwayPeriods())).toBe(
+      12 * DAY
+    );
+  });
+
+  it("doesn't count an absence just under 20 days either", () => {
+    // Used the app on day 0 and day 2, then came back 19 days later.
+    const tabs = tabsWithTimes([
+      { createdAt: NOW - 21 * DAY, lastUsedAt: NOW - 19 * DAY },
+      { createdAt: NOW - 21 * DAY, lastUsedAt: NOW - 21 * DAY },
     ]);
-    expect(paused.tabs.map((tab) => NOW - tab.createdAt!)).toEqual([
-      10 * DAY,
-      5 * DAY,
-    ]);
+
+    recordAbsenceSinceLastVisit(tabs, NOW, NOW - 19 * DAY);
+
+    expect(unusedDays(tabs)).toEqual([2, 4]);
   });
 
   it("measures the absence from when the app was last active, not last used", () => {
     // No tab was used for 25 days, but the app was open yesterday.
-    const state = stateWithTimes([
+    const tabs = tabsWithTimes([
       { createdAt: NOW - 25 * DAY, lastUsedAt: NOW - 25 * DAY },
     ]);
 
-    expect(pauseTabClocksDuringAbsence(state, NOW, NOW - DAY)).toEqual(state);
+    recordAbsenceSinceLastVisit(tabs, NOW, NOW - DAY);
+
+    expect(unusedDays(tabs)).toEqual([25]);
   });
 
-  it("leaves tabs saved before tabs were timestamped as they are", () => {
-    const state = stateWithTimes([{}, {}]);
+  it("counts an absence once when two windows both notice it", () => {
+    recordAbsence(NOW - 25 * DAY, NOW - DAY);
+    recordAbsence(NOW - 25 * DAY, NOW);
 
-    expect(pauseTabClocksDuringAbsence(state, NOW)).toEqual(state);
+    expect(timeInUseSince(NOW - 30 * DAY, NOW, readAwayPeriods())).toBe(
+      7 * DAY
+    );
+  });
+
+  it("records nothing for tabs saved before tabs were timestamped", () => {
+    recordAbsenceSinceLastVisit(tabsWithTimes([{}, {}]), NOW, null);
+
+    expect(readAwayPeriods()).toEqual([]);
   });
 });
 
@@ -669,5 +697,35 @@ describe("stored tab timestamps", () => {
     const tabs = readStoredTabsState()?.tabs;
     expect(tabs?.[0]).toMatchObject({ createdAt: 10, lastUsedAt: 20 });
     expect(tabs?.[1]?.createdAt).toBeUndefined();
+  });
+});
+
+describe("writing tabs that share a chapter", () => {
+  const tab = (id: string, bookId: string, lastUsedAt: number) => ({
+    id,
+    translationId: "AAB",
+    bookId,
+    chapterNumber: 1,
+    createdAt: 10,
+    lastUsedAt,
+  });
+  const write = (tabs: ReturnType<typeof tab>[]) =>
+    writeStoredTabsState({
+      tabs,
+      selectedTabId: tabs[0]!.id,
+      layout: "single",
+      slotTabIds: [tabs[0]!.id],
+      selectedSlotIndex: 0,
+    });
+
+  it("doesn't pass one tab's use on to another tab that was at its chapter", () => {
+    // Tab 2 has sat on GEN 1 for ages; tab 1 reads GEN 1, then moves on.
+    write([tab("tab-1", "GEN", 900), tab("tab-2", "GEN", 100)]);
+    write([tab("tab-1", "EXO", 1000), tab("tab-2", "GEN", 100)]);
+
+    expect(readStoredTabsState()?.tabs[1]).toMatchObject({
+      bookId: "GEN",
+      lastUsedAt: 100,
+    });
   });
 });

@@ -32,6 +32,10 @@ import {
 import type { SharedDocument } from "@casual-simulation/aux-common/documents/SharedDocument";
 import type { Mock } from "vitest";
 import { createI18nManager } from "@packages/seed-bible/seed-bible/i18n/I18nManager";
+import {
+  readAwayPeriods,
+  timeInUseSince,
+} from "@packages/seed-bible/seed-bible/managers/TabsPersistence";
 
 let webGetMock: Mock;
 let logSpy: Mock;
@@ -892,9 +896,10 @@ describe("createTabs", () => {
       expect(manager.tabs.value[1]!.lastUsedAt!.value).toBe(NOW + 1000);
     });
 
-    it("doesn't age tabs while the app went unopened for over 20 days", async () => {
+    it("doesn't age tabs while the app went unopened", async () => {
       window.history.replaceState(null, "", "/");
-      // Last open 30 days ago; tab 2 had been idle 5 days before that.
+      // Last open 30 days ago; tab 2 had been idle 5 days before that. Only
+      // the first 2 days away count.
       storeTabs([
         { createdAt: NOW - 30 * DAY, lastUsedAt: NOW - 30 * DAY },
         { createdAt: NOW - 35 * DAY, lastUsedAt: NOW - 35 * DAY },
@@ -905,7 +910,8 @@ describe("createTabs", () => {
       manager.hydrateStoredTabs();
       await waitForTabsToLoad(manager.tabs.value);
 
-      expect(manager.tabs.value[1]!.lastUsedAt!.value).toBe(NOW - 5 * DAY);
+      const lastUsedAt = manager.tabs.value[1]!.lastUsedAt!.value;
+      expect(timeInUseSince(lastUsedAt, NOW, readAwayPeriods())).toBe(7 * DAY);
     });
   });
 

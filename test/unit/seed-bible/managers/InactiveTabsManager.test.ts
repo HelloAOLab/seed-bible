@@ -435,17 +435,205 @@ describe("InactiveTabsManager", () => {
       new StorageEvent("storage", {
         key: "sb-inactive-tabs-moved",
         newValue: JSON.stringify([
-          {
-            translationId: "AAB",
-            bookId: "EXO",
-            chapterNumber: 2,
-            lastUsedAt: NOW - 25 * DAY,
-          },
+          { translationId: "AAB", bookId: "EXO", chapterNumber: 2 },
         ]),
       })
     );
 
     expect(openChapters()).toEqual(["GEN 1", "GEN 2"]);
+  });
+
+  it("leaves open a tab at a moved chapter that this window used recently", async () => {
+    storeTabs([
+      { bookId: "GEN", chapterNumber: 1, idleDays: 1 },
+      { bookId: "EXO", chapterNumber: 2, idleDays: 1 },
+    ]);
+    const { load, openChapters } = setup({ signedIn: false });
+    load();
+    await settle();
+
+    // The other window moved its own old tab at EXO 2, under the same id.
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key: "sb-inactive-tabs-moved",
+        newValue: JSON.stringify([
+          {
+            id: "tab-2",
+            translationId: "AAB",
+            bookId: "EXO",
+            chapterNumber: 2,
+          },
+        ]),
+      })
+    );
+
+    expect(openChapters()).toEqual(["GEN 1", "EXO 2"]);
+  });
+
+  it("closes the moved tabs in a window that loaded before the sweeping window's long absence", async () => {
+    storeTabs([
+      { bookId: "GEN", chapterNumber: 1, idleDays: 25 },
+      { bookId: "EXO", chapterNumber: 2, idleDays: 50 },
+    ]);
+    // This window loaded while the app was in use, so its tabs keep their
+    // stored times.
+    window.localStorage.setItem("sb-app-last-active", String(NOW - DAY));
+    const here = setup({ signedIn: false });
+    const hereNavigation = navigation;
+    here.load();
+    await settle();
+
+    // The other window loads after 25 days away, so it pauses its tabs'
+    // clocks before sweeping, and its times no longer match this window's.
+    window.localStorage.setItem("sb-app-last-active", String(NOW - 25 * DAY));
+    const there = setup();
+    there.load();
+    await waitFor(() => there.manager.movedCount.value > 0);
+    expect(there.openChapters()).toEqual(["GEN 1"]);
+
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key: "sb-inactive-tabs-moved",
+        newValue: window.localStorage.getItem("sb-inactive-tabs-moved"),
+      })
+    );
+
+    expect(here.openChapters()).toEqual(["GEN 1"]);
+    hereNavigation.dispose();
+  });
+
+  it("leaves a shared reading session open when another window moves a tab at its chapter", async () => {
+    storeTabs([
+      { bookId: "GEN", chapterNumber: 1, idleDays: 1 },
+      { bookId: "EXO", chapterNumber: 2, idleDays: 1 },
+    ]);
+    const { tabs, load, openChapters } = setup({ signedIn: false });
+    load();
+    await settle();
+    // A session at EXO 2, joined weeks ago in a tab that isn't selected. It
+    // borrows tab 2's reading state, being at the same chapter.
+    const dispose = vi.fn();
+    const sessionTab = tabs.addTab({
+      id: "session-1",
+      document: {},
+      readingState: tabs.tabs.value[1]!.readingState,
+      dispose,
+    } as never);
+    sessionTab.createdAt = NOW - 25 * DAY;
+    sessionTab.lastUsedAt!.value = NOW - 25 * DAY;
+    tabs.selectTab("tab-1");
+
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key: "sb-inactive-tabs-moved",
+        newValue: JSON.stringify([
+          { translationId: "AAB", bookId: "EXO", chapterNumber: 2 },
+        ]),
+      })
+    );
+
+    expect(openChapters()).toEqual(["GEN 1", "EXO 2", "EXO 2"]);
+    expect(dispose).not.toHaveBeenCalled();
+  });
+
+  describe("a window left open while the reader is away", () => {
+    const HOUR = 60 * 60 * 1000;
+    let visibility: DocumentVisibilityState;
+
+    beforeEach(() => {
+      // The hourly heartbeat runs on these timers, and is what fires first
+      // when a sleeping computer wakes. Faking them drops each test's timers
+      // afterwards, so earlier tests' windows don't answer here.
+      vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+      vi.setSystemTime(NOW);
+      visibility = "visible";
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        get: () => visibility,
+      });
+    });
+
+    afterEach(() => {
+      delete (document as { visibilityState?: unknown }).visibilityState;
+    });
+
+    /** Wakes the computer `days` after load; the next heartbeat runs. */
+    const wakeAfter = (days: number) => {
+      vi.setSystemTime(NOW + days * DAY - HOUR);
+      vi.advanceTimersByTime(HOUR);
+    };
+    const touch = () => document.dispatchEvent(new Event("pointerdown"));
+    /** Opens the app in a new window, which sweeps on load. */
+    const reopen = async () => {
+      const firstNavigation = navigation;
+      const there = setup();
+      there.load();
+      await settle();
+      firstNavigation.dispose();
+      return there.openChapters();
+    };
+    const storeTwoTabs = () =>
+      storeTabs([
+        { bookId: "GEN", chapterNumber: 1, idleDays: 1 },
+        { bookId: "EXO", chapterNumber: 2, idleDays: 15 },
+      ]);
+
+    it("doesn't count the time away when the computer slept", async () => {
+      storeTwoTabs();
+      setup({ signedIn: false }).load();
+      await settle();
+
+      wakeAfter(21);
+      touch();
+
+      // EXO 2 counts as 17 days unused: 15 before, then 2 of the 21 away.
+      expect(await reopen()).toEqual(["GEN 1", "EXO 2"]);
+    });
+
+    it("doesn't count the time away when a locked computer stayed awake", async () => {
+      storeTwoTabs();
+      setup({ signedIn: false }).load();
+      await settle();
+
+      // The page stays visible and the heartbeat keeps running throughout.
+      vi.advanceTimersByTime(21 * DAY);
+      touch();
+
+      expect(await reopen()).toEqual(["GEN 1", "EXO 2"]);
+    });
+
+    it("counts the time when another window was in use meanwhile", async () => {
+      storeTwoTabs();
+      setup({ signedIn: false }).load();
+      await settle();
+
+      window.localStorage.setItem(
+        "sb-app-last-active",
+        String(NOW + 21 * DAY - 2 * HOUR)
+      );
+      wakeAfter(21);
+      touch();
+
+      expect(await reopen()).toEqual(["GEN 1"]);
+    });
+
+    it("counts an absence once when a page loaded in the background is shown", async () => {
+      storeTabs([
+        { bookId: "GEN", chapterNumber: 1, idleDays: 25 },
+        { bookId: "EXO", chapterNumber: 2, idleDays: 45 },
+      ]);
+      window.localStorage.setItem("sb-app-last-active", String(NOW - 25 * DAY));
+      visibility = "hidden";
+      setup({ signedIn: false }).load();
+      await settle();
+
+      vi.setSystemTime(NOW + HOUR);
+      visibility = "visible";
+      document.dispatchEvent(new Event("visibilitychange"));
+
+      // 23 of the 25 days away don't count, once: EXO 2 is 22 days unused.
+      expect(await reopen()).toEqual(["GEN 1"]);
+    });
   });
 
   it("counts reading in a second panel as using that tab", async () => {

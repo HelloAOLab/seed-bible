@@ -180,12 +180,16 @@ export function normalizeStoredTabsState(
   return { ...state, tabs, selectedTabId, slotTabIds };
 }
 
-/**
- * How long a tab can go unused before it counts as inactive. Also how long the
- * app itself can go unopened before tabs' idle time stops counting (see
- * {@link pauseTabClocksDuringAbsence}).
- */
+/** How long a tab can go unused before it counts as inactive. */
 export const INACTIVE_TAB_AGE_MS = 20 * 24 * 60 * 60 * 1000;
+
+/**
+ * How much of a gap between visits to the app still counts as tabs going
+ * unused (see {@link recordAbsence}). Short enough that tabs
+ * only age while the app is in use, long enough that skipping a weekend
+ * doesn't stop them ageing.
+ */
+export const ABSENCE_GRACE_MS = 2 * 24 * 60 * 60 * 1000;
 
 // localStorage key holding when the app was last open and in the foreground.
 const APP_LAST_ACTIVE_KEY = "sb-app-last-active";
@@ -215,44 +219,105 @@ export function writeAppLastActive(time: number): void {
   }
 }
 
+/** A stretch of time the app wasn't in use, which doesn't age tabs. */
+export interface AwayPeriod {
+  start: number;
+  end: number;
+}
+
+// localStorage key holding the {@link AwayPeriod}s, shared by every window so
+// they all agree on how old a tab is without changing its stored times.
+const APP_AWAY_KEY = "sb-app-away";
+
+// Away periods older than this are dropped; a tab untouched for a year has
+// long since been swept, or the sweep is off.
+const AWAY_PERIODS_KEPT_MS = 365 * 24 * 60 * 60 * 1000;
+
+const awayPeriodsSchema = z.array(
+  z.object({ start: z.number(), end: z.number() })
+);
+
+/** The times the app was away, oldest first, without overlaps. */
+export function readAwayPeriods(): AwayPeriod[] {
+  if (typeof window === "undefined") {
+    return [];
+  }
+  try {
+    const raw = window.localStorage.getItem(APP_AWAY_KEY);
+    const parsed = awayPeriodsSchema.safeParse(raw ? JSON.parse(raw) : []);
+    return parsed.success ? parsed.data : [];
+  } catch {
+    return [];
+  }
+}
+
 /**
- * Stops a long absence from the app counting as tabs going unused.
- *
- * `lastActive` is when the app was last open (see {@link readAppLastActive}).
- * Without one, the newest `lastUsedAt` among the stored tabs stands in, since
- * the selected tab is marked used whenever the app opens. When the app was
- * last active longer ago than {@link INACTIVE_TAB_AGE_MS}, every tab's clock
- * is moved forward by the absence: a tab left alone for 5 days before a month
- * away still counts as 5 days old, so someone coming back doesn't find their
- * tabs swept on the next load. Shorter gaps count in full.
+ * Records that the app went unused from `since` (when it was last active) to
+ * `now`. Only the part past {@link ABSENCE_GRACE_MS} is recorded, so a gap
+ * that short still counts in full. Overlapping periods merge, so several
+ * windows noticing the same absence count it once. Best-effort.
  */
-export function pauseTabClocksDuringAbsence(
-  state: PersistedTabsState,
+export function recordAbsence(since: number, now: number): void {
+  if (typeof window === "undefined" || now - since <= ABSENCE_GRACE_MS) {
+    return;
+  }
+  const periods = [
+    ...readAwayPeriods(),
+    { start: since + ABSENCE_GRACE_MS, end: now },
+  ].sort((a, b) => a.start - b.start);
+  const merged: AwayPeriod[] = [];
+  for (const period of periods) {
+    const last = merged[merged.length - 1];
+    if (last && period.start <= last.end) {
+      last.end = Math.max(last.end, period.end);
+    } else if (period.end > now - AWAY_PERIODS_KEPT_MS) {
+      merged.push({ ...period });
+    }
+  }
+  try {
+    window.localStorage.setItem(APP_AWAY_KEY, JSON.stringify(merged));
+  } catch {
+    // Without it, the time away counts against the tabs.
+  }
+}
+
+/**
+ * Records the absence before this load. `lastActive` is when the app was last
+ * open (see {@link readAppLastActive}). Without one, the newest `lastUsedAt`
+ * among the stored tabs stands in, since the selected tab is marked used
+ * whenever the app opens.
+ */
+export function recordAbsenceSinceLastVisit(
+  tabs: readonly PersistedTab[],
   now: number,
-  lastActive: number | null = null
-): PersistedTabsState {
+  lastActive: number | null
+): void {
   const since =
     lastActive ??
-    Math.max(
-      ...state.tabs.map((tab) => tab.lastUsedAt ?? Number.NEGATIVE_INFINITY)
+    Math.max(...tabs.map((tab) => tab.lastUsedAt ?? Number.NEGATIVE_INFINITY));
+  if (Number.isFinite(since)) {
+    recordAbsence(since, now);
+  }
+}
+
+/**
+ * How long the app was in use between `since` and `now`: the time between,
+ * less any of the `away` periods. A tab left alone for 5 days before a
+ * 19-day holiday counts as 7 days unused, not 24.
+ */
+export function timeInUseSince(
+  since: number,
+  now: number,
+  away: readonly AwayPeriod[]
+): number {
+  let time = now - since;
+  for (const period of away) {
+    time -= Math.max(
+      0,
+      Math.min(period.end, now) - Math.max(period.start, since)
     );
-  if (!Number.isFinite(since)) {
-    return state;
   }
-  const absence = now - since;
-  if (absence <= INACTIVE_TAB_AGE_MS) {
-    return state;
-  }
-  const shift = (time: number | undefined) =>
-    time === undefined ? undefined : time + absence;
-  return {
-    ...state,
-    tabs: state.tabs.map((tab) => ({
-      ...tab,
-      createdAt: shift(tab.createdAt),
-      lastUsedAt: shift(tab.lastUsedAt),
-    })),
-  };
+  return time;
 }
 
 /** Reads the reading parameters from a URL without applying any defaults. */

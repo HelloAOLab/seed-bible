@@ -2335,6 +2335,5 @@
   "inactive-tabs-restore": "To get a tab back, open it from this folder. It stays here until you remove it.",
   "move-inactive-tabs": "Move inactive tabs here",
   "move-inactive-tabs-setting": "Move unused tabs to Inactive tabs",
-  "move-inactive-tabs-description": "Tabs you haven't used in 20 days are saved in the Inactive tabs folder and closed.",
-  "got-it": "Got it"
+  "move-inactive-tabs-description": "Tabs you haven't used in 20 days are saved in the Inactive tabs folder and closed."
 }

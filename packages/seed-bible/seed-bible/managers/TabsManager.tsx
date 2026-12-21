@@ -87,8 +87,8 @@ import type { BibleReadingExtensionManager } from "./BibleReadingExtensionManage
 import { difference } from "es-toolkit";
 import {
   normalizeStoredTabsState,
-  pauseTabClocksDuringAbsence,
   readAppLastActive,
+  recordAbsenceSinceLastVisit,
   readQueryReadingParams,
   readStoredTabsState,
   reconcileStoredTabs,
@@ -666,12 +666,12 @@ export function createTabs(
     }
     storedTabsHydrated = true;
 
-    const normalizedState = normalizeStoredTabsState(readStoredTabsState());
-    if (!normalizedState || normalizedState.tabs.length === 0) {
+    const storedState = normalizeStoredTabsState(readStoredTabsState());
+    if (!storedState || storedState.tabs.length === 0) {
       return;
     }
-    const storedState = pauseTabClocksDuringAbsence(
-      normalizedState,
+    recordAbsenceSinceLastVisit(
+      storedState.tabs,
       Date.now(),
       readAppLastActive()
     );
