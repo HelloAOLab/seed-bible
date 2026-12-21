@@ -1,5 +1,4 @@
 import { batch, signal, type ReadonlySignal } from "@preact/signals";
-import { safeLocalStorage } from "../app/ssrEnv";
 import {
   parseRegistryCatalog,
   parseRegistryRelease,
@@ -52,27 +51,43 @@ const MiB = 1024 * 1024;
 // Count decoded bytes as they arrive, including when a CDN compresses JSON
 // or omits Content-Length. Never follow redirects to another artifact host.
 async function readArtifact(url: string, limit: number, cache: RequestCache) {
-  const response = await fetch(url, {
-    credentials: "omit",
-    referrerPolicy: "no-referrer",
-    redirect: "error",
-    cache,
-    signal: AbortSignal.timeout(15000),
-  });
-  if (response.status !== 200 || !response.body)
-    throw new Error("Registry artifact unavailable.");
-  const reader = response.body.getReader();
+  // A slow connection can keep making progress for minutes. Only abort
+  // when the host stops sending headers or bytes for an entire interval.
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  let timer = setTimeout(abort, 15_000);
+  const resetTimer = () => {
+    clearTimeout(timer);
+    timer = setTimeout(abort, 15_000);
+  };
   const chunks: Uint8Array[] = [];
   let size = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > limit) {
-      await reader.cancel();
-      throw new Error("Registry artifact exceeds its size limit.");
+  try {
+    const response = await fetch(url, {
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+      redirect: "error",
+      cache,
+      signal: controller.signal,
+    });
+    if (response.status !== 200 || !response.body)
+      throw new Error("Registry artifact unavailable.");
+    resetTimer();
+    const reader = response.body.getReader();
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value.byteLength) continue;
+      resetTimer();
+      size += value.byteLength;
+      if (size > limit) {
+        await reader.cancel();
+        throw new Error("Registry artifact exceeds its size limit.");
+      }
+      chunks.push(value);
     }
-    chunks.push(value);
+  } finally {
+    clearTimeout(timer);
   }
   const bytes = new Uint8Array(size);
   let offset = 0;
@@ -119,13 +134,44 @@ export async function readRegistryRelease(
   }
 }
 
-function readCatalog(key: string) {
+type Catalog = NonNullable<ReturnType<typeof parseRegistryCatalog>>;
+const catalogCache = "seed-bible-extension-registry-v1";
+const legacyPrefix = "seed-bible:extension-registry:v1:";
+
+async function readCatalog(url: string) {
   try {
-    return parseRegistryCatalog(
-      JSON.parse(safeLocalStorage.getItem(key) ?? "null")
-    );
+    const cache = await caches.open(catalogCache);
+    const response = await cache.match(url);
+    return response ? parseRegistryCatalog(await response.json()) : null;
   } catch {
     return null;
+  }
+}
+
+// Release the space occupied by every old registry URL. Keep the current
+// snapshot available for offline browsing until the first network refresh.
+function takeLegacyCatalog(baseUrl: string) {
+  try {
+    if (typeof localStorage === "undefined") return null;
+    let raw: string | null = null;
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const key = localStorage.key(i);
+      if (!key?.startsWith(legacyPrefix)) continue;
+      if (key === legacyPrefix + baseUrl) raw = localStorage.getItem(key);
+      localStorage.removeItem(key);
+    }
+    return raw ? parseRegistryCatalog(JSON.parse(raw)) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function saveCatalog(url: string, catalog: Catalog) {
+  try {
+    const cache = await caches.open(catalogCache);
+    await cache.put(url, Response.json(catalog));
+  } catch {
+    // Private browsing and quota failures must not prevent installation.
   }
 }
 
@@ -136,37 +182,54 @@ export function createExtensionRegistry(
     : null
 ): ExtensionRegistry {
   const baseUrl = registryBase(configuredUrl);
-  const key = `seed-bible:extension-registry:v1:${baseUrl}`;
-  let catalog = baseUrl ? readCatalog(key) : null;
-  const listings = signal<readonly RegistryListing[]>(catalog?.listings ?? []);
+  const url = baseUrl && baseUrl + "catalog.json";
+  const legacy = baseUrl ? takeLegacyCatalog(baseUrl) : null;
+  const listings = signal<readonly RegistryListing[]>(legacy?.listings ?? []);
   const status = signal<RegistryStatus>(
-    !baseUrl ? "disabled" : catalog ? "stale" : "idle"
+    !url ? "disabled" : legacy ? "stale" : "idle"
   );
+  let hasCatalog = !!legacy;
+  let networkLoaded = false;
+  // Serialize migration and refresh writes without blocking live approvals.
+  let writes = Promise.resolve();
+  const persist = (catalog: Catalog) => {
+    if (url) writes = writes.then(() => saveCatalog(url, catalog));
+  };
+  if (url) {
+    void readCatalog(url).then((cached) => {
+      // A network refresh can finish before this asynchronous read.
+      if (networkLoaded) return;
+      if (cached) {
+        hasCatalog = true;
+        batch(() => {
+          listings.value = cached.listings;
+          if (status.peek() !== "loading") status.value = "stale";
+        });
+      } else if (legacy) persist(legacy);
+    });
+  }
   let pending: Promise<boolean> | undefined;
 
   // Share one revalidation across simultaneous restores. A successful empty
   // catalog withdraws all offers. A failed one never authorizes a new install.
   function refresh(): Promise<boolean> {
-    if (!baseUrl) return Promise.resolve(false);
+    if (!url) return Promise.resolve(false);
     if (pending) return pending;
-    pending = readJson(baseUrl + "catalog.json", 4 * MiB, "no-cache")
+    pending = readJson(url, 4 * MiB, "no-cache")
       .then(parseRegistryCatalog)
       .catch(() => null)
       .then((next) => {
         batch(() => {
           pending = undefined;
           if (!next) {
-            status.value = catalog ? "stale" : "error";
+            status.value = hasCatalog ? "stale" : "error";
             return;
           }
-          catalog = next;
+          networkLoaded = true;
+          hasCatalog = true;
+          persist(next);
           listings.value = next.listings;
           status.value = "ready";
-          try {
-            safeLocalStorage.setItem(key, JSON.stringify(next));
-          } catch {
-            // Keep the complete in-memory catalog even when storage is full.
-          }
         });
         return !!next;
       });

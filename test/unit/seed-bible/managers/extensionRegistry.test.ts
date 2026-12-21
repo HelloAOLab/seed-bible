@@ -1,4 +1,3 @@
-import { safeLocalStorage } from "@packages/seed-bible/seed-bible/app/ssrEnv";
 import {
   createExtensionRegistry,
   readRegistryRelease,
@@ -50,19 +49,35 @@ const catalog = { schemaVersion: 1, listings: [builtin, hosted] };
 const create = () => createExtensionRegistry(baseUrl);
 describe("static registry", () => {
   const request = vi.fn<typeof fetch>();
+  const entries = new Map<string, Response>();
+  const cache = {
+    match: vi.fn(async (url: string) => entries.get(url)?.clone()),
+    put: vi.fn(async (url: string, response: Response) => {
+      entries.set(url, response);
+    }),
+  };
+  const open = vi.fn(async () => cache);
+  const storage = new Map<string, string>();
+  const setItem = vi.fn();
   beforeEach(() => {
+    entries.clear();
+    storage.clear();
+    vi.clearAllMocks();
     request.mockReset();
     vi.stubGlobal("fetch", request);
-    const cache = new Map<string, string>();
-    vi.spyOn(safeLocalStorage, "getItem").mockImplementation(
-      (key) => cache.get(key) ?? null
-    );
-    vi.spyOn(safeLocalStorage, "setItem").mockImplementation((key, value) => {
-      cache.set(key, value);
+    vi.stubGlobal("caches", { open });
+    vi.stubGlobal("localStorage", {
+      get length() {
+        return storage.size;
+      },
+      key: (i: number) => [...storage.keys()][i],
+      getItem: (key: string) => storage.get(key) ?? null,
+      removeItem: (key: string) => storage.delete(key),
+      setItem,
     });
   });
   afterEach(() => {
-    vi.restoreAllMocks();
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
@@ -80,7 +95,7 @@ describe("static registry", () => {
     expect(await registry.refresh()).toBe(false);
     expect(await registry.getCurrentRelease(id)).toBeNull();
     expect(await registry.getRelease(id, releaseId)).toBeNull();
-    expect(safeLocalStorage.getItem).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
     expect(request).not.toHaveBeenCalled();
   });
   it("shares a single anonymous revalidation and requests only the selected manifest", async () => {
@@ -117,18 +132,16 @@ describe("static registry", () => {
       .mockResolvedValueOnce(Response.json(catalog))
       .mockResolvedValueOnce(Response.json(invalid));
     await create().refresh();
+    await vi.waitFor(() => expect(entries.size).toBe(1));
     const registry = create();
-    expect(registry.status.value).toBe("stale");
+    await vi.waitFor(() => expect(registry.status.value).toBe("stale"));
     expect(await registry.getCurrentRelease(id)).toBeNull();
     expect(registry.listings.value).toEqual(catalog.listings);
-    expect(create().listings.value).toEqual(catalog.listings);
-    expect(createExtensionRegistry(baseUrl + "other/").listings.value).toEqual(
-      []
-    );
+    expect(cache.put).toHaveBeenCalledOnce();
     expect(request).toHaveBeenCalledTimes(2);
   });
   it("discards corrupt cache, retries offline failures, and persists an empty catalog", async () => {
-    vi.mocked(safeLocalStorage.getItem).mockReturnValueOnce("{");
+    entries.set(baseUrl + "catalog.json", new Response("{"));
     const registry = create();
     request
       .mockRejectedValueOnce(new Error("offline"))
@@ -141,18 +154,139 @@ describe("static registry", () => {
     expect(await registry.refresh()).toBe(false);
     expect(registry.status.value).toBe("stale");
     expect(await registry.refresh()).toBe(true);
-    expect(create().listings.value).toEqual([]);
-    expect(create().status.value).toBe("stale");
+    await vi.waitFor(() => expect(cache.put).toHaveBeenCalledTimes(2));
+    const restored = create();
+    await vi.waitFor(() => expect(restored.status.value).toBe("stale"));
+    expect(restored.listings.value).toEqual([]);
   });
   it("keeps validated results in memory when the device cache is full", async () => {
-    vi.mocked(safeLocalStorage.setItem).mockImplementation(() => {
-      throw new Error("quota");
-    });
+    cache.put.mockRejectedValueOnce(new Error("quota"));
     request.mockResolvedValueOnce(Response.json(catalog));
     const registry = create();
     expect(await registry.refresh()).toBe(true);
     expect(registry.listings.value).toEqual(catalog.listings);
   });
+  it("stores a large catalog outside localStorage and scopes offline reads by URL", async () => {
+    const large = {
+      ...hosted,
+      translations: {
+        en: { title: "Atlas", description: "x".repeat(3 * 1024 * 1024) },
+      },
+    };
+    request.mockResolvedValueOnce(
+      Response.json({ schemaVersion: 1, listings: [large] })
+    );
+    expect(await create().refresh()).toBe(true);
+    await vi.waitFor(() => expect(entries.size).toBe(1));
+    expect(setItem).not.toHaveBeenCalled();
+    request.mockRejectedValue(new Error("offline"));
+    const restored = create();
+    expect(await restored.refresh()).toBe(false);
+    await vi.waitFor(() => expect(restored.status.value).toBe("stale"));
+    expect(restored.listings.value).toEqual([large]);
+    const other = createExtensionRegistry(baseUrl + "other/");
+    expect(await other.refresh()).toBe(false);
+    expect(other.listings.value).toEqual([]);
+  });
+  it("migrates only the configured catalog and frees legacy keys without touching reader data", async () => {
+    const prefix = "seed-bible:extension-registry:v1:";
+    storage.set(prefix + baseUrl, JSON.stringify(catalog));
+    storage.set(
+      prefix + "https://old.example/",
+      JSON.stringify({ ...catalog, listings: [] })
+    );
+    storage.set("sb-extension-sources", "reader data");
+    const registry = create();
+    expect(registry.listings.value).toEqual(catalog.listings);
+    await vi.waitFor(() => expect(cache.put).toHaveBeenCalledOnce());
+    expect([...storage]).toEqual([["sb-extension-sources", "reader data"]]);
+    expect(await entries.get(baseUrl + "catalog.json")?.json()).toEqual(
+      catalog
+    );
+  });
+  it("allows a failed refresh to finish while offline storage is still opening", async () => {
+    const delayed = Promise.withResolvers<Response>();
+    cache.match.mockReturnValueOnce(delayed.promise);
+    request.mockRejectedValueOnce(new Error("offline"));
+    const registry = create();
+    expect(await registry.refresh()).toBe(false);
+    delayed.resolve(Response.json(catalog));
+    await vi.waitFor(() => expect(registry.status.value).toBe("stale"));
+    expect(registry.listings.value).toEqual(catalog.listings);
+  });
+  it("does not let delayed cache reads undo a withdrawal", async () => {
+    const delayed = Promise.withResolvers<Response>();
+    cache.match.mockReturnValueOnce(delayed.promise);
+    request.mockResolvedValueOnce(Response.json({ ...catalog, listings: [] }));
+    const registry = create();
+    expect(await registry.refresh()).toBe(true);
+    const stale = Response.json(catalog);
+    delayed.resolve(stale);
+    await vi.waitFor(() => expect(stale.bodyUsed).toBe(true));
+    expect(registry.status.value).toBe("ready");
+    expect(registry.listings.value).toEqual([]);
+  });
+  it("finishes a download lasting over 15 seconds when bytes keep arriving", async () => {
+    vi.useFakeTimers();
+    let body!: ReadableStreamDefaultController<Uint8Array>;
+    request.mockImplementationOnce(
+      async (_, options) =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              body = controller;
+              options?.signal?.addEventListener("abort", () =>
+                controller.error(new Error("aborted"))
+              );
+            },
+          })
+        )
+    );
+    const download = fetchRegistryBundle(
+      baseUrl,
+      snapshot.extension.meta.integrity
+    );
+    for (const byte of [1, 2, 3]) {
+      await vi.advanceTimersByTimeAsync(10000);
+      body.enqueue(Uint8Array.of(byte));
+    }
+    body.close();
+    expect(new Uint8Array(await download)).toEqual(Uint8Array.of(1, 2, 3));
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  it.each(["headers", "body"])(
+    "aborts stalled %s and releases the timer",
+    async (phase) => {
+      vi.useFakeTimers();
+      request.mockImplementationOnce(
+        (_, options) =>
+          new Promise<Response>((resolve, reject) => {
+            const signal = options!.signal!;
+            if (phase === "headers")
+              signal.addEventListener("abort", () => reject(signal.reason));
+            else
+              resolve(
+                new Response(
+                  new ReadableStream({
+                    start(controller) {
+                      controller.enqueue(Uint8Array.of(1));
+                      signal.addEventListener("abort", () =>
+                        controller.error(signal.reason)
+                      );
+                    },
+                  })
+                )
+              );
+          })
+      );
+      const failed = expect(
+        fetchRegistryBundle(baseUrl, snapshot.extension.meta.integrity)
+      ).rejects.toMatchObject({ name: "AbortError" });
+      await vi.advanceTimersByTimeAsync(15000);
+      await failed;
+      expect(vi.getTimerCount()).toBe(0);
+    }
+  );
   it("rejects oversize decoded content without relying on response headers", async () => {
     request.mockResolvedValueOnce(
       new Response(" ".repeat(4 * 1024 * 1024) + JSON.stringify(catalog))

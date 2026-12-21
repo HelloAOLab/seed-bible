@@ -20,6 +20,12 @@ process, database or registry key is required in the reader.
 | `releases/<releaseId>.json` | Immutable release with inline manifest and translations | 1 MiB         |
 | `bundles/<digest>.js`       | Immutable UTF-8 sandbox code                            | 10 MiB        |
 
+The reader aborts a request after 15 seconds without headers or new bytes.
+Downloads can take longer while data keeps arriving. The reader stores the last
+validated catalog in the browser Cache API, keyed by catalog URL. If that cache
+is unavailable, the current session can still browse live results. Cached
+listings never authorize a new installation.
+
 A minimal valid catalog with one built-in listing looks like this.
 
 ```json
