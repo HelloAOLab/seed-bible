@@ -5,6 +5,7 @@ import type { LoginManager, UserProfile } from "../managers/LoginManager";
 import {
   getProfileConfigValue,
   saveProfileConfigValue,
+  saveProfileConfigValues,
 } from "../managers/ProfileConfigSync";
 import type { CasualOSManager } from "./OsManager";
 import type { NavigationManager } from "./NavigationManager";
@@ -614,6 +615,21 @@ export function createSettings(
       (login.isLocalConfigHydrated.value ? login.cachedProfile.value : null);
     const readTheme = (profileKey: string, urlKey: string): unknown =>
       readFrom(themeProfile, profileKey, urlKey);
+    // The theme to return to only means something beside the theme it was
+    // saved with, so it comes from whichever layer supplied that theme, never
+    // from a lower one (an account without it must not borrow the device's).
+    const readThemeIdBeforeSeasonal = (): unknown => {
+      if (getProfileConfigValue(themeProfile, PROFILE_THEME_ID) != null) {
+        return getProfileConfigValue(
+          themeProfile,
+          PROFILE_THEME_ID_BEFORE_SEASONAL
+        );
+      }
+      if (sessionOverrides[TAG_THEME_ID] != null) {
+        return sessionOverrides[TAG_THEME_ID_BEFORE_SEASONAL];
+      }
+      return local[PROFILE_THEME_ID_BEFORE_SEASONAL];
+    };
 
     // The embed link's theme is the look the site owner chose. The viewer's
     // saved theme would otherwise paint over it, so the
@@ -702,15 +718,10 @@ export function createSettings(
         pinnedEmbedTheme ?? readTheme(PROFILE_THEME_ID, TAG_THEME_ID),
         DEFAULT_SETTINGS.themeId
       ),
-      // Read from the same layer as the theme it belongs to, so a link's
-      // theme or a signed-in account's isn't paired with the device's.
       themeIdBeforeSeasonal: pinnedEmbedTheme
         ? DEFAULT_SETTINGS.themeIdBeforeSeasonal
         : parseThemeId(
-            readTheme(
-              PROFILE_THEME_ID_BEFORE_SEASONAL,
-              TAG_THEME_ID_BEFORE_SEASONAL
-            ),
+            readThemeIdBeforeSeasonal(),
             DEFAULT_SETTINGS.themeIdBeforeSeasonal
           ),
       discoverContentPanelInline: parseBoolean(
@@ -931,12 +942,12 @@ export function createSettings(
     settings.value = { ...settings.value, themeId, themeIdBeforeSeasonal };
     sessionOverrides[TAG_THEME_ID] = themeId;
     sessionOverrides[TAG_THEME_ID_BEFORE_SEASONAL] = themeIdBeforeSeasonal;
-    saveProfileConfigValue(login, PROFILE_THEME_ID, themeId);
-    saveProfileConfigValue(
-      login,
-      PROFILE_THEME_ID_BEFORE_SEASONAL,
-      themeIdBeforeSeasonal
-    );
+    // One write: each save uploads the whole profile, so two could land out
+    // of order and pair the theme with a stale theme to return to.
+    saveProfileConfigValues(login, {
+      [PROFILE_THEME_ID]: themeId,
+      [PROFILE_THEME_ID_BEFORE_SEASONAL]: themeIdBeforeSeasonal,
+    });
   };
 
   const setDiscoverContentPanelInline = (
@@ -1046,12 +1057,11 @@ export function createSettings(
       PROFILE_SCRIPTURE_WIDTH,
       DEFAULT_SETTINGS.scriptureWidth
     );
-    saveProfileConfigValue(login, PROFILE_THEME_ID, DEFAULT_SETTINGS.themeId);
-    saveProfileConfigValue(
-      login,
-      PROFILE_THEME_ID_BEFORE_SEASONAL,
-      DEFAULT_SETTINGS.themeIdBeforeSeasonal
-    );
+    saveProfileConfigValues(login, {
+      [PROFILE_THEME_ID]: DEFAULT_SETTINGS.themeId,
+      [PROFILE_THEME_ID_BEFORE_SEASONAL]:
+        DEFAULT_SETTINGS.themeIdBeforeSeasonal,
+    });
     saveProfileConfigValue(
       login,
       PROFILE_DISCOVER_CONTENT_PANEL_INLINE,

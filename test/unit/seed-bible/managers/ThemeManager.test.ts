@@ -863,6 +863,55 @@ describe("returning from a seasonal theme once it is removed", () => {
     expect(withoutChristmas(login).selectedThemeId.value).toBe("light");
   });
 
+  it("saves the theme and the theme to return to in one account write", () => {
+    const login = makeFakeLogin({ name: "Test", config: {} } as UserProfile);
+    const theme = createThemeManager(makeSettings(login));
+    theme.setTheme("dark");
+    const updateProfile = vi.spyOn(login, "updateProfile");
+
+    theme.setTheme("christmas");
+
+    expect(updateProfile).toHaveBeenCalledTimes(1);
+    expect(updateProfile.mock.calls[0]![0].config).toMatchObject({
+      themeId: "christmas",
+      themeIdBeforeSeasonal: "dark",
+    });
+  });
+
+  it("forgets the remembered theme when settings are reset to defaults", () => {
+    stubColorScheme(false);
+    const login = makeFakeLogin({ name: "Test", config: {} } as UserProfile);
+    const settings = makeSettings(login);
+    const theme = createThemeManager(settings);
+    theme.setTheme("dark");
+    theme.setTheme("christmas");
+
+    settings.resetToDefaults();
+
+    expect(
+      (login.profile.value as UserProfile | null)?.config?.themeIdBeforeSeasonal
+    ).toBe("");
+    expect(withoutChristmas(login).selectedThemeId.value).toBe("system");
+  });
+
+  it("doesn't pair a signed-in account's Christmas with a theme remembered on this device", () => {
+    stubColorScheme(false);
+    const login = makeFakeLogin({
+      name: "Test",
+      config: { themeId: "christmas" },
+    } as UserProfile);
+    login.localConfig.value = {
+      themeId: "christmas",
+      themeIdBeforeSeasonal: "dark",
+    };
+
+    const later = withoutChristmas(login);
+    later.hydrateSystemColorScheme();
+
+    expect(later.selectedThemeId.value).toBe("system");
+    expect(later.currentTheme.value).toBe(LIGHT_THEME);
+  });
+
   it("falls back to System when the remembered theme is no longer offered either", () => {
     stubColorScheme(true);
     const login = makeFakeLogin({
