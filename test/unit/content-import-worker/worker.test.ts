@@ -1,4 +1,3 @@
-// @vitest-environment node
 import {
   PLAYLIST_CACHE_MS,
   clearPlaylistCache,
@@ -15,6 +14,7 @@ import {
 } from "../../../workers/content-import/src/jobs";
 import {
   CONTENT_CHAPTER_INDEX_ADDRESS,
+  CONTENT_RECENT_ADDRESS,
   CONTENT_CHAPTER_MARKER,
   CONTENT_IMPORT_STATUS_ADDRESS,
   CONTENT_ITEM_MARKER,
@@ -318,6 +318,106 @@ describe("content import worker", () => {
       });
     });
 
+    it("finds a link's language in its preview when it wasn't given one", async () => {
+      const { worker, key, casualos } = setup();
+      casualos.previews.set("https://example.org/a", {
+        title: "A",
+        locale: "es_MX",
+        meta: { "og:locale": "es_MX" },
+      });
+      casualos.previews.set("https://example.org/b", {
+        title: "B",
+        meta: { Language: "French" },
+      });
+      casualos.previews.set("https://example.org/c", {
+        title: "C",
+        locale: "es_ES",
+      });
+      await startImport(worker, key, [
+        { url: "https://example.org/a" },
+        { url: "https://example.org/b" },
+        // What the owner gave wins over what the page says.
+        { url: "https://example.org/c", language: "en" },
+        { url: "https://example.org/d" },
+      ]);
+      await worker.drain();
+
+      expect(
+        Object.fromEntries(
+          libraryItems(casualos).map((item) => [
+            item.title,
+            item.metadata?.language ?? null,
+          ])
+        )
+      ).toEqual({
+        A: "es",
+        B: "fr",
+        C: "en",
+        "Title of https://example.org/d": null,
+      });
+    });
+
+    it("saves the language each link was given, in the app's own code", async () => {
+      const { worker, key, casualos } = setup();
+      await startImport(worker, key, [
+        { url: "https://example.org/a", language: "spa" },
+        { url: "https://example.org/b", language: "pt_BR" },
+        { url: "https://example.org/c", language: "not a language" },
+        { url: "https://example.org/e", language: "German" },
+        { url: "https://example.org/d" },
+      ]);
+      await worker.drain();
+
+      expect(
+        Object.fromEntries(
+          libraryItems(casualos).map((item) => [
+            item.url.slice(-1),
+            item.metadata?.language ?? null,
+          ])
+        )
+      ).toEqual({ a: "es", b: "pt", c: null, d: null, e: "de" });
+    });
+
+    it("shows a link given a translation only to that translation's readers", async () => {
+      const { worker, key, casualos } = setup();
+      await startImport(worker, key, [
+        { url: "https://example.org/a", language: "en", translation: "BSB" },
+        { url: "https://example.org/b", language: "en" },
+      ]);
+      await worker.drain();
+
+      expect(
+        Object.fromEntries(
+          libraryItems(casualos).map((item) => [
+            item.url.slice(-1),
+            [item.filter ?? "default", item.metadata],
+          ])
+        )
+      ).toEqual({
+        a: ["translation", { language: "en", translation: "BSB" }],
+        b: ["default", { language: "en" }],
+      });
+    });
+
+    it("gives each link the audience the import chose, and drops a translation filter with no translation", async () => {
+      const { worker, key, casualos } = setup();
+      await startImport(worker, key, [
+        { url: "https://example.org/a", filter: "always" },
+        { url: "https://example.org/b", filter: "translation" },
+        { url: "https://example.org/c", filter: "default" },
+      ]);
+      await worker.drain();
+
+      expect(
+        Object.fromEntries(
+          libraryItems(casualos).map((item) => [
+            item.url.slice(-1),
+            item.filter ?? "default",
+          ])
+        )
+      ).toEqual({ a: "always", b: "default", c: "default" });
+    });
+
     it("still adds a link whose page can't be previewed, for the owner to fill in", async () => {
       const { worker, key, casualos } = setup();
       casualos.previews.set("https://example.org/a", "unacceptable_url");
@@ -514,6 +614,102 @@ describe("content import worker", () => {
       });
     });
 
+    it("gives each video its length, leaving it out for a live stream", async () => {
+      const { worker, key } = setup();
+      worker.youtube.playlists.set(PLAYLIST, {
+        title: "Sermons",
+        channel: "Grace Church",
+        items: [
+          {
+            videoId: "short",
+            title: "Short",
+            channel: "Grace Church",
+            duration: "PT8M5S",
+          },
+          {
+            videoId: "long",
+            title: "Long",
+            channel: "Grace Church",
+            duration: "PT1H2M5S",
+          },
+          {
+            videoId: "live",
+            title: "Live now",
+            channel: "Grace Church",
+            duration: "P0D",
+          },
+          { videoId: "unknown", title: "No details", channel: "Grace Church" },
+        ],
+      });
+      const response = await call(worker, "GET", `/playlists/${PLAYLIST}`, {
+        key,
+      });
+      const playlist = (await response.json()) as PlaylistLookup;
+      expect(
+        Object.fromEntries(
+          playlist.videos.map((v) => [v.videoId, v.durationSeconds])
+        )
+      ).toEqual({
+        short: 485,
+        long: 3725,
+        live: undefined,
+        unknown: undefined,
+      });
+    });
+
+    it("gives each video the language spoken in it, else its title's, else the playlist's", async () => {
+      const { worker, key } = setup();
+      worker.youtube.playlists.set(PLAYLIST, {
+        title: "Sermones",
+        channel: "Iglesia",
+        language: "es",
+        items: [
+          // Spoken in Spanish, titled in English.
+          {
+            videoId: "a",
+            title: "A",
+            channel: "Iglesia",
+            audioLanguage: "es-419",
+            language: "en",
+          },
+          { videoId: "b", title: "B", channel: "Iglesia", language: "pt-BR" },
+          { videoId: "c", title: "C", channel: "Iglesia" },
+          // YouTube's "doesn't apply" code names no language.
+          {
+            videoId: "d",
+            title: "D",
+            channel: "Iglesia",
+            audioLanguage: "zxx",
+          },
+        ],
+      });
+      worker.youtube.pageSize.value = 3;
+
+      const response = await call(worker, "GET", `/playlists/${PLAYLIST}`, {
+        key,
+      });
+      const playlist = (await response.json()) as PlaylistLookup;
+      expect(
+        Object.fromEntries(playlist.videos.map((v) => [v.videoId, v.language]))
+      ).toEqual({ a: "es", b: "pt", c: "es", d: "es" });
+      // One language lookup per page of videos, each asking only about that page.
+      expect(worker.youtube.videoLookups).toEqual([["a", "b", "c"], ["d"]]);
+    });
+
+    it("still lists the playlist when YouTube won't say what language its videos are in", async () => {
+      const { worker, key } = setup();
+      withPlaylist(worker);
+      worker.youtube.failure.videos = true;
+
+      const response = await call(worker, "GET", `/playlists/${PLAYLIST}`, {
+        key,
+      });
+      expect(response.status).toBe(200);
+      const playlist = (await response.json()) as PlaylistLookup;
+      expect(playlist.videos).toHaveLength(16);
+      expect(playlist.videos.every((v) => v.language === undefined)).toBe(true);
+    });
+
     it("says when a playlist doesn't exist, isn't a playlist, or isn't set up", async () => {
       const { worker, key } = setup();
       const missing = await call(worker, "GET", "/playlists/PLnothingHere123", {
@@ -639,6 +835,7 @@ describe("content import worker", () => {
           description: "The beginning of the gospel.",
           image: "https://i.ytimg.com/vi/mark1/hq.jpg",
           author: "LUMO",
+          durationSeconds: 1612,
           playlist: { playlistId: PLAYLIST },
           references: [
             { book: "MRK", chapter: 1, source: "explicit", confidence: 1 },
@@ -660,15 +857,16 @@ describe("content import worker", () => {
         description: "The beginning of the gospel.",
         image: "https://i.ytimg.com/vi/mark1/hq.jpg",
         author: "LUMO",
+        metadata: { durationSeconds: 1612 },
         references: [{ book: "MRK", chapter: 1 }],
         origin: { kind: "playlist", playlistId: PLAYLIST },
         // Already matched: the editor doesn't redo it without the playlist.
         classification: { status: "done" },
       });
       // A video with no passage yet is left for the editor's usual pass.
-      expect(
-        items.find((i) => i.url.endsWith("extra"))?.classification
-      ).toBeUndefined();
+      const extra = items.find((i) => i.url.endsWith("extra"));
+      expect(extra?.classification).toBeUndefined();
+      expect(extra?.metadata?.durationSeconds).toBeUndefined();
       expect(casualos.calls.some((c) => c.procedure === "getLinkPreview")).toBe(
         false
       );
@@ -1094,6 +1292,19 @@ describe("content import worker", () => {
       expect(record.has(contentChapterAddress("GEN", 1))).toBe(false);
       expect(record.get(CONTENT_CHAPTER_INDEX_ADDRESS)?.data).toMatchObject({
         chapters: { "JHN.10": 1 },
+      });
+      // Public, so the Today screen's "Recent" sections can read it.
+      expect(record.get(CONTENT_RECENT_ADDRESS)).toMatchObject({
+        data: {
+          entries: [
+            {
+              itemId: "item-1",
+              title: "The Good Shepherd",
+              reference: { book: "JHN", chapter: 10 },
+            },
+          ],
+        },
+        markers: [CONTENT_LIBRARY_MARKER],
       });
     });
 

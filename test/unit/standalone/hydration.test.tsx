@@ -9,6 +9,7 @@ import {
 } from "@packages/seed-bible/seed-bible/app/appConfig";
 import { readInjectedApiResponseSnapshot } from "@packages/seed-bible/seed-bible/app/apiResponseSeed";
 import { readInjectedCustomizationSeed } from "@packages/seed-bible/seed-bible/app/customizationSeed";
+import { readTrustedShowcaseSeed } from "@packages/seed-bible/seed-bible/app/showcaseSeed";
 import { formatV1SessionKey } from "@casual-simulation/aux-common";
 import {
   createSeedBibleState,
@@ -93,6 +94,7 @@ const TEMPLATE = [
   '</head><body><script type="application/json" id="app-config"><!-- CONFIG_JSON --></script>',
   '<script type="application/json" id="app-seed-data"><!-- SEED_JSON --></script>',
   '<script type="application/json" id="app-customization-seed"><!-- CUSTOMIZATION_JSON --></script>',
+  '<script type="application/json" id="app-showcase-seed"><!-- SHOWCASE_JSON --></script>',
   '<div id="app"><!-- APP_HTML --></div></body></html>',
 ].join("");
 
@@ -383,6 +385,20 @@ describe("client hydration", () => {
     expect(isInert(".sb-main-content")).toBe(false);
   });
 
+  it("draws a showcase page's desktop frame with the sidebar and toolbar, and its phone frame without", async () => {
+    const desktop = (await installSsrDocument(`${PATH}&embed=showcase-desktop`))
+      .container;
+    expect(desktop.querySelector(".sb-tabs-sidebar")).not.toBeNull();
+    expect(desktop.querySelector(".sb-reader-toolbar")).not.toBeNull();
+    expect(desktop.querySelector(".sb-embed-minimal")).toBeNull();
+
+    const phone = (await installSsrDocument(`${PATH}&embed=showcase`))
+      .container;
+    expect(phone.querySelector(".sb-tabs-sidebar")).toBeNull();
+    expect(phone.querySelector(".sb-reader-toolbar")).toBeNull();
+    expect(phone.querySelector(".sb-embed-minimal")).not.toBeNull();
+  });
+
   // A link to the terms has the server draw them open, so the policy text is
   // in the page before any script runs; the browser must keep that dialog
   // where the server put it rather than drawing its own somewhere else.
@@ -590,6 +606,65 @@ describe("client hydration", () => {
         "sb-tab-user-icon-has-image"
       );
     }
+  });
+
+  // A returning reader's highlights can come out of the device's copy while
+  // startup waits for the chapter, so they're loaded by the time the page is
+  // hydrated. The server drew the verses without them, and hydration doesn't
+  // add attributes the server's HTML lacks, so the highlight never showed.
+  it("paints a highlight that loaded before hydration", async () => {
+    const { container } = await installSsrDocument();
+    const ssrFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      if (url === "https://auth.seedbible.org/api/v3/callProcedure") {
+        const body = JSON.parse(String(init?.body)) as {
+          procedure: string;
+          input: { address?: string };
+        };
+        const isHighlightsRead =
+          body.procedure === "getData" &&
+          body.input.address === "highlights:AAB/GEN/1";
+        return new Response(
+          JSON.stringify(
+            isHighlightsRead
+              ? {
+                  success: true,
+                  data: { highlights: [{ colorId: "color-5", verse: 1 }] },
+                }
+              : {
+                  success: false,
+                  errorCode: "data_not_found",
+                  errorMessage: "Not found",
+                }
+          ),
+          { headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return ssrFetch(url, init);
+    }) as typeof globalThis.fetch;
+    localStorage.setItem(
+      "sessionKey",
+      formatV1SessionKey("user-1", "session-1", "secret-1", Date.now() + 864e5)
+    );
+
+    const { config, state } = await createClientState();
+    const chapterHighlights = state.highlights.getChapterHighlights(
+      "AAB",
+      "GEN",
+      1
+    );
+    await waitForCondition(() => chapterHighlights.value.highlights.length > 0);
+
+    await act(async () => {
+      hydrateApp(state, config, container);
+    });
+
+    await waitForCondition(
+      () =>
+        container.querySelector(
+          '[data-highlight-fill] [data-verse-number="1"]'
+        ) !== null
+    );
   });
 
   it("hydrates a load of / even though startup rewrites the address bar to the reading path", async () => {
@@ -999,6 +1074,173 @@ describe("client hydration with a shared customization link", () => {
       .map((style) => style.innerHTML)
       .find((css) => css.includes("--sb-primary-color"));
     expect(inTreeCss).toContain(`--sb-primary-color: ${DARK_VARIANT_COLOR};`);
+  });
+});
+
+describe("client hydration with a showcase link", () => {
+  const CALL_PROCEDURE_URL = "https://auth.seedbible.org/api/v3/callProcedure";
+  const SHOWCASE_URL = "https://import.test/showcases/tok_123";
+  const path = "/en/showcase/tok_123?useFreeBibleAPI=true";
+  const brandingResponse = () =>
+    Response.json({
+      success: true,
+      data: {
+        id: "customization_grace",
+        name: "Grace Fellowship",
+        studioId: "owner",
+        variants: [
+          {
+            id: "variant_light",
+            name: "Light",
+            themes: { primaryColor: "#aa1111" },
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        ],
+        defaultVariantId: "variant_light",
+        logoUrl: null,
+        sample: {
+          preparedFor: "Grace Fellowship Church",
+          domain: "gracefellowship.org",
+          createdBy: "craig",
+          createdAt: 1,
+        },
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    });
+  const showcaseResponse = () =>
+    Response.json({
+      token: "tok_123",
+      studioId: "owner",
+      brandingId: "customization_grace",
+      preparedFor: "Grace Fellowship Church",
+      note: "Pastor Dan, we built this from your sermons on John.",
+      contact: { name: "Craig", email: null, userId: null },
+      passage: null,
+      playlist: null,
+      claimed: false,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+
+  let originalFetch: typeof globalThis.fetch;
+  beforeEach(() => {
+    originalFetch = globalThis.fetch;
+    resetSeedBibleIconIntroForTests();
+    vi.stubEnv("VITE_CONTENT_IMPORT_URL", "https://import.test");
+  });
+  afterEach(() => {
+    unmountHydratedApps();
+    globalThis.fetch = originalFetch;
+    localStorage.clear();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  // The page arrives with the showcase drawn and its record beside it, so
+  // the browser wakes the same page up instead of showing a spinner while
+  // it reads the showcase again.
+  it("hydrates the server's showcase without reading it again", async () => {
+    const html = await renderSsrDocument(path, {
+      [CALL_PROCEDURE_URL]: brandingResponse(),
+      [SHOWCASE_URL]: showcaseResponse(),
+    });
+    document.open();
+    document.write(html);
+    document.close();
+    jsdom.reconfigure({ url: `http://ssr.local${path}` });
+    const container = document.getElementById("app")!;
+    const beforeHtml = container.innerHTML;
+    expect(beforeHtml).toContain(
+      "Pastor Dan, we built this from your sermons on John."
+    );
+
+    const requested: string[] = [];
+    const serverFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+      requested.push(String(input));
+      return serverFetch(input, init);
+    }) as typeof globalThis.fetch;
+
+    const config = readInjectedConfig();
+    const state = createSeedBibleState({
+      config,
+      apiResponseSnapshot: readInjectedApiResponseSnapshot(),
+      initialCustomizationSeed: readInjectedCustomizationSeed(),
+      initialShowcaseSeed: readTrustedShowcaseSeed(config, __GIT_COMMIT__),
+    });
+    expect(state.showcase.value?.status.value).toBe("ready");
+    await state.i18n.ready;
+
+    await act(async () => {
+      hydrateApp(state, config, container);
+    });
+
+    // The Today screen is drawn into its window once the page is running,
+    // on purpose: the server can only draw Today's signed-out welcome.
+    const todayBox = ".sb-showcase-today";
+    expect(
+      new DOMParser()
+        .parseFromString(beforeHtml, "text/html")
+        .querySelector(todayBox)?.innerHTML
+    ).toBe("");
+    expect(container.querySelector(todayBox)?.textContent).toContain("Jordan");
+    const comparable = (markup: string) => {
+      const page = new DOMParser().parseFromString(markup, "text/html");
+      page.querySelector(todayBox)?.replaceChildren();
+      return page.body.innerHTML.replace(/<!--\/?\$s-->/g, "");
+    };
+    expect(comparable(container.innerHTML)).toBe(comparable(beforeHtml));
+    expect(requested).not.toContain(SHOWCASE_URL);
+  });
+
+  // "Open your Bible" changes the address without reloading the page, so
+  // the showcase has to follow the address, not only the one it opened at.
+  it("closes the showcase when the app moves on to another page, and shows it again on the way back", async () => {
+    const html = await renderSsrDocument(path, {
+      [CALL_PROCEDURE_URL]: brandingResponse(),
+      [SHOWCASE_URL]: showcaseResponse(),
+    });
+    document.open();
+    document.write(html);
+    document.close();
+    jsdom.reconfigure({ url: `http://ssr.local${path}` });
+    const container = document.getElementById("app")!;
+    const config = readInjectedConfig();
+    const state = createSeedBibleState({
+      config,
+      apiResponseSnapshot: readInjectedApiResponseSnapshot(),
+      initialCustomizationSeed: readInjectedCustomizationSeed(),
+      initialShowcaseSeed: readTrustedShowcaseSeed(config, __GIT_COMMIT__),
+    });
+    await state.i18n.ready;
+    await act(async () => {
+      hydrateApp(state, config, container);
+    });
+    expect(container.querySelector(".sb-showcase")).not.toBeNull();
+    expect(state.app.title.value).toBe("Meet the Grace Fellowship Bible");
+
+    await act(async () => {
+      state.navigation.push(
+        "/en/today?useFreeBibleAPI=true&customization=owner.customization_grace"
+      );
+    });
+
+    expect(state.showcase.value).toBeNull();
+    expect(state.app.title.value).toBe("Today | Grace Fellowship");
+    expect(state.app.canonicalUrl.value).toBe("/en/today");
+    expect(container.querySelector(".sb-showcase")).toBeNull();
+    // Still in the sample's branding, which the showcase chose.
+    expect(state.customizations.activeCustomization.value?.id).toBe(
+      "customization_grace"
+    );
+
+    await act(async () => {
+      state.navigation.push(path);
+    });
+
+    expect(container.querySelector(".sb-showcase")).not.toBeNull();
   });
 });
 

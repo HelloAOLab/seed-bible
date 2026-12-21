@@ -8,7 +8,6 @@ import {
   type Annotation,
 } from "../../managers/AnnotationsManager";
 import type { StoredHighlight } from "../../managers/HighlightsManager";
-import { translationShortName } from "../../managers/BibleDataManager";
 import type { LoginManager } from "../../managers/LoginManager";
 import type { TodayPassageTarget } from "../../managers/TodayManager";
 import {
@@ -18,6 +17,7 @@ import {
 } from "../../managers/YourContentManager";
 import { AnnotationPreview } from "../Discover/AnnotationsSection";
 import { useReplyToLabel } from "../Discover/useReplyToLabel";
+import { useTranslationShortName } from "../useTranslationShortName";
 import { useI18n, type I18nHook } from "../../i18n";
 import "./YourContentPane.css";
 
@@ -86,28 +86,6 @@ export function formatDate(
     day: "2-digit",
     ...(form === "long" ? { year: "numeric" } : {}),
   });
-}
-
-/**
- * A translation's short name ("VDV" for "arb_vdv"), the way the reader's
- * header gets it: from the translation's book list, which this loads if no
- * tab has (a save made in another translation, say). The id stands in until
- * then, or if it won't load.
- */
-export function useTranslationShortName(
-  state: SeedBibleState,
-  translationId: string
-): string {
-  const { bibleData } = state;
-  const books = bibleData.translationBooks.value.get(translationId);
-
-  useEffect(() => {
-    if (!books) {
-      void bibleData.getTranslationBooks(translationId).catch(() => {});
-    }
-  }, [bibleData, translationId, books]);
-
-  return translationShortName(bibleData.translationBooks.value, translationId);
 }
 
 /**
@@ -325,15 +303,14 @@ function AnnotationReplyLabel(props: {
 }
 
 /**
- * A note: its date, the verse it's on, and what it says. Opening it goes to
- * the verse, or for a reply to the note it answers. `menu` is the owner's
- * edit and delete menu, left out for someone else's note.
+ * A note: its date, the verse it's on, and what it says. Opening it shows the
+ * note in its thread in Discover. `menu` is the owner's edit and delete menu,
+ * left out for someone else's note.
  */
 export function AnnotationCard(props: {
   state: SeedBibleState;
   annotation: Annotation;
-  onOpenPassage: (target: TodayPassageTarget) => void;
-  /** Opens a reply in Discover, under the note it answers. */
+  /** Opens the note in Discover, in its thread (a reply, under the note it answers). */
   onOpenThread: () => void;
   menu?: ComponentChildren;
 }) {
@@ -341,9 +318,13 @@ export function AnnotationCard(props: {
   const { language } = useI18n();
   const bookNames = state.today.bookNames.value;
   const verses = annotationVerseNumbers(annotation);
+  // Quoted in the translation the note was written in; a note from before
+  // notes recorded one is quoted in the default translation.
+  const translationId = annotation.translationId ?? undefined;
+  const translation = useTranslationShortName(state.bibleData, translationId);
   const verseText = useVerseText(
     state,
-    undefined,
+    translationId,
     annotation.bookId,
     annotation.chapterNumber,
     verses[0]
@@ -356,17 +337,6 @@ export function AnnotationCard(props: {
   );
 
   const isReply = !!annotation.data.replyTo;
-  const open = () => {
-    if (isReply) {
-      props.onOpenThread();
-    } else {
-      props.onOpenPassage({
-        bookId: annotation.bookId,
-        chapter: annotation.chapterNumber,
-        verse: verses[0],
-      });
-    }
-  };
 
   return (
     <div className="sb-content-annotation">
@@ -388,11 +358,25 @@ export function AnnotationCard(props: {
         {props.menu}
       </div>
 
-      <button type="button" className="sb-content-quote" onClick={open}>
+      <button
+        type="button"
+        className="sb-content-quote"
+        onClick={props.onOpenThread}
+      >
         {verseText ? (
           <span className="sb-content-quote-text">{verseText}</span>
         ) : null}
-        <span className="sb-content-quote-ref">{reference}</span>
+        <span className="sb-content-quote-ref">
+          <span>{reference}</span>
+          {translation ? (
+            <>
+              <MetaSeparator />
+              <span className="sb-content-quote-translation">
+                {translation}
+              </span>
+            </>
+          ) : null}
+        </span>
       </button>
 
       <div className="sb-content-annotation-body">
@@ -416,7 +400,10 @@ export function HighlightRow(props: {
   const { state, stored } = props;
   const bookNames = state.today.bookNames.value;
   const verses = verseNumbersOf(stored.highlight.verse);
-  const translation = useTranslationShortName(state, stored.translationId);
+  const translation = useTranslationShortName(
+    state.bibleData,
+    stored.translationId
+  );
   const verseText = useVerseText(
     state,
     stored.translationId,

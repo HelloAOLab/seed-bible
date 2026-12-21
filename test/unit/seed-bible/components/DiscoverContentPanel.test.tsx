@@ -1,6 +1,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { signal, type Signal } from "@preact/signals";
+import { batch, signal, type Signal } from "@preact/signals";
+import type { Mock } from "vitest";
 import { DiscoverContentPanel } from "@packages/seed-bible/seed-bible/components/Discover/DiscoverContentPanel";
 import type { ReaderTab } from "@packages/seed-bible/seed-bible/managers/TabsManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
@@ -101,15 +102,20 @@ function typedResultOf(contentType: string, title: string) {
   };
 }
 
+interface MockChapter {
+  book: { id: string; name: string };
+  chapter: {
+    number: number;
+    content?: { type: "verse"; number: number; content: string[] }[];
+  };
+}
+
 function createMockTab(
   overrides: {
     discoveredCrossReferences?: unknown[];
     discoveredContent?: unknown[];
     selectedVerses?: number[];
-    chapterData?: {
-      book: { id: string; name: string };
-      chapter: { number: number };
-    };
+    chapterData?: MockChapter;
     translationId?: string;
     selectTranslationAndChapter?: ReturnType<typeof vi.fn>;
     decorateVerses?: ReturnType<typeof vi.fn>;
@@ -128,9 +134,12 @@ function createMockTab(
     readingState: {
       bookId: signal("GEN"),
       chapterNumber: signal(1),
-      chapterData: signal(overrides.chapterData ?? null),
+      chapterData: signal<MockChapter | null>(overrides.chapterData ?? null),
+      error: signal<string | null>(null),
+      scrollToVerse: signal<number | null>(null),
       translationBooks: signal(null),
       translationId: signal(overrides.translationId ?? "BSB"),
+      translation: signal(null),
       selectTranslationAndChapter:
         overrides.selectTranslationAndChapter ??
         vi.fn().mockResolvedValue(undefined),
@@ -141,6 +150,7 @@ function createMockTab(
       ),
       discoveredStudyNotes: signal([]),
       discoveredContent: signal(overrides.discoveredContent ?? []),
+      featuredContent: signal([]),
       hasHiddenDiscoveredContent: signal(
         overrides.hasHiddenDiscoveredContent ?? false
       ),
@@ -199,7 +209,11 @@ function createMockState(
       openDiscover: vi.fn(),
       effectiveSlots: signal([]),
       selectSlot: vi.fn(),
+      selectedTab: signal(overrides.tab ?? null),
+      selectTab: vi.fn(),
+      currentReadingState: signal(null),
     },
+    i18n: { defaultLanguage: "en" },
     login: {
       userId: signal(overrides.userId ?? null),
       getUserProfile:
@@ -213,6 +227,17 @@ function createMockState(
     panes: { closeFullscreenPanes: vi.fn() },
     modals: overrides.modals ?? { openModal: vi.fn(), closeModal: vi.fn() },
     discover,
+    bibleData: {
+      translationBooks: signal(
+        new Map([
+          [
+            "arb_vdv",
+            { translation: { id: "arb_vdv", shortName: "VDV" }, books: [] },
+          ],
+        ])
+      ),
+      getTranslationBooks: vi.fn().mockResolvedValue({ books: [] }),
+    },
     friends: {
       friends: signal(friendPlaylists.map((entry) => entry.friend)),
       friendIds: signal(friendPlaylists.map((entry) => entry.friend.userId)),
@@ -584,7 +609,7 @@ describe("DiscoverContentPanel", () => {
     expect(sectionTitles).toContain("Notes");
   });
 
-  it("renders nothing when there are discovered results absent but also no annotations", () => {
+  it("in the compact panel, keeps just the search box when the chapter has nothing to show", () => {
     const tab = createMockTab();
     const state = createMockState({ annotationsForChapter: [] });
 
@@ -595,9 +620,11 @@ describe("DiscoverContentPanel", () => {
       );
     });
 
-    expect(container.innerHTML).toBe("");
+    expect(container.querySelector(".sb-dcp-search input")).not.toBeNull();
+    expect(
+      container.querySelector(".sb-discover-content-panel-scroll")?.textContent
+    ).toBe("");
   });
-
   it("in the full panel, leaves out the empty notes section when the chapter has other content", () => {
     const tab = createMockTab({ discoveredCrossReferences: RESULTS_FIXTURE });
 
@@ -639,9 +666,11 @@ describe("DiscoverContentPanel", () => {
       );
     });
 
-    expect(
-      container.querySelector(".sb-discover-panel-header-title")?.textContent
-    ).toContain("Discover GEN");
+    const title = container.querySelector(
+      ".sb-discover-panel-header-title"
+    )?.textContent;
+    expect(title).toContain("Discover");
+    expect(title).not.toContain("GEN");
     expect(
       container.querySelector(".sb-discover-panel-header-close")
     ).not.toBeNull();
@@ -734,7 +763,7 @@ describe("DiscoverContentPanel", () => {
     expect(container.textContent).toContain("Exodus 5:3");
   });
 
-  it("leaves the discovery loader out of the compact panel", () => {
+  it("shows the discovery loader in the compact panel too", () => {
     const tab = createMockTab({
       discoveredCrossReferences: RESULTS_FIXTURE,
       isDiscovering: true,
@@ -753,7 +782,7 @@ describe("DiscoverContentPanel", () => {
     });
 
     expect(container.textContent).toContain("Exodus 5:3");
-    expect(container.querySelector(".sb-dcp-discovery-loader")).toBeNull();
+    expect(container.querySelector(".sb-dcp-discovery-loader")).not.toBeNull();
   });
 
   it("with discovered content turned off, offers to create a note without waiting for discovery", () => {
@@ -952,6 +981,7 @@ describe("DiscoverContentPanel", () => {
 
   describe("notes in the full panel", () => {
     const genesis1 = {
+      translation: { id: "BSB" },
       book: { id: "GEN", name: "Genesis" },
       chapter: { number: 1 },
     };
@@ -1140,6 +1170,38 @@ describe("DiscoverContentPanel", () => {
       expect(
         items[0]?.querySelector(".sb-annotation-item-preview")?.textContent
       ).toBe("Great verse");
+    });
+
+    it("names the translation each note was written in, and nothing for a note that doesn't say", () => {
+      const tab = createMockTab({ chapterData: genesis1 });
+      renderFull(
+        tab,
+        createMockState({
+          tab,
+          annotationsForChapter: [
+            createAnnotation({
+              id: "a1",
+              verseNumber: 3,
+              translationId: "arb_vdv",
+              data: { type: "comment", html: "<p>In Arabic</p>" },
+            } as Partial<Annotation>),
+            createAnnotation({
+              id: "a2",
+              verseNumber: 3,
+              data: { type: "comment", html: "<p>Older note</p>" },
+            } as Partial<Annotation>),
+          ],
+        })
+      );
+
+      const items = [...container.querySelectorAll(".sb-annotation-item")];
+      expect(
+        items.map(
+          (item) =>
+            item.querySelector(".sb-annotation-comment-translation")
+              ?.textContent ?? null
+        )
+      ).toEqual(["| VDV", null]);
     });
 
     it("clicking a verse-reference link inside a note's preview navigates to that reference, without also navigating to the note's own verse", async () => {
@@ -1409,7 +1471,7 @@ describe("DiscoverContentPanel", () => {
       expect(container.querySelectorAll(".sb-annotation-item")).toHaveLength(1);
     });
 
-    it("scrolls to and briefly highlights the group targeted by discover.scrollToVerse, then clears it", () => {
+    it("scrolls to and briefly highlights the group targeted by discover.scrollToAnnotation, then clears it", () => {
       const tab = createMockTab({ chapterData: genesis1 });
       const state = createMockState({
         tab,
@@ -1437,7 +1499,7 @@ describe("DiscoverContentPanel", () => {
         renderFull(tab, state);
 
         act(() => {
-          state.discover.scrollToVerse.value = {
+          state.discover.scrollToAnnotation.value = {
             bookId: "GEN",
             chapterNumber: 1,
             verseNumber: 7,
@@ -1445,7 +1507,7 @@ describe("DiscoverContentPanel", () => {
         });
 
         // Consumed once, immediately.
-        expect(state.discover.scrollToVerse.value).toBeNull();
+        expect(state.discover.scrollToAnnotation.value).toBeNull();
         expect(scrollIntoView).toHaveBeenCalledWith({ block: "center" });
 
         const groups = container.querySelectorAll(".sb-annotation-group");
@@ -1469,7 +1531,222 @@ describe("DiscoverContentPanel", () => {
       }
     });
 
-    it("switches from another filter to Notes and highlights the note targeted by discover.scrollToVerse", () => {
+    describe("a target naming a note", () => {
+      /** Runs `body` with animation frames run at once and timers faked. */
+      function withImmediateFrames(body: () => void) {
+        scrollIntoView.mockClear();
+        // Timers faked first: faking them replaces requestAnimationFrame too,
+        // which would otherwise undo the spy.
+        vi.useFakeTimers();
+        const rafSpy = vi
+          .spyOn(window, "requestAnimationFrame")
+          .mockImplementation((callback) => {
+            callback(0);
+            return 0;
+          });
+        try {
+          body();
+        } finally {
+          rafSpy.mockRestore();
+          vi.useRealTimers();
+        }
+      }
+
+      const threads = () =>
+        Array.from(container.querySelectorAll(".sb-annotation-thread"));
+      const isFlashed = (el: Element | undefined) =>
+        !!el?.classList.contains("sb-annotation-thread--highlighted");
+      const groupFlashed = () =>
+        Array.from(container.querySelectorAll(".sb-annotation-group")).some(
+          (g) => g.classList.contains("sb-annotation-group--highlighted")
+        );
+      const scrolledTo = () => scrollIntoView.mock.contexts.at(-1);
+
+      it("scrolls to and flashes only that note's thread, not the rest of its group", () => {
+        const tab = createMockTab({ chapterData: genesis1 });
+        const state = createMockState({
+          tab,
+          annotationsForChapter: [
+            createAnnotation({ id: "first", verseNumber: 3 }),
+            createAnnotation({ id: "second", verseNumber: 3 }),
+          ],
+        });
+
+        withImmediateFrames(() => {
+          renderFull(tab, state);
+
+          act(() => {
+            state.discover.scrollToAnnotation.value = {
+              bookId: "GEN",
+              chapterNumber: 1,
+              annotationId: "second",
+            };
+          });
+
+          expect(state.discover.scrollToAnnotation.value).toBeNull();
+          const [first, second] = threads();
+          expect(isFlashed(first)).toBe(false);
+          expect(isFlashed(second)).toBe(true);
+          expect(groupFlashed()).toBe(false);
+          expect(scrolledTo()).toBe(second);
+
+          act(() => {
+            vi.advanceTimersByTime(2000);
+          });
+
+          expect(isFlashed(second)).toBe(false);
+        });
+      });
+
+      it("finds a note on the whole chapter, which has no verse", () => {
+        const tab = createMockTab({ chapterData: genesis1 });
+        const state = createMockState({
+          tab,
+          annotationsForChapter: [
+            createAnnotation({ id: "verse-note", verseNumber: 3 }),
+            createAnnotation({
+              id: "chapter-note",
+              verseNumber: null,
+            } as unknown as Partial<Annotation>),
+          ],
+        });
+
+        withImmediateFrames(() => {
+          renderFull(tab, state);
+
+          act(() => {
+            state.discover.scrollToAnnotation.value = {
+              bookId: "GEN",
+              chapterNumber: 1,
+              annotationId: "chapter-note",
+            };
+          });
+
+          expect(state.discover.scrollToAnnotation.value).toBeNull();
+          const flashed = threads().filter(isFlashed);
+          expect(flashed).toHaveLength(1);
+          expect(
+            flashed[0]!
+              .querySelector("[data-annotation-id]")
+              ?.getAttribute("data-annotation-id")
+          ).toBe("chapter-note");
+          expect(scrolledTo()).toBe(flashed[0]);
+        });
+      });
+
+      it("flashes the thread of the note a reply answers, unfolding a collapsed group", () => {
+        const tab = createMockTab({ chapterData: genesis1 });
+        const state = createMockState({
+          tab,
+          annotationsForChapter: [
+            createAnnotation({ id: "other", verseNumber: 3 }),
+            createAnnotation({ id: "parent", verseNumber: 3 }),
+            createAnnotation({
+              id: "reply",
+              verseNumber: 3,
+              data: {
+                type: "comment",
+                html: "<p>Agreed</p>",
+                replyTo: "parent",
+              },
+            } as Partial<Annotation>),
+          ],
+        });
+
+        withImmediateFrames(() => {
+          renderFull(tab, state);
+          const header = container.querySelector(
+            ".sb-annotation-group-header"
+          ) as HTMLButtonElement;
+          act(() => {
+            header.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+          });
+          expect(threads()).toHaveLength(0);
+
+          act(() => {
+            state.discover.scrollToAnnotation.value = {
+              bookId: "GEN",
+              chapterNumber: 1,
+              annotationId: "reply",
+            };
+          });
+
+          expect(header.getAttribute("aria-expanded")).toBe("true");
+          const [other, parent] = threads();
+          expect(isFlashed(other)).toBe(false);
+          expect(isFlashed(parent)).toBe(true);
+          expect(
+            parent!
+              .querySelector("[data-annotation-id]")
+              ?.getAttribute("data-annotation-id")
+          ).toBe("parent");
+          expect(groupFlashed()).toBe(false);
+        });
+      });
+
+      describe("a reply", () => {
+        const threadWithReply = () => [
+          createAnnotation({ id: "parent", verseNumber: 3 }),
+          createAnnotation({
+            id: "reply",
+            verseNumber: 3,
+            data: {
+              type: "comment",
+              html: "<p>Agreed</p>",
+              replyTo: "parent",
+            },
+          } as Partial<Annotation>),
+        ];
+        const replyTarget = {
+          bookId: "GEN",
+          chapterNumber: 1,
+          annotationId: "reply",
+        };
+
+        it("is scrolled to itself in an unfolded thread, so it shows even when the thread is taller than the panel", () => {
+          const tab = createMockTab({ chapterData: genesis1 });
+          const state = createMockState({
+            tab,
+            annotationsForChapter: threadWithReply(),
+          });
+          state.annotations.setThreadOpen("parent", true);
+
+          withImmediateFrames(() => {
+            renderFull(tab, state);
+            act(() => {
+              state.discover.scrollToAnnotation.value = replyTarget;
+            });
+
+            const [thread] = threads();
+            expect(isFlashed(thread)).toBe(true);
+            expect(scrolledTo()).toBe(
+              thread!.querySelector('[data-annotation-id="reply"]')
+            );
+          });
+        });
+
+        it("scrolls to its thread when the thread is folded and the reply isn't drawn", () => {
+          const tab = createMockTab({ chapterData: genesis1 });
+          const state = createMockState({
+            tab,
+            annotationsForChapter: threadWithReply(),
+          });
+
+          withImmediateFrames(() => {
+            renderFull(tab, state);
+            act(() => {
+              state.discover.scrollToAnnotation.value = replyTarget;
+            });
+
+            const [thread] = threads();
+            expect(isFlashed(thread)).toBe(true);
+            expect(scrolledTo()).toBe(thread);
+          });
+        });
+      });
+    });
+
+    it("switches from another filter to Notes and highlights the note targeted by discover.scrollToAnnotation", () => {
       const tab = createMockTab({
         chapterData: genesis1,
         discoveredCrossReferences: RESULTS_FIXTURE,
@@ -1511,7 +1788,7 @@ describe("DiscoverContentPanel", () => {
         expect(container.querySelector(".sb-annotation-group")).toBeNull();
 
         act(() => {
-          state.discover.scrollToVerse.value = {
+          state.discover.scrollToAnnotation.value = {
             bookId: "GEN",
             chapterNumber: 1,
             verseNumber: 7,
@@ -1520,7 +1797,7 @@ describe("DiscoverContentPanel", () => {
 
         expect(getChip("Notes").getAttribute("aria-selected")).toBe("true");
         expect(container.textContent).not.toContain("Exodus 5:3");
-        expect(state.discover.scrollToVerse.value).toBeNull();
+        expect(state.discover.scrollToAnnotation.value).toBeNull();
         expect(scrollIntoView).toHaveBeenCalledWith({ block: "center" });
 
         const groups = container.querySelectorAll(".sb-annotation-group");
@@ -1590,7 +1867,7 @@ describe("DiscoverContentPanel", () => {
         });
 
         act(() => {
-          state.discover.scrollToVerse.value = {
+          state.discover.scrollToAnnotation.value = {
             bookId: "GEN",
             chapterNumber: 1,
             verseNumber: 7,
@@ -1674,7 +1951,7 @@ describe("DiscoverContentPanel", () => {
           // As in the app: the new tab is selected and the target raised in
           // one go, before the panel has re-rendered with the new tab.
           act(() => {
-            state.discover.scrollToVerse.value = target(newTab.id);
+            state.discover.scrollToAnnotation.value = target(newTab.id);
             render(
               <DiscoverContentPanel
                 variant="full"
@@ -1687,7 +1964,7 @@ describe("DiscoverContentPanel", () => {
           });
           frames.flush();
 
-          expect(state.discover.scrollToVerse.value).toBeNull();
+          expect(state.discover.scrollToAnnotation.value).toBeNull();
           expect(group()?.id).toContain("tab-2");
           expect(scrollIntoView).toHaveBeenCalledTimes(1);
           expect(isHighlighted()).toBe(true);
@@ -1718,7 +1995,7 @@ describe("DiscoverContentPanel", () => {
         try {
           renderFull(firstTab, state);
           act(() => {
-            state.discover.scrollToVerse.value = target();
+            state.discover.scrollToAnnotation.value = target();
           });
           expect(isHighlighted()).toBe(true);
 
@@ -1747,20 +2024,179 @@ describe("DiscoverContentPanel", () => {
         try {
           renderFull(tab, state);
           act(() => {
-            state.discover.scrollToVerse.value = target(tab.id);
+            state.discover.scrollToAnnotation.value = target(tab.id);
           });
-          expect(state.discover.scrollToVerse.value).not.toBeNull();
+          expect(state.discover.scrollToAnnotation.value).not.toBeNull();
 
           act(() => {
             notes.value = [verse7];
           });
           frames.flush();
 
-          expect(state.discover.scrollToVerse.value).toBeNull();
+          expect(state.discover.scrollToAnnotation.value).toBeNull();
           expect(isHighlighted()).toBe(true);
         } finally {
           frames.restore();
         }
+      });
+
+      describe("while the reader is still placing the chapter", () => {
+        const genesis1WithVerses: MockChapter = {
+          ...genesis1,
+          chapter: {
+            number: 1,
+            content: [1, 2, 3, 4, 5, 6, 7].map((number) => ({
+              type: "verse",
+              number,
+              content: [`Verse ${number}.`],
+            })),
+          },
+        };
+        const noteTarget = (tabId: string) => ({
+          bookId: "GEN",
+          chapterNumber: 1,
+          annotationId: "verse-7",
+          tabId,
+        });
+        const chapterDataOf = (tab: ReaderTab) =>
+          tab.readingState.chapterData as unknown as Signal<MockChapter | null>;
+        const flashedThread = () =>
+          container.querySelector(".sb-annotation-thread--highlighted");
+
+        it("scrolls to the note only after the chapter arrives and the reader has scrolled to the note's verse, so the note is what's left in view", () => {
+          const tab = createMockTab();
+          const state = createMockState({
+            tab,
+            annotationsForChapter: [verse7],
+          });
+          const frames = queueFrames();
+          scrollIntoView.mockClear();
+
+          try {
+            renderFull(tab, state);
+            act(() => {
+              state.discover.scrollToAnnotation.value = noteTarget(tab.id);
+            });
+            frames.flush();
+
+            expect(scrollIntoView).not.toHaveBeenCalled();
+
+            // Published together, as BibleReadingManager does.
+            act(() => {
+              batch(() => {
+                chapterDataOf(tab).value = genesis1WithVerses;
+                tab.readingState.scrollToVerse.value = 7;
+              });
+            });
+            frames.flush();
+
+            expect(scrollIntoView).not.toHaveBeenCalled();
+            expect(flashedThread()).toBeNull();
+
+            // What TabsLayout does once the verse is in view.
+            act(() => {
+              tab.readingState.scrollToVerse.value = null;
+            });
+            frames.flush();
+
+            expect(state.discover.scrollToAnnotation.value).toBeNull();
+            expect(scrollIntoView).toHaveBeenCalledTimes(1);
+            expect(flashedThread()).not.toBeNull();
+            expect(scrollIntoView.mock.contexts[0]).toBe(flashedThread());
+          } finally {
+            frames.restore();
+          }
+        });
+
+        it("doesn't wait for a verse the chapter doesn't have, which the reader never scrolls to", () => {
+          const tab = createMockTab({ chapterData: genesis1WithVerses });
+          tab.readingState.scrollToVerse.value = 40;
+          const state = createMockState({
+            tab,
+            annotationsForChapter: [verse7],
+          });
+          const frames = queueFrames();
+          scrollIntoView.mockClear();
+
+          try {
+            renderFull(tab, state);
+            act(() => {
+              state.discover.scrollToAnnotation.value = noteTarget(tab.id);
+            });
+            frames.flush();
+
+            expect(state.discover.scrollToAnnotation.value).toBeNull();
+            expect(scrollIntoView).toHaveBeenCalledTimes(1);
+            expect(flashedThread()).not.toBeNull();
+          } finally {
+            frames.restore();
+          }
+        });
+
+        it("stops waiting for a verse jump the reader never finishes, and shows the note anyway", () => {
+          const tab = createMockTab({ chapterData: genesis1WithVerses });
+          tab.readingState.scrollToVerse.value = 7;
+          const state = createMockState({
+            tab,
+            annotationsForChapter: [verse7],
+          });
+          vi.useFakeTimers();
+          const frames = queueFrames();
+          scrollIntoView.mockClear();
+
+          try {
+            renderFull(tab, state);
+            act(() => {
+              state.discover.scrollToAnnotation.value = noteTarget(tab.id);
+            });
+            frames.flush();
+
+            act(() => {
+              vi.advanceTimersByTime(999);
+            });
+            frames.flush();
+            expect(scrollIntoView).not.toHaveBeenCalled();
+
+            act(() => {
+              vi.advanceTimersByTime(1);
+            });
+            frames.flush();
+
+            expect(state.discover.scrollToAnnotation.value).toBeNull();
+            expect(scrollIntoView).toHaveBeenCalledTimes(1);
+            expect(flashedThread()).not.toBeNull();
+            expect(scrollIntoView.mock.contexts[0]).toBe(flashedThread());
+          } finally {
+            frames.restore();
+            vi.useRealTimers();
+          }
+        });
+
+        it("doesn't wait for a chapter that failed to load", () => {
+          const tab = createMockTab();
+          (tab.readingState.error as Signal<string | null>).value =
+            "Chapter not found";
+          const state = createMockState({
+            tab,
+            annotationsForChapter: [verse7],
+          });
+          const frames = queueFrames();
+          scrollIntoView.mockClear();
+
+          try {
+            renderFull(tab, state);
+            act(() => {
+              state.discover.scrollToAnnotation.value = noteTarget(tab.id);
+            });
+            frames.flush();
+
+            expect(state.discover.scrollToAnnotation.value).toBeNull();
+            expect(scrollIntoView).toHaveBeenCalledTimes(1);
+            expect(flashedThread()).not.toBeNull();
+          } finally {
+            frames.restore();
+          }
+        });
       });
 
       /** A tab whose chapter has no notes yet, and a way to add some later. */
@@ -1799,11 +2235,11 @@ describe("DiscoverContentPanel", () => {
         try {
           renderFull(tab, state);
           act(() => {
-            state.discover.scrollToVerse.value = target(tab.id);
+            state.discover.scrollToAnnotation.value = target(tab.id);
           });
           await settle();
 
-          expect(state.discover.scrollToVerse.value).toBeNull();
+          expect(state.discover.scrollToAnnotation.value).toBeNull();
 
           act(() => {
             notes.value = [verse7];
@@ -1826,11 +2262,11 @@ describe("DiscoverContentPanel", () => {
         try {
           renderFull(tab, state);
           act(() => {
-            state.discover.scrollToVerse.value = target(tab.id);
+            state.discover.scrollToAnnotation.value = target(tab.id);
           });
           await settle();
 
-          expect(state.discover.scrollToVerse.value).not.toBeNull();
+          expect(state.discover.scrollToAnnotation.value).not.toBeNull();
 
           act(() => {
             notes.value = [verse7];
@@ -1838,7 +2274,7 @@ describe("DiscoverContentPanel", () => {
           });
           frames.flush();
 
-          expect(state.discover.scrollToVerse.value).toBeNull();
+          expect(state.discover.scrollToAnnotation.value).toBeNull();
           expect(isHighlighted()).toBe(true);
         } finally {
           frames.restore();
@@ -1855,17 +2291,17 @@ describe("DiscoverContentPanel", () => {
         try {
           renderFull(tab, state);
           act(() => {
-            state.discover.scrollToVerse.value = target(tab.id);
+            state.discover.scrollToAnnotation.value = target(tab.id);
           });
           await settle();
-          expect(state.discover.scrollToVerse.value).not.toBeNull();
+          expect(state.discover.scrollToAnnotation.value).not.toBeNull();
 
           act(() => {
             friendsLoading.value = false;
           });
           await settle();
 
-          expect(state.discover.scrollToVerse.value).toBeNull();
+          expect(state.discover.scrollToAnnotation.value).toBeNull();
 
           act(() => {
             notes.value = [verse7];
@@ -1895,7 +2331,7 @@ describe("DiscoverContentPanel", () => {
           expect(header.getAttribute("aria-expanded")).toBe("false");
 
           act(() => {
-            state.discover.scrollToVerse.value = target(tab.id);
+            state.discover.scrollToAnnotation.value = target(tab.id);
           });
 
           expect(header.getAttribute("aria-expanded")).toBe("true");
@@ -3377,6 +3813,270 @@ describe("DiscoverContentPanel", () => {
         );
       });
     });
+  });
+});
+
+describe("DiscoverContentPanel opening a note", () => {
+  let container: HTMLDivElement;
+
+  beforeEach(() => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+  });
+
+  afterEach(() => {
+    render(null, container);
+    container.remove();
+  });
+
+  function clickNote(variant: "popup" | "compact", onClose = vi.fn()) {
+    const tab = createMockTab();
+    const state = {
+      ...createMockState({
+        tab,
+        annotationsForChapter: [createAnnotation({ verseNumber: 3 })],
+      }),
+      settings: {
+        settings: signal({ discoveredContent: { showContent: true } }),
+      },
+    } as unknown as SeedBibleState;
+    act(() => {
+      render(
+        variant === "popup" ? (
+          <DiscoverContentPanel
+            variant="popup"
+            tab={tab}
+            state={state}
+            onClose={onClose}
+          />
+        ) : (
+          <DiscoverContentPanel variant="compact" tab={tab} state={state} />
+        ),
+        container
+      );
+    });
+    act(() => {
+      container
+        .querySelector<HTMLElement>(".sb-annotation-item")!
+        .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    return { tab, onClose };
+  }
+
+  // The popup covers the reader, so it steps aside for the verse the note
+  // jumps to.
+  it("closes the popup while the reader goes to the note's verse", () => {
+    const { tab, onClose } = clickNote("popup");
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(tab.readingState.selectTranslationAndChapter).toHaveBeenCalledWith(
+      "BSB",
+      "GEN",
+      1,
+      { scrollToVerse: 3 }
+    );
+  });
+
+  it("leaves the compact panel in place, since it sits beside the text", () => {
+    const { tab } = clickNote("compact");
+
+    expect(
+      container.querySelector(".sb-discover-content-panel")
+    ).not.toBeNull();
+    expect(tab.readingState.selectTranslationAndChapter).toHaveBeenCalled();
+  });
+});
+
+describe("DiscoverContentPanel search", () => {
+  let container: HTMLDivElement;
+
+  beforeEach(() => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+  });
+
+  afterEach(() => {
+    render(null, container);
+    container.remove();
+  });
+
+  /** Ticks real timers inside act() until `check` passes (or gives up). */
+  async function waitFor(check: () => boolean, timeoutMs = 2000) {
+    const deadline = Date.now() + timeoutMs;
+    while (!check()) {
+      if (Date.now() > deadline) throw new Error("condition never became true");
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      });
+    }
+  }
+
+  /** A state whose only search provider finds John 3:16. */
+  function stateWithVerseSearch(tab: ReaderTab) {
+    const state = createMockState({ tab, annotationsForChapter: [] });
+    state.discover.registerDiscoverProvider({
+      id: "verses",
+      title: "Verses",
+      description: "",
+      discover: () => [],
+      search: ({ translationId }) => [
+        {
+          type: "verse",
+          translationId,
+          reference: { book: "JHN", chapter: 3, verse: 16 },
+          label: "John 3:16",
+          text: "For God so loved the world",
+        },
+      ],
+    });
+    return state;
+  }
+
+  const input = () =>
+    container.querySelector<HTMLInputElement>(".sb-dcp-search input")!;
+
+  function type(text: string) {
+    input().value = text;
+    act(() => {
+      input().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+
+  const resultTitles = () =>
+    Array.from(container.querySelectorAll(".sb-search-result-ref")).map(
+      (el) => el.textContent
+    );
+
+  it("shows search results in place of the chapter's content, and opens a verse in the panel's own tab", async () => {
+    const tab = createMockTab({ discoveredCrossReferences: RESULTS_FIXTURE });
+    const state = stateWithVerseSearch(tab);
+
+    act(() => {
+      render(
+        <DiscoverContentPanel variant="compact" tab={tab} state={state} />,
+        container
+      );
+    });
+    expect(container.textContent).toContain("Exodus 5:3");
+
+    type("john");
+    await waitFor(() => resultTitles().length === 1);
+    expect(resultTitles()).toEqual(["John 3:16"]);
+    expect(container.textContent).not.toContain("Exodus 5:3");
+
+    act(() => {
+      container.querySelector<HTMLElement>(".sb-search-result")!.click();
+    });
+    await waitFor(
+      () =>
+        (tab.readingState.selectTranslationAndChapter as Mock).mock.calls
+          .length > 0
+    );
+
+    expect(tab.readingState.selectTranslationAndChapter).toHaveBeenCalledWith(
+      "BSB",
+      "JHN",
+      3,
+      { scrollToVerse: 16 }
+    );
+    // The box empties, so the panel goes back to discovering the chapter.
+    expect(input().value).toBe("");
+    expect(container.querySelector(".sb-search-results")).toBeNull();
+    expect(container.textContent).toContain("Exodus 5:3");
+  });
+
+  it("in the full panel, closes the pane when a result is opened, so the passage can be read", async () => {
+    const tab = createMockTab();
+    const state = stateWithVerseSearch(tab);
+    const onClose = vi.fn();
+
+    act(() => {
+      render(
+        <DiscoverContentPanel
+          variant="full"
+          onClose={onClose}
+          tab={tab}
+          state={state}
+        />,
+        container
+      );
+    });
+
+    type("john");
+    await waitFor(() => resultTitles().length === 1);
+    act(() => {
+      input().dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })
+      );
+    });
+    act(() => {
+      input().dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
+      );
+    });
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await waitFor(
+      () =>
+        (tab.readingState.selectTranslationAndChapter as Mock).mock.calls
+          .length > 0
+    );
+    expect(tab.readingState.selectTranslationAndChapter).toHaveBeenCalledWith(
+      "BSB",
+      "JHN",
+      3,
+      { scrollToVerse: 16 }
+    );
+  });
+
+  it("says so when nothing matches", async () => {
+    const tab = createMockTab();
+    const state = createMockState({ tab, annotationsForChapter: [] });
+    state.discover.registerDiscoverProvider({
+      id: "verses",
+      title: "Verses",
+      description: "",
+      discover: () => [],
+      search: () => [],
+    });
+
+    act(() => {
+      render(
+        <DiscoverContentPanel variant="compact" tab={tab} state={state} />,
+        container
+      );
+    });
+
+    type("zzz");
+    await waitFor(
+      () => container.textContent?.includes("No matching verses.") ?? false
+    );
+    expect(resultTitles()).toEqual([]);
+  });
+
+  it("empties the search box on Escape and brings the chapter's content back", async () => {
+    const tab = createMockTab({ discoveredCrossReferences: RESULTS_FIXTURE });
+    const state = stateWithVerseSearch(tab);
+
+    act(() => {
+      render(
+        <DiscoverContentPanel variant="compact" tab={tab} state={state} />,
+        container
+      );
+    });
+
+    type("john");
+    await waitFor(() => resultTitles().length === 1);
+    act(() => {
+      input().dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+      );
+    });
+
+    expect(input().value).toBe("");
+    expect(resultTitles()).toEqual([]);
+    expect(container.textContent).toContain("Exodus 5:3");
+    expect(tab.readingState.selectTranslationAndChapter).not.toHaveBeenCalled();
   });
 });
 

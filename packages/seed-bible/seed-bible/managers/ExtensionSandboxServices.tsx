@@ -64,6 +64,7 @@ import type {
   SandboxState,
 } from "../extensions/protocol";
 import { Button } from "../components/Button/Button";
+import escapeHtml from "escape-html";
 
 /**
  * An id for a person that's stable per extension but reveals neither: the
@@ -308,6 +309,7 @@ export const SANDBOX_SERVICE_SPECS: Partial<
   },
   "notes.create": {
     schema: z.object({
+      translationId: translationIdSchema.optional(),
       bookId: bookIdSchema,
       chapter: chapterSchema,
       verses: versesSchema.optional(),
@@ -505,14 +507,6 @@ function htmlToText(html: string): string {
     return (doc.body.textContent ?? "").replace(/\n{3,}/g, "\n\n").trim();
   }
   return html.replace(/<[^>]*>/g, "").trim();
-}
-
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
 }
 
 /** Plain text as the note editor's HTML: a paragraph per blank-line block. */
@@ -844,6 +838,8 @@ export function createSandboxServices(
           return null;
         }
         const isVideo = result.type === "video";
+        const image = allowedImage(isVideo ? result.thumbnail : result.image);
+        const durationSeconds = isVideo ? result.durationSeconds : undefined;
         return {
           type: "content",
           contentType: isVideo
@@ -854,12 +850,14 @@ export function createSandboxServices(
           reference: toDiscoverReference(result.reference),
           verses: result.verses,
           author: result.author ?? extensionTitle,
-          image: allowedImage(isVideo ? result.thumbnail : result.image),
+          image,
+          durationSeconds,
           content: (
             <LinkDetails
               url={url}
               author={result.author}
-              durationSeconds={isVideo ? result.durationSeconds : undefined}
+              // A thumbnail shows the duration itself.
+              durationSeconds={image ? undefined : durationSeconds}
             />
           ),
           ...(isVideo
@@ -995,6 +993,7 @@ export function createSandboxServices(
       );
       return notes.map((note) => ({
         id: note.id,
+        translationId: note.translationId ?? null,
         verses: annotationVerses(note),
         text: htmlToText(note.data.html),
         createdAt: note.data.createdAtMs ?? null,
@@ -1004,7 +1003,7 @@ export function createSandboxServices(
     },
 
     "notes.create": async (params) => {
-      const { bookId, chapter, verses, text } =
+      const { translationId, bookId, chapter, verses, text } =
         params as Params<"notes.create">;
       requireSignedIn();
       const now = Date.now();
@@ -1012,6 +1011,7 @@ export function createSandboxServices(
         id: `annotation_${uuid()}`,
         bookId,
         chapterNumber: chapter,
+        translationId: translationId ?? null,
         verseNumber: null,
         endVerseNumber: null,
         verseNumbers: verses ?? null,

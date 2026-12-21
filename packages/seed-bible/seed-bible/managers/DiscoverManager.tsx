@@ -125,8 +125,21 @@ export interface DiscoverContentResult {
    * {@link DiscoverMedia}) and `onClick` is ignored.
    */
   media?: DiscoverMedia;
+  /**
+   * How long the video runs, shown in a corner of its preview image. Ignored
+   * unless the item is a video (its `media` is one, or its `contentType` is
+   * the shared `"video"` type) with an `image`.
+   */
+  durationSeconds?: number;
   /** Called when the item's card is clicked, unless it has `media`. */
   onClick?: () => void;
+  /**
+   * Shown at the top of the reader, above the chapter heading, instead of
+   * among the Discover results. Only the active Custom Branding's content
+   * library sets it, for the items its owner featured; the reader titles them
+   * "From" the branding's name.
+   */
+  featured?: boolean;
   /**
    * Overrides the type's {@link DiscoverContentTypeDefinition.layout} for
    * this result, so a provider whose `content` is already the whole card can
@@ -229,11 +242,21 @@ export interface DiscoverProviderSearchResults {
   error?: unknown;
 }
 
-/** A verse to scroll the Discover pane's annotations list to once it's open. */
+/**
+ * A note, or the notes on a verse, to scroll the Discover pane's annotations
+ * list to once it's open.
+ */
 export interface DiscoverScrollTarget {
   bookId: string;
   chapterNumber: number;
-  verseNumber: number;
+  /**
+   * The note to show: its thread (the note it answers, when it's a reply) is
+   * scrolled to and flashed. Works for notes on the whole chapter too, which
+   * have no verse. Takes precedence over `verseNumber`.
+   */
+  annotationId?: string;
+  /** The verse whose group of notes is scrolled to and flashed. */
+  verseNumber?: number;
   /**
    * The tab whose panel should act on the target. Set when the target is
    * raised together with a switch to a new tab: the panel is mounted per
@@ -321,6 +344,12 @@ export interface DiscoverManager {
   /** True whenever `view` is non-null, i.e. the discover pane is open. */
   isDiscoverOpen: ReadonlySignal<boolean>;
   /**
+   * Set when Discover is opened to search (the toolbar's Discover button on
+   * mobile): the Discover pane's search box takes focus as it opens, and
+   * clears this.
+   */
+  focusSearch: Signal<boolean>;
+  /**
    * Collapses "play_playlist" back to "discover" when nothing is actually
    * playing. Takes a plain boolean (rather than owning a playback signal
    * itself) because DiscoverManager is constructed before PlaylistManager's
@@ -328,10 +357,11 @@ export interface DiscoverManager {
    */
   resolveActualView: (isPlaying: boolean) => DiscoverView;
   /**
-   * Set when an annotated verse number is clicked on desktop; consumed once
-   * by the annotations section to scroll to that verse's group, then cleared.
+   * Set when an annotated verse number is clicked on desktop, or a note is
+   * opened from another screen; consumed once by the annotations section to
+   * scroll to that note or verse group, then cleared.
    */
-  scrollToVerse: Signal<DiscoverScrollTarget | null>;
+  scrollToAnnotation: Signal<DiscoverScrollTarget | null>;
 
   /**
    * The video playing in the reader's inline player, or null when none is.
@@ -473,7 +503,8 @@ export function createDiscoverManager(
   let unregisterSharedContentTypes: (() => void) | null = null;
   const view = signal<DiscoverView>(null);
   const isDiscoverOpen = computed(() => !!view.value);
-  const scrollToVerse = signal<DiscoverScrollTarget | null>(null);
+  const focusSearch = signal(false);
+  const scrollToAnnotation = signal<DiscoverScrollTarget | null>(null);
   const inlineVideo = signal<DiscoverInlineVideo | null>(null);
   const inlineVideoTabId = signal<string | null>(null);
   const inlineVideoPaused = signal(false);
@@ -729,8 +760,9 @@ export function createDiscoverManager(
     setUiLanguage,
     view,
     isDiscoverOpen,
+    focusSearch,
     resolveActualView,
-    scrollToVerse,
+    scrollToAnnotation,
 
     inlineVideo,
     inlineVideoTabId,

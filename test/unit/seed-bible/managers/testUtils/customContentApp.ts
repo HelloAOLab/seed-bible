@@ -36,6 +36,8 @@ export function fakeRecordsServer() {
   const failNextCreate = { code: null as string | null };
   const failWritesTo = new Set<string>();
   const failErasesTo = new Set<string>();
+  /** Addresses whose reads throw, as a dropped connection does. */
+  const throwReadsFrom = new Set<string>();
   /** Runs before each write is stored, so a test can hold writes back. */
   const hooks = {
     beforeWrite: async (_address: string): Promise<void> => undefined,
@@ -123,6 +125,9 @@ export function fakeRecordsServer() {
       }
     );
     vi.spyOn(os, "getData").mockImplementation(async (recordName, address) => {
+      if (throwReadsFrom.has(address)) {
+        throw new Error("network down");
+      }
       const entry = records.get(recordName)?.get(address);
       if (!entry) {
         return {
@@ -185,6 +190,7 @@ export function fakeRecordsServer() {
     failNextCreate,
     failWritesTo,
     failErasesTo,
+    throwReadsFrom,
     hooks,
   };
 }
@@ -233,8 +239,12 @@ export function createApp(
     importPollMs?: number;
     /** Chat providers, as extensions would register them. */
     chatProviders?: ChatProvider[];
+    /** The reader's app language. */
+    uiLanguage?: string;
   }
 ) {
+  /** Opens a playlist's or reading plan's page, as Discover asks it to. */
+  const openSharedPage = vi.fn();
   const os = CasualOSManager();
   server.attach(os);
   const login = loginAs(options.userId);
@@ -259,8 +269,18 @@ export function createApp(
     importService: options.importService,
     importPollMs: options.importPollMs,
     chats: { providers: signal(options.chatProviders ?? []) },
+    uiLanguage: signal(options.uiLanguage ?? "en"),
+    openSharedPage,
   });
-  return { os, login, customizations, discover, modals, customContent };
+  return {
+    os,
+    login,
+    customizations,
+    discover,
+    modals,
+    customContent,
+    openSharedPage,
+  };
 }
 
 export async function waitForCondition(

@@ -18,8 +18,9 @@ import { CloseButton } from "../CloseButton/CloseButton";
 const NAME_PLACEHOLDER = "\uE000";
 
 export const Header = (props: {
-  login: LoginManager;
-  onClose: () => void;
+  login: Pick<LoginManager, "profile">;
+  /** Without it there's no close button, for a Today that can't be left. */
+  onClose?: () => void;
   /** Shown before the date and greeting, spanning both lines. */
   logo?: ComponentChild;
 }) => {
@@ -90,12 +91,14 @@ export const Header = (props: {
         {afterName}
       </h1>
       {/* Today's pane has no header bar, so this is the way out. */}
-      <CloseButton
-        className="sb-today-close-button"
-        size="lg"
-        look="tinted"
-        onClose={props.onClose}
-      />
+      {props.onClose && (
+        <CloseButton
+          className="sb-today-close-button"
+          size="lg"
+          look="tinted"
+          onClose={props.onClose}
+        />
+      )}
     </div>
   );
 };

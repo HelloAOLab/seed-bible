@@ -7,10 +7,18 @@ import { resolveLinkMedia } from "../resolveLinkMedia";
 import {
   contentChapterKey,
   type ContentChapterEntry,
+  type ContentCollectionRef,
   type ContentChapterRecord,
   type ContentItem,
   type ContentReference,
 } from "./schema";
+
+/**
+ * What a chapter record is built from: the library's items, and its
+ * published playlists and reading plans shaped like items (see
+ * `collectionChapters.ts`), which carry `collection`.
+ */
+export type ChapterSource = ContentItem & { collection?: ContentCollectionRef };
 
 /** Chapter entries carry a short description; the item keeps the full one. */
 export const CHAPTER_ENTRY_DESCRIPTION_LENGTH = 300;
@@ -106,10 +114,10 @@ export function publishedChapterKeys(
  * library, so rebuilding many chapters doesn't look through every item for
  * each one.
  */
-export function itemsByChapter(
-  items: readonly ContentItem[]
-): Map<string, ContentItem[]> {
-  const groups = new Map<string, ContentItem[]>();
+export function itemsByChapter<T extends ContentItem>(
+  items: readonly T[]
+): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
   for (const item of items) {
     for (const key of publishedChapterKeys(item)) {
       const group = groups.get(key);
@@ -138,7 +146,7 @@ export function affectedChapterKeys(
   ]);
 }
 
-function trimDescription(description: string): string {
+export function trimDescription(description: string): string {
   const trimmed = description.trim();
   if (trimmed.length <= CHAPTER_ENTRY_DESCRIPTION_LENGTH) {
     return trimmed;
@@ -171,7 +179,7 @@ function versesInChapter(
  * record should be erased.
  */
 export function buildChapterRecord(
-  items: readonly ContentItem[],
+  items: readonly ChapterSource[],
   book: string,
   chapter: number,
   now: number,
@@ -194,11 +202,23 @@ export function buildChapterRecord(
       ...(item.mediaUrl ? { mediaUrl: item.mediaUrl } : {}),
       mediaKind: resolveLinkMedia(item.mediaUrl ?? item.url).kind,
       ...(item.playInline === false ? { playInline: false } : {}),
+      ...(item.featured ? { featured: true } : {}),
       title: item.title,
       description: trimDescription(item.description),
       ...(item.image ? { image: item.image } : {}),
       ...(author ? { author } : {}),
       categoryIds: item.categoryIds,
+      ...(item.metadata?.language ? { language: item.metadata.language } : {}),
+      ...(item.metadata?.durationSeconds
+        ? { durationSeconds: item.metadata.durationSeconds }
+        : {}),
+      ...(item.filter === "translation" && item.metadata?.translation
+        ? { translation: item.metadata.translation }
+        : {}),
+      ...(item.filter && item.filter !== "default"
+        ? { filter: item.filter }
+        : {}),
+      ...(item.collection ? { collection: item.collection } : {}),
       verses,
       reference:
         verses.length === 0

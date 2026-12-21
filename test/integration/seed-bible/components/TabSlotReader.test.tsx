@@ -171,6 +171,7 @@ function createFixture(): ReaderFixture {
     initialChapterLoadUnreliable: signal(false),
     isChapterContentStale: computed(() => chapterData.value === null),
     discoveredContent: signal([]),
+    featuredContent: signal([]),
     discoveredCrossReferences,
     discoveredStudyNotes: signal([]),
     isDiscovering: signal(false),
@@ -571,42 +572,83 @@ describe("TabSlotReader integration", () => {
     expect(scroller?.scrollTop).toBe(0);
   });
 
-  it("scroll-to-verse scrolls to the specified verse in non-mobile layout", () => {
-    const { slot, readingState } = createFixture();
-    const state = createDesktopState();
-    readingState.scrollToVerse.value = 1;
-
+  /**
+   * Runs `renderReader` with a stand-in layout (jsdom has none): the reader
+   * shows 400px from 100px down the window, and verse 1 is 40px tall, 700px
+   * down. Returns every non-zero `scrollTop` the reader set, and whether
+   * anything called `scrollIntoView`, which would also scroll the page
+   * around the reader (a showcase page around its reader frame).
+   */
+  function captureVerseScroll(renderReader: () => void) {
     const rafSpy = vi
       .spyOn(window, "requestAnimationFrame")
       .mockImplementation((callback: FrameRequestCallback) => {
         callback(0);
         return 0;
       });
-    const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
-    const scrollIntoViewSpy = vi.fn();
+    const isVerse = (element: HTMLElement) =>
+      element.matches('[data-verse-number="1"]');
+    const boxSpy = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: HTMLElement) {
+        return isVerse(this)
+          ? ({ top: 700, height: 40 } as DOMRect)
+          : ({ top: 100, height: 400 } as DOMRect);
+      });
+    const heightSpy = vi
+      .spyOn(HTMLElement.prototype, "clientHeight", "get")
+      .mockReturnValue(400);
+    const scrolled: { element: HTMLElement; top: number }[] = [];
+    const scrollTopSpy = vi
+      .spyOn(HTMLElement.prototype, "scrollTop", "set")
+      .mockImplementation(function (this: HTMLElement, top: number) {
+        if (top !== 0) {
+          scrolled.push({ element: this, top });
+        }
+      });
+    const scrollIntoView = vi.fn();
     Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
       configurable: true,
-      value: scrollIntoViewSpy,
+      value: scrollIntoView,
     });
-
     try {
-      renderTabSlotReader(slot, readingState, state, container);
+      renderReader();
     } finally {
       rafSpy.mockRestore();
-      Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
-        configurable: true,
-        value: originalScrollIntoView,
-      });
+      boxSpy.mockRestore();
+      heightSpy.mockRestore();
+      scrollTopSpy.mockRestore();
+      delete (HTMLElement.prototype as { scrollIntoView?: unknown })
+        .scrollIntoView;
     }
+    return { scrolled, scrollIntoView };
+  }
 
-    expect(scrollIntoViewSpy).toHaveBeenCalledWith({
-      block: "center",
-      inline: "nearest",
-    });
+  /** Verse 1 centred in the reader: 600px down, less (400 - 40) / 2. */
+  function expectVerseCentredInReader(
+    result: ReturnType<typeof captureVerseScroll>
+  ) {
+    expect(result.scrolled.map(({ top }) => top)).toEqual([420]);
+    expect(
+      result.scrolled[0]!.element.querySelector('[data-verse-number="1"]')
+    ).not.toBeNull();
+    expect(result.scrollIntoView).not.toHaveBeenCalled();
+  }
+
+  it("scroll-to-verse centres the verse by scrolling the reader alone in non-mobile layout", () => {
+    const { slot, readingState } = createFixture();
+    const state = createDesktopState();
+    readingState.scrollToVerse.value = 1;
+
+    const result = captureVerseScroll(() =>
+      renderTabSlotReader(slot, readingState, state, container)
+    );
+
+    expectVerseCentredInReader(result);
     expect(readingState.scrollToVerse.value).toBeNull();
   });
 
-  it("scroll-to-verse scrolls to the specified verse in mobile layout", () => {
+  it("scroll-to-verse centres the verse by scrolling the reader alone in mobile layout", () => {
     const { slot, readingState, chapterData } = createFixture();
     const state = createMobileState();
     readingState.scrollToVerse.value = 1;
@@ -617,33 +659,11 @@ describe("TabSlotReader integration", () => {
       previousChapterApiLink: null,
     };
 
-    const rafSpy = vi
-      .spyOn(window, "requestAnimationFrame")
-      .mockImplementation((callback: FrameRequestCallback) => {
-        callback(0);
-        return 0;
-      });
-    const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
-    const scrollIntoViewSpy = vi.fn();
-    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
-      configurable: true,
-      value: scrollIntoViewSpy,
-    });
+    const result = captureVerseScroll(() =>
+      renderTabSlotReader(slot, readingState, state, container)
+    );
 
-    try {
-      renderTabSlotReader(slot, readingState, state, container);
-    } finally {
-      rafSpy.mockRestore();
-      Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
-        configurable: true,
-        value: originalScrollIntoView,
-      });
-    }
-
-    expect(scrollIntoViewSpy).toHaveBeenCalledWith({
-      block: "center",
-      inline: "nearest",
-    });
+    expectVerseCentredInReader(result);
     expect(readingState.scrollToVerse.value).toBeNull();
   });
 
@@ -1586,11 +1606,8 @@ describe("TabSlotReader integration", () => {
     expect(offsets.every((offset) => Math.abs(offset) <= 14)).toBe(true);
   });
 
-  describe("bottom toolbar returning when something covers the reader", () => {
-    function renderScrolledDownMobileReader(state: SeedBibleState) {
-      const { slot, readingState } = createFixture();
-      renderTabSlotReader(slot, readingState, state, container);
-
+  describe("bottom toolbar while something covers the reader", () => {
+    function scrollReaderDown() {
       const scroller = container.querySelector(
         ".sb-reader-swipe-panel-current"
       ) as HTMLDivElement;
@@ -1598,6 +1615,12 @@ describe("TabSlotReader integration", () => {
         scroller.scrollTop = 200;
         scroller.dispatchEvent(new Event("scroll"));
       });
+    }
+
+    function renderScrolledDownMobileReader(state: SeedBibleState) {
+      const { slot, readingState } = createFixture();
+      renderTabSlotReader(slot, readingState, state, container);
+      scrollReaderDown();
     }
 
     afterEach(() => {
@@ -1641,6 +1664,32 @@ describe("TabSlotReader integration", () => {
         false
       );
     });
+
+    it("keeps the bottom toolbar when the reader scrolls down behind an open pane", () => {
+      const state = createMobileState();
+      (state as any).panes = { panes: signal<unknown[]>([{ id: "discover" }]) };
+      const { slot, readingState } = createFixture();
+      renderTabSlotReader(slot, readingState, state, container);
+
+      scrollReaderDown();
+
+      expect(document.body.classList.contains("sb-scroll-hide-bars")).toBe(
+        false
+      );
+    });
+
+    it("keeps the bottom toolbar when the reader scrolls down behind the AI chat", () => {
+      const state = createMobileState();
+      (state.sidebar as any).isChatPanelOpen = signal(true);
+      const { slot, readingState } = createFixture();
+      renderTabSlotReader(slot, readingState, state, container);
+
+      scrollReaderDown();
+
+      expect(document.body.classList.contains("sb-scroll-hide-bars")).toBe(
+        false
+      );
+    });
   });
 
   describe("discover content panel placement", () => {
@@ -1673,27 +1722,28 @@ describe("TabSlotReader integration", () => {
       expect(panel?.closest(".sb-pane-reader")).not.toBeNull();
     });
 
-    it("renders the panel inside the mobile swipe panel's own scroll", () => {
+    it("leaves the panel out of the reader on a phone, where Discover is only full screen", () => {
       const { slot, readingState, discoveredCrossReferences } = createFixture();
       discoveredCrossReferences.value = crossReferenceFixture;
       const state = createMobileState();
 
       renderTabSlotReader(slot, readingState, state, container);
 
-      const scroller = container.querySelector(
-        ".sb-reader-swipe-panel-current"
-      );
-      const panel = scroller?.querySelector(".sb-discover-content-panel");
-      expect(panel).not.toBeNull();
+      expect(
+        container.querySelector(".sb-reader-swipe-panel-current")
+      ).not.toBeNull();
+      expect(container.querySelector(".sb-discover-content-panel")).toBeNull();
     });
 
-    it("renders nothing when there is nothing discovered for the chapter", () => {
+    it("still shows the panel, with its search box, when there is nothing discovered for the chapter", () => {
       const { slot, readingState } = createFixture();
       const state = createDesktopState();
 
       renderTabSlotReader(slot, readingState, state, container);
 
-      expect(container.querySelector(".sb-discover-content-panel")).toBeNull();
+      expect(
+        container.querySelector(".sb-discover-content-panel .sb-dcp-search")
+      ).not.toBeNull();
     });
 
     it("hides the panel while the full Discover pane is open and brings it back when it closes", () => {
@@ -1717,35 +1767,6 @@ describe("TabSlotReader integration", () => {
       expect(
         container.querySelector(".sb-discover-content-panel")
       ).not.toBeNull();
-    });
-
-    it("lets a touch gesture starting inside the panel scroll it instead of swiping the chapter", () => {
-      const { slot, readingState, discoveredCrossReferences } = createFixture();
-      discoveredCrossReferences.value = crossReferenceFixture;
-      const state = createMobileState();
-
-      renderTabSlotReader(slot, readingState, state, container);
-
-      const panel = container.querySelector(
-        ".sb-discover-content-panel"
-      ) as HTMLDivElement;
-      const track = container.querySelector(
-        ".sb-reader-swipe-track"
-      ) as HTMLDivElement;
-      expect(panel).not.toBeNull();
-
-      act(() => {
-        dispatchTouch(panel, "touchstart", [{ clientX: 220, clientY: 50 }]);
-        dispatchTouch(panel, "touchmove", [{ clientX: 100, clientY: 50 }]);
-        dispatchTouch(panel, "touchend", []);
-      });
-
-      // The track never picks up the gesture, so it's left free for the
-      // panel's own scrolling instead of being dragged toward a neighbouring
-      // chapter.
-      expect(track.style.transform).toBe("");
-      expect(readingState.loadNextChapter).not.toHaveBeenCalled();
-      expect(readingState.loadPreviousChapter).not.toHaveBeenCalled();
     });
   });
 
@@ -1799,7 +1820,7 @@ describe("TabSlotReader integration", () => {
         content?.classList.contains("sb-bible-reader-content--discover-below")
       ).toBe(true);
 
-      // The panel still renders — the tool no longer hides it, only moves it.
+      // Below the text, not hidden.
       const panel = container.querySelector(".sb-discover-content-panel");
       expect(panel).not.toBeNull();
 
@@ -1812,27 +1833,6 @@ describe("TabSlotReader integration", () => {
           Node.DOCUMENT_POSITION_FOLLOWING
         )
       ).toBe(true);
-    });
-
-    it("hides the tool while the full Discover pane is open and brings it back when it closes", () => {
-      const { slot, readingState, discoveredCrossReferences } = createFixture();
-      discoveredCrossReferences.value = crossReferenceFixture;
-      const state = createDesktopState();
-      const findTool = () =>
-        container.querySelector('button[aria-label="Discover content"]');
-
-      renderTabSlotReader(slot, readingState, state, container);
-      expect(findTool()).not.toBeNull();
-
-      act(() => {
-        state.discover.view.value = "discover";
-      });
-      expect(findTool()).toBeNull();
-
-      act(() => {
-        state.discover.view.value = null;
-      });
-      expect(findTool()).not.toBeNull();
     });
   });
 });

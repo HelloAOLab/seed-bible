@@ -1,4 +1,3 @@
-// @vitest-environment node
 import {
   BrandingEditError,
   applyThemeEdit,
@@ -14,8 +13,15 @@ import {
 } from "../../../workers/seed-bible-mcp/src/branding";
 import {
   fillSchemeDefaults,
+  getContrastRatio,
   lightenColor,
 } from "../../../packages/seed-bible/seed-bible/managers/customizationModel";
+import {
+  DARK_THEME,
+  LIGHT_THEME,
+} from "../../../packages/seed-bible/seed-bible/managers/ThemeManager";
+
+const reads = (text: string, on: string) => getContrastRatio(text, on) >= 4.5;
 
 function variant(
   id: string,
@@ -96,18 +102,73 @@ describe("parseCustomization()", () => {
 });
 
 describe("applyThemeEdit()", () => {
-  it("moves secondary and tertiary along with the primary color", () => {
+  it("moves secondary and tertiary along with the primary color, to shades text reads on", () => {
     const edited = applyThemeEdit(
       variant("v", "light"),
       { colors: { primaryColor: "#1E40AF" } },
       5
     );
-    expect(edited.themes).toEqual({
-      primaryColor: "#1e40af",
-      secondaryColor: lightenColor("#1e40af", 0.35),
-      tertiaryColor: lightenColor("#1e40af", 0.55),
-    });
+    const { primaryColor, secondaryColor, tertiaryColor } = edited.themes;
+    expect(Object.keys(edited.themes).sort()).toEqual([
+      "primaryColor",
+      "secondaryColor",
+      "tertiaryColor",
+    ]);
+    expect(primaryColor).toBe("#1e40af");
+    // The selected tab's label is the primary color on the secondary one.
+    expect(reads(primaryColor!, secondaryColor!)).toBe(true);
+    expect(
+      reads(LIGHT_THEME.variables.secondaryFontColor, secondaryColor!)
+    ).toBe(true);
+    expect(reads(LIGHT_THEME.variables.fontColor, secondaryColor!)).toBe(true);
+    expect(reads(LIGHT_THEME.variables.fontColor, tertiaryColor!)).toBe(true);
     expect(edited.updatedAt).toBe(5);
+  });
+
+  it("darkens the shades on a dark base, so its light text stays readable", () => {
+    const edited = applyThemeEdit(
+      variant("v", "dark"),
+      { colors: { primaryColor: "#60a5fa" } },
+      5
+    );
+    const { secondaryColor, tertiaryColor } = edited.themes;
+    expect(
+      reads(DARK_THEME.variables.secondaryFontColor, secondaryColor!)
+    ).toBe(true);
+    expect(reads("#60a5fa", secondaryColor!)).toBe(true);
+    expect(reads(DARK_THEME.variables.fontColor, tertiaryColor!)).toBe(true);
+  });
+
+  it("gives a light primary color dark text", () => {
+    const yellow = applyThemeEdit(
+      variant("v", "light"),
+      { colors: { primaryColor: "#facc15" } },
+      5
+    );
+    expect(reads(yellow.themes.primaryFontColor!, "#facc15")).toBe(true);
+
+    const back = applyThemeEdit(
+      yellow,
+      { colors: { primaryColor: "#1e40af" } },
+      6
+    );
+    // The base theme's own white reads on navy, so nothing is stored.
+    expect(back.themes.primaryFontColor).toBeUndefined();
+  });
+
+  it("keeps a primary text color set by hand or in the same edit", () => {
+    const byHand = applyThemeEdit(
+      variant("v", "light", { primaryFontColor: "#000000" }),
+      { colors: { primaryColor: "#1e40af" } },
+      5
+    );
+    expect(byHand.themes.primaryFontColor).toBe("#000000");
+    const sameEdit = applyThemeEdit(
+      variant("v", "light"),
+      { colors: { primaryColor: "#facc15", primaryFontColor: "#ffffff" } },
+      5
+    );
+    expect(sameEdit.themes.primaryFontColor).toBe("#ffffff");
   });
 
   it("keeps a secondary color that was set by hand", () => {
@@ -120,7 +181,84 @@ describe("applyThemeEdit()", () => {
       5
     );
     expect(edited.themes.secondaryColor).toBe("#ffcc00");
-    expect(edited.themes.tertiaryColor).toBe(lightenColor("#065f46", 0.55));
+    expect(edited.themes.tertiaryColor).toBe(
+      applyThemeEdit(
+        variant("v", "light"),
+        {
+          colors: { primaryColor: "#065f46" },
+        },
+        5
+      ).themes.tertiaryColor
+    );
+  });
+
+  it("still moves shades an older version worked out from the primary color", () => {
+    const edited = applyThemeEdit(
+      variant("v", "light", {
+        primaryColor: "#1e40af",
+        secondaryColor: lightenColor("#1e40af", 0.35),
+        tertiaryColor: lightenColor("#1e40af", 0.55),
+      }),
+      { colors: { primaryColor: "#065f46" } },
+      5
+    );
+    expect(edited.themes.secondaryColor).not.toBe(
+      lightenColor("#1e40af", 0.35)
+    );
+    expect(reads("#065f46", edited.themes.secondaryColor!)).toBe(true);
+  });
+
+  it("moves the shades to the new base when the base theme changes", () => {
+    const light = applyThemeEdit(
+      variant("v", "light"),
+      { colors: { primaryColor: "#60a5fa" } },
+      5
+    );
+    const dark = applyThemeEdit(light, { baseTheme: "dark" }, 6);
+    expect(
+      reads(
+        DARK_THEME.variables.secondaryFontColor,
+        dark.themes.secondaryColor!
+      )
+    ).toBe(true);
+    expect(dark.themes.secondaryColor).not.toBe(light.themes.secondaryColor);
+  });
+
+  it("keeps the shades following the primary color after the text color changes", () => {
+    let v = applyThemeEdit(
+      variant("v", "light"),
+      { colors: { primaryColor: "#123456" } },
+      5
+    );
+    const blue = v.themes.secondaryColor;
+    v = applyThemeEdit(v, { colors: { fontColor: "#555555" } }, 6);
+    v = applyThemeEdit(v, { colors: { primaryColor: "#6b21a8" } }, 7);
+    expect(v.themes.secondaryColor).not.toBe(blue);
+    expect(reads("#555555", v.themes.secondaryColor!)).toBe(true);
+  });
+
+  it("takes the shades following a removed primary color away with it", () => {
+    const set = applyThemeEdit(
+      variant("v", "light", { fontColor: "#222222" }),
+      { colors: { primaryColor: "#facc15" } },
+      5
+    );
+    const removed = applyThemeEdit(set, { colors: { primaryColor: null } }, 6);
+    expect(removed.themes).toEqual({ fontColor: "#222222" });
+  });
+
+  it("keeps the secondary and tertiary shades apart for a strong primary color", () => {
+    const edited = applyThemeEdit(
+      variant("v", "light"),
+      { colors: { primaryColor: "#2563eb" } },
+      5
+    );
+    const { secondaryColor, tertiaryColor } = edited.themes;
+    expect(secondaryColor).not.toBe(tertiaryColor);
+    // The tab label gets as close to readable as it can while leaving room.
+    expect(getContrastRatio("#2563eb", secondaryColor!)).toBeGreaterThanOrEqual(
+      3
+    );
   });
 
   it("uses a secondary color given in the same edit", () => {

@@ -2,6 +2,7 @@ import {
   MAX_FEED_ENTRIES,
   MAX_LIBRARY_FEEDS,
   addFeedRequestSchema,
+  audienceFields,
   updateFeedRequestSchema,
   type ContentFeed,
   type FeedLookup,
@@ -19,7 +20,7 @@ import {
   MAX_CONTENT_URL_LENGTH,
 } from "../../../../packages/seed-bible/seed-bible/managers/customContent/schema";
 import { trimSiteName } from "../../../../packages/seed-bible/seed-bible/managers/customContent/titles";
-import { createCasualOSClient, isFatalSessionError } from "../casualos";
+import { CasualOSError, createCasualOSClient } from "../casualos";
 import type { MessageOutcome } from "../consumer";
 import type { WorkerDeps } from "../deps";
 import { HttpError, checkLibraryAccess, readBody, type Caller } from "../http";
@@ -35,7 +36,13 @@ import {
 } from "../jobs";
 import type { Env, FeedCheckMessage, ImportMessage } from "../platform";
 import { sendAll, startLinks } from "../queue";
-import { decryptSessionKey, encryptSessionKey } from "../sessionKeys";
+import {
+  credentialFailure,
+  credentialSessionKey,
+  hasCredential,
+  importCredential,
+} from "../serviceAccounts";
+import { encryptSessionKey } from "../sessionKeys";
 import {
   addSeenEntries,
   deleteFeed,
@@ -59,6 +66,7 @@ import {
   toContentFeed,
   updateFeedSettings,
   type FeedRow,
+  feedAudience,
 } from "./feedStore";
 import { FeedFetchError, fetchFeed, parseFeedUrl } from "./fetchFeed";
 import type { FeedEntry } from "./parse";
@@ -92,7 +100,15 @@ function clip(value: string | undefined, max: number): string | undefined {
 /** An entry as a link to import, with its details and the passages its text names. */
 function entryInput(
   entry: FeedEntry,
-  feed: Pick<FeedRow, "id" | "title" | "auto_publish" | "category_id">,
+  feed: Pick<
+    FeedRow,
+    | "id"
+    | "title"
+    | "auto_publish"
+    | "category_id"
+    | "audience_filter"
+    | "audience_translation"
+  >,
   defaultAuthor: string | null
 ): ImportItemInput | null {
   if (entry.url.length > MAX_CONTENT_URL_LENGTH) {
@@ -105,6 +121,7 @@ function entryInput(
   );
   const description = clip(entry.description, MAX_CONTENT_DESCRIPTION_LENGTH);
   const author = clip(entry.author, 200);
+  const language = clip(entry.language, 40);
   const image =
     entry.image && entry.image.length <= MAX_CONTENT_URL_LENGTH
       ? entry.image
@@ -120,7 +137,9 @@ function entryInput(
     ...(description ? { description } : {}),
     ...(author ? { author } : {}),
     ...(image ? { image } : {}),
+    ...(language ? { language } : {}),
     ...(feed.category_id ? { categoryIds: [feed.category_id] } : {}),
+    ...feedAudience(feed),
     references,
     feed: {
       feedId: feed.id,
@@ -286,7 +305,7 @@ async function updateSession(
   for (const job of paused) {
     if (
       await setJobStatus(env.DB, job.id, ["paused_signin"], "running", now, {
-        sessionKeyEnc,
+        credential: { sessionKeyEnc, studioId: null },
       })
     ) {
       try {
@@ -350,6 +369,14 @@ async function addFeed(
     );
   }
   const { lookup } = await lookUpFeed(deps, url);
+  const credential = await importCredential(
+    env,
+    deps,
+    caller,
+    contentRecordName,
+    parsed.data.studioId
+  );
+  const audience = audienceFields(parsed.data.audience);
   const id = `feed_${crypto.randomUUID()}`;
   try {
     await insertFeed(env.DB, {
@@ -360,10 +387,10 @@ async function addFeed(
       title: lookup.title.slice(0, 300),
       auto_publish: autoPublish,
       category_id: parsed.data.categoryId ?? null,
-      session_key_enc: await encryptSessionKey(
-        caller.sessionKey,
-        env.SESSION_KEY_SECRET
-      ),
+      audience_filter: audience.filter ?? null,
+      audience_translation: audience.translation ?? null,
+      session_key_enc: credential.sessionKeyEnc,
+      studio_id: credential.studioId,
       created_at: now,
     });
   } catch (error) {
@@ -453,6 +480,7 @@ export async function routeFeeds(
       {
         autoPublish: parsed.data.autoPublish,
         categoryId: parsed.data.categoryId ?? null,
+        audience: parsed.data.audience,
       },
       now
     );
@@ -530,7 +558,7 @@ async function checkFeed(
   if (
     !feed ||
     feed.status !== "active" ||
-    !feed.session_key_enc ||
+    !hasCredential(feed) ||
     (await hasActiveFeedImport(env.DB, feed.id))
   ) {
     return false;
@@ -588,31 +616,46 @@ async function checkFeed(
     return false;
   }
 
-  const sessionKey = await decryptSessionKey(
-    feed.session_key_enc,
-    env.SESSION_KEY_SECRET
-  );
-  const client = createCasualOSClient(env, sessionKey, deps.fetch);
   let defaultAuthor: string | null = null;
-  try {
-    defaultAuthor =
-      (await readLibraryManifest(client.store, feed.content_record_name))
-        .defaultAuthor ?? null;
-  } catch (error) {
-    const code = error instanceof ContentLibraryError ? error.code : "";
-    if (isFatalSessionError(code)) {
-      await pauseFeedForSignIn(env.DB, feed.id, now);
+  // A second try is for a studio account whose session CasualOS ended early.
+  for (let attempt = 1; ; attempt++) {
+    let sessionKey: string | null = null;
+    try {
+      sessionKey = (await credentialSessionKey(env, deps, feed))!;
+      const client = createCasualOSClient(env, sessionKey, deps.fetch);
+      defaultAuthor =
+        (await readLibraryManifest(client.store, feed.content_record_name))
+          .defaultAuthor ?? null;
+      break;
+    } catch (error) {
+      const code =
+        error instanceof ContentLibraryError || error instanceof CasualOSError
+          ? error.code
+          : "";
+      const failure = await credentialFailure(
+        env,
+        deps,
+        feed,
+        code,
+        sessionKey
+      );
+      if (failure === "retry" && attempt === 1) {
+        continue;
+      }
+      if (failure) {
+        await pauseFeedForSignIn(env.DB, feed.id, now);
+        return false;
+      }
+      await recordCheckFailure(
+        env.DB,
+        feed,
+        code === "library_not_found"
+          ? "library_not_found: The library this feed imports into is gone."
+          : `casualos_unavailable: ${String(error)}`,
+        now
+      );
       return false;
     }
-    await recordCheckFailure(
-      env.DB,
-      feed,
-      code === "library_not_found"
-        ? "library_not_found: The library this feed imports into is gone."
-        : `casualos_unavailable: ${String(error)}`,
-      now
-    );
-    return false;
   }
 
   const items = taken.flatMap(({ key, entry }) => {
@@ -633,6 +676,7 @@ async function checkFeed(
         user_id: feed.user_id,
         content_record_name: feed.content_record_name,
         session_key_enc: feed.session_key_enc,
+        studio_id: feed.studio_id,
         default_author: defaultAuthor,
         total: items.length,
         skipped: 0,

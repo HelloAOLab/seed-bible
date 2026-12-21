@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { createI18nManager } from "@packages/seed-bible/seed-bible/i18n";
 import { I18nProvider } from "@packages/seed-bible/seed-bible/i18n/I18nManager";
 import { FRIEND_READ_TIMEOUT_MS } from "@packages/seed-bible/seed-bible/managers/friendContentFreshness";
@@ -38,6 +39,8 @@ import {
   type SimplePlaylist,
 } from "@packages/seed-bible/seed-bible/managers/PlaylistManager";
 import { readingPlanDayPlaylist } from "@packages/seed-bible/seed-bible/managers/BibleToolsManager";
+import type { LoadedCustomizationLookup } from "@packages/seed-bible/seed-bible/managers/customizationLookup";
+import { parseCustomization } from "@packages/seed-bible/seed-bible/managers/customizationModel";
 import type { IdentifiedLocalChatContext } from "@packages/seed-bible/seed-bible/managers/ChatsManager";
 import type { TranslationBookChapter } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
 import type { VerseRef } from "@packages/seed-bible/seed-bible/managers/BibleDataManager";
@@ -51,8 +54,12 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { stubPageVisibility } from "../testUtils/pageVisibility";
 import { forgetPlaylistDrafts } from "../testUtils/createTestSeedBibleState";
-import { readPlaylistDraft } from "@packages/seed-bible/seed-bible/managers/PlaylistDrafts";
+import {
+  readPlaylistDraft,
+  writePlaylistDraft,
+} from "@packages/seed-bible/seed-bible/managers/PlaylistDrafts";
 import type { Mock } from "vitest";
+import { CONTENT_PLAYLIST_DRAFT_MARKER } from "@packages/seed-bible/seed-bible/managers/customContent/schema";
 import { injectNativeAppConfig } from "../testUtils/nativeAppConfig";
 import type { ReaderTab } from "@packages/seed-bible/seed-bible/managers/TabsManager";
 
@@ -430,6 +437,34 @@ function makeTabWithExtensionMocks(
   return { tab, enableExtension, disableExtension };
 }
 
+/** The record a test branding's content library is stored in. */
+const LIBRARY_RECORD = "content_1";
+
+/** A Custom Branding record, as its content library's playlists point at it. */
+function brandingRecord(name: string, contentRecordName = LIBRARY_RECORD) {
+  return {
+    id: "customization_1",
+    name,
+    contentRecordName,
+    variants: [
+      {
+        id: "variant-1",
+        name: "Light",
+        baseTheme: "light",
+        themes: {},
+        highlightColors: {},
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ],
+    defaultVariantId: "variant-1",
+    logoUrl: null,
+    icons: {},
+    createdAt: 1,
+    updatedAt: 1,
+  };
+}
+
 describe("createPlaylistManager", () => {
   let recordDataMock: Mock;
   let listDataByMarkerMock: Mock;
@@ -480,7 +515,8 @@ describe("createPlaylistManager", () => {
     tabsManager?: TabsArg,
     initialHref?: string,
     initialPlaylistPageSeed?: PlaylistPageSeed,
-    pickChapter?: (onPick: (bookId: string, chapter: number) => void) => void
+    pickChapter?: (onPick: (bookId: string, chapter: number) => void) => void,
+    findLoadedCustomization?: LoadedCustomizationLookup
   ) => {
     userId = signal<string | null>(id);
     const os = CasualOSManager();
@@ -541,7 +577,7 @@ describe("createPlaylistManager", () => {
       chats,
       audioPlayback,
       initialPlaylistPageSeed,
-      { pickChapter }
+      { pickChapter, findLoadedCustomization }
     );
     return lastManager;
   };
@@ -1414,6 +1450,152 @@ describe("createPlaylistManager", () => {
       `/en/playlist/user-1.${draftId}/favorites`
     );
     expect(manager.playlistPage.value?.item.title).toBe("Favorites");
+  });
+
+  describe("a Custom Branding's playlist", () => {
+    const LIBRARY = "seedbible-content-1234";
+
+    /** Opens a new playlist for the library, as its content screen does. */
+    const startLibraryPlaylist = async (onBack = vi.fn()) => {
+      const manager = makeManager("user-1");
+      await flush();
+      recordDataMock.mockResolvedValue({ success: true });
+      await manager.createNewPlaylist(undefined, {
+        recordName: LIBRARY,
+        onBack,
+      });
+      manager.updateEditingPlaylistMetadata({ title: "Holy Week" });
+      recordDataMock.mockClear();
+      return { manager, onBack };
+    };
+
+    it("saves a draft to the library, readable only by its owner, and returns to the library", async () => {
+      const { manager, onBack } = await startLibraryPlaylist();
+
+      await manager.saveEditingPlaylist({ draft: true });
+
+      const [record, , data, options] = recordDataMock.mock.calls.at(-1)!;
+      expect(record).toBe(LIBRARY);
+      expect(options).toEqual({ marker: CONTENT_PLAYLIST_DRAFT_MARKER });
+      expect((data as Playlist).draft).toBe(true);
+      expect((data as Playlist).authorUserId).toBe("user-1");
+      // It's the library's, so the owner's own list doesn't gain it.
+      expect(manager.userPlaylists.value).toEqual([]);
+      expect(manager.editingPlaylist.value).toBeNull();
+      expect(onBack).toHaveBeenCalledTimes(1);
+    });
+
+    it("publishes it with the public marker, dropping the draft flag", async () => {
+      const { manager } = await startLibraryPlaylist();
+
+      await manager.saveEditingPlaylist();
+
+      const [record, , data, options] = recordDataMock.mock.calls.at(-1)!;
+      expect(record).toBe(LIBRARY);
+      expect(options).toEqual({ marker: MARKER });
+      expect((data as Playlist).draft).toBeUndefined();
+    });
+
+    it("keeps the editor open when the library refuses the save", async () => {
+      const { manager, onBack } = await startLibraryPlaylist();
+      recordDataMock.mockResolvedValue({
+        success: false,
+        errorCode: "not_authorized",
+      });
+
+      await expect(
+        manager.saveEditingPlaylist({ draft: true })
+      ).rejects.toThrow();
+
+      expect(manager.editingPlaylist.value?.title).toBe("Holy Week");
+      expect(onBack).not.toHaveBeenCalled();
+    });
+
+    /** A library playlist as saved, with unsaved edits kept in this browser. */
+    const withKeptEdits = (stored: { draft: boolean }) => {
+      const saved: Playlist = {
+        ...makePlaylist({ id: "playlist-lib", title: "Holy Week" }),
+        recordName: LIBRARY,
+        ...(stored.draft ? { draft: true } : {}),
+      };
+      // The edits were kept while the playlist was still a draft.
+      const keptBaseline: Playlist = { ...saved, draft: true };
+      writePlaylistDraft(`${LIBRARY}.playlist-lib`, {
+        draft: { ...keptBaseline, title: "Holy Week, revised" },
+        baseline: keptBaseline,
+        saved: true,
+        editedAtMs: 1,
+      });
+      return saved;
+    };
+
+    it("goes back to the library when asked about kept edits and closed without choosing", async () => {
+      const manager = makeManager("user-1");
+      await flush();
+      const onBack = vi.fn();
+
+      manager.editPlaylist(withKeptEdits({ draft: true }), { onBack });
+      expect(manager.editorDraftChoice.value).not.toBeNull();
+      manager.dismissEditorDraftChoice();
+
+      expect(manager.editingPlaylist.value).toBeNull();
+      expect(onBack).toHaveBeenCalledTimes(1);
+    });
+
+    it("continues kept edits as published when the playlist was published since", async () => {
+      const manager = makeManager("user-1");
+      await flush();
+      const onBack = vi.fn();
+
+      manager.editPlaylist(withKeptEdits({ draft: false }), { onBack });
+      manager.continueEditorDraft();
+
+      expect(manager.editingPlaylist.value?.title).toBe("Holy Week, revised");
+      expect(manager.editingPlaylist.value?.draft).toBeUndefined();
+      // Choosing isn't backing out.
+      expect(onBack).not.toHaveBeenCalled();
+    });
+
+    it("shares a library's playlist with a link that opens in its Custom Branding", async () => {
+      const manager = makeManager("user-1");
+      await flush();
+      recordDataMock.mockResolvedValue({ success: true });
+      await manager.createNewPlaylist(undefined, {
+        recordName: LIBRARY,
+        customizationLocator: "studio-1.grace",
+      });
+      manager.updateEditingPlaylistMetadata({ title: "Holy Week" });
+      await manager.saveEditingPlaylist();
+
+      const [, , saved] = recordDataMock.mock.calls.at(-1)!;
+      const url = new URL(manager.getPlaylistShareUrl(saved as Playlist));
+      expect(url.pathname).toContain(`/playlist/${LIBRARY}.`);
+      expect(url.searchParams.get("customization")).toBe("studio-1.grace");
+    });
+
+    it("shares a person's own playlist without a Custom Branding", async () => {
+      const manager = makeManager("user-1");
+      await flush();
+      const url = new URL(
+        manager.getPlaylistShareUrl(makePlaylist({ title: "Mine" }))
+      );
+      expect(url.searchParams.has("customization")).toBe(false);
+    });
+
+    it("can't make a person's own playlist a draft: it's public once saved", async () => {
+      const manager = makeManager("user-1");
+      await flush();
+      await manager.createNewPlaylist();
+      recordDataMock.mockClear();
+
+      await manager.saveEditingPlaylist({ draft: true });
+
+      const [record, , data, options] = recordDataMock.mock.calls.at(-1)!;
+      expect(record).toBe("user-1");
+      expect(options).toEqual({ marker: MARKER });
+      expect((data as Playlist).draft).toBeUndefined();
+      expect(manager.userPlaylists.value).toHaveLength(1);
+    });
   });
 
   it("saveEditingPlaylist updates an existing playlist in place", async () => {
@@ -5481,6 +5663,8 @@ describe("createPlaylistManager", () => {
   describe("playlist page", () => {
     const PAGE_HREF =
       "http://localhost:3000/en/playlist/user-1.playlist-1/my-playlist";
+    const LIBRARY_PAGE_HREF =
+      "http://localhost:3000/en/playlist/content_1.playlist-1/my-playlist";
 
     const respondWith = (
       responses: Record<string, { success: boolean; [key: string]: unknown }>
@@ -5527,6 +5711,152 @@ describe("createPlaylistManager", () => {
 
       expect(manager.playlistPage.value?.item).toEqual(playlist);
       expect(manager.playlistPage.value?.authorName).toBeNull();
+    });
+
+    it("credits a playlist from a branding's content library to the branding, not whoever made it", async () => {
+      const playlist = makePlaylist({
+        authorUserId: "author-1",
+        recordName: LIBRARY_RECORD,
+        customizationLocator: "studio-1.customization_1",
+      });
+      respondWith({
+        "content_1/playlist-1": { success: true, data: playlist },
+        "author-1/profile": { success: true, data: { name: "Ruth" } },
+        "studio-1/customization_1": {
+          success: true,
+          data: brandingRecord("Grace Church"),
+        },
+      });
+
+      const manager = makeManager("user-1", undefined, LIBRARY_PAGE_HREF);
+      await manager.initialPlaylistPageLoadPromise;
+
+      expect(manager.playlistPage.value?.authorName).toBe("Grace Church");
+      expect(manager.getPlaylistPageSeed()?.authorName).toBe("Grace Church");
+    });
+
+    it("follows a branding that moved into a studio to credit it", async () => {
+      const playlist = makePlaylist({
+        authorUserId: "author-1",
+        recordName: LIBRARY_RECORD,
+        customizationLocator: "owner-1.customization_1",
+      });
+      respondWith({
+        "content_1/playlist-1": { success: true, data: playlist },
+        "author-1/profile": { success: true, data: { name: "Ruth" } },
+        "owner-1/customization_1": {
+          success: true,
+          data: { movedTo: { recordName: "studio-1", id: "customization_1" } },
+        },
+        "studio-1/customization_1": {
+          success: true,
+          data: brandingRecord("Grace Church"),
+        },
+      });
+
+      const manager = makeManager("user-1", undefined, LIBRARY_PAGE_HREF);
+      await manager.initialPlaylistPageLoadPromise;
+
+      expect(manager.playlistPage.value?.authorName).toBe("Grace Church");
+    });
+
+    it("credits a playlist to the branding the page is already showing without reading it again", async () => {
+      const playlist = makePlaylist({
+        authorUserId: "author-1",
+        recordName: LIBRARY_RECORD,
+        customizationLocator: "studio-1.customization_1",
+      });
+      respondWith({
+        "content_1/playlist-1": { success: true, data: playlist },
+        "author-1/profile": { success: true, data: { name: "Ruth" } },
+      });
+      const showing = parseCustomization(brandingRecord("Grace Church"));
+      const findLoaded = (locator: string) =>
+        locator === "studio-1.customization_1"
+          ? Promise.resolve(showing)
+          : null;
+
+      const manager = makeManager(
+        "user-1",
+        undefined,
+        LIBRARY_PAGE_HREF,
+        undefined,
+        undefined,
+        findLoaded
+      );
+      await manager.initialPlaylistPageLoadPromise;
+
+      expect(manager.playlistPage.value?.authorName).toBe("Grace Church");
+      expect(getDataMock).not.toHaveBeenCalledWith(
+        "studio-1",
+        "customization_1"
+      );
+    });
+
+    it("reads a playlist's branding itself when the page is showing a different one", async () => {
+      const playlist = makePlaylist({
+        authorUserId: "author-1",
+        recordName: LIBRARY_RECORD,
+        customizationLocator: "studio-1.customization_1",
+      });
+      respondWith({
+        "content_1/playlist-1": { success: true, data: playlist },
+        "studio-1/customization_1": {
+          success: true,
+          data: brandingRecord("Grace Church"),
+        },
+      });
+
+      const manager = makeManager(
+        "user-1",
+        undefined,
+        LIBRARY_PAGE_HREF,
+        undefined,
+        undefined,
+        () => null
+      );
+      await manager.initialPlaylistPageLoadPromise;
+
+      expect(manager.playlistPage.value?.authorName).toBe("Grace Church");
+    });
+
+    it("credits a playlist to its author when the branding it names doesn't hold it", async () => {
+      // Its author wrote another ministry's branding into their own playlist.
+      const playlist = makePlaylist({
+        authorUserId: "author-1",
+        recordName: "user-1",
+        customizationLocator: "studio-1.customization_1",
+      });
+      respondWith({
+        "user-1/playlist-1": { success: true, data: playlist },
+        "author-1/profile": { success: true, data: { name: "Ruth" } },
+        "studio-1/customization_1": {
+          success: true,
+          data: brandingRecord("Grace Church"),
+        },
+      });
+
+      const manager = makeManager("user-1", undefined, PAGE_HREF);
+      await manager.initialPlaylistPageLoadPromise;
+
+      expect(manager.playlistPage.value?.authorName).toBe("Ruth");
+    });
+
+    it("falls back to the author's name when the playlist's branding can't be read", async () => {
+      const playlist = makePlaylist({
+        authorUserId: "author-1",
+        recordName: LIBRARY_RECORD,
+        customizationLocator: "studio-1.customization_1",
+      });
+      respondWith({
+        "content_1/playlist-1": { success: true, data: playlist },
+        "author-1/profile": { success: true, data: { name: "Ruth" } },
+      });
+
+      const manager = makeManager("user-1", undefined, LIBRARY_PAGE_HREF);
+      await manager.initialPlaylistPageLoadPromise;
+
+      expect(manager.playlistPage.value?.authorName).toBe("Ruth");
     });
 
     it("reports a playlist that doesn't exist as not found", async () => {
@@ -5717,6 +6047,7 @@ describe("createPlaylistManager", () => {
         readingPlanDayPlaylist(
           {
             address: "plan-1",
+            recordName: "record-1",
             title: "Advent",
             description: null,
             heroImageUrl: null,
@@ -5770,6 +6101,169 @@ describe("createPlaylistManager", () => {
 
       expect(manager.playingAuthorName.value).toBe("Ruth");
       expect(getDataMock).not.toHaveBeenCalledWith("author-1", "profile");
+    });
+
+    it("credits a playing playlist from a branding's content library to the branding", async () => {
+      respondWith({
+        "author-1/profile": { success: true, data: { name: "Ruth" } },
+        "studio-1/customization_1": {
+          success: true,
+          data: brandingRecord("Grace Church"),
+        },
+      });
+      const manager = makeManager(
+        null,
+        undefined,
+        "http://localhost:3000/en/AAB/john/3"
+      );
+
+      manager.startPlaying(
+        makePlaylist({
+          authorUserId: "author-1",
+          recordName: LIBRARY_RECORD,
+          customizationLocator: "studio-1.customization_1",
+          items: [{ type: "bible-verse", ref: { bookId: "JHN", chapter: 3 } }],
+        })
+      );
+      await flush();
+      expect(manager.playingAuthorName.value).toBe("Grace Church");
+
+      // The same person's own playlist is still credited to them.
+      manager.stopPlaying();
+      manager.startPlaying(
+        makePlaylist({
+          id: "playlist-2",
+          authorUserId: "author-1",
+          items: [{ type: "bible-verse", ref: { bookId: "JHN", chapter: 3 } }],
+        })
+      );
+      await flush();
+      expect(manager.playingAuthorName.value).toBe("Ruth");
+    });
+
+    it("credits a playing library playlist to the branding already showing without reading it again", async () => {
+      respondWith({
+        "author-1/profile": { success: true, data: { name: "Ruth" } },
+      });
+      const showing = parseCustomization(brandingRecord("Grace Church"));
+      const manager = makeManager(
+        null,
+        undefined,
+        "http://localhost:3000/en/AAB/john/3",
+        undefined,
+        undefined,
+        (locator) =>
+          locator === "studio-1.customization_1"
+            ? Promise.resolve(showing)
+            : null
+      );
+
+      manager.startPlaying(
+        makePlaylist({
+          authorUserId: "author-1",
+          recordName: LIBRARY_RECORD,
+          customizationLocator: "studio-1.customization_1",
+          items: [{ type: "bible-verse", ref: { bookId: "JHN", chapter: 3 } }],
+        })
+      );
+      await flush();
+
+      expect(manager.playingAuthorName.value).toBe("Grace Church");
+      expect(getDataMock).not.toHaveBeenCalledWith(
+        "studio-1",
+        "customization_1"
+      );
+    });
+
+    it("keeps each author's own name for a library's playlists when its branding can't be read", async () => {
+      respondWith({
+        "alice/profile": { success: true, data: { name: "Alice" } },
+        "bob/profile": { success: true, data: { name: "Bob" } },
+      });
+      const manager = makeManager(
+        null,
+        undefined,
+        "http://localhost:3000/en/AAB/john/3"
+      );
+      const libraryPlaylist = (id: string, authorUserId: string) =>
+        makePlaylist({
+          id,
+          authorUserId,
+          recordName: LIBRARY_RECORD,
+          customizationLocator: "studio-1.customization_1",
+          items: [{ type: "bible-verse", ref: { bookId: "JHN", chapter: 3 } }],
+        });
+
+      manager.startPlaying(libraryPlaylist("playlist-1", "alice"));
+      await flush();
+      expect(manager.playingAuthorName.value).toBe("Alice");
+
+      manager.stopPlaying();
+      manager.startPlaying(libraryPlaylist("playlist-2", "bob"));
+      await flush();
+      expect(manager.playingAuthorName.value).toBe("Bob");
+    });
+
+    it("credits a playing playlist to its author when the branding it names doesn't hold it", async () => {
+      respondWith({
+        "author-1/profile": { success: true, data: { name: "Ruth" } },
+        "studio-1/customization_1": {
+          success: true,
+          data: brandingRecord("Grace Church"),
+        },
+      });
+      const manager = makeManager(
+        null,
+        undefined,
+        "http://localhost:3000/en/AAB/john/3"
+      );
+
+      manager.startPlaying(
+        makePlaylist({
+          authorUserId: "author-1",
+          recordName: "author-1",
+          customizationLocator: "studio-1.customization_1",
+          items: [{ type: "bible-verse", ref: { bookId: "JHN", chapter: 3 } }],
+        })
+      );
+      await flush();
+
+      expect(manager.playingAuthorName.value).toBe("Ruth");
+    });
+
+    it("credits a library reading plan day's queue to its branding", async () => {
+      respondWith({
+        "author-1/profile": { success: true, data: { name: "Ruth" } },
+        "studio-1/customization_1": {
+          success: true,
+          data: brandingRecord("Grace Church"),
+        },
+      });
+      const manager = makeManager(
+        null,
+        undefined,
+        "http://localhost:3000/en/AAB/john/3"
+      );
+
+      manager.startPlaying(
+        readingPlanDayPlaylist(
+          {
+            address: "plan-1",
+            recordName: LIBRARY_RECORD,
+            title: "Advent",
+            description: null,
+            heroImageUrl: null,
+            authorUserId: "author-1",
+            customizationLocator: "studio-1.customization_1",
+          },
+          [{ type: "bible-verse", ref: { bookId: "JHN", chapter: 3 } }]
+        ),
+        0,
+        { history: false }
+      );
+      await flush();
+
+      expect(manager.playingAuthorName.value).toBe("Grace Church");
     });
 
     describe("playing at the playlist's own path", () => {
@@ -6313,6 +6807,7 @@ describe("createPlaylistManager", () => {
         readingPlanDayPlaylist(
           {
             address: "plan-1",
+            recordName: "record-1",
             title: "Advent",
             description: null,
             heroImageUrl: null,

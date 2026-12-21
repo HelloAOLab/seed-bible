@@ -1,6 +1,6 @@
 {
   "name": "seed-bible",
-  "version": "1.23.0",
+  "version": "1.24.0",
   "description": "The core Preact library and CasualOS-backed managers powering the Seed Bible reader.",
   "type": "module",
   "main": "./dist/api.js",
@@ -90,6 +90,7 @@
     "axios": "catalog:",
     "dompurify": "catalog:",
     "es-toolkit": "1.39.10",
+    "escape-html": "catalog:",
     "hash.js": "^1.1.7",
     "i18next": "catalog:",
     "i18next-resources-to-backend": "catalog:",
@@ -106,6 +107,7 @@
   },
   "devDependencies": {
     "@preact/preset-vite": "^2.10.5",
+    "@types/escape-html": "catalog:",
     "@types/qrcode": "^1.5.6",
     "tsc-silent": "1.2.2",
     "typescript": "^6.0.3",

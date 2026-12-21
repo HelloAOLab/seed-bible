@@ -17,6 +17,7 @@ import { useI18n } from "../../i18n";
 import { ExpandableText } from "../ExpandableText/ExpandableText";
 import { MaterialIcon } from "../icons";
 import { Spinner } from "../Spinner/Spinner";
+import { LoadingStatus } from "../LoadingStatus/LoadingStatus";
 import { Skeleton, SkeletonContainer } from "../Skeleton/Skeleton";
 import { Button } from "../Button/Button";
 import { SearchBar } from "../SearchBar/SearchBar";
@@ -25,11 +26,8 @@ import { PlaylistRow } from "../Discover/PlaylistRow";
 import { openRemoveFriendConfirm } from "../FriendsPane/friendActions";
 import { parseUserId } from "../FriendsPane/friendLinks";
 import { ProfileMenu } from "../ProfilePane/ProfileMenu";
-import {
-  ProfileAvatar,
-  pickActivePlan,
-  ReadingPlansCard,
-} from "../ProfilePane/ProfilePane";
+import { ProfileAvatar } from "../ProfileAvatar/ProfileAvatar";
+import { pickActivePlan, ReadingPlansCard } from "../ProfilePane/ProfilePane";
 import {
   findKnownPerson,
   FriendshipActions,
@@ -568,13 +566,12 @@ function FriendContentList(props: {
       </div>
 
       {gathering ? (
-        <p className="sb-content-status sb-content-status--loading">
-          <Spinner />
+        <LoadingStatus size="pill" className="sb-content-loading">
           {t("loading-friend-content", {
             name,
             defaultValue: "Gathering {{name}}'s content…",
           })}
-        </p>
+        </LoadingStatus>
       ) : null}
 
       {status === "error" ? (
@@ -612,7 +609,6 @@ function FriendContentList(props: {
                 key={annotation.id}
                 state={state}
                 annotation={annotation}
-                onOpenPassage={props.onOpenPassage}
                 onOpenThread={() => props.onOpenAnnotationThread(annotation)}
               />
             ))}

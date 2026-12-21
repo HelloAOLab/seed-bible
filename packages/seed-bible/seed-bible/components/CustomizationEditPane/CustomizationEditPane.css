@@ -142,6 +142,12 @@
   justify-content: center;
 }
 
+/* Never tall enough to scroll, so balance the reserved scrollbar space with
+   the same on the other side to keep the content truly centred. */
+.sb-section-page.sb-cz-editor-centered {
+  scrollbar-gutter: stable both-edges;
+}
+
 .sb-cz-editor-actions {
   display: flex;
   align-items: center;
@@ -972,4 +978,10 @@ button.sb-cz-tile-swatch:focus-visible {
 
 .sb-cz-add-link-button {
   align-self: flex-start;
+}
+
+.sb-cz-translation-domain-tag {
+  font-size: var(--sb-font-size-12);
+  white-space: nowrap;
+  color: color-mix(in srgb, var(--sb-font-color), transparent 45%);
 }

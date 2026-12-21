@@ -1,7 +1,12 @@
 import type { Mock } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { signal, type Signal } from "@preact/signals";
+import {
+  computed,
+  signal,
+  type ReadonlySignal,
+  type Signal,
+} from "@preact/signals";
 import { Welcome } from "@packages/seed-bible/seed-bible/components/TodayPane/Welcome";
 import { TimeProvider } from "@packages/seed-bible/seed-bible/components/TodayPane/TimeContext";
 import type { SeedBibleCustomization } from "@packages/seed-bible/seed-bible/managers/CustomizationsManager";
@@ -56,6 +61,8 @@ describe("Welcome", () => {
   let getDefaultTranslation: Mock;
   let lastTranslationId: Signal<string | undefined>;
   let customization: Signal<SeedBibleCustomization | null>;
+  // As the app derives it on a light theme: the main logo.
+  let customizationLogoUrl: ReadonlySignal<string | null>;
   let isMobile: Signal<boolean>;
 
   beforeEach(() => {
@@ -68,6 +75,7 @@ describe("Welcome", () => {
     getDefaultTranslation = vi.fn(() => "DEF");
     lastTranslationId = signal<string | undefined>("KJV");
     customization = signal<SeedBibleCustomization | null>(null);
+    customizationLogoUrl = computed(() => customization.value?.logoUrl ?? null);
     isMobile = signal(false);
   });
 
@@ -105,6 +113,7 @@ describe("Welcome", () => {
             today={today}
             login={loginWithName(options.username)}
             customization={customization}
+            customizationLogoUrl={customizationLogoUrl}
             isMobile={isMobile}
             onOpenBookSelector={onOpenBookSelector}
             onOpenPassage={onOpenPassage}
@@ -160,6 +169,7 @@ describe("Welcome", () => {
                   cachedProfile: signal({ name: "John" }) as never,
                 })}
                 customization={customization}
+                customizationLogoUrl={customizationLogoUrl}
                 isMobile={isMobile}
                 onOpenBookSelector={onOpenBookSelector}
                 onOpenPassage={onOpenPassage}
@@ -199,6 +209,7 @@ describe("Welcome", () => {
                 cachedProfile: cachedProfile as never,
               })}
               customization={customization}
+              customizationLogoUrl={customizationLogoUrl}
               isMobile={isMobile}
               onOpenBookSelector={onOpenBookSelector}
               onOpenPassage={onOpenPassage}

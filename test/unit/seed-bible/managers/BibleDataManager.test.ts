@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import {
   BOOK_ID_MAP,
   BOOK_SLUGS,

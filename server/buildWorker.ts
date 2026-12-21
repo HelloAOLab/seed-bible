@@ -12,10 +12,11 @@ import type {
   WorkerRequest,
 } from "./ssrWorker";
 import type { RenderTiming } from "../standalone/ssrRenderTimings";
+import type { SiteAppConfig } from "./customDomains";
 
 export type RenderFn = (opts: {
   path: string;
-  config: {
+  config: SiteAppConfig & {
     basePath: string;
     assetHost: string;
     renderedAsMobile: boolean;
@@ -25,7 +26,13 @@ export type RenderFn = (opts: {
   };
   html: string;
 }) => Promise<
-  | { html: string; notFound?: true; timings?: RenderTiming[] }
+  | {
+      html: string;
+      notFound?: true;
+      timings?: RenderTiming[];
+      /** Extra response headers the page asks for. */
+      headers?: Record<string, string>;
+    }
   | { redirectTo: string; redirectStatus?: number; vary?: string }
   | string
 >;

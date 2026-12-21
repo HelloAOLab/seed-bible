@@ -3,6 +3,11 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { signal, type Signal } from "@preact/signals";
 import { YourContentPane } from "@packages/seed-bible/seed-bible/components/YourContentPane/YourContentPane";
+import {
+  AppConfigProvider,
+  DEFAULT_APP_CONFIG,
+  type AppConfig,
+} from "@packages/seed-bible/seed-bible/app/appConfig";
 import { highlightKey } from "@packages/seed-bible/seed-bible/managers/YourContentManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import type { Annotation } from "@packages/seed-bible/seed-bible/managers/AnnotationsManager";
@@ -511,7 +516,12 @@ function createState(options: StateOptions = {}) {
       deletePlaylist: vi.fn(async () => {}),
     },
     modals: { openModal, closeModal },
-    app: { toast, isMinimalEmbed: signal(false), siteName: signal("") },
+    app: {
+      toast,
+      isMinimalEmbed: signal(false),
+      isMobile: signal(false),
+      siteName: signal(""),
+    },
     annotations: {
       deleteAnnotationAndRefresh,
       loadVisibleAnnotationsForChapter: vi.fn(
@@ -666,24 +676,31 @@ describe("YourContentPane", () => {
     }
   });
 
-  function renderPane(state: SeedBibleState) {
+  function renderPane(state: SeedBibleState, config?: AppConfig) {
+    const pane = (
+      <YourContentPane
+        state={state}
+        onOpenPassage={onOpenPassage}
+        onOpenAnnotationThread={onOpenAnnotationThread}
+        onPlayPlaylist={onPlayPlaylist}
+        onOpenSavedPlaylist={onOpenSavedPlaylist}
+        onEditPlaylist={onEditPlaylist}
+        onEditAnnotation={onEditAnnotation}
+        onCreatePlaylist={onCreatePlaylist}
+        onOpenReadingPlan={onOpenReadingPlan}
+        onEditReadingPlan={onEditReadingPlan}
+        onCreateReadingPlan={onCreateReadingPlan}
+        onEditCustomization={onEditCustomization}
+        onCreateCustomization={onCreateCustomization}
+      />
+    );
     act(() => {
       render(
-        <YourContentPane
-          state={state}
-          onOpenPassage={onOpenPassage}
-          onOpenAnnotationThread={onOpenAnnotationThread}
-          onPlayPlaylist={onPlayPlaylist}
-          onOpenSavedPlaylist={onOpenSavedPlaylist}
-          onEditPlaylist={onEditPlaylist}
-          onEditAnnotation={onEditAnnotation}
-          onCreatePlaylist={onCreatePlaylist}
-          onOpenReadingPlan={onOpenReadingPlan}
-          onEditReadingPlan={onEditReadingPlan}
-          onCreateReadingPlan={onCreateReadingPlan}
-          onEditCustomization={onEditCustomization}
-          onCreateCustomization={onCreateCustomization}
-        />,
+        config ? (
+          <AppConfigProvider value={config}>{pane}</AppConfigProvider>
+        ) : (
+          pane
+        ),
         container
       );
     });
@@ -1141,7 +1158,9 @@ describe("YourContentPane", () => {
     });
 
     const statusText = () =>
-      Array.from(container.querySelectorAll(".sb-content-status"))
+      Array.from(
+        container.querySelectorAll(".sb-content-status, .sb-content-loading")
+      )
         .map((el) => el.textContent)
         .join(" | ");
 
@@ -1579,7 +1598,9 @@ describe("YourContentPane", () => {
 
       await act(async () => {
         Array.from(sheet.querySelectorAll<HTMLButtonElement>("button"))
-          .find((button) => button.textContent?.includes("Share a link"))!
+          .find((button) =>
+            button.textContent?.includes("Copy extension link")
+          )!
           .click();
       });
 
@@ -1654,7 +1675,7 @@ describe("YourContentPane", () => {
       renderPane(state);
       await settle();
 
-      const status = container.querySelector(".sb-content-status");
+      const status = container.querySelector("[role='status']");
       expect(status?.textContent).toContain("Gathering your content");
       expect(container.textContent).not.toContain("will show up here");
 
@@ -1968,9 +1989,7 @@ describe("YourContentPane", () => {
       });
       search(state, query, "so loved");
 
-      expect(
-        container.querySelector(".sb-content-status")?.textContent
-      ).not.toContain("Nothing matches");
+      expect(container.textContent).not.toContain("Nothing matches");
     });
 
     it("says nothing matches once the read has finished", async () => {
@@ -2540,6 +2559,39 @@ describe("YourContentPane", () => {
     expect(onCreateCustomization).toHaveBeenCalledTimes(1);
   });
 
+  it("sends Custom Branding to Seed Bible's own site on a Custom Branding's domain", () => {
+    const open = vi.spyOn(window, "open").mockImplementation(() => null);
+    const { state } = createState();
+    renderPane(state, {
+      ...DEFAULT_APP_CONFIG,
+      customDomain: {
+        hostname: "bible.grace.test",
+        customization: "studio-1.customization_1",
+        mainSiteOrigin: "https://seedbible.org",
+      },
+    });
+    openCreateMenu();
+
+    const item = menuItems()[2];
+    if (!item) throw new Error("Custom Branding was not in the menu.");
+    expect(item.getAttribute("aria-label")).toBe(
+      "Custom Branding (opens seedbible.org)"
+    );
+    act(() => {
+      item.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+
+    // Making a branding needs a studio, which CasualOS only creates from
+    // Seed Bible's own site.
+    expect(onCreateCustomization).not.toHaveBeenCalled();
+    expect(open).toHaveBeenCalledWith(
+      "https://seedbible.org/?content=open",
+      "_blank",
+      "noopener,noreferrer"
+    );
+    open.mockRestore();
+  });
+
   it("starts a new playlist from the Create menu", () => {
     const { state } = createState();
     renderPane(state);
@@ -2616,10 +2668,9 @@ describe("YourContentPane", () => {
     expect(container.querySelector(".sb-hero-thumb--empty")).toBeNull();
   });
 
-  it("opens the passage an annotation is about", () => {
-    const { state } = createState({
-      annotations: [annotation("a", "<p>note</p>", 5)],
-    });
+  it("opens an annotation in Discover, not only its passage", () => {
+    const note = annotation("a", "<p>note</p>", 5);
+    const { state } = createState({ annotations: [note] });
     renderPane(state);
 
     act(() => {
@@ -2628,10 +2679,63 @@ describe("YourContentPane", () => {
       ).click();
     });
 
-    expect(onOpenPassage).toHaveBeenCalledWith({
-      bookId: "GEN",
-      chapter: 1,
-      verse: 5,
+    expect(onOpenAnnotationThread).toHaveBeenCalledWith(note);
+    expect(onOpenPassage).not.toHaveBeenCalled();
+  });
+
+  describe("a note's translation", () => {
+    const kjvNote = (): Annotation => ({
+      ...annotation("a", "<p>note</p>", 5),
+      translationId: "arb_vdv",
+    });
+
+    it("quotes the verse in the translation the note was written in, and names it", () => {
+      const { state } = createState({
+        annotations: [kjvNote()],
+        translations: [translation("arb_vdv", "VDV")],
+      });
+      renderPane(state);
+
+      expect(state.today.getVerseText).toHaveBeenCalledWith(
+        "arb_vdv",
+        "GEN",
+        1,
+        5
+      );
+      expect(
+        container.querySelector(".sb-content-quote-translation")?.textContent
+      ).toBe("VDV");
+    });
+
+    it("opens the note with its translation, so the passage opens in it", () => {
+      const { state } = createState({
+        annotations: [kjvNote()],
+        translations: [translation("arb_vdv", "VDV")],
+      });
+      renderPane(state);
+
+      act(() => {
+        (
+          container.querySelector(".sb-content-quote") as HTMLButtonElement
+        ).click();
+      });
+
+      expect(onOpenAnnotationThread).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "a", translationId: "arb_vdv" })
+      );
+      expect(onOpenPassage).not.toHaveBeenCalled();
+    });
+
+    it("quotes an older note that names no translation in the default one, untagged", () => {
+      const { state } = createState({
+        annotations: [annotation("a", "<p>note</p>", 5)],
+      });
+      renderPane(state);
+
+      expect(state.today.getVerseText).toHaveBeenCalledWith("BSB", "GEN", 1, 5);
+      expect(
+        container.querySelector(".sb-content-quote-translation")
+      ).toBeNull();
     });
   });
 
@@ -2692,7 +2796,7 @@ describe("YourContentPane", () => {
 
     const parent = annotation("parent", "<p>The note</p>", 5);
 
-    it("opens a reply under the note it answers, instead of only its passage", async () => {
+    it("opens a reply in Discover, like a note", async () => {
       const target = reply("ana-id");
       const { state, openModal } = createState({
         annotations: [target],
