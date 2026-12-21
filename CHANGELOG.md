@@ -4,7 +4,8 @@
 
 ### ✨ Added
 
-- Feature content from a Custom Branding's library at the top of the reader. A featured link, video, playlist or reading plan shows on its passages under "From" the branding's name, instead of in Discover: beside the text above the Discover panel on a wide screen, and above the book and chapter heading on a phone or a narrow window. Feature an item from its edit form or its menu, and a playlist or reading plan from its menu. A featured video plays beside the text like any other, and the featured content is hidden while a video plays. Content can also be featured on the Today screen, chosen separately, and a "Featured content" section for the branding's Today screen lists it.
+- A Christmas theme, next to Light and Dark in Display & Theme: pine green with cream text, gold accents and cranberry cards. While it's on, a string of twinkling lights hangs across the top of the screen, snow drifts down across Today and other fullscreen screens and in the margins beside the Bible text, icy snow caps with icicles rest on the toolbar, "Continue where you left off" and the Verse of the Day, and your profile picture wears a Santa hat. None of it gets in the way of taps, and with "reduce motion" on, the snow and lights hold still. ([#2414](https://github.com/HelloAOLab/seed-bible/issues/2414))
+  - From December 1 to January 6, readers on another theme get a small card inviting them to try it, once a season.
 - Lay out the Today screen for a Custom Branding: a new Today screen section in the editor shows the real Today screen, where each section can be picked, dragged into place, hidden or removed. The church's own sections sit together in a group, which can be dragged around the built-in sections as a whole.
   - Add the church's own sections: an announcement (with an optional button and the days it shows), recent sermons and videos from the content library, and a featured reading plan with each person's progress.
   - The church's sections sit together under a heading ("From {name}" unless you write one), which visitors can fold away; visitors can also dismiss an announcement.
@@ -19,6 +20,7 @@
   - Choose the passages a playlist or reading plan goes with, and once it's published, readers find it in Discover beside them, under "Playlists & reading plans".
   - They're kept in the library rather than in your own lists, and deleting the library deletes them too.
 - Let the MCP server make playlists: an assistant can create one with its title, description and cover, add, change, move and delete its steps (passages with notes, videos, links and notes) in a single call that saves them all at once, publish it, list your playlists and get the share link. A playlist made in a sample's content library can then be featured on its showcase page in the same run.
+- Feature content from a Custom Branding's library at the top of the reader. A featured link, video, playlist or reading plan shows on its passages under "From" the branding's name, instead of in Discover: beside the text above the Discover panel on a wide screen, and above the book and chapter heading on a phone or a narrow window. Feature an item from its edit form or its menu, and a playlist or reading plan from its menu. A featured video plays beside the text like any other, and the featured content is hidden while a video plays. Content can also be featured on the Today screen, chosen separately, and a "Featured content" section for the branding's Today screen lists it. ([#2441](https://github.com/HelloAOLab/seed-bible/pull/2441))
 
 ### 🔧 Changed
 
@@ -32,6 +34,8 @@
 - Imports into a Custom Branding's content library (pasted links, CSV files, YouTube playlists and websites) now run as the branding's team, so a long import no longer pauses when the person who started it is signed out. An admin's first import adds a "Seed Bible importer" member to the team for this; until it's added, imports run with the starter's own sign-in as before. If you remove that member from the team, its imports and feeds pause and Seed Bible won't add it back by itself; the content library and People screens then show a warning, with an "Add it back" button for Managers that also carries on what paused.
 
 ### 🐛 Fixed
+
+- On a phone, keep the bottom tab bar under Discover when a note is opened from Your content. Before, its space was left empty and the reader showed through. ([#2443](https://github.com/HelloAOLab/seed-bible/pull/2443))
 
 ### 🗑️ Removed
 

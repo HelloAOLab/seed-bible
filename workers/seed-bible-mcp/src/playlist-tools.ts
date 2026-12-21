@@ -34,7 +34,7 @@ import { linkOnlyTranslation, resolveTranslationId } from "./bible";
 import { loadImage } from "./images";
 import { playlistLocatorFrom } from "./showcase-tools";
 import { runStructured } from "./branding-tools";
-import { escapeHtml } from "./website";
+import escapeHtml from "escape-html";
 
 const MAX_TITLE_LENGTH = 200;
 const MAX_DESCRIPTION_LENGTH = 2000;

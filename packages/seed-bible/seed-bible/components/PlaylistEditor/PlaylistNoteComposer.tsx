@@ -5,7 +5,7 @@ import { useI18n } from "../../i18n/I18nManager";
 import { sanitize } from "../../managers/Sanitization";
 import { parseVerseReference } from "../../managers/BibleDataManager";
 import { PeIcon } from "./editorControls";
-import { escapeHtml } from "./playlistSteps";
+import escapeHtml from "escape-html";
 import { Button } from "../Button/Button";
 import { TextInput } from "../TextField/TextField";
 
