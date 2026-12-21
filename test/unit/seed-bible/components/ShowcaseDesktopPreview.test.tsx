@@ -8,7 +8,7 @@ vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
 });
 
 /** A computer's screen as the page draws it, before any shrinking. */
-const SCREEN = { width: 896, height: 600 };
+const SCREEN = { width: 1026, height: 680 };
 /** The phone the enlarged view fills. */
 const PHONE = { width: 390, height: 844 };
 
@@ -21,7 +21,7 @@ describe("ShowcaseDesktopPreview", () => {
   beforeEach(() => {
     container = document.createElement("div");
     document.body.appendChild(container);
-    pageWidth = 1000;
+    pageWidth = 1100;
     originalResizeObserver = globalThis.ResizeObserver;
     globalThis.ResizeObserver = class {
       constructor(callback: () => void) {
@@ -38,7 +38,7 @@ describe("ShowcaseDesktopPreview", () => {
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(
       function (this: HTMLElement) {
         if (is(this, "sb-showcase-preview")) {
-          return Math.min(pageWidth, SCREEN.width);
+          return pageWidth;
         }
         if (is(this, "sb-showcase-preview-open")) return PHONE.width;
         return 0;
@@ -99,6 +99,16 @@ describe("ShowcaseDesktopPreview", () => {
     expect(enlargeButton()).toBeNull();
     expect(stage().hasAttribute("inert")).toBe(false);
     expect(stage().style.transform).toBe("");
+  });
+
+  // A computer's page is a little narrower than the screen it shows.
+  it("is only a little smaller on a computer, and still ready to use", () => {
+    pageWidth = 976;
+    renderPreview();
+
+    expect(stage().style.transform).toBe(`scale(${976 / SCREEN.width})`);
+    expect(enlargeButton()).toBeNull();
+    expect(stage().hasAttribute("inert")).toBe(false);
   });
 
   it("shrinks the screen to fit a phone, like a picture of it", () => {

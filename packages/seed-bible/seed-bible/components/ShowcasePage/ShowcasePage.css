@@ -393,7 +393,6 @@
 .sb-showcase-window {
   box-sizing: border-box;
   width: 100%;
-  max-width: 56rem;
   overflow: hidden;
   border: 1px solid var(--sb-divider-color);
   border-radius: var(--sb-radius-lg);
@@ -507,8 +506,10 @@
   aspect-ratio: 16 / 10;
 }
 
-/* A computer's screen is always drawn at a computer's width. On a narrower
-   page, ShowcaseDesktopPreview shrinks it to fit and sets the box's height. */
+/* A computer's screen is always drawn at a computer's width: 64rem (1024px)
+   inside the window's border, where the app starts putting things beside
+   the text. ShowcaseDesktopPreview shrinks it to fit the page and sets the
+   box's height. */
 .sb-showcase-preview {
   position: relative;
   display: flex;
@@ -516,13 +517,9 @@
   width: 100%;
 }
 
-.sb-showcase-preview-desktop {
-  max-width: 56rem;
-}
-
 .sb-showcase-preview-desktop .sb-showcase-preview-stage {
   flex: none;
-  width: 56rem;
+  width: calc(64rem + 2px);
 }
 
 .sb-showcase-preview-shrunk .sb-showcase-preview-stage {
@@ -530,6 +527,9 @@
   top: 0;
   left: 0;
   transform-origin: 0 0;
+}
+
+.sb-showcase-preview-picture .sb-showcase-preview-stage {
   user-select: none;
 }
 

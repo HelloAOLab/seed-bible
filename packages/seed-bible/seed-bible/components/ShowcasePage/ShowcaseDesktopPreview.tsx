@@ -1,4 +1,4 @@
-import { useSignal, useSignalEffect } from "@preact/signals";
+import { useComputed, useSignal, useSignalEffect } from "@preact/signals";
 import type { ComponentChildren, JSX } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { useI18n } from "../../i18n/I18nManager";
@@ -13,6 +13,12 @@ const DOUBLE_TAP_ZOOM = 2.5;
 const DOUBLE_TAP_MS = 300;
 /** A finger that moves less than this between down and up has tapped. */
 const TAP_SLOP_PX = 10;
+/**
+ * Shrunk past this, the screen's text is too small to use where it is, so
+ * it becomes a picture to tap and enlarge. Above it (a computer, whose page
+ * is a little narrower than the screen) it's only a little smaller.
+ */
+const PICTURE_BELOW_SCALE = 0.75;
 
 interface View {
   x: number;
@@ -61,10 +67,11 @@ function spread(points: { x: number; y: number }[]) {
 }
 
 /**
- * A computer's screen on the showcase page. Where the page is as wide as the
- * screen it shows, it's just that screen. Where it's narrower (a phone), the
- * screen is drawn at its full size and shrunk to fit, like a picture of it,
- * and tapping it opens it over the page, where it can be zoomed and moved
+ * A computer's screen on the showcase page, always drawn at a computer's
+ * width (so a frame inside lays out as it would on a computer) and shrunk
+ * to fit the page. On a computer it's only a little smaller and works as
+ * usual. Shrunk much further (a phone), it's like a picture of the screen:
+ * tapping it opens it over the page, where it can be zoomed and moved
  * around until it's closed again.
  *
  * Opening it enlarges the same screen rather than drawing a second one, so a
@@ -118,7 +125,9 @@ export function ShowcaseDesktopPreview({
       const scale = boxEl.clientWidth / stageEl.offsetWidth;
       const height = stageEl.offsetHeight;
       const current = shrunk.peek();
-      if (scale >= 1 || !Number.isFinite(scale)) {
+      // Within a hair of full size (the window's border on the widest
+      // page), shrinking would only blur the text.
+      if (scale >= 0.99 || !Number.isFinite(scale)) {
         if (current) shrunk.value = null;
       } else if (current?.scale !== scale || current.height !== height) {
         shrunk.value = { scale, height };
@@ -132,10 +141,12 @@ export function ShowcaseDesktopPreview({
     return () => observer.disconnect();
   }, [enabled]);
 
-  // Back at full size (a phone turned sideways, a window widened), the
-  // screen is usable where it is.
+  const isPicture = useComputed(
+    () => (shrunk.value?.scale ?? 1) < PICTURE_BELOW_SCALE
+  );
+  // Big enough to use where it is again (a window widened), it is.
   useSignalEffect(() => {
-    if (!shrunk.value && isOpen.peek()) isOpen.value = false;
+    if (!isPicture.value && isOpen.peek()) isOpen.value = false;
   });
 
   const stageSize = (): Size => ({
@@ -269,6 +280,7 @@ export function ShowcaseDesktopPreview({
   };
 
   const isShrunk = shrunk.value !== null;
+  const picture = isPicture.value;
   const open = isOpen.value;
   return (
     <div
@@ -277,6 +289,7 @@ export function ShowcaseDesktopPreview({
         "sb-showcase-preview",
         enabled && "sb-showcase-preview-desktop",
         isShrunk && "sb-showcase-preview-shrunk",
+        picture && "sb-showcase-preview-picture",
       ]
         .filter(Boolean)
         .join(" ")}
@@ -316,12 +329,12 @@ export function ShowcaseDesktopPreview({
             />
           </div>
         )}
-        <div ref={stage} className="sb-showcase-preview-stage" inert={isShrunk}>
+        <div ref={stage} className="sb-showcase-preview-stage" inert={picture}>
           {children}
         </div>
       </div>
       {/* Kept while open, under the enlarged view, so focus can come back. */}
-      {isShrunk && (
+      {picture && (
         <button
           type="button"
           className="sb-showcase-preview-enlarge"
