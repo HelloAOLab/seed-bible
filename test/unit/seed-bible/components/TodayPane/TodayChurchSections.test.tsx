@@ -412,6 +412,29 @@ describe("Church sections on Today", () => {
     expect(link.target).toBe("_blank");
   });
 
+  it("says when an item's own page is opened from Today", () => {
+    const props = setup([
+      {
+        type: "churchGroup",
+        collapsible: true,
+        sections: [
+          { id: "r", type: "recentContent", categoryId: "articles", count: 3 },
+        ],
+      },
+    ]);
+    const onRecentLinkOpened = vi.fn();
+    props.church.onRecentLinkOpened = onRecentLinkOpened;
+    const link = container.querySelector<HTMLAnchorElement>(
+      "a.sb-today-recent-content-item"
+    )!;
+    link.addEventListener("click", (event) => event.preventDefault());
+    act(() => link.click());
+
+    expect(onRecentLinkOpened).toHaveBeenCalledWith(
+      expect.objectContaining({ url: link.getAttribute("href") })
+    );
+  });
+
   it("leaves out a recent section with nothing in it", () => {
     setup(
       [

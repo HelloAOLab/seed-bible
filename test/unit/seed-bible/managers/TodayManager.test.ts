@@ -166,6 +166,34 @@ describe("Today pane wiring", () => {
   });
 
   describe("openTodayFeatured", () => {
+    it("reports a featured playlist being opened", async () => {
+      const state = await createTestSeedBibleState();
+      const capture = vi.fn();
+      vi.stubGlobal("posthog", {
+        capture,
+        identify: vi.fn(),
+        register_for_session: vi.fn(),
+        unregister_for_session: vi.fn(),
+      });
+      try {
+        openTodayFeatured(state, state.today, {
+          itemId: "playlist.p1",
+          url: "/en/playlist/seedbible-content-1.p1",
+          title: "Advent songs",
+          collection: { kind: "playlist", locator: "seedbible-content-1.p1" },
+          createdAt: 1,
+        });
+        expect(capture).toHaveBeenCalledWith("content_opened", {
+          contentItemId: "playlist.p1",
+          contentTitle: "Advent songs",
+          contentKind: "playlist",
+          openedFrom: "today_featured",
+        });
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
     it("opens a featured video at its passage and plays it there", async () => {
       window.history.replaceState(null, "", "/en/AAB/genesis/1");
       const state = await createTestSeedBibleState();

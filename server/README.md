@@ -116,8 +116,16 @@ takes the same variables, is pinned the same way
   seconds or more (`user_chapter_read`), and how many people that is. It counts
   people rather than chapters so that one keen reader doesn't decide it.
 
-If this endpoint is missing or fails, the server logs a warning and the
-Analytics screen shows the other numbers without these two.
+A third, `customization_content`, lists the 10 library items the most people
+opened, with columns `id`, `title`, `kind`, `opened_by`, `opens`, `watched_by`
+and `watched_seconds`. It reads two events: `content_opened`, sent when a visitor
+opens an item from Discover, the reader's featured block or Today, and
+`content_watched`, sent with the `seconds` a video really played when its player
+closes or the page is hidden. An item that opens another website counts as
+opened; what happens there can't be seen.
+
+If either of these endpoints is missing or fails, the server logs a warning and
+the Analytics screen shows the other numbers without its part.
 
 | Variable                   | Default                      | Description                                                                                                                                               |
 | -------------------------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -1035,6 +1035,7 @@ import {
 import { z } from "zod";
 import { getDefaultTranslationForLanguage } from "./BibleReadingManager";
 import { captureEvent } from "./Utils";
+import { trackContentOpened } from "./customContent/contentAnalytics";
 import {
   createFriendLinkPreviewLoader,
   type FriendLinkPreviewLoader,
@@ -5252,6 +5253,7 @@ export function createSeedBibleState(
       );
     },
     onOpenFeatured: (entry) => openTodayFeatured(state, today, entry),
+    onRecentLinkOpened: (entry) => trackContentOpened(entry, "today_recent"),
   };
   const todayScreenProps: TodayScreenProps = {
     today,
