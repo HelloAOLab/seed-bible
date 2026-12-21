@@ -34,7 +34,7 @@ const HIGHLIGHT_MARKERS = /<hl>|<\/hl>/;
 
 export const Welcome = (props: {
   today: TodayManager;
-  login: LoginManager;
+  login: Pick<LoginManager, "userId" | "profile" | "cachedProfile">;
   /** The active Custom Branding, whose logo stands in for Seed Bible's. */
   customization: ReadonlySignal<SeedBibleCustomization | null>;
   /** That Custom Branding's logo for the theme on screen, if it has one. */

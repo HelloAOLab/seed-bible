@@ -17,6 +17,8 @@ export function openLinkShareModal(options: {
   /** Title handed to the device share sheet. */
   title: string;
   kind: QRCodeKind;
+  /** Names what Copy puts on the clipboard, such as "Copy playlist link". */
+  copyTitle: string;
   copiedMessage: string;
   copyFailedMessage: string;
   /** Runs once a session started from the sheet exists and is selected. */
@@ -53,6 +55,7 @@ export function openLinkShareModal(options: {
         linkQRCode={{ url, kind: options.kind }}
         onSessionStarted={options.onSessionStarted}
         hideSession={options.hideSession}
+        copyTitle={options.copyTitle}
         onClose={close}
         onShareLink={() => {
           close();

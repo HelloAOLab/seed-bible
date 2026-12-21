@@ -4,6 +4,8 @@ import { act } from "preact/test-utils";
 import { TutorialPrompt } from "@packages/seed-bible/seed-bible/components/TutorialPrompt/TutorialPrompt";
 import { createContentImportClient } from "@packages/seed-bible/seed-bible/managers/customContent/importClient";
 import { createShowcaseManager } from "@packages/seed-bible/seed-bible/managers/ShowcaseManager";
+import { createTestSeedBibleState } from "../testUtils/createTestSeedBibleState";
+import { TestHost } from "./TestHost";
 import type { TutorialManager } from "@packages/seed-bible/seed-bible/managers/TutorialManager";
 
 vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
@@ -13,12 +15,10 @@ vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
 
 const STUDIO = "studio-grace";
 const BRANDING = "customization_grace";
-const LOCATOR = `${STUDIO}.${BRANDING}`;
 const TOKEN = "tok_123";
 const SAMPLE = {
   ministry: "Grace Fellowship",
   brandingId: BRANDING,
-  customizationLocator: LOCATOR,
 };
 
 /** Only the members `TutorialPrompt` reads. */
@@ -65,7 +65,6 @@ async function visitShowcase(
 ) {
   const manager = createShowcaseManager({
     token: TOKEN,
-    brandingId: () => BRANDING,
     service: createContentImportClient("https://import.test", async (input) =>
       answer(new URL(String(input)).pathname)
     ),
@@ -131,9 +130,7 @@ describe("TutorialPrompt", () => {
 
     const link = tourButton();
     expect(link.tagName).toBe("A");
-    expect(link.getAttribute("href")).toBe(
-      `/?customization=${LOCATOR}&showcase=${TOKEN}`
-    );
+    expect(link.getAttribute("href")).toBe(`/en/showcase/${TOKEN}`);
 
     // The offer is settled so it isn't made again on the way back.
     link.addEventListener("click", (event) => event.preventDefault());
@@ -154,6 +151,7 @@ describe("TutorialPrompt", () => {
         showcase: seed,
         playlist: null,
         contactPicture: null,
+        complete: true,
       }
     );
     const { tutorial } = createFakeTutorial();
@@ -161,9 +159,7 @@ describe("TutorialPrompt", () => {
       render(<TutorialPrompt tutorial={tutorial} sample={SAMPLE} />, container)
     );
 
-    expect(tourButton().getAttribute("href")).toBe(
-      `/?customization=${LOCATOR}&showcase=${TOKEN}`
-    );
+    expect(tourButton().getAttribute("href")).toBe(`/en/showcase/${TOKEN}`);
   });
 
   it("starts the usual tour in a sample whose showcase this browser hasn't seen", () => {
@@ -189,5 +185,66 @@ describe("TutorialPrompt", () => {
       render(<TutorialPrompt tutorial={tutorial} sample={SAMPLE} />, container)
     );
     expect(tourButton().tagName).toBe("BUTTON");
+  });
+});
+
+describe("TutorialPrompt outside a sample", () => {
+  let container: HTMLDivElement;
+
+  beforeEach(() => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+  });
+
+  afterEach(() => {
+    render(null, container);
+    container.remove();
+  });
+
+  async function textFor(customizationName: string | null) {
+    const tutorial = {
+      promptVisible: signal(true),
+      dismissPrompt: vi.fn(),
+      acceptPrompt: vi.fn(),
+    } as unknown as TutorialManager;
+    const state = await createTestSeedBibleState();
+    act(() => {
+      render(
+        <TestHost state={state}>
+          <TutorialPrompt
+            tutorial={tutorial}
+            customizationName={customizationName}
+          />
+        </TestHost>,
+        container
+      );
+    });
+    return {
+      title: container.querySelector(".sb-tutorial-prompt-title")?.textContent,
+      body: container.querySelector(".sb-tutorial-prompt-body")?.textContent,
+    };
+  }
+
+  it("welcomes readers to Seed Bible when no ministry's Bible is open", async () => {
+    expect(await textFor(null)).toEqual({
+      title: "Welcome to Seed Bible. Would you like a tutorial?",
+      body: "A guided tour is available to help you learn the ins and outs of Seed Bible.",
+    });
+  });
+
+  it("welcomes readers to the ministry's Bible, as its showcase names it", async () => {
+    expect(await textFor("Ligonier Ministries")).toEqual({
+      title:
+        "Welcome to the Ligonier Ministries Bible. Would you like a tutorial?",
+      body: "A guided tour is available to help you learn the ins and outs of the Ligonier Ministries Bible.",
+    });
+  });
+
+  it("doesn't add a second Bible to a name that already ends in one", async () => {
+    expect(await textFor("Grace Fellowship Bible")).toEqual({
+      title:
+        "Welcome to the Grace Fellowship Bible. Would you like a tutorial?",
+      body: "A guided tour is available to help you learn the ins and outs of the Grace Fellowship Bible.",
+    });
   });
 });

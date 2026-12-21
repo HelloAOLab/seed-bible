@@ -95,6 +95,20 @@ const categoriesParam = z
     "Categories by name or id (from getContentLibrary). The first is the item’s main category. Unknown names are reported, not created; add categories with updateContentLibrary()."
   );
 
+const featuredParam = z
+  .boolean()
+  .optional()
+  .describe(
+    "true shows the item at the top of the reader, above the chapter heading, under “From” the branding’s name, on its passages (once it’s published) instead of among Discover’s results. false stops featuring it there. Separate from featuredOnToday."
+  );
+
+const featuredOnTodayParam = z
+  .boolean()
+  .optional()
+  .describe(
+    "true lists the item (once it’s published) in the branding’s Today screen “Featured content” section, if it has one. false takes it off. Separate from featured."
+  );
+
 const itemIdsParam = z
   .array(z.string().min(1))
   .min(1)
@@ -144,6 +158,8 @@ function describeItemInFull(
     ...(item.image ? { image: item.image } : {}),
     ...(item.mediaUrl ? { mediaUrl: item.mediaUrl } : {}),
     ...(item.playInline === false ? { playInline: false } : {}),
+    ...(item.featured ? { featured: true } : {}),
+    ...(item.featuredOnToday ? { featuredOnToday: true } : {}),
     passageDetails: item.references.map((r) => ({
       passage: formatReference(r),
       source: r.source,
@@ -350,6 +366,8 @@ interface ItemEdit {
   removePassages?: string[];
   categories?: string[];
   playInline?: boolean;
+  featured?: boolean;
+  featuredOnToday?: boolean;
   status?: "published" | "draft" | "needs_review";
 }
 
@@ -433,6 +451,14 @@ function applyItemEdit(
   if (edit.playInline !== undefined) {
     if (edit.playInline) delete after.playInline;
     else after.playInline = false;
+  }
+  if (edit.featured !== undefined) {
+    if (edit.featured) after.featured = true;
+    else delete after.featured;
+  }
+  if (edit.featuredOnToday !== undefined) {
+    if (edit.featuredOnToday) after.featuredOnToday = true;
+    else delete after.featuredOnToday;
   }
   if (edit.status !== undefined) after.status = edit.status;
   if (after.status === "published" && after.references.length === 0) {
@@ -946,6 +972,8 @@ export function registerContentTools(
           .describe(
             "For videos: false opens them in a pop-up instead of playing them in the reader."
           ),
+        featured: featuredParam,
+        featuredOnToday: featuredOnTodayParam,
         publish: z
           .boolean()
           .optional()
@@ -1010,6 +1038,8 @@ export function registerContentTools(
           categoryIds: categories.ids,
           references,
           ...(input.playInline === false ? { playInline: false } : {}),
+          ...(input.featured ? { featured: true } : {}),
+          ...(input.featuredOnToday ? { featuredOnToday: true } : {}),
           createdAt: now,
           updatedAt: now,
         };
@@ -1061,6 +1091,8 @@ export function registerContentTools(
       .optional()
       .describe("Replaces the item’s categories. The first is its main one."),
     playInline: z.boolean().optional(),
+    featured: featuredParam,
+    featuredOnToday: featuredOnTodayParam,
     status: z
       .enum(["published", "draft", "needs_review"])
       .optional()
@@ -1078,7 +1110,7 @@ export function registerContentTools(
     "updateContent",
     {
       description:
-        "Change content library items: their link, title, description, image, author, passages, categories, or status. " +
+        "Change content library items: their link, title, description, image, author, passages, categories, whether they’re featured (at the top of the reader, on the Today screen, or both), or status. " +
         "Change one with itemId and its changes, or many at once with items (each an itemId and its changes), which is much quicker than one call per item. " +
         'Changes to a published item show to readers right away; setting status to "published" or "draft" publishes or unpublishes it.',
       inputSchema: {
@@ -1560,8 +1592,8 @@ export function registerContentTools(
     "importYouTubePlaylist",
     {
       description:
-        'Add a YouTube playlist’s videos to a content library, each tied to the passage its title names ("Romans 8", "Gospel of Mark - Chapter 3"; a title like "Chapter 3" takes the book the playlist’s title names). ' +
-        "Run it with preview: true first to see each video’s passages, then import, giving passages for videos whose titles name none. Videos already in the library are skipped.",
+        'Add a YouTube playlist’s videos to a content library, each tied to the passages its title names ("Romans 8", "Gospel of Mark - Chapter 3"; a title like "Chapter 3" takes the book the playlist’s title names), then the ones its description names. ' +
+        "Run it with preview: true first to see each video’s passages, then import, giving passages for videos with none and for any marked fromDescription whose passages look wrong. Videos already in the library are skipped.",
       inputSchema: {
         branding: brandingParam,
         playlist: z
@@ -1580,7 +1612,7 @@ export function registerContentTools(
           .record(z.string(), z.array(z.string()))
           .optional()
           .describe(
-            'Passages for particular videos, by video id (from the preview), replacing the ones found in their titles. e.g. {"dQw4w9WgXcQ": ["John 1:1-18"]}'
+            'Passages for particular videos, by video id (from the preview), replacing the ones found in their titles and descriptions. e.g. {"dQw4w9WgXcQ": ["John 1:1-18"]}'
           ),
         skipVideosWithoutPassages: z
           .boolean()
@@ -1595,7 +1627,7 @@ export function registerContentTools(
           .boolean()
           .optional()
           .describe(
-            "Publish the videos that have passages right away, instead of leaving them for review."
+            "Publish right away the videos whose title names a passage, or that you gave passages for, instead of leaving them for review. Videos matched only from their description are left for review, since a description can name a passage in passing."
           ),
       },
     },
@@ -1615,22 +1647,27 @@ export function registerContentTools(
         const inLibrary = new Set(
           items.map((i) => normalizeContentUrl(i.url)).filter(Boolean)
         );
-        // Passages read from each video's title, as the app's playlist import reads them.
-        const fromTitles = mapPlaylistVideos(playlist);
+        // Passages read from each video's title and description, as the app's playlist import reads them.
+        const mapped = mapPlaylistVideos(playlist);
         const unrecognizedPassages: string[] = [];
         const videos = playlist.videos.map((video, i) => {
           const given =
             input.passages?.[video.videoId] ?? input.passages?.[video.url];
           let references: ContentReference[];
-          let source: "given" | "title" | "none";
+          let source: "given" | "title" | "description" | "none";
           if (given) {
             const read = readPassages(given);
             unrecognizedPassages.push(...read.unrecognized);
             references = read.references;
             source = "given";
           } else {
-            references = fromTitles[i]!.references;
-            source = references.length > 0 ? "title" : "none";
+            references = mapped[i]!.references;
+            source =
+              mapped[i]!.titlePassages > 0
+                ? "title"
+                : references.length > 0
+                  ? "description"
+                  : "none";
           }
           return {
             video,
@@ -1663,6 +1700,7 @@ export function registerContentTools(
               videoId: v.video.videoId,
               title: v.video.title,
               passages: v.references.map(formatReference),
+              ...(v.source === "description" ? { fromDescription: true } : {}),
               ...(v.inLibrary ? { alreadyInLibrary: true } : {}),
             })),
           };
@@ -1742,7 +1780,7 @@ export function registerContentTools(
             id: service.newId("item"),
             url: fields.url,
             status:
-              input.publish && v.references.length > 0
+              input.publish && (v.source === "title" || v.source === "given")
                 ? "published"
                 : "needs_review",
             title: fields.title ?? titleFromUrl(fields.url),

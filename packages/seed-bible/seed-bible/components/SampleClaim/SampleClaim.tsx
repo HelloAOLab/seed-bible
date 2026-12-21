@@ -1,5 +1,10 @@
 import "./SampleClaim.css";
-import { batch, useSignal } from "@preact/signals";
+import {
+  batch,
+  useComputed,
+  useSignal,
+  useSignalEffect,
+} from "@preact/signals";
 import { useRef } from "preact/hooks";
 import { useI18n } from "../../i18n/I18nManager";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
@@ -34,12 +39,21 @@ function claimableSample(state: SeedBibleState) {
  * link (`&claim=1`), as the showcase page's "Make it yours" sends. Claiming
  * signs the person in through the import worker, which sends the code itself
  * so it knows the address is at the sample's domain, then opens the editor on
- * what is now their branding.
+ * what is now their branding, with the welcome kit over it.
  */
 export function SampleClaim({ state }: { state: SeedBibleState }) {
-  const isOpen = useSignal(
-    state.navigation.initialUrl.searchParams.get("claim") === "1"
+  const isClaimLink = useComputed(
+    () => state.navigation.currentUrl.value.searchParams.get("claim") === "1"
   );
+  const isOpen = useSignal(isClaimLink.peek());
+  // Also when a claim link is followed inside the app, as a showcase's is;
+  // only on arriving at one, so the dialog stays closed once closed.
+  useSignalEffect(() => {
+    if (isClaimLink.value) {
+      isOpen.value = true;
+    }
+  });
+
   const claimable = claimableSample(state);
   if (!claimable || !isOpen.value) {
     return null;
@@ -162,6 +176,8 @@ function SampleClaimDialog({
       ]);
       onClose();
       state.openCustomizationEditor(claimed.brandingId);
+      state.showCustomizationEditorSection("start");
+      state.gettingStarted.openWelcomeKit(claimed.brandingId);
     } catch (err) {
       console.error("Failed to claim a sample.", err);
       error.value = messageOf(err);

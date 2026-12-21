@@ -33,17 +33,20 @@ Use the PR number passed as an argument if there is one. Otherwise take it from 
 
 For each skill, read its `SKILL.md` from disk (step 1), then follow it fully with the PR number as its argument before moving on:
 
-1. `routine-pr-human-review-plan` (`.claude/skills/routine-pr-human-review-plan/SKILL.md`): writes the manual test plan, publishes it, and posts or updates the PR's test plan comment.
-2. `routine-pr-code-review` (`.claude/skills/routine-pr-code-review/SKILL.md`): does its own full review, then also checks the code against the plan, and posts the review. Tell it where the plan file for the current commit is (`plans/seed-bible/<n>/<short commit>.json` in the `pr-test-plans` checkout), or that there isn't one.
+1. `routine-pr-human-review-plan` (`.claude/skills/routine-pr-human-review-plan/SKILL.md`): writes the manual test plan, publishes it, and posts or updates the PR's test plan comment. Its cleanup step checks whether it's running as a step of `routine-pr-review`, and if so leaves the PR folder and the `pr-test-plans` checkout for the code review.
+2. `routine-pr-code-review` (`.claude/skills/routine-pr-code-review/SKILL.md`): does its own full review, then also checks the code against the plan, and posts the review. Give it the plan file for the current commit (`../pr-test-plans-routine/plans/seed-bible/<n>/<short commit>.json`), or note that there isn't one. Its cleanup step likewise leaves the PR folder for step 4.
 
 The plan comes first on purpose. Writing it means thinking through the change as the people using it will, and after its own full review, the review also checks the code against those tests. That catches problems a diff-only review tends to miss, like an empty state, a signed-out path, or a phone-width layout nobody handled.
 
-This checkout must stay on the repository's default branch, because the skills are read from it. The skills put the PR's code in a separate folder (`../seed-bible-pr-<n>`) for that reason. After each task, check that this checkout is still on the default branch with no changes (`git status`). If anything moved it, for example a tool that checked out the PR, switch it back (`git switch <default branch>`) before starting the next task.
+This checkout must stay on the repository's default branch, because the skills are read from it. The skills put the PR's code in a separate folder (`../seed-bible-routine-pr-<n>`) for that reason. After each task, check that this checkout is still on the default branch with no changes (`git status`). If anything moved it, for example a tool that checked out the PR, switch it back (`git switch <default branch>`) before starting the next task.
 
 If one task fails or stops early, still run the other. The review works without a plan (for example when the PR has nothing to test by hand); it just skips the plan step. Each skill already checks whether it has done its work for this commit, so running both on both routine triggers is safe.
 
 ## 4. Finish
 
-Remove the PR's code folder so it doesn't pile up if the session handles more PRs: `git worktree remove --force ../seed-bible-pr-<n>` (ignore the error if it doesn't exist).
+Remove the folders the tasks used, so they don't pile up if the session handles more PRs. Only the routine skills use these names, so they hold nobody's work. Ignore the error if one doesn't exist.
+
+- the PR folder: `git worktree remove --force ../seed-bible-routine-pr-<n>`, run from this checkout. If that removal fails, delete the folder (`rm -rf ../seed-bible-routine-pr-<n>`) and run `git worktree prune`.
+- the `pr-test-plans` checkout: `rm -rf ../pr-test-plans-routine`
 
 End the run with a short summary in your output (not on the PR): what each task did, such as posted, skipped because already done, or fell back, and anything that failed, with the error.

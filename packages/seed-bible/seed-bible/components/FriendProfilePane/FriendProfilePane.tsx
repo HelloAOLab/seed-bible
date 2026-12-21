@@ -609,7 +609,6 @@ function FriendContentList(props: {
                 key={annotation.id}
                 state={state}
                 annotation={annotation}
-                onOpenPassage={props.onOpenPassage}
                 onOpenThread={() => props.onOpenAnnotationThread(annotation)}
               />
             ))}

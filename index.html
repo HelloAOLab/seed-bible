@@ -160,8 +160,12 @@
       // Same precedence as SettingsManager's readSettings: a signed-in
       // account's theme (from the profile copy LoginManager caches under
       // "sb-profile-cache-<userId>"), then the anonymous device store.
+      //
+      // A saved theme that is no longer offered (a seasonal theme after it is
+      // removed) gives way to the theme saved beside it as the one to return
+      // to, then to System, as ThemeManager's selectedThemeId does.
       (function () {
-        function readAccountThemeId() {
+        function readAccountConfig() {
           try {
             // A CasualOS session key is "vSK1.<base64 userId>.<...>".
             var sessionKey = localStorage.getItem("sessionKey");
@@ -176,8 +180,9 @@
             if (!profile || typeof profile.name !== "string") return null;
             var config = profile.config;
             if (!config || typeof config !== "object") return null;
-            var id = config.themeId;
-            return typeof id === "string" && id ? id : null;
+            return typeof config.themeId === "string" && config.themeId
+              ? config
+              : null;
           } catch (e) {
             return null;
           }
@@ -190,19 +195,31 @@
             embed === "minimal" || embed === "true"
               ? params.get("app.themeId")
               : null;
-          var themeId =
-            (linkTheme && linkTheme.trim()) ||
-            readAccountThemeId() ||
-            (raw && JSON.parse(raw).themeId) ||
-            "system";
-          if (themeId === "system") {
-            themeId = window.matchMedia("(prefers-color-scheme: dark)").matches
-              ? "dark"
-              : "light";
-          }
+          var config =
+            (linkTheme && linkTheme.trim()
+              ? { themeId: linkTheme.trim() }
+              : readAccountConfig() || (raw && JSON.parse(raw))) || {};
           var presetsEl = document.getElementById("sb-theme-presets");
           if (!presetsEl || !presetsEl.textContent) return;
-          var css = JSON.parse(presetsEl.textContent)[themeId];
+          var presets = JSON.parse(presetsEl.textContent);
+          function presetFor(id) {
+            return typeof id === "string" &&
+              id !== "system" &&
+              Object.prototype.hasOwnProperty.call(presets, id)
+              ? presets[id]
+              : null;
+          }
+          var css = presetFor(config.themeId);
+          if (!css && config.themeId !== "system") {
+            css = presetFor(config.themeIdBeforeSeasonal);
+          }
+          if (!css) {
+            var systemId = window.matchMedia("(prefers-color-scheme: dark)")
+              .matches
+              ? "dark"
+              : "light";
+            css = presets[systemId];
+          }
           if (!css) return;
           var tag = document.getElementById("sb-theme-styles");
           if (tag) tag.textContent = css;

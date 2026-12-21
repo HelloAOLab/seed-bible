@@ -4,17 +4,16 @@ import type { TutorialManager } from "../../managers/TutorialManager";
 import { useAppConfig } from "../../app/appConfig";
 import { Button } from "../Button/Button";
 import {
+  namesABible,
   rememberedShowcase,
-  showcasePageUrl,
 } from "../../managers/ShowcaseManager";
+import { buildShowcasePath } from "../../managers/ShowcasePath";
 
 /** The sample branding the prompt is shown in, when it's one. */
 export interface TutorialPromptSample {
   /** The ministry it was prepared for. */
   ministry: string;
   brandingId: string;
-  /** `studioId.brandingId`, the sample's link. */
-  customizationLocator: string;
 }
 
 /**
@@ -40,7 +39,7 @@ export function TutorialPrompt({
   customizationName?: string | null;
   sample?: TutorialPromptSample | null;
 }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const { branding, basePath } = useAppConfig();
 
   if (!tutorial.promptVisible.value) {
@@ -48,10 +47,9 @@ export function TutorialPrompt({
   }
 
   const showcaseToken = sample && rememberedShowcase(sample.brandingId);
-  const showcaseUrl =
-    sample && showcaseToken
-      ? showcasePageUrl(basePath, sample.customizationLocator, showcaseToken)
-      : null;
+  const showcaseUrl = showcaseToken
+    ? `${basePath}${buildShowcasePath({ language, token: showcaseToken })}`
+    : null;
 
   return (
     <div
@@ -65,15 +63,27 @@ export function TutorialPrompt({
           ? t("tutorial.samplePromptTitle", {
               defaultValue: "Welcome to your Bible. Would you like a tutorial?",
             })
-          : getBrandedAppText(
-              t("tutorial.promptTitle", {
-                defaultValue:
-                  "Welcome to Seed Bible. Would you like a tutorial?",
-              }),
-              t,
-              branding,
-              customizationName
-            )}
+          : customizationName
+            ? namesABible(customizationName)
+              ? t("tutorial.promptTitle-named-bible", {
+                  name: customizationName,
+                  defaultValue:
+                    "Welcome to the {{name}}. Would you like a tutorial?",
+                })
+              : t("tutorial.promptTitle-ministry", {
+                  name: customizationName,
+                  defaultValue:
+                    "Welcome to the {{name}} Bible. Would you like a tutorial?",
+                })
+            : getBrandedAppText(
+                t("tutorial.promptTitle", {
+                  defaultValue:
+                    "Welcome to Seed Bible. Would you like a tutorial?",
+                }),
+                t,
+                branding,
+                customizationName
+              )}
       </h3>
       <p className="sb-tutorial-prompt-body">
         {sample
@@ -81,15 +91,27 @@ export function TutorialPrompt({
               ministry: sample.ministry,
               defaultValue: `This is a sample prepared for ${sample.ministry} by AO Lab`,
             })
-          : getBrandedAppText(
-              t("tutorial.promptBody", {
-                defaultValue:
-                  "A guided tour is available to help you learn the ins and outs of Seed Bible.",
-              }),
-              t,
-              branding,
-              customizationName
-            )}
+          : customizationName
+            ? namesABible(customizationName)
+              ? t("tutorial.promptBody-named-bible", {
+                  name: customizationName,
+                  defaultValue:
+                    "A guided tour is available to help you learn the ins and outs of the {{name}}.",
+                })
+              : t("tutorial.promptBody-ministry", {
+                  name: customizationName,
+                  defaultValue:
+                    "A guided tour is available to help you learn the ins and outs of the {{name}} Bible.",
+                })
+            : getBrandedAppText(
+                t("tutorial.promptBody", {
+                  defaultValue:
+                    "A guided tour is available to help you learn the ins and outs of Seed Bible.",
+                }),
+                t,
+                branding,
+                customizationName
+              )}
       </p>
       <div className="sb-tutorial-prompt-actions">
         <Button variant="ghost" onClick={tutorial.dismissPrompt}>

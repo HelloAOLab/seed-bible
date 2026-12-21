@@ -11,6 +11,8 @@
   box-sizing: border-box;
   height: 100%;
   overflow-y: auto;
+  /* Reserve the scrollbar's space so short pages don't shift sideways. */
+  scrollbar-gutter: stable;
   position: relative;
   padding: 1.75rem 2rem 3.5rem;
   color: var(--sb-font-color);

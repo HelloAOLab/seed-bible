@@ -1,4 +1,5 @@
 // The page served at GET / to browsers: what the server is and how to connect to it.
+import escapeHtml from "escape-html";
 
 export interface WebsiteOptions {
   /** Full URL of the MCP endpoint, e.g. https://example.com/mcp */
@@ -142,7 +143,7 @@ const CONTENT_TOOLS: { name: string; description: string }[] = [
   {
     name: "importYouTubePlaylist",
     description:
-      "Adds a playlist’s videos, matching each to the passage its title names.",
+      "Adds a playlist’s videos, matching each to the passages its title and description name.",
   },
   {
     name: "updateContent",
@@ -151,6 +152,16 @@ const CONTENT_TOOLS: { name: string; description: string }[] = [
   {
     name: "publishContent",
     description: "Publishes items, so readers find them beside their passages.",
+  },
+  {
+    name: "createPlaylist",
+    description:
+      "Makes a playlist, such as a sermon series, with passages, notes and videos as its steps.",
+  },
+  {
+    name: "publishPlaylist",
+    description:
+      "Publishes a library’s playlist, so anyone with its link can open it.",
   },
 ];
 
@@ -185,15 +196,6 @@ const EXAMPLE_PROMPTS = [
   "Which Spanish Bibles can you read from?",
   "Give me a link to read Romans 8 on Seed Bible.",
 ];
-
-export function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
 
 function codeBlock(code: string): string {
   return `<div class="code"><pre><code>${escapeHtml(

@@ -303,15 +303,14 @@ function AnnotationReplyLabel(props: {
 }
 
 /**
- * A note: its date, the verse it's on, and what it says. Opening it goes to
- * the verse, or for a reply to the note it answers. `menu` is the owner's
- * edit and delete menu, left out for someone else's note.
+ * A note: its date, the verse it's on, and what it says. Opening it shows the
+ * note in its thread in Discover. `menu` is the owner's edit and delete menu,
+ * left out for someone else's note.
  */
 export function AnnotationCard(props: {
   state: SeedBibleState;
   annotation: Annotation;
-  onOpenPassage: (target: TodayPassageTarget) => void;
-  /** Opens a reply in Discover, under the note it answers. */
+  /** Opens the note in Discover, in its thread (a reply, under the note it answers). */
   onOpenThread: () => void;
   menu?: ComponentChildren;
 }) {
@@ -338,18 +337,6 @@ export function AnnotationCard(props: {
   );
 
   const isReply = !!annotation.data.replyTo;
-  const open = () => {
-    if (isReply) {
-      props.onOpenThread();
-    } else {
-      props.onOpenPassage({
-        bookId: annotation.bookId,
-        chapter: annotation.chapterNumber,
-        verse: verses[0],
-        ...(translationId ? { translationId } : {}),
-      });
-    }
-  };
 
   return (
     <div className="sb-content-annotation">
@@ -371,7 +358,11 @@ export function AnnotationCard(props: {
         {props.menu}
       </div>
 
-      <button type="button" className="sb-content-quote" onClick={open}>
+      <button
+        type="button"
+        className="sb-content-quote"
+        onClick={props.onOpenThread}
+      >
         {verseText ? (
           <span className="sb-content-quote-text">{verseText}</span>
         ) : null}

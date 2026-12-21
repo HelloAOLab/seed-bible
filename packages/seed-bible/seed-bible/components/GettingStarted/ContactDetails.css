@@ -1,0 +1,31 @@
+.sb-contact-details {
+  margin: 0;
+  align-self: stretch;
+  font-size: var(--sb-font-size-14);
+}
+
+.sb-contact-details-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+}
+
+.sb-contact-details-label {
+  font-weight: 600;
+}
+
+.sb-contact-details-value {
+  margin: 0;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.sb-contact-details-value > a {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--sb-primary-color);
+}
