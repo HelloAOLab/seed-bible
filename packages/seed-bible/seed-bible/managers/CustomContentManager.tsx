@@ -1,7 +1,11 @@
 import { computed, effect, signal, type ReadonlySignal } from "@preact/signals";
 import { v4 as uuid } from "uuid";
 import type { CustomizationsManager } from "./CustomizationsManager";
-import { BRANDING_ANNOTATION_MARKER } from "./annotationSchema";
+import {
+  annotationSchema,
+  BRANDING_ANNOTATION_MARKER,
+  type Annotation,
+} from "./annotationSchema";
 import type {
   DiscoverContentResult,
   DiscoverManager,
@@ -422,6 +426,14 @@ export interface CustomContentManager {
   collectionsStatus: ReadonlySignal<"loading" | "ready" | "error">;
   /** Reads the open library's playlists and reading plans again. */
   reloadCollections: () => Promise<void>;
+  /**
+   * The notes written for the open library's Custom Branding, newest change
+   * first. They're written and edited in the reader's note editor and are
+   * public as soon as they're saved.
+   */
+  notes: ReadonlySignal<readonly Annotation[]>;
+  /** Reads the open library's notes again. */
+  refreshNotes: () => Promise<void>;
   /** Publishes a playlist, or takes it back to a draft only the owner can open. */
   setPlaylistPublished: (id: string, published: boolean) => Promise<void>;
   deletePlaylist: (id: string) => Promise<void>;
@@ -566,6 +578,11 @@ function collectionFallbackTitle(kind: ContentCollectionRef["kind"]): string {
     : i18n.t("untitled-reading-plan", { defaultValue: "Untitled plan" });
 }
 
+/** When a note was last written, for listing the newest first. */
+function noteChangedAt(note: Annotation): number {
+  return note.data.updatedAtMs ?? note.data.createdAtMs ?? 0;
+}
+
 export function createCustomContentManager(deps: {
   os: CasualOSManager;
   login: Pick<LoginManager, "userId">;
@@ -614,6 +631,8 @@ export function createCustomContentManager(deps: {
   const siteImport = signal<SiteImport | null>(null);
   const feeds = signal<readonly ContentFeed[]>([]);
   const playlists = signal<readonly Playlist[]>([]);
+  const notes = signal<readonly Annotation[]>([]);
+  let notesGeneration = 0;
   const readingPlans = signal<readonly ReadingPlanMetadata[]>([]);
   const collectionsStatus = signal<"loading" | "ready" | "error">("loading");
   // Bumped by every load (and by closing or creating a library), so when two
@@ -955,6 +974,8 @@ export function createCustomContentManager(deps: {
     feeds.value = [];
     playlists.value = [];
     readingPlans.value = [];
+    notes.value = [];
+    notesGeneration++;
     collectionsStatus.value = "loading";
     try {
       const [loadedManifest, loadedIndex, loadedItems] = await Promise.all([
@@ -970,6 +991,7 @@ export function createCustomContentManager(deps: {
       setItemsIfOpen(record, loadedItems);
       status.value = "ready";
       void loadCollections(record);
+      void loadNotes(record);
     } catch (error) {
       if (recordName.value !== record) {
         return;
@@ -1017,6 +1039,8 @@ export function createCustomContentManager(deps: {
     feeds.value = [];
     playlists.value = [];
     readingPlans.value = [];
+    notes.value = [];
+    notesGeneration++;
     collectionsStatus.value = "loading";
     collectionsGeneration++;
     feedWatchGeneration++;
@@ -1054,6 +1078,35 @@ export function createCustomContentManager(deps: {
       if (isCurrent()) {
         collectionsStatus.value = "error";
       }
+    }
+  };
+
+  const loadNotes = async (record: string): Promise<void> => {
+    const generation = ++notesGeneration;
+    try {
+      const entries = await store.listByMarker(
+        record,
+        BRANDING_ANNOTATION_MARKER
+      );
+      if (generation !== notesGeneration || recordName.value !== record) {
+        return;
+      }
+      notes.value = entries
+        .flatMap((entry) => {
+          const parsed = annotationSchema.safeParse(entry.data);
+          return parsed.success ? [parsed.data] : [];
+        })
+        .sort((a, b) => noteChangedAt(b) - noteChangedAt(a));
+    } catch (error) {
+      // The rest of the library still works; the table just shows no notes.
+      console.error("Failed to load the library's notes:", error);
+    }
+  };
+
+  const refreshNotes = async (): Promise<void> => {
+    const record = recordName.value;
+    if (record) {
+      await loadNotes(record);
     }
   };
 
@@ -1220,6 +1273,8 @@ export function createCustomContentManager(deps: {
       manifest.value = created;
       chapterIndex.value = { schemaVersion: 1, chapters: {}, updatedAt: 0 };
       items.value = [];
+      notesGeneration++;
+      notes.value = [];
       // A new library has no playlists or plans to load.
       collectionsGeneration++;
       playlists.value = [];
@@ -2969,6 +3024,8 @@ export function createCustomContentManager(deps: {
     readingPlans,
     collectionsStatus,
     reloadCollections,
+    notes,
+    refreshNotes,
     setPlaylistPublished,
     deletePlaylist,
     setReadingPlanPublished,

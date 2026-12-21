@@ -15,6 +15,7 @@ import {
   CUSTOMIZATION_MARKER,
   type SeedBibleCustomization,
 } from "@packages/seed-bible/seed-bible/managers/CustomizationsManager";
+import { BRANDING_ANNOTATION_MARKER } from "@packages/seed-bible/seed-bible/managers/annotationSchema";
 import { DISCOVER_PANE_ID } from "@packages/seed-bible/seed-bible/components/Discover/DiscoverPane";
 import { READING_PLANS_PANE_ID } from "@packages/seed-bible/seed-bible/managers/BibleToolsManager";
 import { YOUR_CONTENT_PANE_ID } from "@packages/seed-bible/seed-bible/components/YourContentPane/YourContentPane";
@@ -6345,5 +6346,65 @@ describe("a Custom Branding's notes", () => {
 
     expect(state.customizationEditorId.value).toBeNull();
     expect(state.annotations.editingRecordName.value).toBe(LIBRARY);
+  });
+
+  const NOTE = {
+    id: "annotation_1",
+    bookId: "EXO",
+    chapterNumber: 2,
+    verseNumber: 3,
+    data: { type: "comment" as const, html: "<p>All things</p>" },
+  };
+
+  it("opens one of the library's notes in the reader, and goes back to the library once it's saved", async () => {
+    const state = await createState();
+    await signIn(state);
+    const recordData = vi
+      .spyOn(state.os, "recordData")
+      .mockResolvedValue({ success: true } as never);
+    state.customizations.customizations.value = [BRANDING];
+    state.openCustomizationEditor(BRANDING.id);
+    await Promise.resolve();
+    const tab = state.tabs.tabs.value[0]!;
+    const selectChapter = vi
+      .spyOn(tab.readingState, "selectTranslationAndChapter")
+      .mockResolvedValue(undefined);
+
+    state.editLibraryAnnotation(NOTE);
+
+    expect(state.customizationEditorId.value).toBeNull();
+    expect(state.annotations.editingAnnotation.value?.id).toBe(NOTE.id);
+    expect(state.annotations.editingRecordName.value).toBe(LIBRARY);
+    // The reader goes to the note's passage, which the editor covered.
+    expect(selectChapter).toHaveBeenCalledWith(expect.any(String), "EXO", 2, {
+      scrollToVerse: 3,
+    });
+
+    await state.annotations.saveEditingAnnotation();
+
+    expect(recordData).toHaveBeenCalledWith(
+      LIBRARY,
+      NOTE.id,
+      expect.anything(),
+      expect.anything()
+    );
+    expect(state.customizationEditorId.value).toBe(BRANDING.id);
+    expect(state.customizationEditorSection.value).toBe("content");
+  });
+
+  it("deletes one of the library's notes, then reads its notes again", async () => {
+    const state = await createState();
+    await signIn(state);
+    const eraseData = vi
+      .spyOn(state.os, "eraseData")
+      .mockResolvedValue({ success: true } as never);
+    await state.customContent.openLibrary(LIBRARY);
+    const listAll = vi.mocked(state.os.listAllDataByMarker);
+    listAll.mockClear();
+
+    await state.deleteLibraryAnnotation(NOTE);
+
+    expect(eraseData).toHaveBeenCalledWith(LIBRARY, NOTE.id);
+    expect(listAll).toHaveBeenCalledWith(LIBRARY, BRANDING_ANNOTATION_MARKER);
   });
 });

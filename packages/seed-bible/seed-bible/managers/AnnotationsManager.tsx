@@ -80,7 +80,10 @@ export interface AnnotationBranding {
   name: string;
 }
 
-/** Where a new note is saved, and what to do once it's closed. */
+/**
+ * Where a note is saved, and what to do as it opens and once it's closed:
+ * for a new note, and for one opened to edit.
+ */
 export interface NewAnnotationOptions {
   /**
    * A Custom Branding's content library record to save the note in, rather
@@ -264,7 +267,7 @@ export interface AnnotationsManager {
    */
   editAnnotation: (
     annotation: Annotation,
-    options?: { recordName?: string | null }
+    options?: NewAnnotationOptions
   ) => void;
 
   /**
@@ -1926,15 +1929,17 @@ export function createAnnotationsManager(
     };
   });
   effect(() => {
-    if (
-      discover.view.value !== "create_annotation" &&
-      isDraftingNewAnnotation.peek()
-    ) {
+    if (discover.view.value === "create_annotation") {
+      return;
+    }
+    // Something else took Discover over: the note's not coming back to
+    // whatever opened it.
+    onDraftDone = null;
+    if (isDraftingNewAnnotation.peek()) {
       isDraftingNewAnnotation.value = false;
       draftTabId.value = null;
       editingAnnotation.value = null;
       editingRecordName.value = null;
-      onDraftDone = null;
     }
   });
 
@@ -2088,11 +2093,13 @@ export function createAnnotationsManager(
 
   const beginEditAnnotation = (
     annotation: Annotation,
-    recordName: string | null
+    editOptions: NewAnnotationOptions
   ): void => {
+    editOptions.onStarted?.();
     isDraftingNewAnnotation.value = false;
     draftTabId.value = null;
-    editingRecordName.value = recordName;
+    editingRecordName.value = editOptions.recordName ?? null;
+    onDraftDone = editOptions.onDone ?? null;
     editingAnnotation.value = { ...annotation };
     rememberViewBeforeEditing();
     discover.view.value = "create_annotation";
@@ -2100,7 +2107,7 @@ export function createAnnotationsManager(
 
   const editAnnotation = (
     annotation: Annotation,
-    editOptions: { recordName?: string | null } = {}
+    editOptions: NewAnnotationOptions = {}
   ): void => {
     // Same note already open: keep the in-progress text rather than resetting
     // from the saved copy.
@@ -2111,7 +2118,7 @@ export function createAnnotationsManager(
       return;
     }
     runAfterLeavingAnnotationEditor(() => {
-      beginEditAnnotation(annotation, editOptions.recordName ?? null);
+      beginEditAnnotation(annotation, editOptions);
     });
   };
 

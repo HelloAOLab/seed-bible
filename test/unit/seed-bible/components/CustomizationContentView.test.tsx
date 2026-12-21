@@ -20,6 +20,11 @@ import type {
   ImportProgress,
   SiteImport,
 } from "@packages/seed-bible/seed-bible/managers/customContent/importApi";
+import {
+  BRANDING_ANNOTATION_MARKER,
+  getAnnotationMarker,
+  type Annotation,
+} from "@packages/seed-bible/seed-bible/managers/annotationSchema";
 import { contentFeatures } from "@packages/seed-bible/seed-bible/components/CustomizationEditPane/contentFeatures";
 import { ContentLibraryError } from "@packages/seed-bible/seed-bible/managers/customContent/publish";
 import {
@@ -165,6 +170,8 @@ async function renderEditor(
   const createLibraryPlaylist = vi.fn();
   const createLibraryReadingPlan = vi.fn();
   const createLibraryAnnotation = vi.fn();
+  const editLibraryAnnotation = vi.fn();
+  const deleteLibraryAnnotation = vi.fn(async () => {});
   const state = {
     customizations: app.customizations,
     customContent: app.customContent,
@@ -172,6 +179,8 @@ async function renderEditor(
     createLibraryPlaylist,
     createLibraryReadingPlan,
     createLibraryAnnotation,
+    editLibraryAnnotation,
+    deleteLibraryAnnotation,
     bibleData: { availableTranslations: signal(options.translations ?? []) },
   } as unknown as SeedBibleState;
   await act(() => {
@@ -183,6 +192,8 @@ async function renderEditor(
     createLibraryPlaylist,
     createLibraryReadingPlan,
     createLibraryAnnotation,
+    editLibraryAnnotation,
+    deleteLibraryAnnotation,
   };
 }
 
@@ -1369,6 +1380,132 @@ describe("CustomizationContentView", () => {
           'select[aria-label="Category for Good Shepherd"]'
         )!.value
       ).toBe("");
+    });
+  });
+
+  describe("the Custom Branding's notes", () => {
+    /** A note the team wrote on John 3:16, stored in the library's record. */
+    async function addNote(
+      server: FakeRecordsServer,
+      customContent: Awaited<ReturnType<typeof renderEditor>>["customContent"],
+      text: string,
+      at: number
+    ) {
+      const note: Annotation = {
+        id: `annotation_${at}`,
+        bookId: "JHN",
+        chapterNumber: 3,
+        verseNumber: 16,
+        data: {
+          type: "comment",
+          html: `<p>${text}</p>`,
+          createdAtMs: at,
+          updatedAtMs: at,
+        },
+      };
+      server.records.get(customContent.recordName.value!)!.set(note.id, {
+        data: note,
+        markers: [getAnnotationMarker("JHN", 3), BRANDING_ANNOTATION_MARKER],
+      });
+      await act(() => customContent.refreshNotes());
+      return note;
+    }
+
+    const titles = () =>
+      [...container.querySelectorAll(".sb-ccl-item .sb-ccl-item-title")].map(
+        (cell) => cell.textContent
+      );
+    const noteRow = () => container.querySelector<HTMLElement>(".sb-ccl-note")!;
+
+    it("lists them among the items, newest added first, as published notes on their passage", async () => {
+      const server = fakeRecordsServer();
+      const { customContent } = await renderEditor(server);
+      await createLibrary();
+      await addNote(server, customContent, "An older note", 1);
+      await act(async () => {
+        await customContent.saveItem(
+          {
+            url: "https://example.org/sermon",
+            title: "A sermon",
+            description: "",
+            categoryIds: [],
+            references: [
+              { book: "JHN", chapter: 3, source: "owner", confidence: 1 },
+            ],
+          },
+          { publish: true }
+        );
+      });
+      await addNote(
+        server,
+        customContent,
+        "For God so loved the world",
+        Date.now() + 60_000
+      );
+
+      expect(titles()).toEqual([
+        "For God so loved the world",
+        "A sermon",
+        "An older note",
+      ]);
+      const row = noteRow();
+      expect(row.querySelector(".sb-ccl-status")!.textContent).toBe(
+        "Published"
+      );
+      expect(row.querySelector(".sb-ccl-category-cell")!.textContent).toContain(
+        "Note"
+      );
+      expect(row.querySelector(".sb-ccl-refs-cell")!.textContent).toBe(
+        "John 3:16"
+      );
+      // Notes can't be published, filed or ticked for the group actions.
+      expect(row.querySelector("input[type=checkbox]")).toBeNull();
+      expect(row.querySelector("select")).toBeNull();
+      expect(
+        [...row.querySelectorAll("button")].map((b) => label(b))
+      ).not.toContain("Publish");
+    });
+
+    it("counts them as published, not as drafts or needing review", async () => {
+      const server = fakeRecordsServer();
+      const { customContent } = await renderEditor(server);
+      await createLibrary();
+      await addNote(server, customContent, "A note", 1);
+
+      const tab = (name: string) =>
+        [
+          ...container.querySelectorAll<HTMLButtonElement>(".sb-ccl-filter"),
+        ].find((b) => b.textContent!.startsWith(name))!;
+      expect(tab("All").textContent).toBe("All · 1");
+      expect(tab("Published").textContent).toBe("Published · 1");
+      expect(tab("Drafts").textContent).toBe("Drafts · 0");
+
+      await click(tab("Drafts"));
+      expect(titles()).toEqual([]);
+      await click(tab("Published"));
+      expect(titles()).toEqual(["A note"]);
+    });
+
+    it("opens a note in the note editor, and deletes one once confirmed", async () => {
+      const server = fakeRecordsServer();
+      const { customContent, editLibraryAnnotation, deleteLibraryAnnotation } =
+        await renderEditor(server);
+      await createLibrary();
+      const note = await addNote(server, customContent, "A note", 1);
+
+      await click(
+        noteRow().querySelector<HTMLButtonElement>(".sb-ccl-item-title")!
+      );
+      expect(editLibraryAnnotation).toHaveBeenCalledWith(note);
+
+      await click(
+        noteRow().querySelector<HTMLButtonElement>(
+          'button[aria-label="Delete"]'
+        )!
+      );
+      expect(deleteLibraryAnnotation).not.toHaveBeenCalled();
+      await click(button("Confirm delete"));
+      expect(deleteLibraryAnnotation).toHaveBeenCalledWith(note);
     });
   });
 

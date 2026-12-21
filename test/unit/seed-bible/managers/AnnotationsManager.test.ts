@@ -3778,6 +3778,33 @@ describe("AnnotationsManager", () => {
         expect(manager.isDraftingNewAnnotation.value).toBe(true);
       });
 
+      it("runs for a note opened to edit, and onDone once it's saved back to the branding", async () => {
+        const onStarted = vi.fn();
+        const onDone = vi.fn();
+        const manager = createBrandingManager();
+        const note = createCommentAnnotation({ id: "brand-note" });
+
+        manager.editAnnotation(note, {
+          recordName: LIBRARY,
+          onStarted,
+          onDone,
+        });
+        expect(onStarted).toHaveBeenCalledTimes(1);
+        expect(manager.editingAnnotation.value?.id).toBe("brand-note");
+
+        await writeNote(manager, "<p>Changed</p>");
+
+        expect(recordDataMock).toHaveBeenCalledWith(
+          LIBRARY,
+          "brand-note",
+          expect.objectContaining({
+            data: expect.objectContaining({ html: "<p>Changed</p>" }),
+          }),
+          expect.anything()
+        );
+        expect(onDone).toHaveBeenCalledTimes(1);
+      });
+
       it("doesn't run when no chapter is open", async () => {
         tab = createMockTab({ bookId: null });
         tabs = createMockTabsManager(tab);

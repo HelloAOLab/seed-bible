@@ -3,6 +3,8 @@ import type { TranslationBook } from "../../managers/FreeUseBibleAPI";
 import { UNCATEGORIZED_ID } from "../../managers/CustomContentManager";
 import { parsePassages } from "../../managers/customContent/passages";
 import type { ContentItem } from "../../managers/customContent/schema";
+import type { Annotation } from "../../managers/annotationSchema";
+import { annotationPlainText } from "../../managers/YourContentManager";
 
 /** Where an item came from: an import of each kind, or the item form. */
 export type ItemSource = "site" | "playlist" | "feed" | "links" | "manual";
@@ -203,6 +205,42 @@ export function matchesItemFilters(
         : flag === "ai_failed"
           ? item.classification?.status === "failed"
           : (item.classification?.suggestedCategories?.length ?? 0) > 0
+    )
+  );
+}
+
+/**
+ * Whether one of the branding's notes passes the filters. A note has no
+ * category, source or problem to fix, and always has a passage, so any of
+ * those filters leaves notes out.
+ */
+export function matchesNoteFilters(
+  note: Annotation,
+  filters: ItemFilters,
+  context: { passage: PassageQuery }
+): boolean {
+  const search = filters.search.trim().toLocaleLowerCase();
+  if (
+    search &&
+    !annotationPlainText(note).toLocaleLowerCase().includes(search)
+  ) {
+    return false;
+  }
+  if (
+    filters.categories.size > 0 ||
+    filters.noPassages ||
+    filters.sources.size > 0 ||
+    filters.flags.size > 0
+  ) {
+    return false;
+  }
+  return (
+    context.passage.ranges.length === 0 ||
+    context.passage.ranges.some(
+      (range) =>
+        range.book === note.bookId &&
+        note.chapterNumber >= range.from &&
+        note.chapterNumber <= range.to
     )
   );
 }

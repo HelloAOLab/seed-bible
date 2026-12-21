@@ -1994,6 +1994,46 @@ describe("CustomContentManager", () => {
       expect(owner.customContent.status.value).toBe("closed");
     });
 
+    it("lists the notes written for the Custom Branding, newest change first, and nothing that isn't one", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      const recordName = owner.customContent.recordName.value!;
+      const library = server.records.get(recordName)!;
+      const note = (id: string, updatedAtMs: number) => ({
+        data: {
+          id,
+          bookId: "ROM",
+          chapterNumber: 8,
+          data: { type: "comment", html: `<p>${id}</p>`, updatedAtMs },
+        },
+        markers: [getAnnotationMarker("ROM", 8), BRANDING_ANNOTATION_MARKER],
+      });
+      library.set("annotation_old", note("annotation_old", 1));
+      library.set("annotation_new", note("annotation_new", 2));
+      library.set("broken", {
+        data: { title: "Not a note" },
+        markers: [BRANDING_ANNOTATION_MARKER],
+      });
+
+      const again = createApp(server, { userId: OWNER });
+      await again.customContent.openLibrary(recordName);
+      await waitForCondition(() => again.customContent.notes.value.length > 0);
+
+      expect(again.customContent.notes.value.map((n) => n.id)).toEqual([
+        "annotation_new",
+        "annotation_old",
+      ]);
+
+      library.delete("annotation_new");
+      await again.customContent.refreshNotes();
+      expect(again.customContent.notes.value.map((n) => n.id)).toEqual([
+        "annotation_old",
+      ]);
+
+      again.customContent.closeLibrary();
+      expect(again.customContent.notes.value).toEqual([]);
+    });
+
     it("erases the notes written for the Custom Branding along with it", async () => {
       const server = fakeRecordsServer();
       const owner = await ownerWithLibrary(server);

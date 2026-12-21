@@ -1,5 +1,6 @@
 import {
   matchesItemFilters,
+  matchesNoteFilters,
   NO_FILTERS,
   parsePassageQuery,
   type ItemFilters,
@@ -8,6 +9,7 @@ import type {
   ContentItem,
   ContentReference,
 } from "@packages/seed-bible/seed-bible/managers/customContent/schema";
+import type { Annotation } from "@packages/seed-bible/seed-bible/managers/annotationSchema";
 
 function item(overrides: Partial<ContentItem> = {}): ContentItem {
   return {
@@ -147,5 +149,40 @@ describe("content item filters", () => {
     expect(matches(byHand, { sources, flags: new Set(["no_image"]) })).toBe(
       true
     );
+  });
+});
+
+describe("note filters", () => {
+  const note: Annotation = {
+    id: "annotation_1",
+    bookId: "JHN",
+    chapterNumber: 3,
+    verseNumber: 16,
+    data: { type: "comment", html: "<p>For God so <b>loved</b> the world</p>" },
+  };
+  const matches = (filters: Partial<ItemFilters>) => {
+    const all = { ...NO_FILTERS, ...filters };
+    return matchesNoteFilters(note, all, {
+      passage: parsePassageQuery(all.passage, undefined),
+    });
+  };
+
+  it("finds a note by the words in it, not its markup", () => {
+    expect(matches({ search: "so loved" })).toBe(true);
+    expect(matches({ search: "<b>" })).toBe(false);
+  });
+
+  it("finds a note on a chapter the passage filter covers", () => {
+    expect(matches({ passage: "John" })).toBe(true);
+    expect(matches({ passage: "John 1-3" })).toBe(true);
+    expect(matches({ passage: "John 4" })).toBe(false);
+    expect(matches({ passage: "Romans" })).toBe(false);
+  });
+
+  it("leaves notes out of filters only items can match", () => {
+    expect(matches({ categories: new Set(["cat_1"]) })).toBe(false);
+    expect(matches({ noPassages: true })).toBe(false);
+    expect(matches({ sources: new Set(["manual"]) })).toBe(false);
+    expect(matches({ flags: new Set(["no_image"]) })).toBe(false);
   });
 });

@@ -49,6 +49,7 @@ import { ContentItemFilters } from "./ContentItemFilters";
 import {
   hasFilters,
   matchesItemFilters,
+  matchesNoteFilters,
   NO_FILTERS,
   parsePassageQuery,
   type ItemFilters,
@@ -79,6 +80,9 @@ import {
   isAudienceComplete,
 } from "./AudienceField";
 import { ImporterRemovedBanner } from "./ImporterRemovedBanner";
+import type { Annotation } from "../../managers/annotationSchema";
+import { annotationVerseNumbers } from "../../managers/AnnotationsManager";
+import { annotationPlainText } from "../../managers/YourContentManager";
 
 type TFunction = ReturnType<typeof useI18n>["t"];
 
@@ -126,6 +130,41 @@ function matchesFilter(item: ContentItem, filter: ItemFilter): boolean {
     default:
       return true;
   }
+}
+
+/** A branding's notes are public as soon as they're saved. */
+function noteMatchesFilter(filter: ItemFilter): boolean {
+  return filter === "all" || filter === "published";
+}
+
+/** A row of the content table: one of the library's items, or one of its notes. */
+type LibraryRow =
+  | { kind: "item"; id: string; item: ContentItem }
+  | { kind: "note"; id: string; note: Annotation };
+
+function rowAddedAt(row: LibraryRow): number {
+  return row.kind === "item"
+    ? row.item.createdAt
+    : (row.note.data.createdAtMs ?? 0);
+}
+
+/** Items and notes together, newest added first, as items alone are listed. */
+function libraryRows(
+  items: readonly ContentItem[],
+  notes: readonly Annotation[]
+): LibraryRow[] {
+  const rows: LibraryRow[] = items.map((item) => ({
+    kind: "item",
+    id: item.id,
+    item,
+  }));
+  if (notes.length === 0) {
+    return rows;
+  }
+  return [
+    ...rows,
+    ...notes.map((note): LibraryRow => ({ kind: "note", id: note.id, note })),
+  ].sort((a, b) => rowAddedAt(b) - rowAddedAt(a));
 }
 
 function filterLabel(t: TFunction, filter: ItemFilter): string {
@@ -570,6 +609,7 @@ function ContentLibraryEditor(props: { state: SeedBibleState }) {
 
   const manifest = customContent.manifest.value;
   const items = customContent.items.value;
+  const notes = customContent.notes.value;
   const busy = customContent.isSaving.value;
   const editing = state.customizations.editingCustomization.value;
   const books =
@@ -606,6 +646,14 @@ function ContentLibraryEditor(props: { state: SeedBibleState }) {
   const tableItems = matching.filter((item) =>
     matchesFilter(item, filter.value)
   );
+  const matchingNotes = notes.filter((note) =>
+    matchesNoteFilters(note, filters.value, { passage: passageQuery })
+  );
+  const tableRows = libraryRows(
+    tableItems,
+    noteMatchesFilter(filter.value) ? matchingNotes : []
+  );
+  const hasRows = items.length > 0 || notes.length > 0;
   tableIds.current = new Set(tableItems.map((item) => item.id));
 
   const chapterCount = Object.keys(
@@ -816,14 +864,18 @@ function ContentLibraryEditor(props: { state: SeedBibleState }) {
           )}
           <LibraryCollectionsList state={state} run={run} books={books} />
           <div className="sb-ccl-items">
-            {items.length > 0 && hasCollections && (
+            {hasRows && hasCollections && (
               <h4 className="sb-ccl-list-heading">
-                {t("custom-content-links-heading", {
-                  defaultValue: "Links shown beside passages",
-                })}
+                {notes.length > 0
+                  ? t("custom-content-links-notes-heading", {
+                      defaultValue: "Links and notes shown beside passages",
+                    })
+                  : t("custom-content-links-heading", {
+                      defaultValue: "Links shown beside passages",
+                    })}
               </h4>
             )}
-            {items.length === 0 ? (
+            {!hasRows ? (
               hasCollections ? null : (
                 <p className="sb-cz-hint">
                   {t("custom-content-no-items", {
@@ -853,10 +905,9 @@ function ContentLibraryEditor(props: { state: SeedBibleState }) {
                       }}
                     >
                       {filterLabel(t, option)} ·{" "}
-                      {
-                        matching.filter((item) => matchesFilter(item, option))
-                          .length
-                      }
+                      {matching.filter((item) => matchesFilter(item, option))
+                        .length +
+                        (noteMatchesFilter(option) ? matchingNotes.length : 0)}
                     </button>
                   ))}
                 </div>
@@ -872,7 +923,7 @@ function ContentLibraryEditor(props: { state: SeedBibleState }) {
                 />
               </>
             )}
-            {items.length > 0 && tableItems.length === 0 && (
+            {hasRows && tableRows.length === 0 && (
               <p className="sb-cz-hint" role="status">
                 {hasFilters(filters.value)
                   ? t("custom-content-no-matches", {
@@ -883,10 +934,10 @@ function ContentLibraryEditor(props: { state: SeedBibleState }) {
                     })}
               </p>
             )}
-            {tableItems.length > 0 && (
+            {tableRows.length > 0 && (
               <ItemsTable
                 state={state}
-                items={tableItems}
+                rows={tableRows}
                 visibleCount={visibleCount.value}
                 selected={selected}
                 categories={manifest.categories}
@@ -897,9 +948,13 @@ function ContentLibraryEditor(props: { state: SeedBibleState }) {
                   draftFromAdding.current = false;
                   draft.value = draftFromItem(item, books);
                 }}
+                onEditNote={state.editLibraryAnnotation}
+                onDeleteNote={(note) =>
+                  void run(() => state.deleteLibraryAnnotation(note))
+                }
               />
             )}
-            {tableItems.length > visibleCount.value && (
+            {tableRows.length > visibleCount.value && (
               <Button
                 onClick={() => {
                   visibleCount.value += PAGE_SIZE;
@@ -1933,17 +1988,35 @@ const STATUS_ORDER: ContentItem["status"][] = [
   "published",
 ];
 
-function compareItems(a: ContentItem, b: ContentItem, key: ItemSortKey) {
+function rowTitle(row: LibraryRow): string {
+  return row.kind === "item"
+    ? row.item.title || row.item.url
+    : annotationPlainText(row.note);
+}
+
+function rowStatus(row: LibraryRow): ContentItem["status"] {
+  return row.kind === "item" ? row.item.status : "published";
+}
+
+function rowUpdatedAt(row: LibraryRow): number {
+  return row.kind === "item"
+    ? row.item.updatedAt
+    : (row.note.data.updatedAtMs ?? row.note.data.createdAtMs ?? 0);
+}
+
+function compareRows(a: LibraryRow, b: LibraryRow, key: ItemSortKey) {
   switch (key) {
     case "title":
-      return (a.title || a.url).localeCompare(b.title || b.url, undefined, {
+      return rowTitle(a).localeCompare(rowTitle(b), undefined, {
         sensitivity: "base",
         numeric: true,
       });
     case "status":
-      return STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status);
+      return (
+        STATUS_ORDER.indexOf(rowStatus(a)) - STATUS_ORDER.indexOf(rowStatus(b))
+      );
     case "updated":
-      return a.updatedAt - b.updatedAt;
+      return rowUpdatedAt(a) - rowUpdatedAt(b);
   }
 }
 
@@ -1985,14 +2058,14 @@ function ItemSummary(props: {
 }
 
 /**
- * The library's items as a table, one row each, sortable by title, status
- * and last change. Without a chosen sort it keeps the manager's order,
- * newest added first. A narrow pane shows each row as a compact list entry instead.
+ * The library's items and notes as a table, one row each, sortable by title,
+ * status and last change. Without a chosen sort it lists the newest added
+ * first. A narrow pane shows each row as a compact list entry instead.
  */
 function ItemsTable(props: {
   state: SeedBibleState;
-  /** The items the status filter lets through. */
-  items: ContentItem[];
+  /** The items and notes the filters let through. */
+  rows: LibraryRow[];
   visibleCount: number;
   /** Ids of the ticked items, for the group actions. */
   selected: Signal<ReadonlySet<string>>;
@@ -2001,6 +2074,9 @@ function ItemsTable(props: {
   busy: boolean;
   run: (action: () => Promise<unknown>) => Promise<boolean>;
   onEdit: (item: ContentItem) => void;
+  /** Opens a note in the reader's note editor. */
+  onEditNote: (note: Annotation) => void;
+  onDeleteNote: (note: Annotation) => void;
 }) {
   const { customContent } = props.state;
   const { books, busy, run } = props;
@@ -2026,17 +2102,21 @@ function ItemsTable(props: {
 
   const current = sort.value;
   const rows = current
-    ? [...props.items].sort(
-        (a, b) =>
-          compareItems(a, b, current.key) * (current.descending ? -1 : 1)
+    ? [...props.rows].sort(
+        (a, b) => compareRows(a, b, current.key) * (current.descending ? -1 : 1)
       )
-    : props.items;
+    : props.rows;
   const now = Date.now();
   const shown = rows.slice(0, props.visibleCount);
+  // Only items can be ticked: the group actions are all for items.
+  const itemsOf = (list: LibraryRow[]) =>
+    list.flatMap((row) => (row.kind === "item" ? [row.item] : []));
+  const items = itemsOf(props.rows);
+  const shownItems = itemsOf(shown);
   const selected = props.selected.value;
-  const chosen = props.items.filter((item) => selected.has(item.id));
+  const chosen = items.filter((item) => selected.has(item.id));
   const allShownChosen =
-    shown.length > 0 && shown.every((item) => selected.has(item.id));
+    shownItems.length > 0 && shownItems.every((item) => selected.has(item.id));
 
   const toggle = (item: ContentItem, checked: boolean) => {
     const next = new Set(selected);
@@ -2047,8 +2127,11 @@ function ItemsTable(props: {
     const range =
       from >= 0 && to >= 0
         ? shown.slice(Math.min(from, to), Math.max(from, to) + 1)
-        : [item];
+        : [{ kind: "item" as const, id: item.id, item }];
     for (const row of range) {
+      if (row.kind !== "item") {
+        continue;
+      }
       if (checked) {
         next.add(row.id);
       } else {
@@ -2113,9 +2196,9 @@ function ItemsTable(props: {
           }}
         />
       )}
-      {allShownChosen && props.items.length > shown.length && (
+      {allShownChosen && items.length > shownItems.length && (
         <p className="sb-ccl-select-all">
-          {chosen.length < props.items.length ? (
+          {chosen.length < items.length ? (
             <>
               {t("custom-content-shown-selected", {
                 count: shown.length,
@@ -2125,13 +2208,11 @@ function ItemsTable(props: {
               <Button
                 variant="ghost"
                 onClick={() => {
-                  props.selected.value = new Set(
-                    props.items.map((item) => item.id)
-                  );
+                  props.selected.value = new Set(items.map((item) => item.id));
                 }}
               >
                 {t("custom-content-select-all-matching", {
-                  count: props.items.length,
+                  count: items.length,
                   defaultValue: "Select all {{count}}",
                 })}
               </Button>
@@ -2139,7 +2220,7 @@ function ItemsTable(props: {
           ) : (
             <>
               {t("custom-content-all-selected", {
-                count: props.items.length,
+                count: items.length,
                 defaultValue_one: "All {{count}} item is selected.",
                 defaultValue: "All {{count}} items are selected.",
               })}{" "}
@@ -2175,7 +2256,10 @@ function ItemsTable(props: {
                   indeterminate={chosen.length > 0 && !allShownChosen}
                   onToggled={(checked) => {
                     props.selected.value = checked
-                      ? new Set([...selected, ...shown.map((item) => item.id)])
+                      ? new Set([
+                          ...selected,
+                          ...shownItems.map((item) => item.id),
+                        ])
                       : new Set();
                   }}
                 />
@@ -2210,7 +2294,25 @@ function ItemsTable(props: {
             </tr>
           </thead>
           <tbody>
-            {shown.map((item) => {
+            {shown.map((row) => {
+              if (row.kind === "note") {
+                return (
+                  <NoteRow
+                    key={row.id}
+                    note={row.note}
+                    books={books}
+                    busy={busy}
+                    now={now}
+                    confirming={confirmingDelete.value === row.id}
+                    onConfirmingChange={(confirming) => {
+                      confirmingDelete.value = confirming ? row.id : null;
+                    }}
+                    onEdit={() => props.onEditNote(row.note)}
+                    onDelete={() => props.onDeleteNote(row.note)}
+                  />
+                );
+              }
+              const item = row.item;
               const title = item.title || displayUrl(item.url);
               const isChosen = selected.has(item.id);
               const confirming = confirmingDelete.value === item.id;
@@ -2530,6 +2632,170 @@ function ItemsTable(props: {
         </table>
       </div>
     </>
+  );
+}
+
+/** Longest stretch of a note's text the table shows as its title. */
+const NOTE_TITLE_LENGTH = 120;
+
+/** Where a note is, as the table's passage chips show it. */
+function notePassage(note: Annotation): ContentReference {
+  const verses = annotationVerseNumbers(note);
+  const first = verses[0];
+  const last = verses[verses.length - 1];
+  return {
+    book: note.bookId,
+    chapter: note.chapterNumber,
+    ...(first !== undefined ? { verse: first } : {}),
+    ...(last !== undefined && last !== first ? { endVerse: last } : {}),
+    source: "owner",
+    confidence: 1,
+  };
+}
+
+/**
+ * One of the branding's notes as a row of the content table. A note has no
+ * category or draft to publish, so it can only be opened in the reader's
+ * note editor, or deleted.
+ */
+function NoteRow(props: {
+  note: Annotation;
+  books: TranslationBook[] | undefined;
+  busy: boolean;
+  now: number;
+  confirming: boolean;
+  onConfirmingChange: (confirming: boolean) => void;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  const { note, books, busy, confirming } = props;
+  const { t, language } = useI18n();
+  const text = annotationPlainText(note);
+  const title = !text
+    ? t("custom-content-note-empty", { defaultValue: "Empty note" })
+    : text.length > NOTE_TITLE_LENGTH
+      ? `${text.slice(0, NOTE_TITLE_LENGTH).trimEnd()}…`
+      : text;
+  const kind = t("custom-content-note-kind", { defaultValue: "Note" });
+  const passage = formatReference(notePassage(note), books);
+  const updatedAt = note.data.updatedAtMs ?? note.data.createdAtMs ?? null;
+  const updated =
+    updatedAt === null ? "" : formatUpdated(updatedAt, language, props.now);
+  const editLabel = t("custom-content-edit-item", { defaultValue: "Edit" });
+  const deleteLabel = t("custom-content-delete-item", {
+    defaultValue: "Delete",
+  });
+  const startDelete = () => props.onConfirmingChange(true);
+  return (
+    <tr
+      className={`sb-ccl-item sb-ccl-note${confirming ? " sb-ccl-item-confirming" : ""}`}
+    >
+      <td className="sb-ccl-select" />
+      <th scope="row" className="sb-ccl-item-text">
+        <button
+          type="button"
+          className="sb-ccl-item-title"
+          dir="auto"
+          onClick={props.onEdit}
+        >
+          {title}
+        </button>
+        <span className="sb-ccl-item-meta sb-ccl-item-summary">
+          <span>{kind}</span>
+          {" · "}
+          <span>{passage}</span>
+          {updated && (
+            <>
+              {" · "}
+              {updated}
+            </>
+          )}
+        </span>
+      </th>
+      <td className="sb-ccl-status-cell">
+        <span className="sb-ccl-status sb-ccl-status-published">
+          {statusLabel(t, "published")}
+        </span>
+      </td>
+      <td className="sb-ccl-category-cell">
+        <span className="sb-ccl-note-kind">
+          <MaterialIcon aria-hidden="true" className="sb-ccl-note-kind-icon">
+            edit_note
+          </MaterialIcon>
+          {kind}
+        </span>
+      </td>
+      <td className="sb-ccl-refs-cell">
+        <span className="sb-ccl-item-refs">
+          <span className="sb-ccl-ref sb-ccl-ref-owner">{passage}</span>
+        </span>
+      </td>
+      <td className="sb-ccl-item-updated">
+        {updatedAt !== null && (
+          <time
+            dateTime={new Date(updatedAt).toISOString()}
+            title={new Date(updatedAt).toLocaleString(language)}
+          >
+            {updated}
+          </time>
+        )}
+      </td>
+      <td className="sb-ccl-actions-cell">
+        <div className="sb-ccl-item-actions">
+          {confirming ? (
+            <>
+              <Button
+                variant="primary"
+                tone="danger"
+                disabled={busy}
+                onClick={() => {
+                  props.onConfirmingChange(false);
+                  props.onDelete();
+                }}
+              >
+                {t("custom-content-confirm-delete-item", {
+                  defaultValue: "Confirm delete",
+                })}
+              </Button>
+              <Button onClick={() => props.onConfirmingChange(false)}>
+                {t("cancel", { defaultValue: "Cancel" })}
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button onClick={props.onEdit}>{editLabel}</Button>
+              <IconButton
+                icon="delete"
+                size="sm"
+                disabled={busy}
+                label={deleteLabel}
+                onClick={startDelete}
+              />
+            </>
+          )}
+        </div>
+      </td>
+      <td className="sb-ccl-more-cell">
+        <ContextMenuWithButton
+          label={t("custom-content-item-more", {
+            title,
+            defaultValue: "More for {{title}}",
+          })}
+          icon="more_horiz"
+          size="md"
+          disabled={confirming}
+        >
+          <ContextMenuItem onClick={props.onEdit}>{editLabel}</ContextMenuItem>
+          <ContextMenuItem
+            className="sb-ccl-menu-danger"
+            disabled={busy}
+            onClick={startDelete}
+          >
+            {deleteLabel}
+          </ContextMenuItem>
+        </ContextMenuWithButton>
+      </td>
+    </tr>
   );
 }
 
