@@ -975,7 +975,7 @@ export function registerBrandingTools(
     "updateCustomBrandingTheme",
     {
       description:
-        "Configure one of a Custom Branding’s themes: rename it, change its base theme, set or reset colors, fonts and verse highlight colors, or make it a default. Only what you pass changes. Setting primaryColor also sets secondaryColor and tertiaryColor to lighter shades of it, unless they were changed by hand.",
+        "Configure one of a Custom Branding’s themes: rename it, change its base theme, set or reset colors, fonts and verse highlight colors, or make it a default. Only what you pass changes. Setting primaryColor also sets primaryFontColor, secondaryColor and tertiaryColor to readable colors that go with it, unless they were changed by hand. The result’s contrastWarnings lists text that’s still hard to read, with the nearest shade of one of its colors that reads.",
       inputSchema: {
         brandingId,
         themeId: z

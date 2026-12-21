@@ -1,6 +1,7 @@
 import * as z from "zod/v4";
 import { todayLayoutSchema, type TodayLayout } from "./todayLayout";
 import { parseTypedUrl } from "./typedUrl";
+import { CSS_NAMED_COLORS } from "./cssNamedColors";
 import type { ExtensionSettingValue } from "./ExtensionManager";
 import type { AppIcons } from "../app/brandingIcons";
 import {
@@ -122,6 +123,68 @@ export function lightenColor(hex: string, amount: number): string {
   return rgbToHex(hslToRgb([h, s, l + (1 - l) * amount]));
 }
 
+/** Darkens a hex color toward black by `amount` (0-1) of its lightness. */
+export function darkenColor(hex: string, amount: number): string {
+  const [h, s, l] = rgbToHsl(hexToRgb(hex));
+  return rgbToHex(hslToRgb([h, s, l * (1 - amount)]));
+}
+
+/** A 3- or 6-digit hex color, the form colors are measured and shaded in. */
+export function isHexColor(value: unknown): value is string {
+  return (
+    typeof value === "string" && /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(value)
+  );
+}
+
+function parseCssNumber(raw: string, percentOf: number): number | null {
+  const match = /^(-?[0-9.]+)(%?)$/.exec(raw);
+  if (!match) return null;
+  const n = Number(match[1]);
+  if (!Number.isFinite(n)) return null;
+  return match[2] ? (n / 100) * percentOf : n;
+}
+
+/**
+ * `value` as a 6-digit hex color, when it's an opaque color: hex (with no
+ * see-through alpha), `rgb()`/`hsl()` (alpha 1 or none) or a CSS color name.
+ * Null for anything that takes part of its color from what's behind or
+ * around it (`transparent`, `inherit`, `currentColor`, partial alpha), which
+ * can't be measured on its own.
+ */
+export function toHexColor(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const v = value.trim().toLowerCase();
+  if (isHexColor(v)) return rgbToHex(hexToRgb(v));
+  const hexAlpha = /^#([0-9a-f]{3})f$|^#([0-9a-f]{6})ff$/.exec(v);
+  if (hexAlpha) return rgbToHex(hexToRgb(`#${hexAlpha[1] ?? hexAlpha[2]}`));
+  const named = CSS_NAMED_COLORS[v];
+  if (named) return named;
+  const fn = /^(rgba?|hsla?)\((.*)\)$/.exec(v);
+  if (!fn) return null;
+  const parts = fn[2]!
+    .replace(/\s*\/\s*/, " / ")
+    .split(/[\s,]+/)
+    .filter((p) => p && p !== "/");
+  if (parts.length !== 3 && parts.length !== 4) return null;
+  if (parts.length === 4 && parseCssNumber(parts[3]!, 1) !== 1) return null;
+  if (fn[1]!.startsWith("rgb")) {
+    const rgb = parts.slice(0, 3).map((p) => parseCssNumber(p, 255));
+    if (rgb.some((c) => c === null)) return null;
+    return rgbToHex(rgb as [number, number, number]);
+  }
+  const h = parseCssNumber(parts[0]!.replace(/deg$/, ""), 360);
+  const sat = parseCssNumber(parts[1]!, 1);
+  const light = parseCssNumber(parts[2]!, 1);
+  if (h === null || sat === null || light === null) return null;
+  return rgbToHex(
+    hslToRgb([
+      ((h % 360) + 360) % 360,
+      Math.min(1, Math.max(0, sat)),
+      Math.min(1, Math.max(0, light)),
+    ])
+  );
+}
+
 export const SECONDARY_LIGHTEN_AMOUNT = 0.35;
 export const TERTIARY_LIGHTEN_AMOUNT = 0.55;
 
@@ -222,9 +285,9 @@ export interface CustomizationContrastPair {
  * readable text — e.g. `primaryFontColor` text drawn on a `primaryColor`
  * surface. Used to warn when a customization's colors don't leave enough
  * contrast to stay readable. Deliberately excludes fields with no natural
- * reading pair (`tertiaryColor`, `dividerColor`,
- * `selectedVerseTextDecorationColor`) — those aren't backgrounds text sits
- * on top of.
+ * reading pair (`dividerColor`, `selectedVerseTextDecorationColor`) — those
+ * aren't backgrounds text sits on top of. A foreground can appear in more
+ * than one pair; the first is the one it's mainly read against.
  */
 export const CUSTOMIZATION_CONTRAST_PAIRS: CustomizationContrastPair[] = [
   {
@@ -236,6 +299,12 @@ export const CUSTOMIZATION_CONTRAST_PAIRS: CustomizationContrastPair[] = [
     foreground: "secondaryFontColor",
     background: "secondaryColor",
     label: "Secondary text on secondary",
+  },
+  // The selected tab draws its label in the primary color on the secondary.
+  {
+    foreground: "primaryColor",
+    background: "secondaryColor",
+    label: "Primary on secondary (selected tabs)",
   },
   {
     foreground: "dangerFontColor",
@@ -251,6 +320,16 @@ export const CUSTOMIZATION_CONTRAST_PAIRS: CustomizationContrastPair[] = [
     foreground: "fontColor",
     background: "background",
     label: "Text on app background",
+  },
+  {
+    foreground: "fontColor",
+    background: "secondaryColor",
+    label: "Text on secondary (toolbar buttons and menus)",
+  },
+  {
+    foreground: "fontColor",
+    background: "tertiaryColor",
+    label: "Text on tertiary (banners)",
   },
   {
     foreground: "linkColor",
@@ -303,6 +382,390 @@ export const CUSTOMIZATION_CONTRAST_PAIRS: CustomizationContrastPair[] = [
     label: "Floating button text on floating button background",
   },
 ];
+
+export interface ContrastIssue {
+  /** The pair's text color: a theme color key, or `highlightColors.<id>.<field>`. */
+  foreground: string;
+  /** The pair's background color, named the same way. */
+  background: string;
+  label: string;
+  foregroundColor: string;
+  backgroundColor: string;
+  ratio: number;
+}
+
+interface ContrastTheme {
+  variables: Partial<Record<ThemeColorKey, string | null>>;
+  highlightColors?: Record<
+    string,
+    { color?: string; fontColor?: string; wordsOfJesusFontColor?: string }
+  >;
+}
+
+interface ContrastPair {
+  foreground: string;
+  background: string;
+  label: string;
+  foregroundColor: string | null | undefined;
+  backgroundColor: string | null | undefined;
+}
+
+/** Every pair in `theme` meant to hold text, with the colors it has for each. */
+function contrastPairs(theme: ContrastTheme): ContrastPair[] {
+  const pairs: ContrastPair[] = CUSTOMIZATION_CONTRAST_PAIRS.map((p) => ({
+    foreground: p.foreground,
+    background: p.background,
+    label: p.label,
+    foregroundColor: theme.variables[p.foreground],
+    backgroundColor: theme.variables[p.background],
+  }));
+  for (const [id, h] of Object.entries(theme.highlightColors ?? {})) {
+    const name = id.charAt(0).toUpperCase() + id.slice(1);
+    pairs.push(
+      {
+        foreground: `highlightColors.${id}.fontColor`,
+        background: `highlightColors.${id}.color`,
+        label: `${name} highlight text`,
+        foregroundColor: h.fontColor,
+        backgroundColor: h.color,
+      },
+      {
+        foreground: `highlightColors.${id}.wordsOfJesusFontColor`,
+        background: `highlightColors.${id}.color`,
+        label: `${name} highlight words of Jesus`,
+        foregroundColor: h.wordsOfJesusFontColor,
+        backgroundColor: h.color,
+      }
+    );
+  }
+  return pairs;
+}
+
+/**
+ * The pairs of `theme` that are its own to answer for: with `base` (the
+ * theme it's built on), only those with a color that differs from the
+ * base's. A pair that's all the base's colors is how Seed Bible itself
+ * looks, not something the theme's maker can be asked to fix.
+ */
+function ownPairs(theme: ContrastTheme, base?: ContrastTheme): ContrastPair[] {
+  const pairs = contrastPairs(theme);
+  if (!base) return pairs;
+  const baseColors = new Map(
+    contrastPairs(base).flatMap((p) => [
+      [p.foreground, p.foregroundColor],
+      [p.background, p.backgroundColor],
+    ])
+  );
+  const same = (key: string, color: string | null | undefined) => {
+    const was = baseColors.get(key);
+    return (
+      color === was ||
+      (toHexColor(color) !== null && toHexColor(color) === toHexColor(was))
+    );
+  };
+  return pairs.filter(
+    (p) =>
+      !same(p.foreground, p.foregroundColor) ||
+      !same(p.background, p.backgroundColor)
+  );
+}
+
+/**
+ * Every pair in `theme` meant to hold text — {@link CUSTOMIZATION_CONTRAST_PAIRS}
+ * and each highlight's text and words of Jesus on its background — whose
+ * contrast is under {@link MIN_READABLE_CONTRAST_RATIO}, worst first. With
+ * `base`, pairs whose colors are all the base's own are left out. Colors are
+ * measured in any opaque form (hex, `rgb()`, `hsl()`, names); see
+ * {@link findUnmeasuredContrastPairs} for the ones that can't be.
+ */
+export function findContrastIssues(
+  theme: ContrastTheme,
+  base?: ContrastTheme
+): ContrastIssue[] {
+  const issues: ContrastIssue[] = [];
+  for (const pair of ownPairs(theme, base)) {
+    const fg = toHexColor(pair.foregroundColor);
+    const bg = toHexColor(pair.backgroundColor);
+    if (!fg || !bg) continue;
+    const ratio = getContrastRatio(fg, bg);
+    if (ratio < MIN_READABLE_CONTRAST_RATIO) {
+      issues.push({
+        foreground: pair.foreground,
+        background: pair.background,
+        label: pair.label,
+        foregroundColor: fg,
+        backgroundColor: bg,
+        ratio,
+      });
+    }
+  }
+  return issues.sort((a, b) => a.ratio - b.ratio);
+}
+
+/**
+ * The labels of `theme`'s text pairs (its own, with `base`) that
+ * {@link findContrastIssues} can't measure, because a color takes part of its
+ * look from elsewhere: `transparent`, `inherit`, `currentColor`, or a
+ * see-through alpha.
+ */
+export function findUnmeasuredContrastPairs(
+  theme: ContrastTheme,
+  base?: ContrastTheme
+): string[] {
+  return ownPairs(theme, base)
+    .filter(
+      (p) => !toHexColor(p.foregroundColor) || !toHexColor(p.backgroundColor)
+    )
+    .map((p) => p.label);
+}
+
+/**
+ * `color` with its lightness moved just far enough to be readable on
+ * `against` (or have it readable on it), keeping its hue: the smallest move
+ * that works, lighter or darker, or with `awayOnly` only away from
+ * `against` (for a surface, which shouldn't swap light for dark). Null when
+ * even black or white of that hue wouldn't reach
+ * {@link MIN_READABLE_CONTRAST_RATIO}, which happens against mid-tones.
+ */
+export function readableShadeAgainst(
+  color: string,
+  against: string,
+  options: { awayOnly?: boolean } = {}
+): string | null {
+  if (getContrastRatio(color, against) >= MIN_READABLE_CONTRAST_RATIO) {
+    return rgbToHex(hexToRgb(color));
+  }
+  // On a tie, moving away from `against` keeps more of the original look.
+  const lighterFirst = relativeLuminance(color) >= relativeLuminance(against);
+  const moves = (
+    lighterFirst ? [lightenColor, darkenColor] : [darkenColor, lightenColor]
+  ).slice(0, options.awayOnly ? 1 : 2);
+  for (let step = 1; step <= 20; step++) {
+    for (const move of moves) {
+      const shade = move(color, step / 20);
+      if (getContrastRatio(shade, against) >= MIN_READABLE_CONTRAST_RATIO) {
+        return shade;
+      }
+    }
+  }
+  return null;
+}
+
+/** The theme colors that follow `primaryColor` until they're set by hand. */
+export const PRIMARY_FOLLOWER_KEYS = [
+  "primaryFontColor",
+  "secondaryColor",
+  "tertiaryColor",
+] as const satisfies readonly ThemeColorKey[];
+export type PrimaryFollowerKey = (typeof PRIMARY_FOLLOWER_KEYS)[number];
+
+/** The colors {@link deriveColorsFromPrimary} works the followers out from. */
+const PRIMARY_FOLLOWER_INPUTS = [
+  "primaryColor",
+  "secondaryFontColor",
+  "fontColor",
+  "background",
+] as const satisfies readonly ThemeColorKey[];
+
+type ColorValues = Partial<Record<ThemeColorKey, string | null>>;
+
+const SHADE_STEP = 0.05;
+const MAX_SHADE = 0.95;
+// Making the primary color readable on the secondary stops a step short of
+// the lightest shade, so the tertiary has a lighter one left. Text keeps the
+// whole range, since it has to read.
+const MAX_SECONDARY_SHADE_FOR_PRIMARY = 0.9;
+/**
+ * WCAG's minimum for large text and interface parts. When no secondary shade
+ * makes the primary color readable on it, one that gets this far is still
+ * worth taking over the usual shade.
+ */
+const MIN_LARGE_TEXT_CONTRAST_RATIO = 3;
+
+function readable(
+  foreground: string | null | undefined,
+  background: string,
+  minimum = MIN_READABLE_CONTRAST_RATIO
+) {
+  const fg = toHexColor(foreground);
+  return !fg || getContrastRatio(fg, background) >= minimum;
+}
+
+/**
+ * The colors that go with `primary` in a theme on `base` with `overrides`:
+ * a text color readable on it, and secondary and tertiary shades of it that
+ * the theme's text reads on. On a light background the shades are lighter
+ * than `primary`, on a dark one darker. Each starts at the app's usual shade
+ * and moves further only as far as it needs to; when no shade lets the text
+ * read, it takes the one the text reads best on. When no secondary shade
+ * makes `primary` readable on it (the selected tab's label), it takes the one
+ * closest to readable if that reaches 3:1, and otherwise the first the text
+ * reads on, so the contrast check can flag the primary color. Empty when
+ * `primary` isn't a measurable color.
+ */
+export function deriveColorsFromPrimary(
+  primaryColor: string,
+  base: ColorValues,
+  overrides: ColorValues
+): Partial<Record<PrimaryFollowerKey, string>> {
+  const primary = toHexColor(primaryColor);
+  if (!primary) return {};
+  const effective = { ...base, ...overrides };
+  const derived: Partial<Record<PrimaryFollowerKey, string>> = {};
+
+  const baseText = base.primaryFontColor;
+  if (toHexColor(baseText)) {
+    const candidates = [baseText!, "#ffffff", "#111111"];
+    derived.primaryFontColor =
+      candidates.find((c) => readable(c, primary)) ??
+      candidates.reduce((best, c) =>
+        getContrastRatio(toHexColor(c)!, primary) >
+        getContrastRatio(toHexColor(best)!, primary)
+          ? c
+          : best
+      );
+  }
+
+  const background =
+    toHexColor(effective.background) ?? toHexColor(base.background);
+  const dark =
+    !!background &&
+    getContrastRatio(background, "#000000") <
+      getContrastRatio(background, "#ffffff");
+  const shade = (amount: number) =>
+    dark ? darkenColor(primary, amount) : lightenColor(primary, amount);
+  const amountsBetween = (start: number, end: number) => {
+    const amounts: number[] = [];
+    for (let a = start; a <= end + 1e-9; a += SHADE_STEP) {
+      amounts.push(Math.round(a * 100) / 100);
+    }
+    return amounts;
+  };
+
+  const secondaryAmounts = amountsBetween(SECONDARY_LIGHTEN_AMOUNT, MAX_SHADE);
+  const textContrast = (a: number) =>
+    Math.min(
+      ...[effective.secondaryFontColor, effective.fontColor].map((c) => {
+        const hex = toHexColor(c);
+        return hex ? getContrastRatio(hex, shade(a)) : Infinity;
+      })
+    );
+  const textReads = secondaryAmounts.filter(
+    (a) => textContrast(a) >= MIN_READABLE_CONTRAST_RATIO
+  );
+  // When no shade lets the text read, the one it reads best on.
+  const textBest = secondaryAmounts.reduce((best, a) =>
+    textContrast(a) > textContrast(best) ? a : best
+  );
+  const forPrimary = textReads.filter(
+    (a) => a <= MAX_SECONDARY_SHADE_FOR_PRIMARY
+  );
+  const closest = forPrimary.reduce<number | undefined>(
+    (best, a) =>
+      best === undefined ||
+      getContrastRatio(primary, shade(a)) >
+        getContrastRatio(primary, shade(best))
+        ? a
+        : best,
+    undefined
+  );
+  const secondaryAmount =
+    forPrimary.find((a) => readable(primary, shade(a))) ??
+    (closest !== undefined &&
+    readable(primary, shade(closest), MIN_LARGE_TEXT_CONTRAST_RATIO)
+      ? closest
+      : undefined) ??
+    textReads[0] ??
+    textBest;
+  derived.secondaryColor = shade(secondaryAmount);
+
+  const tertiaryAmounts = amountsBetween(
+    Math.min(
+      MAX_SHADE,
+      Math.max(
+        TERTIARY_LIGHTEN_AMOUNT,
+        secondaryAmount + (TERTIARY_LIGHTEN_AMOUNT - SECONDARY_LIGHTEN_AMOUNT)
+      )
+    ),
+    MAX_SHADE
+  );
+  derived.tertiaryColor = shade(
+    tertiaryAmounts.find((a) => readable(effective.fontColor, shade(a))) ??
+      tertiaryAmounts[tertiaryAmounts.length - 1]!
+  );
+  return derived;
+}
+
+/**
+ * `next` (a theme's color overrides after an edit) with the colors that
+ * follow the primary color brought up to date, as the editor does. A
+ * follower still "follows" while it has the value worked out for the theme
+ * before the edit (or the lighter shade older versions worked out, or none
+ * at all); then it gets the value worked out for the theme after it. One set
+ * by hand, or in the same edit (`setInEdit`), is left alone.
+ *
+ * Call it after any color edit or base theme change: it does nothing unless
+ * an input of the derivation changed (the primary color, the text colors,
+ * the background or the base). A theme with no primary color of its own
+ * keeps the base's colors, so removing the primary color also removes the
+ * followers still following it. A text color that comes out as the base
+ * theme's own is removed rather than stored.
+ */
+export function followPrimaryColor<T extends ColorValues>(options: {
+  previous: ColorValues;
+  next: T;
+  previousBase: ColorValues;
+  base: ColorValues;
+  setInEdit?: (key: PrimaryFollowerKey) => boolean;
+}): T {
+  const { previous, next, previousBase, base, setInEdit } = options;
+  const before = { ...previousBase, ...previous };
+  const after = { ...base, ...next };
+  const changed =
+    previousBase !== base ||
+    PRIMARY_FOLLOWER_INPUTS.some((key) => before[key] !== after[key]);
+  if (!changed) return next;
+
+  const previousPrimary = before.primaryColor;
+  const derivedBefore =
+    previous.primaryColor && previousPrimary
+      ? deriveColorsFromPrimary(previousPrimary, previousBase, previous)
+      : {};
+  const legacyPrimary = toHexColor(previous.primaryColor);
+  const legacy: Partial<Record<PrimaryFollowerKey, string>> = legacyPrimary
+    ? {
+        secondaryColor: lightenColor(legacyPrimary, SECONDARY_LIGHTEN_AMOUNT),
+        tertiaryColor: lightenColor(legacyPrimary, TERTIARY_LIGHTEN_AMOUNT),
+      }
+    : {};
+  const derivedAfter = next.primaryColor
+    ? deriveColorsFromPrimary(next.primaryColor, base, next)
+    : {};
+  if (next.primaryColor && Object.keys(derivedAfter).length === 0) {
+    return next;
+  }
+
+  const result: T = { ...next };
+  for (const key of PRIMARY_FOLLOWER_KEYS) {
+    if (setInEdit?.(key)) continue;
+    const current = previous[key];
+    const follows =
+      current === undefined ||
+      current === derivedBefore[key] ||
+      current === legacy[key];
+    if (!follows) continue;
+    const value = derivedAfter[key];
+    if (
+      value === undefined ||
+      (key === "primaryFontColor" && value === base.primaryFontColor)
+    ) {
+      delete result[key];
+    } else {
+      result[key] = value as T[typeof key];
+    }
+  }
+  return result;
+}
 
 const customizationVariantHighlightColorSchema = z.object({
   color: z.string().optional(),

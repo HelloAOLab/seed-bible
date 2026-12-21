@@ -125,6 +125,12 @@ export interface DiscoverContentResult {
    * {@link DiscoverMedia}) and `onClick` is ignored.
    */
   media?: DiscoverMedia;
+  /**
+   * How long the video runs, shown in a corner of its preview image. Ignored
+   * unless the item is a video (its `media` is one, or its `contentType` is
+   * the shared `"video"` type) with an `image`.
+   */
+  durationSeconds?: number;
   /** Called when the item's card is clicked, unless it has `media`. */
   onClick?: () => void;
   /**
