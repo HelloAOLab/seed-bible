@@ -1,5 +1,6 @@
 import "./TranslationList.css";
 import { useEffect, useMemo, useRef } from "preact/hooks";
+import { useSingleTabStop } from "./useSingleTabStop";
 import { signal } from "@preact/signals";
 import type { ComponentChild } from "preact";
 import { useI18n } from "../../i18n/I18nContext";
@@ -85,6 +86,8 @@ export function TranslationList(props: TranslationListProps) {
   const { t } = useI18n();
 
   const hasResults = groups.length > 0;
+  const listRef = useRef<HTMLDivElement | null>(null);
+  useSingleTabStop(listRef, hasResults);
 
   // A narrowed view with nothing in it offers to widen itself; "all" with
   // nothing in it has nowhere left to go.
@@ -123,6 +126,7 @@ export function TranslationList(props: TranslationListProps) {
 
   return (
     <div
+      ref={listRef}
       className="sb-translation-list"
       onScroll={onScroll}
       onKeyDown={handleListArrowKeys}
@@ -181,14 +185,39 @@ const LIST_STOP_SELECTOR =
 /**
  * Up/Down move between language headings and translations (Home/End jump to
  * the ends). From a row's share, download or info button they move to the
- * neighbouring row. Left/Right on a heading are handled by the heading.
+ * neighbouring row. Left/Right move along a row's own buttons (the name, info,
+ * share, download); on a heading they open and close it, which the heading
+ * handles itself.
  */
 function handleListArrowKeys(event: KeyboardEvent) {
-  const keys = ["ArrowUp", "ArrowDown", "Home", "End"];
+  const keys = [
+    "ArrowUp",
+    "ArrowDown",
+    "Home",
+    "End",
+    "ArrowLeft",
+    "ArrowRight",
+  ];
   if (!keys.includes(event.key) || event.defaultPrevented) return;
   const list = event.currentTarget as HTMLElement;
   const active = document.activeElement as HTMLElement | null;
   if (!active || !list.contains(active)) return;
+  if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+    const row = active.closest(".translation-option");
+    if (!row) return;
+    const controls = Array.from(
+      row.querySelectorAll<HTMLElement>(
+        ":is(button, a[href], [role='button']):not([disabled])"
+      )
+    ).filter((el) => el.offsetParent !== null);
+    const index = controls.indexOf(active);
+    if (index === -1) return;
+    const rtl = getComputedStyle(list).direction === "rtl";
+    const step = (event.key === "ArrowRight") !== rtl ? 1 : -1;
+    event.preventDefault();
+    controls[Math.min(Math.max(index + step, 0), controls.length - 1)]?.focus();
+    return;
+  }
   const stops = Array.from(
     list.querySelectorAll<HTMLElement>(LIST_STOP_SELECTOR)
   ).filter((el) => el.offsetParent !== null);

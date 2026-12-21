@@ -100,6 +100,8 @@ export type BibleSelectorPsalmsGroups =
  * The selector is slot-aware: chapter selections are applied to the bound
  * slot (or a new tab may be created if the slot has no tab content yet).
  */
+export type CustomTranslationStatus = "idle" | "loading" | "none" | "failed";
+
 export interface BibleSelectorState {
   /** Whether the selector overlay is currently open. */
   isOpen: Signal<boolean>;
@@ -261,6 +263,12 @@ export interface BibleSelectorState {
    */
   pendingOfflineDelete: Signal<Translation | null>;
   inputValue: Signal<string>;
+  /**
+   * Where adding a custom translation stands: `loading` while the address is
+   * being read, `none` when it answered with no translations, `failed` when it
+   * could not be read at all.
+   */
+  customTranslationStatus: Signal<CustomTranslationStatus>;
   filteredApiTranslations: ReadonlySignal<TranslationLanguageGroup[]>;
 
   /**
@@ -502,6 +510,11 @@ export function createBibleSelectorState(
     }
 
     forceNewTab.value = false;
+    // The translation list and its filters menu each hold a keyboard layer
+    // while mounted. The picker stays mounted when hidden, so leaving them
+    // open would keep the layers alive and trap Tab and the arrow keys.
+    selectingTranslation.value = false;
+    showTranslationSettings.value = false;
     isOpen.value = false;
   };
 
@@ -835,6 +848,7 @@ export function createBibleSelectorState(
   const pendingOfflineDelete = signal<Translation | null>(null);
 
   const inputValue = signal<string>("");
+  const customTranslationStatus = signal<CustomTranslationStatus>("idle");
 
   const selectedTestamentData = computed<TranslationBook[]>(() => {
     const grouped = groupedBooks.value;
@@ -857,14 +871,24 @@ export function createBibleSelectorState(
    * Formerly an inline async function in SearchBar (not useCallback).
    */
   const handleTranslationAddition = async (): Promise<void> => {
-    let inputUrl = inputValue.value;
+    if (customTranslationStatus.value === "loading") return;
+    let inputUrl = inputValue.value.trim();
     if (inputUrl.includes("api/available_translations.json")) {
       inputUrl = inputUrl.replace("api/available_translations.json", "");
     }
-    const translations = await dataManager.getTranslations(inputUrl);
-    const firstTranslation = translations[0];
-    if (firstTranslation) {
+    customTranslationStatus.value = "loading";
+    try {
+      const translations = await dataManager.getTranslations(inputUrl);
+      const firstTranslation = translations[0];
+      if (!firstTranslation) {
+        customTranslationStatus.value = "none";
+        return;
+      }
+      customTranslationStatus.value = "idle";
+      inputValue.value = "";
       selectTranslation(firstTranslation.id);
+    } catch {
+      customTranslationStatus.value = "failed";
     }
   };
 
@@ -1187,6 +1211,7 @@ export function createBibleSelectorState(
     showTranslationInfo,
     pendingOfflineDelete,
     inputValue,
+    customTranslationStatus,
     filteredApiTranslations,
     matchingTranslationGroupCount,
     handleTranslationAddition,

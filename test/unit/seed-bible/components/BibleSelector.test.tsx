@@ -37,6 +37,10 @@ import {
 } from "../testUtils/stubViewport";
 import { ModalHost } from "@packages/seed-bible/seed-bible/components/ModalHost/ModalHost";
 import type { JSX } from "preact";
+import {
+  FOCUSABLE_SELECTOR,
+  hasOpenModalLayer,
+} from "@packages/seed-bible/seed-bible/components/useModalFocus";
 
 /** The selector plus the window host, which draws "About the Apocrypha". */
 function withWindows(state: SeedBibleState, selector: JSX.Element) {
@@ -276,10 +280,12 @@ describe("BibleSelector", () => {
           container
         );
       });
-      const select =
-        container.querySelector<HTMLSelectElement>(".dropdown select")!;
-      expect(select).not.toBeNull();
-      return select;
+      const trigger = container.querySelector<HTMLElement>(
+        ".dropdown [role='combobox']"
+      )!;
+      expect(trigger).not.toBeNull();
+      act(() => trigger.focus());
+      return { trigger, selectorState };
     }
     const keydown = (target: HTMLElement, key: string) => {
       const event = new KeyboardEvent("keydown", {
@@ -292,24 +298,62 @@ describe("BibleSelector", () => {
       });
       return event;
     };
+    const isOpen = () => container.querySelector("[role='listbox']") !== null;
 
-    it("leaves the arrow keys to the dropdown so it can open and change", async () => {
-      const select = await openPicker();
-      select.focus();
-      expect(keydown(select, "ArrowDown").defaultPrevented).toBe(false);
-      expect(keydown(select, "ArrowUp").defaultPrevented).toBe(false);
+    it("opens on Enter or Space, and Enter or Space chooses the highlighted option", async () => {
+      for (const opener of ["Enter", " "]) {
+        const { trigger, selectorState } = await openPicker();
+        expect(selectorState.selectedTestament.value).toBe(2);
+
+        keydown(trigger, opener);
+        expect(isOpen()).toBe(true);
+        keydown(trigger, "ArrowDown");
+        keydown(trigger, " ");
+
+        expect(isOpen()).toBe(false);
+        expect(selectorState.selectedTestament.value).toBe(0);
+        render(null, container);
+      }
     });
 
-    it("opens the dropdown list on Enter", async () => {
-      const select = await openPicker();
-      const showPicker = vi.fn();
-      Object.defineProperty(select, "showPicker", { value: showPicker });
-      select.focus();
+    it("moves the highlight with the arrows without changing the filter", async () => {
+      const { trigger, selectorState } = await openPicker();
+      keydown(trigger, "Enter");
 
-      const event = keydown(select, "Enter");
+      keydown(trigger, "ArrowDown");
+      keydown(trigger, "ArrowDown");
 
-      expect(showPicker).toHaveBeenCalledTimes(1);
+      expect(selectorState.selectedTestament.value).toBe(2);
+      expect(
+        container
+          .querySelector(".sb-menu-select-option--highlighted")
+          ?.getAttribute("role")
+      ).toBe("option");
+    });
+
+    it("closes on Escape without changing the filter, and without closing the picker", async () => {
+      const { trigger, selectorState } = await openPicker();
+      keydown(trigger, "Enter");
+      keydown(trigger, "ArrowDown");
+
+      const event = keydown(trigger, "Escape");
+
+      expect(isOpen()).toBe(false);
+      expect(selectorState.selectedTestament.value).toBe(2);
       expect(event.defaultPrevented).toBe(true);
+      expect(selectorState.isOpen.value).toBe(true);
+    });
+
+    it("chooses an option when it is clicked", async () => {
+      const { trigger, selectorState } = await openPicker();
+      keydown(trigger, "Enter");
+
+      act(() =>
+        container.querySelectorAll<HTMLElement>("[role='option']")[2]!.click()
+      );
+
+      expect(selectorState.selectedTestament.value).toBe(1);
+      expect(isOpen()).toBe(false);
     });
   });
 
@@ -549,10 +593,10 @@ describe("BibleSelector", () => {
   });
 
   describe("arrow keys between a book and its chapters", () => {
-    async function openExodus() {
+    async function openExodus(bookId = "EXO") {
       const { selectorState, bibleDataManager, state, slot } =
         await createSelectorFixture({ open: false });
-      await slot.tab!.readingState.selectChapter("EXO", 2);
+      await slot.tab!.readingState.selectChapter(bookId, 2);
       await selectorState.setOpen(true, slot);
       act(() => {
         render(
@@ -587,13 +631,15 @@ describe("BibleSelector", () => {
         HTMLElement.prototype,
         "getBoundingClientRect"
       ).mockImplementation(function (this: HTMLElement) {
-        if (this.id === "booktab-EXO") return box(0, 40);
+        if (this.id === `booktab-${bookId}`) return box(0, 40);
         if (this.classList.contains("show-sidebar-chapter"))
           return box(50, 150);
         if (this.classList.contains("chapter-btn")) return box(60, 90);
         return box(200, 240);
       });
-      const exodus = container.querySelector<HTMLElement>("#booktab-EXO")!;
+      const exodus = container.querySelector<HTMLElement>(
+        `#booktab-${bookId}`
+      )!;
       act(() => exodus.focus());
       return exodus;
     }
@@ -709,6 +755,27 @@ describe("BibleSelector", () => {
       expect(document.activeElement).toBe(exodus);
     });
 
+    it("wraps Tab from the chapters of the last book to the first Tab stop in the panel", async () => {
+      await openExodus("MAT");
+      act(() =>
+        container.querySelector<HTMLElement>("#chapter-btn-2")!.focus()
+      );
+      const panel = container.querySelector<HTMLElement>(".sb-selector-panel")!;
+      const firstStop = panel.querySelector<HTMLElement>(FOCUSABLE_SELECTOR)!;
+
+      const event = new KeyboardEvent("keydown", {
+        key: "Tab",
+        bubbles: true,
+        cancelable: true,
+      });
+      act(() => {
+        document.activeElement!.dispatchEvent(event);
+      });
+
+      expect(event.defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(firstStop);
+    });
+
     it("scrolls the next book into view when Tab moves to it from the chapters", async () => {
       const exodus = await openExodus();
       press("ArrowDown");
@@ -764,6 +831,89 @@ describe("BibleSelector", () => {
       press("ArrowUp");
 
       expect(document.activeElement).toBe(exodus);
+    });
+  });
+
+  describe("scrolling to the current chapter on open", () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    // jsdom has no layout: a 400px tall scroller holding a 40px chapter at
+    // `chapterTop`, with scrollTo recorded.
+    async function openAt(chapterTop: number) {
+      const scrollTo = vi.fn();
+      Object.defineProperty(HTMLElement.prototype, "scrollTo", {
+        value: scrollTo,
+        configurable: true,
+      });
+      vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(
+        function (this: Element) {
+          return this.classList.contains("books-item") ? 2000 : 0;
+        }
+      );
+      vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(
+        function (this: Element) {
+          return this.classList.contains("books-item") ? 400 : 0;
+        }
+      );
+      vi.spyOn(HTMLElement.prototype, "offsetParent", "get").mockReturnValue(
+        document.body
+      );
+      const realComputedStyle = window.getComputedStyle.bind(window);
+      vi.spyOn(window, "getComputedStyle").mockImplementation((el, pseudo) =>
+        el.classList.contains("books-item")
+          ? ({ overflowY: "auto" } as CSSStyleDeclaration)
+          : realComputedStyle(el, pseudo)
+      );
+      vi.spyOn(
+        HTMLElement.prototype,
+        "getBoundingClientRect"
+      ).mockImplementation(function (this: HTMLElement) {
+        const box = (top: number, height: number) =>
+          ({
+            top,
+            height,
+            bottom: top + height,
+            left: 0,
+            right: 100,
+            width: 100,
+          }) as DOMRect;
+        if (this.classList.contains("books-item")) return box(0, 400);
+        if (this.id === "chapter-btn-2") return box(chapterTop, 40);
+        return box(0, 0);
+      });
+
+      const { selectorState, bibleDataManager, state, slot } =
+        await createSelectorFixture({ open: false });
+      await slot.tab!.readingState.selectChapter("EXO", 2);
+      await selectorState.setOpen(true, slot);
+      act(() => {
+        render(
+          <BibleSelector
+            isOpen={true}
+            onClose={vi.fn()}
+            selectorState={selectorState}
+            bibleDataManager={bibleDataManager}
+            app={state.app}
+          />,
+          container
+        );
+      });
+      // The open effect focuses the chapter and then places the view, in one go.
+      await waitFor(() => document.activeElement?.id === "chapter-btn-2");
+      return scrollTo;
+    }
+
+    it("leaves the view alone when the current chapter is already showing", async () => {
+      const scrollTo = await openAt(150);
+
+      expect(scrollTo).not.toHaveBeenCalled();
+    });
+
+    it("scrolls the current chapter to the middle when it is out of view", async () => {
+      const scrollTo = await openAt(900);
+
+      // Chapter centre 920, scroller centre 200.
+      expect(scrollTo).toHaveBeenCalledWith({ top: 720, behavior: "auto" });
     });
   });
 
@@ -851,18 +1001,22 @@ describe("BibleSelector", () => {
     });
 
     await waitFor(() => Boolean(container.querySelector("#booktab-GEN")));
-    const dropdown = container.querySelector<HTMLSelectElement>(
-      'select[aria-label="Testament"]'
+    const dropdown = container.querySelector<HTMLElement>(
+      '[role="combobox"][aria-label="Testament"]'
     );
     expect(dropdown).not.toBeNull();
+    act(() => dropdown!.click());
     expect(
-      Array.from(dropdown!.options).map((option) => option.textContent)
+      Array.from(container.querySelectorAll("[role='option']")).map(
+        (option) => option.textContent
+      )
     ).toEqual(expect.arrayContaining(["Old Testament", "New Testament"]));
 
-    act(() => {
-      dropdown!.value = "1";
-      dropdown!.dispatchEvent(new Event("change", { bubbles: true }));
-    });
+    act(() =>
+      Array.from(container.querySelectorAll<HTMLElement>("[role='option']"))
+        .find((option) => option.textContent === "New Testament")!
+        .click()
+    );
 
     expect(selectorState.selectedTestament.value).toBe(1);
   });
@@ -1954,6 +2108,195 @@ describe("BibleSelector translation selector", () => {
     expect(document.activeElement).toBe(chip);
   });
 
+  describe("keys and the info box", () => {
+    async function openListWith(translations: Translation[]) {
+      const { selectorState, bibleDataManager, state } =
+        await createSelectorFixture();
+      act(() => {
+        render(
+          <BibleSelector
+            isOpen={true}
+            onClose={vi.fn()}
+            selectorState={selectorState}
+            bibleDataManager={bibleDataManager}
+            app={state.app}
+          />,
+          container
+        );
+      });
+      act(() => {
+        setAvailableTranslations(translations, bibleDataManager);
+        selectorState.selectingTranslation.value = true;
+      });
+      await waitFor(() =>
+        Boolean(container.querySelector(".sb-translation-list"))
+      );
+      return { selectorState };
+    }
+
+    const arrowDown = (target: Element) => {
+      const event = new KeyboardEvent("keydown", {
+        key: "ArrowDown",
+        bubbles: true,
+        cancelable: true,
+      });
+      act(() => {
+        target.dispatchEvent(event);
+      });
+      return event;
+    };
+
+    it("places the info box beside the button when it is opened with the keyboard", async () => {
+      const { selectorState } = await openListWith([
+        {
+          ...makeTranslation("AAB", "English"),
+          licenseNotice: "Used by permission.",
+        } as Translation,
+      ]);
+      await waitFor(() =>
+        Boolean(container.querySelector(".sb-translation-info-button"))
+      );
+      const button = container.querySelector<HTMLElement>(
+        ".sb-translation-info-button"
+      )!;
+      vi.spyOn(button, "getBoundingClientRect").mockReturnValue({
+        left: 300,
+        bottom: 420,
+        top: 400,
+        right: 320,
+        width: 20,
+        height: 20,
+      } as DOMRect);
+
+      // detail 0 is how the browser reports a click made with Enter or Space.
+      act(() => {
+        button.dispatchEvent(
+          new MouseEvent("click", { bubbles: true, detail: 0 })
+        );
+      });
+
+      expect(selectorState.showTranslationInfo.value?.position).toEqual({
+        x: 300,
+        y: 420,
+      });
+    });
+
+    it("makes the whole translation list one Tab stop, with the arrow keys moving inside it", async () => {
+      await openListWith([
+        {
+          ...makeTranslation("AAB", "English"),
+          licenseNotice: "Used by permission.",
+        } as Translation,
+        makeTranslation("NIV", "English"),
+      ]);
+      await waitFor(() =>
+        Boolean(container.querySelector(".sb-translation-info-button"))
+      );
+      const list = container.querySelector<HTMLElement>(
+        ".sb-translation-list"
+      )!;
+      const tabStops = () =>
+        Array.from(
+          list.querySelectorAll<HTMLElement>(
+            "button, [role='button'], [tabindex]"
+          )
+        ).filter((el) => el.getAttribute("tabindex") !== "-1");
+      await waitFor(() => tabStops().length === 1);
+
+      const press = (key: string) => {
+        const event = new KeyboardEvent("keydown", {
+          key,
+          bubbles: true,
+          cancelable: true,
+        });
+        act(() => {
+          document.activeElement!.dispatchEvent(event);
+        });
+        return event;
+      };
+      const aab = list.querySelector<HTMLElement>(".sb-translation-pick")!;
+      const info = list.querySelector<HTMLElement>(
+        ".sb-translation-info-button"
+      )!;
+      // jsdom has no layout, so say everything is showing.
+      vi.spyOn(HTMLElement.prototype, "offsetParent", "get").mockReturnValue(
+        document.body
+      );
+
+      act(() => aab.focus());
+      press("ArrowRight");
+      expect(document.activeElement).toBe(info);
+      // The control that has focus is the list's one Tab stop now.
+      expect(tabStops()).toEqual([info]);
+
+      press("ArrowLeft");
+      expect(document.activeElement).toBe(aab);
+      vi.restoreAllMocks();
+    });
+
+    it("tells the list how much of its bottom the custom translations footer covers", async () => {
+      const observers: Array<() => void> = [];
+      vi.stubGlobal(
+        "ResizeObserver",
+        class {
+          constructor(callback: () => void) {
+            observers.push(callback);
+          }
+          observe() {}
+          disconnect() {}
+        }
+      );
+      let footerTop = 400;
+      vi.spyOn(
+        HTMLElement.prototype,
+        "getBoundingClientRect"
+      ).mockImplementation(function (this: HTMLElement) {
+        const rect = (top: number, bottom: number) =>
+          ({
+            top,
+            bottom,
+            left: 0,
+            right: 100,
+            width: 100,
+            height: bottom - top,
+          }) as DOMRect;
+        if (this.classList.contains("footer")) return rect(footerTop, 500);
+        if (this.classList.contains("sb-translation-list")) return rect(0, 400);
+        return rect(0, 0);
+      });
+      await openListWith([makeTranslation("AAB", "English")]);
+      const modal = container.querySelector<HTMLElement>(
+        ".sidebar-translation-modal, .modal"
+      )!;
+      const covered = () =>
+        modal.style.getPropertyValue("--sb-translation-footer-covered");
+      // The footer starts below the list, covering none of it.
+      expect(covered()).toBe("0px");
+
+      // Opening the custom form grows the footer upward over the list.
+      footerTop = 320;
+      act(() => observers.forEach((notify) => notify()));
+      expect(covered()).toBe("80px");
+
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    });
+
+    it("lets arrow keys scroll the picker when focus is on the list, but not when it is on a button", async () => {
+      await openListWith([makeTranslation("AAB", "English")]);
+
+      expect(
+        arrowDown(container.querySelector(".sb-translation-list")!)
+          .defaultPrevented
+      ).toBe(false);
+
+      const button = container.querySelector<HTMLElement>(
+        ".sb-selector-panel button"
+      )!;
+      expect(arrowDown(button).defaultPrevented).toBe(true);
+    });
+  });
+
   describe("filters menu and custom translations shortcut", () => {
     async function openList() {
       const { selectorState, bibleDataManager, state } =
@@ -2055,6 +2398,138 @@ describe("BibleSelector translation selector", () => {
       opener.remove();
     });
 
+    it.each([
+      ["translation list", "selectingTranslation"],
+      ["filters menu", "showTranslationSettings"],
+    ] as const)(
+      "gives the keyboard back to the page when the backdrop is clicked with the %s open",
+      async (_name, signalName) => {
+        const { selectorState, bibleDataManager, state } =
+          await createSelectorFixture();
+        const opener = document.createElement("button");
+        document.body.appendChild(opener);
+        opener.focus();
+        const renderSelector = (isOpen: boolean) =>
+          act(() => {
+            render(
+              <BibleSelector
+                isOpen={isOpen}
+                onClose={() => {
+                  void selectorState.setOpen(false);
+                  renderSelector(false);
+                }}
+                selectorState={selectorState}
+                bibleDataManager={bibleDataManager}
+                app={state.app}
+              />,
+              container
+            );
+          });
+        renderSelector(true);
+        act(() => {
+          setAvailableTranslations(
+            [makeTranslation("AAB", "English")],
+            bibleDataManager
+          );
+          selectorState.selectingTranslation.value = true;
+        });
+        await waitFor(() =>
+          Boolean(container.querySelector(".sb-translation-list"))
+        );
+        if (signalName === "showTranslationSettings") {
+          act(() =>
+            container.querySelector<HTMLElement>(".filters-icon")!.click()
+          );
+        }
+        expect(selectorState[signalName].value).toBe(true);
+
+        const overlay = container.querySelector<HTMLElement>(
+          ".sb-selector-overlay"
+        )!;
+        act(() => {
+          overlay.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+          overlay.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        });
+
+        expect(selectorState.isOpen.value).toBe(false);
+        expect(hasOpenModalLayer()).toBe(false);
+        expect(document.activeElement).toBe(opener);
+        opener.remove();
+      }
+    );
+
+    it("keeps the keyboard on the tour tip while a tour step is showing over the open list", async () => {
+      const { selectorState, bibleDataManager, state } =
+        await createSelectorFixture();
+      const onClose = vi.fn();
+      act(() => {
+        render(
+          <BibleSelector
+            isOpen={true}
+            onClose={onClose}
+            selectorState={selectorState}
+            bibleDataManager={bibleDataManager}
+            app={state.app}
+            tutorial={state.tutorial}
+          />,
+          container
+        );
+      });
+      act(() => {
+        setAvailableTranslations(
+          [makeTranslation("AAB", "English")],
+          bibleDataManager
+        );
+        selectorState.selectingTranslation.value = true;
+      });
+      await waitFor(() =>
+        Boolean(container.querySelector(".sb-translation-list"))
+      );
+
+      act(() =>
+        state.tutorial.startContextual("selector-tip", [
+          {
+            id: "selector-books",
+            target: ".sidebar-results",
+            titleKey: "tutorial.selectorBooksTitle",
+            titleDefault: "Select books and chapters",
+            bodyKey: "tutorial.selectorBooksBody",
+            bodyDefault: "Choose a chapter from here to begin reading.",
+            placement: "top",
+            group: "selector",
+          },
+        ])
+      );
+      await waitFor(() => Boolean(container.querySelector(".sb-tour-popover")));
+      const popover = container.querySelector<HTMLElement>(".sb-tour-popover")!;
+      expect(popover.contains(document.activeElement)).toBe(true);
+
+      const press = (key: string, shiftKey = false) => {
+        const event = new KeyboardEvent("keydown", {
+          key,
+          shiftKey,
+          bubbles: true,
+          cancelable: true,
+        });
+        act(() => {
+          document.activeElement!.dispatchEvent(event);
+        });
+        return event;
+      };
+
+      // Escape belongs to the tip, which leaves it alone: it must not close
+      // the picker or the list under a tour step.
+      press("Escape");
+      expect(onClose).not.toHaveBeenCalled();
+      expect(selectorState.selectingTranslation.value).toBe(true);
+
+      // Tab cycles through the tip's own buttons and never leaves it.
+      for (let i = 0; i < 4; i++) {
+        press("Tab");
+        expect(popover.contains(document.activeElement)).toBe(true);
+      }
+    });
+
     it("jumps from the skip button to the custom translations header and opens it", async () => {
       const { selectorState } = await openList();
       const skip = container.querySelector<HTMLElement>(
@@ -2070,6 +2545,115 @@ describe("BibleSelector translation selector", () => {
       );
       expect(selectorState.showCustomTranslation.value).toBe(true);
     });
+  });
+
+  it("does not enter the chapters of an open book on Right; Down does, skipping a hidden chapter 1", async () => {
+    const psalmsBooks = {
+      ...aabBooks,
+      books: [
+        ...aabBooks.books.filter((book) => book.id !== "MAT"),
+        {
+          id: "PSA",
+          name: "Psalms",
+          commonName: "Psalms",
+          title: null,
+          order: 19,
+          numberOfChapters: 150,
+          firstChapterNumber: 1,
+          firstChapterApiLink: "/api/AAB/PSA/1.json",
+          lastChapterNumber: 150,
+          lastChapterApiLink: "/api/AAB/PSA/150.json",
+          totalNumberOfVerses: 2461,
+        },
+      ],
+    };
+    const state = await createTestSeedBibleState({
+      responses: {
+        ...createDefaultManagerResponseMap(),
+        [makeUrl("/api/AAB/books.json")]: createResponse(psalmsBooks),
+      },
+    });
+    const slot = state.tabsLayout.slots.value[0] as TabSlot;
+    await state.selector.setOpen(true, slot);
+    act(() => {
+      render(
+        <BibleSelector
+          isOpen={true}
+          onClose={vi.fn()}
+          selectorState={state.selector}
+          bibleDataManager={state.bibleData}
+          app={state.app}
+        />,
+        container
+      );
+    });
+    await waitFor(() => Boolean(container.querySelector("#booktab-PSA")));
+    const psalms = container.querySelector<HTMLElement>("#booktab-PSA")!;
+    act(() => psalms.click());
+    await waitFor(() => container.querySelectorAll(".psalms-btn").length === 5);
+    await waitFor(
+      () => container.querySelectorAll("button.chapter-btn").length > 1
+    );
+    const chapters = Array.from(
+      container.querySelectorAll<HTMLElement>(
+        ".show-sidebar-chapter button.chapter-btn"
+      )
+    );
+    // jsdom has no layout: hide the first chapter the way a collapsed group
+    // does, and treat everything else as showing.
+    vi.spyOn(HTMLElement.prototype, "offsetParent", "get").mockImplementation(
+      function (this: HTMLElement) {
+        return this === chapters[0] ? null : document.body;
+      }
+    );
+    act(() => psalms.focus());
+
+    act(() => {
+      psalms.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "ArrowRight",
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+
+    // Right moves along the books, not into the chapters.
+    expect(document.activeElement?.closest(".show-sidebar-chapter")).toBeNull();
+
+    // A group button like "1 Psalms" spans the row. Right from it must not
+    // jump to a chapter lying on the right of its middle.
+    const group = container.querySelector<HTMLElement>(
+      ".show-sidebar-chapter button.psalms-btn"
+    )!;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+      function (this: HTMLElement) {
+        const box = (left: number, top: number, w: number) =>
+          ({
+            left,
+            top,
+            right: left + w,
+            bottom: top + 30,
+            width: w,
+            height: 30,
+          }) as DOMRect;
+        if (this === group) return box(0, 0, 200);
+        if (this.classList.contains("chapter-btn")) return box(150, 40, 30);
+        return box(0, 0, 0);
+      }
+    );
+    act(() => group.focus());
+    act(() => {
+      group.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "ArrowRight",
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+    expect(document.activeElement).toBe(group);
+    vi.restoreAllMocks();
   });
 
   it("defaults to opening the language group that matches the language of the currently selected translation", async () => {
@@ -3215,6 +3799,148 @@ describe("BibleSelector offline downloads", () => {
     expect(container.querySelector(".translationDeleteModal")).toBeNull();
   });
 
+  it("disables the custom translation Import button until an address is typed", async () => {
+    await openTranslationList();
+    act(() =>
+      container
+        .querySelector<HTMLElement>(".custom-translation-header")!
+        .click()
+    );
+    const importButton =
+      container.querySelector<HTMLButtonElement>(".import-btn")!;
+    const input = container.querySelector<HTMLInputElement>(
+      ".custom-tr-in input, input.custom-tr-in"
+    )!;
+
+    // Nothing typed: not clickable, so not focusable either.
+    expect(importButton.disabled).toBe(true);
+
+    act(() => {
+      input.value = "https://example.test/";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(importButton.disabled).toBe(false);
+  });
+
+  describe("importing a custom translation", () => {
+    async function openImport(getTranslations: () => Promise<Translation[]>) {
+      const { state } = await openTranslationList();
+      vi.spyOn(state.bibleData, "getTranslations").mockImplementation(
+        getTranslations
+      );
+      act(() =>
+        container
+          .querySelector<HTMLElement>(".custom-translation-header")!
+          .click()
+      );
+      const input = container.querySelector<HTMLInputElement>(
+        ".custom-tr-in input, input.custom-tr-in"
+      )!;
+      const type = (value: string) =>
+        act(() => {
+          input.value = value;
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+      const importButton = () =>
+        container.querySelector<HTMLButtonElement>(".import-btn")!;
+      return { state, type, importButton, input };
+    }
+
+    it("shows a spinner and blocks a second press while the address is read", async () => {
+      let finish: (translations: Translation[]) => void = () => {};
+      const { type, importButton } = await openImport(
+        () => new Promise<Translation[]>((resolve) => (finish = resolve))
+      );
+      type("https://example.test/");
+
+      act(() => importButton().click());
+
+      expect(importButton().disabled).toBe(true);
+      expect(importButton().getAttribute("aria-busy")).toBe("true");
+      expect(importButton().querySelector(".sb-spinner")).not.toBeNull();
+
+      await act(async () => finish([]));
+    });
+
+    it("says so when the address has no translations, and clears the message on typing", async () => {
+      const { type, importButton } = await openImport(async () => []);
+      type("https://example.test/");
+
+      await act(async () => importButton().click());
+
+      await waitFor(() => Boolean(container.querySelector(".custom-tr-error")));
+      expect(
+        container.querySelector(".custom-tr-error")?.textContent
+      ).toContain("No translations were found");
+      expect(importButton().disabled).toBe(false);
+
+      type("https://example.test/other");
+      expect(container.querySelector(".custom-tr-error")).toBeNull();
+    });
+
+    it("says so when the address can't be read", async () => {
+      const { type, importButton } = await openImport(async () => {
+        throw new Error("offline");
+      });
+      type("https://example.test/");
+
+      await act(async () => importButton().click());
+
+      await waitFor(() => Boolean(container.querySelector(".custom-tr-error")));
+      expect(
+        container.querySelector(".custom-tr-error")?.textContent
+      ).toContain("Couldn't load translations");
+    });
+
+    it("imports on Enter in the address box, clears it and switches to the translation", async () => {
+      const { state, type, input } = await openImport(async () => [
+        {
+          id: "AAB",
+          name: "AAB Bible",
+          shortName: "AAB",
+        } as Translation,
+      ]);
+      type("https://example.test/");
+
+      await act(async () => {
+        input.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Enter",
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+      });
+
+      await waitFor(() => state.selector.inputValue.value === "");
+      expect(state.selector.customTranslationStatus.value).toBe("idle");
+    });
+  });
+
+  it("keeps focus on the download button as it turns into the progress button and back", async () => {
+    const { state } = await openTranslationList();
+    // A read-only view of the manager's own signal; the test stands in for it.
+    const downloads = state.bibleData.offline.downloads as { value: unknown };
+    const button = offlineButton() as HTMLButtonElement;
+    act(() => button.focus());
+
+    act(() => {
+      downloads.value = new Map([
+        ["AAB", { phase: "downloading", ratio: null, receivedBytes: 10 }],
+      ]);
+    });
+    await waitFor(() => Boolean(offlineButton("downloading")));
+    expect(document.activeElement).toBe(offlineButton("downloading"));
+    expect(offlineButton("downloading")).toBe(button);
+
+    act(() => {
+      downloads.value = new Map();
+    });
+    await waitFor(() => !offlineButton("downloading"));
+    expect(document.activeElement).toBe(offlineButton());
+    expect(offlineButton()).toBe(button);
+  });
+
   it("keeps the download when the confirmation is cancelled", async () => {
     const { state } = await openTranslationList();
 
@@ -3242,6 +3968,40 @@ describe("BibleSelector offline downloads", () => {
 
     await waitFor(() => !container.querySelector(".translationDeleteModal"));
     expect(state.bibleData.offline.isDownloaded("AAB")).toBe(true);
+  });
+
+  it("puts focus on Cancel when the remove confirmation opens, and Escape closes it back onto the button", async () => {
+    const { state } = await openTranslationList();
+    act(() => {
+      offlineButton()?.dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+    await waitFor(() => Boolean(offlineButton("downloaded")));
+    const removeButton = offlineButton("downloaded") as HTMLElement;
+    act(() => removeButton.focus());
+    act(() => removeButton.click());
+    await waitFor(() =>
+      Boolean(container.querySelector(".translationDeleteModal"))
+    );
+
+    expect(document.activeElement).toBe(
+      container.querySelector(".sb-offline-delete-cancel")
+    );
+
+    act(() => {
+      document.activeElement!.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Escape",
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+
+    await waitFor(() => !container.querySelector(".translationDeleteModal"));
+    expect(state.bibleData.offline.isDownloaded("AAB")).toBe(true);
+    expect(document.activeElement).toBe(removeButton);
   });
 
   it("offers an update button once the API reports a newer version", async () => {

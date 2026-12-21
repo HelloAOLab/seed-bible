@@ -52,13 +52,15 @@ import {
   useCallback,
 } from "preact/hooks";
 import { handleGridKeyNav } from "../../app/keyboardNav";
-import { useModalLayer } from "../useModalFocus";
+import { FOCUSABLE_SELECTOR, useModalLayer } from "../useModalFocus";
 import type { AppState } from "../../managers/SeedBibleStateManager";
 import { toShareableUrl } from "../../app/publicLinks";
 import { SearchBar as SearchField } from "../SearchBar/SearchBar";
 import { CloseButton } from "../CloseButton/CloseButton";
 import { Button } from "../Button/Button";
+import { Spinner } from "../Spinner/Spinner";
 import { Select } from "../Select/Select";
+import { MenuSelect } from "../MenuSelect/MenuSelect";
 import { TextInput } from "../TextField/TextField";
 import { IconButton } from "../IconButton/IconButton";
 
@@ -206,6 +208,36 @@ function bookTileFrom(
   return index === -1 ? undefined : tiles[index + offset];
 }
 
+/**
+ * The first chapter button of the open book that can take focus. Skips hidden
+ * ones: Psalms keeps chapter 1 out of sight while its first group is collapsed.
+ */
+function firstVisibleChapter(
+  booksItem: HTMLElement | null | undefined
+): HTMLElement | undefined {
+  return Array.from(
+    booksItem?.querySelectorAll<HTMLElement>(
+      ".show-sidebar-chapter button.chapter-btn:not([disabled])"
+    ) ?? []
+  ).find((button) => button.offsetParent !== null);
+}
+
+/**
+ * True while the picker focuses the open chapter itself as it opens. That
+ * focus must not scroll: the view is placed deliberately right after (and left
+ * alone when the chapter is already showing).
+ */
+let focusingOnOpen = false;
+
+function focusOnOpen(target: HTMLElement): void {
+  focusingOnOpen = true;
+  try {
+    target.focus({ preventScroll: true });
+  } finally {
+    focusingOnOpen = false;
+  }
+}
+
 /** Focuses `target` and scrolls it into view with a row of room around it. */
 function focusWithMargin(target: HTMLElement | null | undefined): void {
   if (!target) return;
@@ -250,6 +282,13 @@ export function BibleSelector(props: BibleSelectorProps) {
   useModalLayer(panelRef, { enabled: isOpen, onEscape: onClose });
 
   const popoverRef = useRef<HTMLDivElement | null>(null);
+  // The tip is drawn outside the panel, so it's its own layer on top of it:
+  // Tab reaches its buttons, and Escape no longer closes the picker under a
+  // tour step (Skip is the way out).
+  useModalLayer(popoverRef, {
+    enabled: !!tourStep,
+    initialFocusRef: popoverRef,
+  });
   const [popoverSize, setPopoverSize] = useState<{
     w: number;
     h: number;
@@ -338,7 +377,10 @@ export function BibleSelector(props: BibleSelectorProps) {
                 // A dropdown needs its own arrow keys to open and to move
                 // between options.
                 target.tagName !== "SELECT" &&
-                !target.isContentEditable
+                !target.isContentEditable &&
+                // Only controls: arrows on the panel or a list container
+                // should still scroll it.
+                target.closest("button, a[href]")
               ) {
                 event.preventDefault();
               }
@@ -362,6 +404,7 @@ export function BibleSelector(props: BibleSelectorProps) {
       {tourStep && (
         <div
           ref={popoverRef}
+          tabIndex={-1}
           className={`sb-tour-popover${className ? ` ${className}` : ""}`}
           style={
             // Beside the control it describes when we know where that is;
@@ -450,6 +493,25 @@ const SearchBar = (props: {
   const handleEnter = bibleSelectorState.handleEnter;
   const setOpen = bibleSelectorState.setOpen;
 
+  const testamentOptions = [
+    { value: "2", label: t("allBooks", { defaultValue: "All Books" }) },
+    {
+      value: "0",
+      label: !isMobile.value
+        ? t("old-testament", { defaultValue: "Old Testament" })
+        : t("old-testament_short", { defaultValue: "OT" }),
+    },
+    {
+      value: "1",
+      label: !isMobile.value
+        ? t("new-testament", { defaultValue: "New Testament" })
+        : t("new-testament_short", { defaultValue: "NT" }),
+    },
+    ...(apocryphaAvailable.value
+      ? [{ value: "3", label: t("apocrypha", { defaultValue: "Apocrypha" }) }]
+      : []),
+  ];
+
   return (
     <>
       {(!selectingTranslation.value || !isMobile.value) && (
@@ -512,57 +574,40 @@ const SearchBar = (props: {
               </div>
               <div
                 class="dropdown"
-                // Browsers open a dropdown on Space or Alt+Down but mostly not
-                // on Enter, which is what people expect on a picker like this.
-                onKeyDown={(event: KeyboardEvent) => {
-                  const target = event.target;
-                  if (
-                    event.key === "Enter" &&
-                    target instanceof HTMLSelectElement &&
-                    typeof target.showPicker === "function"
-                  ) {
-                    event.preventDefault();
-                    try {
-                      target.showPicker();
-                    } catch {
-                      // Not allowed right now (e.g. already open): the
-                      // browser's own keys still work.
-                    }
-                  }
-                }}
                 style={
                   tourStepId === "selector-testament"
                     ? SPOTLIGHT_STYLE
                     : undefined
                 }
               >
-                <Select
-                  size="sm"
-                  aria-label={t("testament", { defaultValue: "Testament" })}
-                  value={String(selectedTestament.value)}
-                  onValueChange={(value) => {
-                    selectedTestament.value = Number(value);
-                  }}
-                >
-                  <option value={2}>
-                    {t("allBooks", { defaultValue: "All Books" })}
-                  </option>
-                  <option value={0}>
-                    {!isMobile.value
-                      ? t("old-testament", { defaultValue: "Old Testament" })
-                      : t("old-testament_short", { defaultValue: "OT" })}
-                  </option>
-                  <option value={1}>
-                    {!isMobile.value
-                      ? t("new-testament", { defaultValue: "New Testament" })
-                      : t("new-testament_short", { defaultValue: "NT" })}
-                  </option>
-                  {apocryphaAvailable.value && (
-                    <option value={3}>
-                      {t("apocrypha", { defaultValue: "Apocrypha" })}
-                    </option>
-                  )}
-                </Select>
+                {/* A phone gets the browser's own picker; with a keyboard the
+                    list is ours, so Escape and Space behave. */}
+                {isMobile.value ? (
+                  <Select
+                    size="sm"
+                    aria-label={t("testament", { defaultValue: "Testament" })}
+                    value={String(selectedTestament.value)}
+                    onValueChange={(value) => {
+                      selectedTestament.value = Number(value);
+                    }}
+                  >
+                    {testamentOptions.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </Select>
+                ) : (
+                  <MenuSelect
+                    size="sm"
+                    aria-label={t("testament", { defaultValue: "Testament" })}
+                    value={String(selectedTestament.value)}
+                    options={testamentOptions}
+                    onValueChange={(value) => {
+                      selectedTestament.value = Number(value);
+                    }}
+                  />
+                )}
               </div>
             </>
           )}
@@ -925,32 +970,12 @@ const SideBarBooks = (props: {
                   // so arrow keys work immediately without an extra Tab press.
                   // setTimeout(0) lets Preact commit the signal-driven render first.
                   window.setTimeout(() => {
-                    const booksItemEl = document
-                      .getElementById(`booktab-${book.id}`)
-                      ?.closest<HTMLElement>(".books-item");
-                    const firstChapter =
-                      booksItemEl?.querySelector<HTMLElement>(
-                        ".show-sidebar-chapter button.chapter-btn:not([disabled])"
-                      );
-                    firstChapter?.focus({ preventScroll: true });
+                    firstVisibleChapter(
+                      document
+                        .getElementById(`booktab-${book.id}`)
+                        ?.closest<HTMLElement>(".books-item")
+                    )?.focus({ preventScroll: true });
                   }, 0);
-                }
-              }}
-              onKeyDown={(event) => {
-                // ArrowRight enters the chapter panel when this book is already
-                // open. Enter/Space still toggle close (default button behavior).
-                // stopPropagation prevents the parent books-item handler from
-                // moving focus to the next column instead.
-                if (event.key === "ArrowRight" && isSelected) {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  const booksItemEl = (
-                    event.currentTarget as HTMLElement
-                  ).closest<HTMLElement>(".books-item");
-                  const firstChapter = booksItemEl?.querySelector<HTMLElement>(
-                    ".show-sidebar-chapter button.chapter-btn:not([disabled])"
-                  );
-                  firstChapter?.focus({ preventScroll: true });
                 }
               }}
               // find-the-verse-extension greys ruled-out books with #booktab-${id}.sidebar-itm. Renaming this id or class stops that grey with no type error.
@@ -994,6 +1019,7 @@ const SideBarBooks = (props: {
                 onFocusCapture={(event: FocusEvent) => {
                   const target = event.target;
                   if (
+                    !focusingOnOpen &&
                     target instanceof HTMLElement &&
                     target.matches("button.chapter-btn, button.psalms-btn")
                   ) {
@@ -1033,10 +1059,19 @@ const SideBarBooks = (props: {
                       )
                     ).filter((item) => item.offsetParent !== null);
                     const active = document.activeElement as HTMLElement | null;
-                    const moved = handleGridKeyNav(event, panel, {
-                      itemSelector:
-                        "button.chapter-btn:not([disabled]), button.psalms-btn",
-                    });
+                    // A Psalms group button spans the whole row, so a sideways
+                    // move would jump to whichever chapter sits on that side of
+                    // its middle; Up and Down are how you leave it.
+                    const sidewaysOnGroup =
+                      (event.key === "ArrowLeft" ||
+                        event.key === "ArrowRight") &&
+                      active?.matches("button.psalms-btn");
+                    const moved = sidewaysOnGroup
+                      ? false
+                      : handleGridKeyNav(event, panel, {
+                          itemSelector:
+                            "button.chapter-btn:not([disabled]), button.psalms-btn",
+                        });
                     if (!moved) {
                       // Nowhere further to go inside the chapters: Down from
                       // the last row, or Right from the last chapter, goes on
@@ -1069,6 +1104,14 @@ const SideBarBooks = (props: {
                     if (target) {
                       event.preventDefault();
                       focusWithMargin(target);
+                    } else if (!event.shiftKey) {
+                      // Last book: chapters aren't Tab stops, so the panel's
+                      // Tab trap can't tell we're at the end. Wrap ourselves.
+                      event.preventDefault();
+                      (event.currentTarget as HTMLElement)
+                        .closest<HTMLElement>(".sb-selector-panel")
+                        ?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR)
+                        ?.focus();
                     }
                   } else if (event.key === "Escape") {
                     // Return focus to the book tile so the user can collapse
@@ -1415,14 +1458,12 @@ const SideBarChapters = (props: {
             ".show-sidebar-chapter button.chapter-btn"
           )
         ).find((el) => el.offsetParent !== null);
-        (visibleChapterButton ?? firstVisibleChapter ?? bookTab).focus({
-          preventScroll: true,
-        });
+        focusOnOpen(visibleChapterButton ?? firstVisibleChapter ?? bookTab);
       } else {
         // Opened (by keyboard or otherwise) with focus on the panel or an
         // opener: land on the current chapter of the open book, so Enter keeps
         // the place and arrows move from it. The book tile is the fallback.
-        (visibleChapterButton ?? bookTab).focus({ preventScroll: true });
+        focusOnOpen(visibleChapterButton ?? bookTab);
       }
 
       // Scroll every overflow-y ancestor through the selector panel.
@@ -1439,8 +1480,13 @@ const SideBarChapters = (props: {
         // Tall targets only chase the top — centering a full chapter grid
         // would scroll past the book title above it.
         const targetFits = targetRect.height <= scrollerRect.height;
+        // Reopening on a chapter that is still showing leaves the view as it
+        // is; only a chapter scrolled away (or never reached) is brought back.
+        const alreadyInView =
+          targetRect.top >= scrollerRect.top &&
+          targetRect.bottom <= scrollerRect.bottom;
         let delta = 0;
-        if (shouldCenter && targetFits) {
+        if (shouldCenter && targetFits && !alreadyInView) {
           const targetCenter = targetRect.top + targetRect.height / 2;
           const scrollerCenter = scrollerRect.top + scrollerRect.height / 2;
           delta = targetCenter - scrollerCenter;
@@ -1713,27 +1759,33 @@ const OfflineTranslationControls = (props: {
               defaultValue: "Downloading {{percent}}% — tap to cancel",
             });
 
+    // Same shape as the idle return below (an update slot, then the main
+    // button), so the main button is the same element through download, saving
+    // and done. A different tree would replace it, and focus on it with it.
     return (
-      <TooltipTrigger>
-        <button
-          type="button"
-          class="sb-offline-btn downloading flex-center"
-          aria-label={label}
-          onClick={(e: MouseEvent) => {
-            e.stopPropagation();
-            offline.cancelDownload(translation.id);
-          }}
-        >
-          <span
-            class={`sb-offline-progress${percent === null ? " indeterminate" : ""}`}
-            style={{ "--sb-offline-progress": `${percent ?? 0}%` }}
+      <>
+        {null}
+        <TooltipTrigger>
+          <button
+            type="button"
+            class="sb-offline-btn downloading flex-center"
+            aria-label={label}
+            onClick={(e: MouseEvent) => {
+              e.stopPropagation();
+              offline.cancelDownload(translation.id);
+            }}
           >
-            {percent !== null && (
-              <span class="sb-offline-progress-label">{percent}</span>
-            )}
-          </span>
-        </button>
-      </TooltipTrigger>
+            <span
+              class={`sb-offline-progress${percent === null ? " indeterminate" : ""}`}
+              style={{ "--sb-offline-progress": `${percent ?? 0}%` }}
+            >
+              {percent !== null && (
+                <span class="sb-offline-progress-label">{percent}</span>
+              )}
+            </span>
+          </button>
+        </TooltipTrigger>
+      </>
     );
   }
 
@@ -1835,10 +1887,21 @@ const ConfirmOfflineDelete = (props: {
   const { bibleSelectorState, offline, app, translation } = props;
   const { pendingOfflineDelete } = bibleSelectorState;
   const { t } = useI18n();
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const initialFocusRef = useRef<HTMLElement | null>(null);
 
   const close = () => {
     pendingOfflineDelete.value = null;
   };
+
+  // Focus lands on Cancel, the safe choice, so Enter can't remove by accident.
+  useLayoutEffect(() => {
+    initialFocusRef.current =
+      dialogRef.current?.querySelector<HTMLElement>("button") ?? null;
+  }, []);
+  // Tab stays on its two buttons, Escape closes it alone, and focus goes back
+  // to the button that opened it.
+  useModalLayer(dialogRef, { initialFocusRef, onEscape: close });
 
   const confirm = async () => {
     close();
@@ -1861,17 +1924,22 @@ const ConfirmOfflineDelete = (props: {
 
   return (
     <div
+      ref={dialogRef}
+      tabIndex={-1}
+      role="alertdialog"
+      aria-labelledby="sb-offline-delete-title"
+      aria-describedby="sb-offline-delete-message"
       className="modal translationDeleteModal"
       onClick={(e: MouseEvent) => {
         e.stopPropagation();
       }}
     >
-      <p className="sb-offline-delete-title">
+      <p id="sb-offline-delete-title" className="sb-offline-delete-title">
         {t("remove-offline-translation-title", {
           defaultValue: "Remove download?",
         })}
       </p>
-      <p className="sb-offline-delete-message">
+      <p id="sb-offline-delete-message" className="sb-offline-delete-message">
         {t("remove-offline-translation-message", {
           name: `${translation.name} (${translation.shortName})`,
           defaultValue:
@@ -1956,7 +2024,9 @@ const TranslationModal = (props: {
 
   // While the list is open Tab stays inside it, not on the search bar or book
   // grid behind it, and Escape closes just the list.
+  // Not during a tour step: the tip is the layer the keyboard belongs to then.
   useModalLayer(layerRef, {
+    enabled: !tourStepId,
     initialFocusRef,
     onEscape: () => {
       selectingTranslation.value = false;
@@ -1980,6 +2050,34 @@ const TranslationModal = (props: {
     },
     []
   );
+
+  // The custom translations footer is drawn over the bottom of the list, and
+  // grows when its form opens. Tell the list how much of it is covered so the
+  // last rows can still scroll clear of it, and so a row focused with the
+  // keyboard isn't left underneath.
+  useLayoutEffect(() => {
+    const modal = modalRef.current;
+    const footer = modal?.querySelector<HTMLElement>(".footer");
+    const list = modal?.querySelector<HTMLElement>(".sb-translation-list");
+    if (!modal || !footer || !list || typeof ResizeObserver === "undefined") {
+      return;
+    }
+    const measure = () => {
+      const covered = Math.max(
+        0,
+        list.getBoundingClientRect().bottom - footer.getBoundingClientRect().top
+      );
+      modal.style.setProperty(
+        "--sb-translation-footer-covered",
+        `${Math.ceil(covered)}px`
+      );
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(footer);
+    observer.observe(list);
+    return () => observer.disconnect();
+  });
 
   const overlayDismiss = useOverlayDismiss(() => {
     selectingTranslation.value = false;
@@ -2046,7 +2144,17 @@ const TranslationModal = (props: {
         }
         showTranslationInfo.value = {
           translation,
-          position: { x: event.clientX, y: event.clientY },
+          // A click made with Enter or Space has no mouse position (0, 0), so
+          // anchor to the button instead.
+          position:
+            event.detail === 0
+              ? (() => {
+                  const rect = (
+                    event.currentTarget as HTMLElement
+                  ).getBoundingClientRect();
+                  return { x: rect.left, y: rect.bottom };
+                })()
+              : { x: event.clientX, y: event.clientY },
         };
       }}
       onScroll={() => {
@@ -2341,8 +2449,11 @@ const CustomTranslation = (props: {
   bibleSelectorState: BibleSelectorState;
 }) => {
   const { bibleSelectorState } = props;
-  const { inputValue, handleTranslationAddition } = bibleSelectorState;
+  const { inputValue, handleTranslationAddition, customTranslationStatus } =
+    bibleSelectorState;
   const { t } = useI18n();
+  const status = customTranslationStatus.value;
+  const loading = status === "loading";
   return (
     <div class="custom-translation-container flex-col-gap-md">
       <div class="custom-tr-api flex-col-gap-md">
@@ -2351,18 +2462,54 @@ const CustomTranslation = (props: {
             value={inputValue.value}
             onValueInput={(url) => {
               inputValue.value = url;
+              if (customTranslationStatus.value !== "loading") {
+                customTranslationStatus.value = "idle";
+              }
+            }}
+            onKeyDown={(event: KeyboardEvent) => {
+              if (event.key === "Enter" && inputValue.value.trim() !== "") {
+                event.preventDefault();
+                void handleTranslationAddition();
+              }
             }}
             class="custom-tr-in"
             aria-label={t("enter-url", { defaultValue: "Enter URL" })}
             placeholder={t("enter-url", { defaultValue: "Enter URL" })}
+            aria-invalid={status === "none" || status === "failed"}
           />
           <button
-            onClick={() => handleTranslationAddition()}
-            class="import-btn"
+            type="button"
+            // With no address there is nothing to import: disabled, so it is
+            // dimmed and Tab skips it instead of stopping on a dead button.
+            // While it reads the address it is disabled too, so a second press
+            // can't start a second import.
+            disabled={inputValue.value.trim() === "" || loading}
+            aria-busy={loading}
+            onClick={() => void handleTranslationAddition()}
+            class="import-btn flex-center"
           >
-            {t("import", { defaultValue: "Import" })}
+            {loading ? (
+              <Spinner
+                size="1rem"
+                label={t("importing", { defaultValue: "Importing" })}
+              />
+            ) : (
+              t("import", { defaultValue: "Import" })
+            )}
           </button>
         </div>
+        {(status === "none" || status === "failed") && (
+          <p class="custom-tr-error" role="alert">
+            {status === "none"
+              ? t("custom-translation-none", {
+                  defaultValue: "No translations were found at that address.",
+                })
+              : t("custom-translation-failed", {
+                  defaultValue:
+                    "Couldn't load translations from that address. Check it and try again.",
+                })}
+          </p>
+        )}
       </div>
     </div>
   );

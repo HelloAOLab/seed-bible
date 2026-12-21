@@ -311,14 +311,6 @@ function MainContent(props: {
         }}
       >
         {resourceDependencies}
-        {!isMinimalEmbed && <Sidebar state={state} />}
-
-        {/* The toolbar is position:fixed so it stays visually at the bottom,
-            but placing it before the Bible text in DOM order means Tab reaches
-            Today/Books/Search/More right after the sidebar — before any verse. */}
-        <Suspense fallback={null}>
-          <BibleReaderToolbar state={state} />
-        </Suspense>
 
         <div className="sb-content-row">
           {/* A fullscreen pane (Today, Profile…) covers the reader without
@@ -333,7 +325,17 @@ function MainContent(props: {
           )}
         </div>
 
+        {/* The toolbar is position:fixed, so where it sits in the DOM only
+            sets Tab order: after the heading, header buttons and verses, then
+            the sidebar last. */}
+        <Suspense fallback={null}>
+          <BibleReaderToolbar state={state} />
+        </Suspense>
+
         <PaneLayout state={state} />
+
+        {/* Last in Tab order; the stylesheet keeps it on the left. */}
+        {!isMinimalEmbed && <Sidebar state={state} />}
 
         <ToastHost app={state.app} />
 

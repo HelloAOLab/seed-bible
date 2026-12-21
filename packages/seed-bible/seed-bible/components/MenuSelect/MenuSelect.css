@@ -1,0 +1,40 @@
+/* The box and its arrow come from Select.css and TextField.css; this adds the
+   button's own reset and the list drawn under it. */
+.sb-menu-select-button {
+  width: 100%;
+  text-align: start;
+  font: inherit;
+  color: inherit;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.sb-menu-select-list {
+  position: absolute;
+  inset-inline-start: 0;
+  top: calc(100% + 0.25rem);
+  min-width: 100%;
+  width: max-content;
+  padding: 0.25rem;
+  border-radius: var(--sb-radius-md);
+  background: var(--sb-background);
+  color: var(--sb-font-color);
+  box-shadow: var(--sb-shadow-popover);
+  z-index: var(--sb-layer-popover);
+}
+
+.sb-menu-select-option {
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--sb-radius-sm);
+  font-size: var(--sb-font-size-14);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.sb-menu-select-option--selected {
+  font-weight: 600;
+}
+
+.sb-menu-select-option--highlighted {
+  background: color-mix(in srgb, var(--sb-font-color), transparent 90%);
+}

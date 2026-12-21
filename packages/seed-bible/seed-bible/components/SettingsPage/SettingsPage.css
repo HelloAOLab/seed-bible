@@ -766,6 +766,11 @@
   gap: 0.125rem;
 }
 
+.sb-scripture-margins-input:focus-visible {
+  outline: 2px solid var(--sb-primary-color);
+  outline-offset: 2px;
+}
+
 .sb-scripture-margins-input {
   border: none;
   outline: none;
