@@ -43,6 +43,8 @@ export interface ReadingHistoryLabelData extends ReadingHistoryLabelProps {
 export interface ReadingHistoryItemProps<TTooltipData = unknown> {
   style: CSSProperties;
   tooltipContentsData: TTooltipData[];
+  /** What a screen reader says for the square, e.g. its date. */
+  label?: string;
   handleItemClick: (range: Range | null) => void;
   range: Range;
   readingHistoryRangeSeconds: Range | null;
@@ -121,6 +123,7 @@ const Item = memo(
   ({
     style,
     tooltipContentsData,
+    label,
     handleItemClick,
     range,
     readingHistoryRangeSeconds,
@@ -156,6 +159,8 @@ const Item = memo(
       <button
         type="button"
         id={id}
+        aria-label={label}
+        aria-pressed={!!selected}
         onPointerEnter={(e) =>
           setContainerRect(e.currentTarget.getBoundingClientRect())
         }

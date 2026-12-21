@@ -267,8 +267,18 @@ function ContentResultsList(props: {
 
   return (
     <ul className="sb-discover-list">
-      {props.results.map((result, index) =>
-        (result.layout ?? props.defaultLayout) === "custom" ? (
+      {props.results.map((result, index) => {
+        const resultImage = result.image ? (
+          isVideoResult(result) ? (
+            <VideoThumbnail
+              image={result.image}
+              durationSeconds={result.durationSeconds}
+            />
+          ) : (
+            <img className="sb-discover-item-image" src={result.image} alt="" />
+          )
+        ) : null;
+        return (result.layout ?? props.defaultLayout) === "custom" ? (
           <li key={index} className="sb-discover-item">
             {result.content}
           </li>
@@ -276,38 +286,21 @@ function ContentResultsList(props: {
           <li
             key={index}
             className={`sb-discover-item${result.onClick ? " sb-discover-item--clickable" : ""}`}
-            {...(result.onClick
-              ? {
-                  role: "button",
-                  tabIndex: 0,
-                  onClick: result.onClick,
-                  onKeyDown: (e: KeyboardEvent) => {
-                    // Inner buttons and links fire their own handlers;
-                    // swallowing their Enter/Space would cancel those.
-                    if (e.target !== e.currentTarget) return;
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      result.onClick!();
-                    }
-                  },
-                }
-              : {})}
+            // A mouse click anywhere on the card opens it; keyboard and
+            // screen reader users get the button around the image and title.
+            onClick={result.onClick}
           >
-            {result.image ? (
-              isVideoResult(result) ? (
-                <VideoThumbnail
-                  image={result.image}
-                  durationSeconds={result.durationSeconds}
-                />
-              ) : (
-                <img
-                  className="sb-discover-item-image"
-                  src={result.image}
-                  alt=""
-                />
-              )
-            ) : null}
-            <span className="sb-discover-item-title">{result.title}</span>
+            {result.onClick ? (
+              <button type="button" className="sb-discover-item-open">
+                {resultImage}
+                <span className="sb-discover-item-title">{result.title}</span>
+              </button>
+            ) : (
+              <>
+                {resultImage}
+                <span className="sb-discover-item-title">{result.title}</span>
+              </>
+            )}
             {result.description ? (
               <ExpandableText
                 className="sb-discover-item-description"
@@ -321,8 +314,8 @@ function ContentResultsList(props: {
               <div className="sb-discover-item-content">{result.content}</div>
             ) : null}
           </li>
-        )
-      )}
+        );
+      })}
     </ul>
   );
 }

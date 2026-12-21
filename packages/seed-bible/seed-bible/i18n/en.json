@@ -595,6 +595,8 @@
   "x-is-typing-and-more": "{{name}} and {{count}} others are typing...",
   "x-is-typing-and-more_one": "{{name}} and one other is typing...",
   "x-is-typing-and-more_other": "{{name}} and {{count}} others are typing...",
+  "chat-show-time": "Show time",
+  "chat-hide-time": "Hide time",
   "chat-x-joined": "{{name}} joined",
   "chat-x-and-x-joined": "{{first}} and {{second}} joined",
   "chat-x-and-count-joined": "{{name}} and {{count}} others joined",

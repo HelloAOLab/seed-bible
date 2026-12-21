@@ -119,6 +119,29 @@
   cursor: pointer;
 }
 
+/* The button around a clickable result's image and title: looks like the
+   plain card, but is what keyboard and screen reader users reach. */
+.sb-discover-item-open {
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+  width: 100%;
+  border: none;
+  background: none;
+  appearance: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.sb-discover-item-open:focus-visible {
+  outline: 2px solid var(--sb-primary-color);
+  outline-offset: 2px;
+  border-radius: var(--sb-radius-sm);
+}
+
 .sb-annotation-group {
   display: flex;
   flex-direction: column;

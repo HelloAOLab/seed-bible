@@ -419,6 +419,7 @@ export const useReadingHistoryTimeline: UseReadingHistoryTimeline = ({
             id: key,
             key: `${week}-${day}-${dayOfTheMonth}-${monthName}-${year}`,
             tooltipContentsData: [tooltipContentData],
+            label: formattedDate,
             range,
             handleItemClick: (clickedRange) => {
               selectDay(
