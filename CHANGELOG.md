@@ -24,7 +24,7 @@
 
 ### 🔧 Changed
 
-- A sample Bible now says so on the Today screen instead of in a pill floating over every screen. First-time visitors see a short card above the Welcome greeting; returning readers see a card under their greeting that explains what claiming does. Both have the "Make it yours" button.
+- A sample Bible now says so on the Today screen instead of in a pill floating over every screen. First-time visitors see a short card above the Welcome greeting; returning readers see a card under their greeting that explains what claiming does. Both have the "Make it yours" button. ([#2482](https://github.com/HelloAOLab/seed-bible/pull/2482))
 - Search now lives in Discover: one Discover button replaces the Search and Discover buttons. On desktop it opens Discover in a popup over the reader with the search box ready; on a phone it opens Discover full screen. ([#2412](https://github.com/HelloAOLab/seed-bible/pull/2412))
   - On desktop, Discover always opens as this popup, including when you click a note's verse number with the Discover panel hidden; it no longer opens down the side of the screen. A playing playlist still shows there.
   - On a phone, Discover's content no longer sits at the bottom of the chapter; Discover is always the full-screen view there. The notes count in the reader's header opens it on the first note, whether or not **Show discovered content** is on, and so does a note on Today.
