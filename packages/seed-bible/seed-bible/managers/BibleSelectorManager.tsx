@@ -100,6 +100,9 @@ export type BibleSelectorPsalmsGroups =
  * The selector is slot-aware: chapter selections are applied to the bound
  * slot (or a new tab may be created if the slot has no tab content yet).
  */
+/** How long adding a custom translation waits for its address to answer. */
+const CUSTOM_TRANSLATION_TIMEOUT_MS = 15_000;
+
 export type CustomTranslationStatus = "idle" | "loading" | "none" | "failed";
 
 export interface BibleSelectorState {
@@ -877,9 +880,27 @@ export function createBibleSelectorState(
       inputUrl = inputUrl.replace("api/available_translations.json", "");
     }
     customTranslationStatus.value = "loading";
+    // A server that accepts the connection and never answers would keep this
+    // loading, and Import locked, until the page is reloaded. Giving up after a
+    // while shows the same "couldn't load" message as any other failure; the
+    // late answer, if one comes, is ignored.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timedOut = Symbol("timed out");
     try {
-      const translations = await dataManager.getTranslations(inputUrl);
-      const firstTranslation = translations[0];
+      const result = await Promise.race([
+        dataManager.getTranslations(inputUrl),
+        new Promise<typeof timedOut>((resolve) => {
+          timer = setTimeout(
+            () => resolve(timedOut),
+            CUSTOM_TRANSLATION_TIMEOUT_MS
+          );
+        }),
+      ]);
+      if (result === timedOut) {
+        customTranslationStatus.value = "failed";
+        return;
+      }
+      const firstTranslation = result[0];
       if (!firstTranslation) {
         customTranslationStatus.value = "none";
         return;
@@ -889,6 +910,8 @@ export function createBibleSelectorState(
       selectTranslation(firstTranslation.id);
     } catch {
       customTranslationStatus.value = "failed";
+    } finally {
+      clearTimeout(timer);
     }
   };
 

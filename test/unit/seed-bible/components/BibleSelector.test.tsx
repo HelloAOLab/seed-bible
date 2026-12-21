@@ -357,6 +357,17 @@ describe("BibleSelector", () => {
       expect(isOpen()).toBe(false);
     });
 
+    it("takes focus when clicked, so the keys reach it in browsers that don't focus a clicked button", async () => {
+      const { trigger } = await openPicker();
+      act(() => (document.activeElement as HTMLElement | null)?.blur());
+      expect(document.activeElement).not.toBe(trigger);
+
+      act(() => trigger.click());
+
+      expect(document.activeElement).toBe(trigger);
+      expect(isOpen()).toBe(true);
+    });
+
     it("chooses an option when it is clicked", async () => {
       const { trigger, selectorState } = await openPicker();
       keydown(trigger, "Enter");
@@ -3893,6 +3904,30 @@ describe("BibleSelector offline downloads", () => {
       expect(importButton().querySelector(".sb-spinner")).not.toBeNull();
 
       await act(async () => finish([]));
+    });
+
+    it("gives up on an address that never answers, so Import can be used again", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        const { type, importButton } = await openImport(
+          () => new Promise<Translation[]>(() => {})
+        );
+        type("https://example.test/");
+
+        act(() => importButton().click());
+        expect(importButton().disabled).toBe(true);
+
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(15_000);
+        });
+
+        expect(
+          container.querySelector(".custom-tr-error")?.textContent
+        ).toContain("Couldn't load translations");
+        expect(importButton().disabled).toBe(false);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it("says so when the address has no translations, and clears the message on typing", async () => {

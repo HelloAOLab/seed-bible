@@ -90,7 +90,14 @@ export function MenuSelect(props: {
         aria-expanded={open}
         aria-controls={`${baseId}-list`}
         aria-activedescendant={open ? `${baseId}-${highlight}` : undefined}
-        onClick={() => (open ? setOpen(false) : show())}
+        // Safari doesn't focus a button when it is clicked. Without focus the
+        // arrow keys and Escape never reach this handler (Escape would reach
+        // the window around it and close that), so take focus here.
+        onClick={(event: MouseEvent) => {
+          (event.currentTarget as HTMLButtonElement).focus();
+          if (open) setOpen(false);
+          else show();
+        }}
         onBlur={() => setOpen(false)}
         onKeyDown={(event: KeyboardEvent) => {
           if (event.defaultPrevented) return;
