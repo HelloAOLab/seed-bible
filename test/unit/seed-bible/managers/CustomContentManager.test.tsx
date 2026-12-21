@@ -1578,8 +1578,16 @@ describe("CustomContentManager", () => {
         { book: "MRK", chapter: 11 },
       ]);
 
-      await owner.customContent.setPlaylistFeatured("playlist_easter", true);
-      await owner.customContent.setReadingPlanFeatured("plan_mark", true);
+      await owner.customContent.setPlaylistFeatured(
+        "playlist_easter",
+        "reader",
+        true
+      );
+      await owner.customContent.setReadingPlanFeatured(
+        "plan_mark",
+        "reader",
+        true
+      );
 
       expect(
         owner.customContent.playlists.value.find(
@@ -1612,7 +1620,11 @@ describe("CustomContentManager", () => {
         (await discoverContent(before.discover, "MRK", 11))[0]?.featured
       ).toBe(true);
 
-      await owner.customContent.setPlaylistFeatured("playlist_easter", false);
+      await owner.customContent.setPlaylistFeatured(
+        "playlist_easter",
+        "reader",
+        false
+      );
 
       const after = await readerOf(server, owner);
       const [result] = await discoverContent(after.discover, "MRK", 11);
@@ -1625,7 +1637,11 @@ describe("CustomContentManager", () => {
       const owner = await ownerWithLibrary(server);
       const library = await publishedPlaylist(owner);
 
-      await owner.customContent.setPlaylistFeatured("playlist_easter", true);
+      await owner.customContent.setPlaylistFeatured(
+        "playlist_easter",
+        "today",
+        true
+      );
 
       const reader = await readerOf(server, owner);
       expect(reader.customContent.activeLibrary.value?.featured).toEqual([
@@ -1641,9 +1657,34 @@ describe("CustomContentManager", () => {
       // On no chapter, so nowhere in the reader.
       expect(owner.customContent.chapterIndex.value?.chapters).toEqual({});
 
-      await owner.customContent.setPlaylistFeatured("playlist_easter", false);
+      await owner.customContent.setPlaylistFeatured(
+        "playlist_easter",
+        "today",
+        false
+      );
       const after = await readerOf(server, owner);
       expect(after.customContent.activeLibrary.value?.featured).toEqual([]);
+    });
+
+    it("doesn't list a playlist on Today that's featured only in the reader", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      await publishedPlaylist(owner);
+      await owner.customContent.setPlaylistPassages("playlist_easter", [
+        { book: "MRK", chapter: 11 },
+      ]);
+
+      await owner.customContent.setPlaylistFeatured(
+        "playlist_easter",
+        "reader",
+        true
+      );
+
+      const reader = await readerOf(server, owner);
+      expect(reader.customContent.activeLibrary.value?.featured).toEqual([]);
+      expect(
+        (await discoverContent(reader.discover, "MRK", 11))[0]?.featured
+      ).toBe(true);
     });
 
     it("doesn't feature a draft playlist until it's published", async () => {
@@ -1653,7 +1694,11 @@ describe("CustomContentManager", () => {
       await owner.customContent.setPlaylistPassages("playlist_easter", [
         { book: "MRK", chapter: 11 },
       ]);
-      await owner.customContent.setPlaylistFeatured("playlist_easter", true);
+      await owner.customContent.setPlaylistFeatured(
+        "playlist_easter",
+        "reader",
+        true
+      );
 
       const draft = await readerOf(server, owner);
       expect(await discoverContent(draft.discover, "MRK", 11)).toEqual([]);
@@ -1708,9 +1753,9 @@ describe("CustomContentManager", () => {
       const owner = await ownerWithLibrary(server);
       const saved = await addSermon(owner.customContent);
 
-      expect(await owner.customContent.setItemsFeatured([saved.id], true)).toBe(
-        1
-      );
+      expect(
+        await owner.customContent.setItemsFeatured([saved.id], "reader", true)
+      ).toBe(1);
       // An edit from a form that doesn't say keeps it featured.
       await owner.customContent.saveItem({ ...saved, title: "Renamed" });
       const featured = await readerOf(server, owner);
@@ -1718,7 +1763,7 @@ describe("CustomContentManager", () => {
         expect.objectContaining({ title: "Renamed", featured: true }),
       ]);
 
-      await owner.customContent.setItemsFeatured([saved.id], false);
+      await owner.customContent.setItemsFeatured([saved.id], "reader", false);
       const plain = await readerOf(server, owner);
       const [result] = await discoverContent(plain.discover, "JHN", 10);
       expect(result?.title).toBe("Renamed");
@@ -1737,13 +1782,13 @@ describe("CustomContentManager", () => {
       await addSermon(owner.customContent, {
         url: "https://www.youtube.com/watch?v=abc123",
         title: "Video sermon",
-        featured: true,
+        featuredOnToday: true,
         playInline: false,
       });
       await addSermon(owner.customContent, {
         url: "https://gracecommunity.org/sermons/door",
         title: "I Am the Door",
-        featured: true,
+        featuredOnToday: true,
       });
       await addSermon(owner.customContent, {
         url: "https://gracecommunity.org/sermons/plain",
@@ -1754,7 +1799,7 @@ describe("CustomContentManager", () => {
         {
           url: "https://gracecommunity.org/sermons/draft",
           title: "Featured draft",
-          featured: true,
+          featuredOnToday: true,
         },
         false
       );
@@ -1778,7 +1823,7 @@ describe("CustomContentManager", () => {
     it("keeps the library in Discover when the featured list can't be read", async () => {
       const server = fakeRecordsServer();
       const owner = await ownerWithLibrary(server);
-      await addSermon(owner.customContent, { featured: true });
+      await addSermon(owner.customContent, { featuredOnToday: true });
       server.throwReadsFrom.add("featured");
 
       const reader = await readerOf(server, owner);
@@ -1788,14 +1833,68 @@ describe("CustomContentManager", () => {
       expect(reader.customContent.activeLibrary.value?.featured).toEqual([]);
     });
 
+    it("features an item on Today and at the top of the reader separately", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      const onToday = await addSermon(owner.customContent, {
+        title: "On Today only",
+      });
+      const inReader = await addSermon(owner.customContent, {
+        url: "https://gracecommunity.org/sermons/door",
+        title: "In the reader only",
+        featured: true,
+      });
+
+      await owner.customContent.setItemsFeatured([onToday.id], "today", true);
+
+      const reader = await readerOf(server, owner);
+      expect(
+        reader.customContent.activeLibrary.value!.featured.map((e) => e.title)
+      ).toEqual(["On Today only"]);
+      const results = await discoverContent(reader.discover, "JHN", 10);
+      expect(results.map((r) => [r.title, r.featured]).sort()).toEqual([
+        ["In the reader only", true],
+        ["On Today only", undefined],
+      ]);
+
+      // Taking one off Today leaves the other's place in the reader alone.
+      await owner.customContent.setItemsFeatured([onToday.id], "today", false);
+      await owner.customContent.setItemsFeatured([inReader.id], "today", true);
+      const after = await readerOf(server, owner);
+      expect(
+        after.customContent.activeLibrary.value!.featured.map((e) => e.title)
+      ).toEqual(["In the reader only"]);
+      expect(
+        (await discoverContent(after.discover, "JHN", 10)).find(
+          (r) => r.title === "In the reader only"
+        )?.featured
+      ).toBe(true);
+    });
+
+    it("keeps an item on Today through an edit that doesn't say", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      const saved = await addSermon(owner.customContent, {
+        featuredOnToday: true,
+      });
+
+      await owner.customContent.saveItem({ ...saved, title: "Renamed" });
+
+      expect(owner.customContent.items.value[0]?.featuredOnToday).toBe(true);
+      const reader = await readerOf(server, owner);
+      expect(
+        reader.customContent.activeLibrary.value!.featured.map((e) => e.title)
+      ).toEqual(["Renamed"]);
+    });
+
     it("leaves items alone that are already as asked", async () => {
       const server = fakeRecordsServer();
       const owner = await ownerWithLibrary(server);
       const saved = await addSermon(owner.customContent, { featured: true });
 
-      expect(await owner.customContent.setItemsFeatured([saved.id], true)).toBe(
-        0
-      );
+      expect(
+        await owner.customContent.setItemsFeatured([saved.id], "reader", true)
+      ).toBe(0);
     });
   });
 

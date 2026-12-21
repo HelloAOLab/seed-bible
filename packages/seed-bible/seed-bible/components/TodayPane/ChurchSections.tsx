@@ -419,7 +419,7 @@ export function FeaturedContentSection(props: {
           {library
             ? t("today-featured-content-empty", {
                 defaultValue:
-                  "Nothing featured yet. Feature links, videos, playlists or reading plans in your content library, and they appear here once published.",
+                  "Nothing featured on Today yet. Choose “Feature on the Today screen” on links, videos, playlists or reading plans in your content library, and they appear here once published.",
               })
             : t("today-recent-content-no-library", {
                 defaultValue:

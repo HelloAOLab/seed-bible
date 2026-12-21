@@ -42,7 +42,7 @@ export const DEFAULT_SHOWCASE_PASSAGE: ShowcasePassage = {
 type Translate = (key: string, options: Record<string, unknown>) => string;
 
 /** A branding named "… Bible" isn't given a second "Bible" by the page's titles. */
-function namesABible(name: string): boolean {
+export function namesABible(name: string): boolean {
   return /\bbible$/i.test(name.trim());
 }
 

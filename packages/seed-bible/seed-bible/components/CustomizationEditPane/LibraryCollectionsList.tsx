@@ -7,7 +7,12 @@ import {
   formatContentReference,
   parsePassages,
 } from "../../managers/customContent/passages";
-import type { ContentPassage } from "../../managers/customContent/schema";
+import {
+  FEATURED_FIELDS,
+  type ContentPassage,
+  type FeaturedPlace,
+} from "../../managers/customContent/schema";
+import { FeatureMenuItems, FeaturedBadges } from "./FeaturedControls";
 import { useSignal } from "@preact/signals";
 import { useI18n } from "../../i18n/I18nManager";
 import { Button } from "../Button/Button";
@@ -74,12 +79,11 @@ function playlistReadings(playlist: Playlist): ContentPassage[] {
   );
 }
 
-function entryFeatured(entry: Entry): boolean {
-  return (
-    (entry.kind === "playlist"
-      ? entry.playlist.featured
-      : entry.plan.featured) === true
-  );
+function entryFeatured(entry: Entry): {
+  featured?: boolean;
+  featuredOnToday?: boolean;
+} {
+  return entry.kind === "playlist" ? entry.playlist : entry.plan;
 }
 
 function entryUpdatedAt(entry: Entry): number {
@@ -206,36 +210,58 @@ function CollectionRow(props: {
       );
     });
 
-  const setFeatured = (next: boolean) =>
+  const toggleFeatured = (place: FeaturedPlace) =>
     void run(async () => {
+      const next = !featured[FEATURED_FIELDS[place]];
       if (entry.kind === "playlist") {
-        await customContent.setPlaylistFeatured(entry.playlist.id, next);
+        await customContent.setPlaylistFeatured(entry.playlist.id, place, next);
       } else {
-        await customContent.setReadingPlanFeatured(entry.plan.address, next);
+        await customContent.setReadingPlanFeatured(
+          entry.plan.address,
+          place,
+          next
+        );
       }
       state.app.toast(
-        next
-          ? passages.length > 0
+        place === "today"
+          ? next
             ? published
-              ? t("custom-content-collection-featured", {
+              ? t("custom-content-collection-featured-today", {
+                  title,
+                  defaultValue: "“{{title}}” now shows on the Today screen",
+                })
+              : t("custom-content-collection-featured-today-draft", {
                   title,
                   defaultValue:
-                    "“{{title}}” now shows at the top of the reader on its passages",
+                    "“{{title}}” will show on the Today screen once it's published",
                 })
-              : t("custom-content-collection-featured-draft", {
+            : t("custom-content-collection-unfeatured-today", {
+                title,
+                defaultValue: "“{{title}}” no longer shows on the Today screen",
+              })
+          : next
+            ? passages.length > 0
+              ? published
+                ? t("custom-content-collection-featured", {
+                    title,
+                    defaultValue:
+                      "“{{title}}” now shows at the top of the reader on its passages",
+                  })
+                : t("custom-content-collection-featured-draft", {
+                    title,
+                    defaultValue:
+                      "“{{title}}” will show at the top of the reader on its passages once it's published",
+                  })
+              : t("custom-content-collection-featured-no-passages", {
                   title,
                   defaultValue:
-                    "“{{title}}” will show at the top of the reader on its passages once it's published",
+                    "Featured “{{title}}”. Give it passages so readers see it at the top of the reader.",
                 })
-            : t("custom-content-collection-featured-no-passages", {
+            : t("custom-content-collection-unfeatured", {
                 title,
                 defaultValue:
-                  "Featured “{{title}}”. Give it passages so it also shows at the top of the reader.",
+                  "“{{title}}” no longer shows at the top of the reader",
               })
-          : t("custom-content-collection-unfeatured", {
-              title,
-              defaultValue: "Stopped featuring “{{title}}”",
-            })
       );
     });
 
@@ -312,11 +338,9 @@ function CollectionRow(props: {
                   })
                 : t("custom-content-status-draft", { defaultValue: "Draft" })}
             </span>{" "}
-            {featured && (
+            {(featured.featured || featured.featuredOnToday) && (
               <>
-                <span className="sb-ccl-status sb-ccl-featured">
-                  {t("custom-content-featured", { defaultValue: "Featured" })}
-                </span>{" "}
+                <FeaturedBadges {...featured} />{" "}
               </>
             )}
             {entry.kind === "playlist"
@@ -381,15 +405,7 @@ function CollectionRow(props: {
                 defaultValue: "Passages for Discover",
               })}
             </ContextMenuItem>
-            <ContextMenuItem onClick={() => setFeatured(!featured)}>
-              {featured
-                ? t("custom-content-unfeature", {
-                    defaultValue: "Stop featuring",
-                  })
-                : t("custom-content-feature", {
-                    defaultValue: "Feature at the top of the reader",
-                  })}
-            </ContextMenuItem>
+            <FeatureMenuItems {...featured} onToggle={toggleFeatured} />
             {published && (
               <ContextMenuItem onClick={() => setPublished(false)}>
                 {t("custom-content-unpublish", { defaultValue: "Unpublish" })}

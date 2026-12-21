@@ -136,6 +136,11 @@ export const PlaylistSchema = z.object({
    */
   featured: collectionFeaturedSchema,
   /**
+   * Listed in the Today screen's "Featured content" sections once it's
+   * published. Only ever set on a library's.
+   */
+  featuredOnToday: collectionFeaturedSchema,
+  /**
    * The Custom Branding whose content library holds it (`recordName.id`), so
    * its share link opens in that Custom Branding. Only ever set on a
    * library's playlist.

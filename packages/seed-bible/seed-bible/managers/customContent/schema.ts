@@ -20,8 +20,8 @@ export const CONTENT_LIBRARY_MARKER = "publicRead:seedBibleContentLibrary";
  */
 export const CONTENT_RECENT_ADDRESS = "recent";
 /**
- * Every published item, playlist and reading plan the owner featured, for
- * the Today screen's "Featured" sections. Written with the recent items.
+ * Every published item, playlist and reading plan the owner featured on
+ * Today (`featuredOnToday`), for the Today screen's "Featured" sections. Written with the recent items.
  */
 export const CONTENT_FEATURED_ADDRESS = "featured";
 /** Where the import worker reports on the library's latest import. */
@@ -276,6 +276,19 @@ export const collectionPassagesSchema = z
  */
 export const collectionFeaturedSchema = z.boolean().optional();
 
+/**
+ * Where a library can feature something: at the top of the reader on its
+ * passages (`featured`), or in the Today screen's "Featured content"
+ * sections (`featuredOnToday`). Each is chosen on its own.
+ */
+export type FeaturedPlace = "reader" | "today";
+
+/** The field that records each {@link FeaturedPlace}, on an item and a collection alike. */
+export const FEATURED_FIELDS = {
+  reader: "featured",
+  today: "featuredOnToday",
+} as const satisfies Record<FeaturedPlace, string>;
+
 /** Which of a library's playlists or reading plans a chapter entry is. */
 export const contentCollectionRefSchema = z.object({
   kind: z.enum(["playlist", "readingPlan"]),
@@ -363,6 +376,8 @@ export const contentItemSchema = z.object({
    * not featured.
    */
   featured: z.boolean().optional(),
+  /** Listed in the Today screen's "Featured content" sections once published. */
+  featuredOnToday: z.boolean().optional(),
   /** Where an imported item came from. Absent for items added by hand. */
   origin: contentItemOriginSchema.optional(),
   error: z.string().optional(),
