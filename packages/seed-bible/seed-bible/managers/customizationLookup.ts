@@ -14,6 +14,16 @@ const movedCustomizationSchema = z.object({
 });
 
 /**
+ * The customization at `locator` when the app already has it, or is already
+ * loading it, so it needn't be read again; the promise resolves to null when
+ * that load found nothing there. Null when the app doesn't have it, and the
+ * caller reads it itself.
+ */
+export type LoadedCustomizationLookup = (
+  locator: string
+) => Promise<SeedBibleCustomization | null> | null;
+
+/**
  * Reads the customization a `recordName.id` locator names, and the locator
  * it was actually found at. Null when there's none there, or it couldn't be
  * read.

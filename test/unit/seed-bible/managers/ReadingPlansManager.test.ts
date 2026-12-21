@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { parseRecordLocator } from "@packages/seed-bible/seed-bible/managers/SharedPagePath";
+import { parseCustomization } from "@packages/seed-bible/seed-bible/managers/customizationModel";
 import { FRIEND_READ_TIMEOUT_MS } from "@packages/seed-bible/seed-bible/managers/friendContentFreshness";
 import { listAllByAddress } from "@packages/seed-bible/seed-bible/managers/OsManager";
 import { CasualOSManager } from "@packages/seed-bible/seed-bible/managers";
@@ -3066,6 +3067,50 @@ describe("createReadingPlansManager", () => {
       await manager.initialReadingPlanPageLoadPromise;
 
       expect(manager.readingPlanPage.value?.authorName).toBe("Grace Church");
+    });
+
+    it("credits a plan to the branding the page is already showing without reading it again", async () => {
+      const plan = makePlan({
+        customizationLocator: "studio-1.customization_1",
+      });
+      respondWith({
+        "record-1/plan-1": { success: true, data: plan },
+        "author-1/profile": { success: true, data: { name: "Ruth" } },
+      });
+      const showing = parseCustomization({
+        id: "customization_1",
+        name: "Grace Church",
+        variants: [
+          {
+            id: "variant-1",
+            name: "Light",
+            baseTheme: "light",
+            themes: {},
+            highlightColors: {},
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        ],
+        defaultVariantId: "variant-1",
+        logoUrl: null,
+        icons: {},
+        createdAt: 1,
+        updatedAt: 1,
+      });
+
+      const manager = makeManager(null, PAGE, {
+        findLoadedCustomization: (locator) =>
+          locator === "studio-1.customization_1"
+            ? Promise.resolve(showing)
+            : null,
+      });
+      await manager.initialReadingPlanPageLoadPromise;
+
+      expect(manager.readingPlanPage.value?.authorName).toBe("Grace Church");
+      expect(getDataMock).not.toHaveBeenCalledWith(
+        "studio-1",
+        "customization_1"
+      );
     });
 
     it("reports a plan that doesn't exist as not found", async () => {

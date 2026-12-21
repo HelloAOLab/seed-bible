@@ -72,6 +72,7 @@ import {
   type SharedPageAuthor,
   type SharedPageSeed,
 } from "./SharedPageLoader";
+import type { LoadedCustomizationLookup } from "./customizationLookup";
 import { carryOverLinkPreview, createLinkPreviewLoader } from "./linkPreview";
 import { toShareableUrl } from "../app/publicLinks";
 import { isContentLibraryRecord, playlistMarker } from "./customContent/schema";
@@ -1501,6 +1502,11 @@ export function createPlaylistManager(
       /** The book to start in, when it isn't the one being read. */
       bookId?: string
     ) => void;
+    /**
+     * The Custom Branding the app already has, so crediting a library's
+     * playlist to it doesn't read it again.
+     */
+    findLoadedCustomization?: LoadedCustomizationLookup;
   } = {}
 ) {
   const initialPlaybackRequest = playbackRequestFromUrl(
@@ -4192,6 +4198,7 @@ export function createPlaylistManager(
     schema: PlaylistSchema,
     author: (playlist) => playlist,
     initialSeed: initialPlaylistPageSeed,
+    findLoadedCustomization: options.findLoadedCustomization,
   });
   const playlistPage = playlistPageLoader.page;
 
@@ -4209,7 +4216,11 @@ export function createPlaylistManager(
     if (cached) {
       return cached;
     }
-    const lookup = loadSharedPageAuthorName(os, author).then((name) => {
+    const lookup = loadSharedPageAuthorName(
+      os,
+      author,
+      options.findLoadedCustomization
+    ).then((name) => {
       if (!name) {
         authorNameCache.delete(key);
       }

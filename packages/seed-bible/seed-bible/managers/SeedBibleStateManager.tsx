@@ -2002,6 +2002,7 @@ export function createSeedBibleState(
     language: i18n.language,
     initialReadingPlanPageSeed: options.initialReadingPlanPageSeed,
     friendReads,
+    findLoadedCustomization: customizations.findLoadedCustomization,
   });
   const gallery = createUserGalleryManager(os, login);
   const publishedExtensions = createPublishedExtensionsManager({
@@ -2101,6 +2102,7 @@ export function createSeedBibleState(
     options.initialPlaylistPageSeed,
     {
       friendReads,
+      findLoadedCustomization: customizations.findLoadedCustomization,
       pickChapter: (onPick, bookId) => {
         const slot = tabsLayout.slots
           .peek()

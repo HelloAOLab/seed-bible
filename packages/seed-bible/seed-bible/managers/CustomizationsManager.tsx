@@ -10,7 +10,10 @@ import {
 import type { CasualOSManager, StudioMember, StudioRole } from "./OsManager";
 import type { LoginManager } from "./LoginManager";
 import { isMinimalEmbedUrl } from "./EmbedMode";
-import { findCustomizationByLocator } from "./customizationLookup";
+import {
+  findCustomizationByLocator,
+  type LoadedCustomizationLookup,
+} from "./customizationLookup";
 import type { NavigationManager } from "./NavigationManager";
 import type { CustomizationVariantSelectionsManager } from "./CustomizationVariantSelectionsManager";
 import type { CustomizationExtensionPreferencesManager } from "./CustomizationExtensionPreferencesManager";
@@ -533,6 +536,12 @@ export interface CustomizationsManager {
   load: () => Promise<void>;
   /** Loads a customization by its `{recordName}.{id}` locator into `linkedCustomization`. */
   loadByLocator: (locator: string) => Promise<void>;
+  /**
+   * `linkedCustomization` when `locator` names it, by the address its link
+   * asked for or the one it was found at, waiting for it if it's still
+   * loading. Null when it's a different customization, or none is linked.
+   */
+  findLoadedCustomization: LoadedCustomizationLookup;
   /** Creates a new customization with one variant based on the viewer's current preset (no overrides of its own yet). */
   create: () => Promise<SeedBibleCustomization>;
   /** Seeds `editingCustomization` from the persisted record with this id. No-ops if not found. */
@@ -895,13 +904,44 @@ export function createCustomizationsManager(
    */
   let linkedCustomizationRequestedLocator: string | null = null;
 
+  /** The `linkedCustomization` load still running, so others can wait on it. */
+  let linkedLoadInFlight: {
+    locator: string;
+    promise: Promise<SeedBibleCustomization | null>;
+  } | null = null;
+
   const loadByLocator = async (locator: string): Promise<void> => {
-    const found = await findByLocator(locator, true);
-    if (found) {
-      linkedCustomization.value = found.customization;
-      linkedCustomizationLocator.value = found.locator;
-      linkedCustomizationRequestedLocator = locator;
+    const promise = findByLocator(locator, true).then((found) => {
+      if (found) {
+        linkedCustomization.value = found.customization;
+        linkedCustomizationLocator.value = found.locator;
+        linkedCustomizationRequestedLocator = locator;
+      }
+      return found?.customization ?? null;
+    });
+    linkedLoadInFlight = { locator, promise };
+    try {
+      await promise;
+    } finally {
+      if (linkedLoadInFlight?.promise === promise) {
+        linkedLoadInFlight = null;
+      }
     }
+  };
+
+  const findLoadedCustomization: LoadedCustomizationLookup = (locator) => {
+    if (linkedLoadInFlight?.locator === locator) {
+      return linkedLoadInFlight.promise;
+    }
+    const linked = linkedCustomization.peek();
+    if (
+      linked &&
+      (locator === linkedCustomizationLocator.peek() ||
+        locator === linkedCustomizationRequestedLocator)
+    ) {
+      return Promise.resolve(linked);
+    }
+    return null;
   };
 
   const findByLocator = (locator: string, followMoves: boolean) =>
@@ -3346,6 +3386,7 @@ export function createCustomizationsManager(
     editingVariantId,
     load,
     loadByLocator,
+    findLoadedCustomization,
     create,
     startEditing,
     stopEditing,

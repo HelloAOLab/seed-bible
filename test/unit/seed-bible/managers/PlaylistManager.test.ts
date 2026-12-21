@@ -39,6 +39,8 @@ import {
   type SimplePlaylist,
 } from "@packages/seed-bible/seed-bible/managers/PlaylistManager";
 import { readingPlanDayPlaylist } from "@packages/seed-bible/seed-bible/managers/BibleToolsManager";
+import type { LoadedCustomizationLookup } from "@packages/seed-bible/seed-bible/managers/customizationLookup";
+import { parseCustomization } from "@packages/seed-bible/seed-bible/managers/customizationModel";
 import type { IdentifiedLocalChatContext } from "@packages/seed-bible/seed-bible/managers/ChatsManager";
 import type { TranslationBookChapter } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
 import type { VerseRef } from "@packages/seed-bible/seed-bible/managers/BibleDataManager";
@@ -509,7 +511,8 @@ describe("createPlaylistManager", () => {
     tabsManager?: TabsArg,
     initialHref?: string,
     initialPlaylistPageSeed?: PlaylistPageSeed,
-    pickChapter?: (onPick: (bookId: string, chapter: number) => void) => void
+    pickChapter?: (onPick: (bookId: string, chapter: number) => void) => void,
+    findLoadedCustomization?: LoadedCustomizationLookup
   ) => {
     userId = signal<string | null>(id);
     const os = CasualOSManager();
@@ -570,7 +573,7 @@ describe("createPlaylistManager", () => {
       chats,
       audioPlayback,
       initialPlaylistPageSeed,
-      { pickChapter }
+      { pickChapter, findLoadedCustomization }
     );
     return lastManager;
   };
@@ -5749,6 +5752,64 @@ describe("createPlaylistManager", () => {
       expect(manager.playlistPage.value?.authorName).toBe("Grace Church");
     });
 
+    it("credits a playlist to the branding the page is already showing without reading it again", async () => {
+      const playlist = makePlaylist({
+        authorUserId: "author-1",
+        customizationLocator: "studio-1.customization_1",
+      });
+      respondWith({
+        "user-1/playlist-1": { success: true, data: playlist },
+        "author-1/profile": { success: true, data: { name: "Ruth" } },
+      });
+      const showing = parseCustomization(brandingRecord("Grace Church"));
+      const findLoaded = (locator: string) =>
+        locator === "studio-1.customization_1"
+          ? Promise.resolve(showing)
+          : null;
+
+      const manager = makeManager(
+        "user-1",
+        undefined,
+        PAGE_HREF,
+        undefined,
+        undefined,
+        findLoaded
+      );
+      await manager.initialPlaylistPageLoadPromise;
+
+      expect(manager.playlistPage.value?.authorName).toBe("Grace Church");
+      expect(getDataMock).not.toHaveBeenCalledWith(
+        "studio-1",
+        "customization_1"
+      );
+    });
+
+    it("reads a playlist's branding itself when the page is showing a different one", async () => {
+      const playlist = makePlaylist({
+        authorUserId: "author-1",
+        customizationLocator: "studio-1.customization_1",
+      });
+      respondWith({
+        "user-1/playlist-1": { success: true, data: playlist },
+        "studio-1/customization_1": {
+          success: true,
+          data: brandingRecord("Grace Church"),
+        },
+      });
+
+      const manager = makeManager(
+        "user-1",
+        undefined,
+        PAGE_HREF,
+        undefined,
+        undefined,
+        () => null
+      );
+      await manager.initialPlaylistPageLoadPromise;
+
+      expect(manager.playlistPage.value?.authorName).toBe("Grace Church");
+    });
+
     it("falls back to the author's name when the playlist's branding can't be read", async () => {
       const playlist = makePlaylist({
         authorUserId: "author-1",
@@ -6043,6 +6104,39 @@ describe("createPlaylistManager", () => {
       );
       await flush();
       expect(manager.playingAuthorName.value).toBe("Ruth");
+    });
+
+    it("credits a playing library playlist to the branding already showing without reading it again", async () => {
+      respondWith({
+        "author-1/profile": { success: true, data: { name: "Ruth" } },
+      });
+      const showing = parseCustomization(brandingRecord("Grace Church"));
+      const manager = makeManager(
+        null,
+        undefined,
+        "http://localhost:3000/en/AAB/john/3",
+        undefined,
+        undefined,
+        (locator) =>
+          locator === "studio-1.customization_1"
+            ? Promise.resolve(showing)
+            : null
+      );
+
+      manager.startPlaying(
+        makePlaylist({
+          authorUserId: "author-1",
+          customizationLocator: "studio-1.customization_1",
+          items: [{ type: "bible-verse", ref: { bookId: "JHN", chapter: 3 } }],
+        })
+      );
+      await flush();
+
+      expect(manager.playingAuthorName.value).toBe("Grace Church");
+      expect(getDataMock).not.toHaveBeenCalledWith(
+        "studio-1",
+        "customization_1"
+      );
     });
 
     it("credits a library reading plan day's queue to its branding", async () => {
