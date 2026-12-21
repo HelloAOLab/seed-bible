@@ -144,11 +144,7 @@ function enterChaptersBelow(grid: HTMLElement): boolean {
     );
   });
   if (blocked) return false;
-  const buttons = Array.from(
-    panel.querySelectorAll<HTMLElement>("button.chapter-btn:not([disabled])")
-  ).filter((button) => button.offsetParent !== null);
-  const target =
-    buttons.find((button) => button.querySelector(".highlight")) ?? buttons[0];
+  const target = chapterEntryPoint(panel, { preferCurrent: true });
   if (!target) return false;
   target.focus({ preventScroll: true });
   return true;
@@ -209,17 +205,35 @@ function bookTileFrom(
 }
 
 /**
- * The first chapter button of the open book that can take focus. Skips hidden
- * ones: Psalms keeps chapter 1 out of sight while its first group is collapsed.
+ * Where the keyboard lands when it enters an open book's chapters: a chapter
+ * that is showing (the current one when `preferCurrent`, else the first), or,
+ * when none is (every Psalms group closed), the first group heading. The
+ * headings are only reachable by arrow keys, so without that fallback the
+ * keyboard could not get back in.
  */
+function chapterEntryPoint(
+  root: ParentNode | null | undefined,
+  options: { preferCurrent?: boolean } = {}
+): HTMLElement | undefined {
+  const showing = (selector: string) =>
+    Array.from(root?.querySelectorAll<HTMLElement>(selector) ?? []).filter(
+      (el) => el.offsetParent !== null
+    );
+  const chapters = showing("button.chapter-btn:not([disabled])");
+  return (
+    (options.preferCurrent
+      ? chapters.find((button) => button.querySelector(".highlight"))
+      : undefined) ??
+    chapters[0] ??
+    showing("button.psalms-btn")[0]
+  );
+}
+
+/** The entry point of the open book's chapters, from the book's grid. */
 function firstVisibleChapter(
   booksItem: HTMLElement | null | undefined
 ): HTMLElement | undefined {
-  return Array.from(
-    booksItem?.querySelectorAll<HTMLElement>(
-      ".show-sidebar-chapter button.chapter-btn:not([disabled])"
-    ) ?? []
-  ).find((button) => button.offsetParent !== null);
+  return chapterEntryPoint(booksItem?.querySelector(".show-sidebar-chapter"));
 }
 
 /**
@@ -1453,12 +1467,11 @@ const SideBarChapters = (props: {
         // keep focus in search
       } else if (focusIsInsideGrid || active === bookTab) {
         // Move focus into the chapter grid: current chapter, or first visible one.
-        const firstVisibleChapter = Array.from(
-          booksItem.querySelectorAll<HTMLElement>(
-            ".show-sidebar-chapter button.chapter-btn"
-          )
-        ).find((el) => el.offsetParent !== null);
-        focusOnOpen(visibleChapterButton ?? firstVisibleChapter ?? bookTab);
+        focusOnOpen(
+          visibleChapterButton ??
+            firstVisibleChapter(booksItem as HTMLElement) ??
+            bookTab
+        );
       } else {
         // Opened (by keyboard or otherwise) with focus on the panel or an
         // opener: land on the current chapter of the open book, so Enter keeps

@@ -220,6 +220,14 @@ export function useModalLayer(
         }
         return;
       }
+      // Closed by a click somewhere else (a search field, say): focus is
+      // already where the person put it, and sending it back would take it
+      // away again. Only hand it back when it was inside this layer or nowhere.
+      const active = document.activeElement;
+      const closing = containerOf(layer);
+      const focusIsFree =
+        !active || active === document.body || !!closing?.contains(active);
+      if (!focusIsFree) return;
       if (layer.previous?.isConnected) {
         moveFocus(layer.previous);
       } else {

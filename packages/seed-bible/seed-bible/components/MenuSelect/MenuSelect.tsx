@@ -1,7 +1,7 @@
 import "../TextField/TextField.css";
 import "../Select/Select.css";
 import "./MenuSelect.css";
-import { useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { TextInputSize } from "../TextField/TextField";
 
 export interface MenuSelectOption {
@@ -42,6 +42,20 @@ export function MenuSelect(props: {
   );
   const [highlight, setHighlight] = useState(selectedIndex);
   const selected = options[selectedIndex];
+  const rootRef = useRef<HTMLSpanElement | null>(null);
+
+  // Safari doesn't focus a button when it is clicked, so the button never
+  // blurs and onBlur alone would leave the list open. A press anywhere outside
+  // closes it too; onBlur stays for Tab.
+  useEffect(() => {
+    if (!open) return;
+    const closeOnOutsidePress = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", closeOnOutsidePress, true);
+    return () =>
+      document.removeEventListener("pointerdown", closeOnOutsidePress, true);
+  }, [open]);
 
   const show = () => {
     setHighlight(selectedIndex);
@@ -55,6 +69,7 @@ export function MenuSelect(props: {
 
   return (
     <span
+      ref={rootRef}
       className={["sb-select", "sb-menu-select", className]
         .filter(Boolean)
         .join(" ")}

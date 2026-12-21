@@ -344,6 +344,19 @@ describe("BibleSelector", () => {
       expect(selectorState.isOpen.value).toBe(true);
     });
 
+    it("closes when the page is pressed elsewhere, even if the button never took focus", async () => {
+      const { trigger } = await openPicker();
+      keydown(trigger, "Enter");
+      expect(isOpen()).toBe(true);
+
+      // Safari doesn't focus a clicked button, so no blur ever comes.
+      act(() => {
+        container.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+      });
+
+      expect(isOpen()).toBe(false);
+    });
+
     it("chooses an option when it is clicked", async () => {
       const { trigger, selectorState } = await openPicker();
       keydown(trigger, "Enter");
@@ -2653,6 +2666,26 @@ describe("BibleSelector translation selector", () => {
       );
     });
     expect(document.activeElement).toBe(group);
+    vi.restoreAllMocks();
+
+    // With every group closed no chapter is showing; Down from the tile must
+    // still land on a group heading rather than skip past Psalms.
+    vi.spyOn(HTMLElement.prototype, "offsetParent", "get").mockImplementation(
+      function (this: HTMLElement) {
+        return this.classList.contains("chapter-btn") ? null : document.body;
+      }
+    );
+    act(() => psalms.focus());
+    act(() => {
+      psalms.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "ArrowDown",
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+    expect(document.activeElement?.classList.contains("psalms-btn")).toBe(true);
     vi.restoreAllMocks();
   });
 
