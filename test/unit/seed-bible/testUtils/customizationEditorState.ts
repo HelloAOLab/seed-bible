@@ -38,8 +38,8 @@ export function createCustomizationEditorState(
     availableTranslations?: Translation[];
     /** The welcome kit and Getting started progress; none of it saved by default. */
     gettingStarted?: GettingStartedManager;
-    /** Who CasualOS says is on the branding's studio. */
-    studioMembers?: StudioMember[];
+    /** Who CasualOS says is on the branding's studio, or "fail" to refuse the read. */
+    studioMembers?: StudioMember[] | "fail";
   } = {}
 ): SeedBibleState {
   const os = CasualOSManager();
@@ -49,10 +49,15 @@ export function createCustomizationEditorState(
     errorMessage: "Data not found",
   });
   vi.spyOn(os, "recordData").mockResolvedValue(undefined as never);
-  vi.spyOn(os, "listStudioMembers").mockResolvedValue({
-    success: true,
-    members: options.studioMembers ?? [],
-  });
+  vi.spyOn(os, "listStudioMembers").mockResolvedValue(
+    options.studioMembers === "fail"
+      ? {
+          success: false,
+          errorCode: "not_authorized",
+          errorMessage: "Not allowed",
+        }
+      : { success: true, members: options.studioMembers ?? [] }
+  );
 
   const login = {
     userId: signal("user-1"),
@@ -95,7 +100,7 @@ export function createCustomizationEditorState(
     customizationEditorSection: section,
     customizationEditorBack: signal(null),
     gettingStarted:
-      options.gettingStarted ?? createGettingStartedManager(null, () => null),
+      options.gettingStarted ?? createGettingStartedManager(null, signal(null)),
     showCustomizationEditorSection: (
       next: CustomizationEditorSection | null
     ) => {

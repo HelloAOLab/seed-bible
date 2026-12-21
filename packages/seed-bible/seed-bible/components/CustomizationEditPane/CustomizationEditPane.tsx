@@ -436,12 +436,18 @@ function sectionLabel(
 
 /**
  * The section showing. On a phone nothing is chosen until a section is
- * picked from the list; on a wider screen General shows until then.
+ * picked from the list; on a wider screen General shows until then. A
+ * hidden Getting started counts as nothing chosen, even from a link.
  */
 function shownSection(
   state: SeedBibleState
 ): CustomizationEditorSection | null {
-  const section = state.customizationEditorSection.value;
+  const chosen = state.customizationEditorSection.value;
+  const record = state.customizations.editingCustomization.value;
+  const section =
+    chosen === "start" && record && state.gettingStarted.isHidden(record.id)
+      ? null
+      : chosen;
   if (section === null && !state.app.isMobile.value) {
     return "general";
   }
@@ -1329,6 +1335,31 @@ function CustomizationGeneralView(props: { state: SeedBibleState }) {
           key={`${record.id}:${customizations.draftReplacedCount.value}`}
           state={state}
         />
+
+        {state.gettingStarted.isHidden(record.id) && (
+          <button
+            type="button"
+            className="sb-cz-row"
+            onClick={() => {
+              state.gettingStarted.setHidden(record.id, false);
+              state.showCustomizationEditorSection("start");
+            }}
+          >
+            <span className="sb-cz-row-label">
+              {t("getting-started-show", {
+                defaultValue: "Show Getting started",
+              })}
+            </span>
+            <span className="sb-cz-row-value">
+              {t("getting-started-row-hint", {
+                defaultValue: "Your welcome kit and next steps",
+              })}
+            </span>
+            <span className="material-symbols-outlined" aria-hidden="true">
+              chevron_right
+            </span>
+          </button>
+        )}
       </section>
     </div>
   );

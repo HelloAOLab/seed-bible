@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { signal } from "@preact/signals";
 import { createGettingStartedManager } from "@packages/seed-bible/seed-bible/managers/GettingStartedManager";
 import { createContentImportClient } from "@packages/seed-bible/seed-bible/managers/customContent/importClient";
 
@@ -43,11 +44,11 @@ describe("GettingStartedManager", () => {
   });
 
   it("remembers progress per branding across page loads", () => {
-    const first = createGettingStartedManager(null, () => null);
+    const first = createGettingStartedManager(null, signal(null));
     first.setAssistantConnected("a", true);
     first.setHidden("b", true);
 
-    const reloaded = createGettingStartedManager(null, () => null);
+    const reloaded = createGettingStartedManager(null, signal(null));
     expect(reloaded.isAssistantConnected("a")).toBe(true);
     expect(reloaded.isHidden("a")).toBe(false);
     expect(reloaded.isHidden("b")).toBe(true);
@@ -55,19 +56,19 @@ describe("GettingStartedManager", () => {
 
     reloaded.setAssistantConnected("a", false);
     expect(
-      createGettingStartedManager(null, () => null).isAssistantConnected("a")
+      createGettingStartedManager(null, signal(null)).isAssistantConnected("a")
     ).toBe(false);
   });
 
   it("treats unreadable saved progress as nothing done", () => {
     localStorage.setItem("sb-getting-started:a", "{not json");
-    const manager = createGettingStartedManager(null, () => null);
+    const manager = createGettingStartedManager(null, signal(null));
     expect(manager.isHidden("a")).toBe(false);
     expect(manager.isAssistantConnected("a")).toBe(false);
   });
 
   it("opens and closes the welcome kit for one branding", () => {
-    const manager = createGettingStartedManager(null, () => null);
+    const manager = createGettingStartedManager(null, signal(null));
     manager.openWelcomeKit("a");
     expect(manager.welcomeKitFor.value).toBe("a");
     manager.closeWelcomeKit();
@@ -80,7 +81,7 @@ describe("GettingStartedManager", () => {
         showcase({ name: "Sam Rivera", email: "sam@aolab.test", userId: null })
       )
     );
-    const manager = createGettingStartedManager(service, () => "session");
+    const manager = createGettingStartedManager(service, signal("session"));
 
     expect(await manager.getContact(STUDIO)).toEqual({
       name: "Sam Rivera",
@@ -96,13 +97,13 @@ describe("GettingStartedManager", () => {
   it("has no contact when the showcase names none, or there's no showcase", async () => {
     const withoutContact = createGettingStartedManager(
       importService(() => Response.json(showcase(null))).service,
-      () => "session"
+      signal("session")
     );
     expect(await withoutContact.getContact(STUDIO)).toBeNull();
 
     const withoutShowcase = createGettingStartedManager(
       importService(() => Response.json(null)).service,
-      () => "session"
+      signal("session")
     );
     expect(await withoutShowcase.getContact(STUDIO)).toBeNull();
   });
@@ -111,7 +112,7 @@ describe("GettingStartedManager", () => {
     const { service, requests } = importService(() =>
       Response.json(showcase(null))
     );
-    const manager = createGettingStartedManager(service, () => null);
+    const manager = createGettingStartedManager(service, signal(null));
     expect(await manager.getContact(STUDIO)).toBeNull();
     expect(requests).toHaveLength(0);
   });
@@ -125,11 +126,54 @@ describe("GettingStartedManager", () => {
             showcase({ name: "Sam Rivera", email: null, userId: null })
           )
     );
-    const manager = createGettingStartedManager(service, () => "session");
+    const manager = createGettingStartedManager(service, signal("session"));
 
     expect(await manager.getContact(STUDIO)).toBeNull();
     fail = false;
     expect((await manager.getContact(STUDIO))?.name).toBe("Sam Rivera");
     expect(requests).toHaveLength(2);
+  });
+  it("doesn't hand one account's contact to the next one signed in", async () => {
+    const sessionKey = signal<string | null>("session-of-manager");
+    const { service, requests } = importService(() =>
+      requests.at(-1)!.headers.get("Authorization") ===
+      "Bearer session-of-manager"
+        ? Response.json(
+            showcase({ name: "Sam Rivera", email: null, userId: null })
+          )
+        : Response.json({ error: "not_authorized" }, { status: 403 })
+    );
+    const manager = createGettingStartedManager(service, sessionKey);
+
+    expect((await manager.getContact(STUDIO))?.name).toBe("Sam Rivera");
+    sessionKey.value = "session-of-someone-else";
+    expect(await manager.getContact(STUDIO)).toBeNull();
+    expect(requests).toHaveLength(2);
+  });
+
+  it("names the importer's account while it's in the studio", async () => {
+    let importer: unknown = { status: "active", userId: "service-1" };
+    const { service, requests } = importService(() => Response.json(importer));
+    const manager = createGettingStartedManager(service, signal("session"));
+
+    expect(await manager.getImporterUserId(STUDIO)).toBe("service-1");
+    expect(new URL(requests[0]!.url).pathname).toBe(
+      `/studios/${STUDIO}/importer`
+    );
+
+    importer = { status: "removed", userId: null };
+    expect(await manager.getImporterUserId(STUDIO)).toBeNull();
+    importer = { status: "none" };
+    expect(await manager.getImporterUserId(STUDIO)).toBeNull();
+  });
+
+  it("fails to name the importer when the studio can't be read", async () => {
+    const manager = createGettingStartedManager(
+      importService(() =>
+        Response.json({ error: "not_authorized" }, { status: 403 })
+      ).service,
+      signal("session")
+    );
+    await expect(manager.getImporterUserId(STUDIO)).rejects.toThrow();
   });
 });

@@ -110,7 +110,7 @@ function createState(options: { claimLink?: boolean } = {}) {
     showCustomizationEditorSection: (next: string | null) => {
       section.value = next;
     },
-    gettingStarted: createGettingStartedManager(null, () => null),
+    gettingStarted: createGettingStartedManager(null, signal(null)),
   } as unknown as SeedBibleState;
   return { state, active, worker, calls, section };
 }

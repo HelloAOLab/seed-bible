@@ -50,6 +50,14 @@ export interface GettingStartedManager {
    * Managers can). Read once per studio.
    */
   getContact: (studioId: string) => Promise<BrandingContact | null>;
+  /**
+   * The "Seed Bible importer" account while it's in the studio, which is
+   * on the team list but isn't a person; null when it isn't there. Fails
+   * when that can't be read.
+   */
+  getImporterUserId: (studioId: string) => Promise<string | null>;
+  /** Who is signed in, so what's read for them is read again on a change. */
+  sessionKey: ReadonlySignal<string | null>;
 }
 
 function storage(): Storage | null {
@@ -76,7 +84,7 @@ function readProgress(brandingId: string): StoredProgress {
 
 export function createGettingStartedManager(
   importService: ContentImportService | null,
-  getSessionKey: () => string | null
+  sessionKey: ReadonlySignal<string | null>
 ): GettingStartedManager {
   const welcomeKitFor = signal<string | null>(null);
   // Bumped on every write, so screens reading progress draw again.
@@ -99,16 +107,19 @@ export function createGettingStartedManager(
   };
 
   const getContact = (studioId: string) => {
-    const known = contacts.get(studioId);
+    const key = sessionKey.peek();
+    if (!importService || !key) {
+      return Promise.resolve(null);
+    }
+    // Per account as well as studio: what one account may read isn't
+    // handed to the next one signed in on this page.
+    const cacheKey = `${key}\n${studioId}`;
+    const known = contacts.get(cacheKey);
     if (known) {
       return known;
     }
-    const sessionKey = getSessionKey();
-    if (!importService || !sessionKey) {
-      return Promise.resolve(null);
-    }
     const reading = importService
-      .getStudioShowcase(sessionKey, studioId)
+      .getStudioShowcase(key, studioId)
       .then((showcase): BrandingContact | null =>
         showcase?.contact
           ? { ...showcase.contact, preparedFor: showcase.preparedFor }
@@ -116,11 +127,20 @@ export function createGettingStartedManager(
       )
       .catch((error: unknown) => {
         console.warn("Couldn't read the branding's contact.", error);
-        contacts.delete(studioId);
+        contacts.delete(cacheKey);
         return null;
       });
-    contacts.set(studioId, reading);
+    contacts.set(cacheKey, reading);
     return reading;
+  };
+
+  const getImporterUserId = async (studioId: string) => {
+    const key = sessionKey.peek();
+    if (!importService || !key) {
+      return null;
+    }
+    const importer = await importService.getStudioImporter(key, studioId);
+    return importer.status === "active" ? importer.userId : null;
   };
 
   return {
@@ -137,5 +157,7 @@ export function createGettingStartedManager(
     setAssistantConnected: (brandingId, connected) =>
       write(brandingId, { assistantConnected: connected }),
     getContact,
+    getImporterUserId,
+    sessionKey,
   };
 }

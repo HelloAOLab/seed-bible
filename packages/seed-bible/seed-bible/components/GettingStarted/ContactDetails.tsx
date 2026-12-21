@@ -3,7 +3,7 @@ import { useI18n } from "../../i18n/I18nManager";
 import type { BrandingContact } from "../../managers/GettingStartedManager";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import { Button } from "../Button/Button";
-import { copyWithToast } from "./gettingStarted";
+import { copyWithToast, mailtoLink } from "./gettingStarted";
 
 /** How to reach the person who prepared the Bible, spelled out to copy. */
 export function ContactDetails(props: {
@@ -24,7 +24,7 @@ export function ContactDetails(props: {
           {t("getting-started-contact-email-label", { defaultValue: "Email" })}
         </dt>
         <dd className="sb-contact-details-value">
-          <a href={`mailto:${email}`} dir="ltr">
+          <a href={mailtoLink(email)} dir="ltr">
             {email}
           </a>
           <Button

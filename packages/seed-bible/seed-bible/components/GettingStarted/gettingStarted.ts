@@ -12,22 +12,34 @@ export interface GettingStartedStep {
 }
 
 /**
+ * How many people are on the branding's team: "loading" while it's read,
+ * "unknown" when it couldn't be, and 1 for a branding that isn't shared
+ * yet (only its creator can edit it, until they invite someone).
+ */
+export type TeamSize = number | "loading" | "unknown";
+
+/**
  * The Getting started screen's steps, in order, and which are done. The
  * team step is done once someone besides the claimer is on the team, and
- * the domain step once the branding's own domain is live. The domain step
- * is only there for someone who can set one up.
+ * left out when the team can't be read, rather than nag about a team that
+ * may well be there. The domain step is done once the branding's own
+ * domain is live, and only there for someone who can set one up.
  */
 export function gettingStartedSteps(input: {
   assistantConnected: boolean;
-  /** People on the branding's team, or null while they're being read. */
-  teamSize: number | null;
+  teamSize: TeamSize;
   customDomain: string | undefined;
   offersDomain: boolean;
 }): GettingStartedStep[] {
   const steps: GettingStartedStep[] = [
     { id: "assistant", done: input.assistantConnected },
-    { id: "team", done: input.teamSize !== null && input.teamSize > 1 },
   ];
+  if (input.teamSize !== "unknown") {
+    steps.push({
+      id: "team",
+      done: typeof input.teamSize === "number" && input.teamSize > 1,
+    });
+  }
   if (input.offersDomain) {
     steps.push({ id: "domain", done: !!input.customDomain });
   }
@@ -35,39 +47,44 @@ export function gettingStartedSteps(input: {
 }
 
 /**
- * How many people are on the branding's team: null while it's read, and 1
- * for a branding that isn't shared (only its creator can edit it) or whose
- * team couldn't be read.
+ * The branding's {@link TeamSize}, not counting the "Seed Bible importer"
+ * account every sample's team has, which isn't a person.
  */
 export function useTeamSize(
   state: SeedBibleState,
   record: SeedBibleCustomization
-): Signal<number | null> {
-  const size = useSignal<number | null>(record.studioId ? null : 1);
+): Signal<TeamSize> {
+  const size = useSignal<TeamSize>(record.studioId ? "loading" : 1);
+  const signedIn = state.gettingStarted.sessionKey.value;
   useEffect(() => {
-    if (!record.studioId) {
+    const studioId = record.studioId;
+    if (!studioId) {
       size.value = 1;
       return;
     }
     let current = true;
-    size.value = null;
-    state.customizations
-      .listMembers(record)
-      .then((members) => {
+    size.value = "loading";
+    Promise.all([
+      state.customizations.listMembers(record),
+      state.gettingStarted.getImporterUserId(studioId),
+    ])
+      .then(([members, importerId]) => {
         if (current) {
-          size.value = members.length;
+          size.value = members.filter(
+            (member) => member.userId !== importerId
+          ).length;
         }
       })
       .catch((error: unknown) => {
         console.warn("Couldn't read the branding's team.", error);
         if (current) {
-          size.value = 1;
+          size.value = "unknown";
         }
       });
     return () => {
       current = false;
     };
-  }, [record.id, record.studioId]);
+  }, [record.id, record.studioId, signedIn]);
   return size;
 }
 
@@ -77,6 +94,8 @@ export function useBrandingContact(
   record: SeedBibleCustomization
 ): Signal<BrandingContact | null> {
   const contact = useSignal<BrandingContact | null>(null);
+  // Read again once sign-in finishes: before then nothing can be read.
+  const signedIn = state.gettingStarted.sessionKey.value;
   useEffect(() => {
     contact.value = null;
     if (!record.studioId) {
@@ -91,8 +110,16 @@ export function useBrandingContact(
     return () => {
       current = false;
     };
-  }, [record.studioId]);
+  }, [record.studioId, signedIn]);
   return contact;
+}
+
+/**
+ * A `mailto:` link to just this address: anything else in it, such as a
+ * `?cc=`, would add to the email rather than name who it's to.
+ */
+export function mailtoLink(email: string): string {
+  return `mailto:${encodeURIComponent(email).replaceAll("%40", "@")}`;
 }
 
 /** "SR" for "Sam Rivera": the letters an avatar shows in place of a picture. */

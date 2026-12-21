@@ -2329,6 +2329,8 @@
   "getting-started-contact-email": "Email {{name}}",
   "getting-started-contact-email-label": "Email",
   "getting-started-contact-copy-email": "Copy {{name}}'s email address",
+  "getting-started-open-welcome-kit": "Open the welcome kit",
+  "getting-started-show": "Show Getting started",
   "getting-started-hide": "Hide Getting started",
   "getting-started-assistant-title": "Let an AI assistant handle the setup",
   "getting-started-team-title": "Bring in your team",

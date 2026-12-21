@@ -16,10 +16,12 @@ import { CopyField } from "../GettingStarted/CopyField";
 import {
   copyWithToast,
   gettingStartedSteps,
+  mailtoLink,
   useBrandingContact,
   useTeamSize,
   type GettingStartedStep,
   type GettingStartedStepId,
+  type TeamSize,
 } from "../GettingStarted/gettingStarted";
 import { MaterialIcon } from "../icons";
 import { canSetUpCustomDomain } from "./CustomizationDomainView";
@@ -58,9 +60,13 @@ function GettingStarted(props: {
   });
   const doneCount = steps.filter((step) => step.done).length;
   const allDone = doneCount === steps.length;
-  // The step opened by hand, or else the first one left to do.
-  const chosen = useSignal<GettingStartedStepId | null>(null);
-  const openStep = chosen.value ?? steps.find((step) => !step.done)?.id ?? null;
+  // The step opened by hand, "none" once the open one was closed by hand,
+  // or else (null) the first one left to do.
+  const chosen = useSignal<GettingStartedStepId | "none" | null>(null);
+  const openStep =
+    chosen.value === "none"
+      ? null
+      : (chosen.value ?? steps.find((step) => !step.done)?.id ?? null);
 
   return (
     <div className="sb-settings-page sb-cz-page">
@@ -100,7 +106,7 @@ function GettingStarted(props: {
                 summary={stepSummary(t, step, record, teamSize)}
                 open={openStep === step.id}
                 onToggle={() => {
-                  chosen.value = openStep === step.id ? null : step.id;
+                  chosen.value = openStep === step.id ? "none" : step.id;
                 }}
               >
                 {step.id === "assistant" && (
@@ -141,7 +147,7 @@ function GettingStarted(props: {
                     variant="primary"
                     shape="pill"
                     icon="mail"
-                    href={`mailto:${contact.email}`}
+                    href={mailtoLink(contact.email)}
                   >
                     {t("getting-started-contact-email", {
                       name: contact.name,
@@ -151,6 +157,16 @@ function GettingStarted(props: {
                 )}
               </section>
             )}
+            <Button
+              variant="secondary"
+              size="sm"
+              icon="redeem"
+              onClick={() => state.gettingStarted.openWelcomeKit(record.id)}
+            >
+              {t("getting-started-open-welcome-kit", {
+                defaultValue: "Open the welcome kit",
+              })}
+            </Button>
             <Button
               variant="ghost"
               size="sm"
@@ -192,7 +208,7 @@ function stepSummary(
   t: Translate,
   step: GettingStartedStep,
   record: SeedBibleCustomization,
-  teamSize: number | null
+  teamSize: TeamSize
 ): string {
   switch (step.id) {
     case "assistant":
@@ -205,7 +221,7 @@ function stepSummary(
               "Let it add sermons, update details and more for you.",
           });
     case "team":
-      return step.done && teamSize !== null
+      return step.done && typeof teamSize === "number"
         ? t("getting-started-team-done", {
             size: teamSize,
             defaultValue: "{{size}} people on your team",

@@ -1277,8 +1277,9 @@ export function createSeedBibleState(
     typeof contentImportUrl === "string" && contentImportUrl
       ? createContentImportClient(contentImportUrl)
       : null;
-  const gettingStarted = createGettingStartedManager(contentImportService, () =>
-    os.sessionKey.peek()
+  const gettingStarted = createGettingStartedManager(
+    contentImportService,
+    os.sessionKey
   );
   const showcaseToken = showcaseTokenFrom(navigation.initialUrl);
   const showcase =

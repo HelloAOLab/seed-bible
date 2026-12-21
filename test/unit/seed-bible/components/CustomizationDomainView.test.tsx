@@ -167,7 +167,7 @@ async function renderDomain(
     showCustomizationEditorSection: (next: CustomizationEditorSection) => {
       section.value = next;
     },
-    gettingStarted: createGettingStartedManager(null, () => null),
+    gettingStarted: createGettingStartedManager(null, signal(null)),
   } as unknown as SeedBibleState;
 
   const container = document.createElement("div");

@@ -1,3 +1,4 @@
+import { signal } from "@preact/signals";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { CustomizationEditPane } from "@packages/seed-bible/seed-bible/components/CustomizationEditPane/CustomizationEditPane";
@@ -54,23 +55,50 @@ const member = (userId: string, name: string): StudioMember => ({
   email: null,
 });
 
-/** The import worker, answering the showcase read with `contact`. */
-function showcaseService(contact: { name: string; email: string | null }) {
-  return createContentImportClient("https://import.test", async () =>
-    Response.json({
-      token: "t",
-      studioId: STUDIO,
-      brandingId: "branding-grace",
-      preparedFor: "Grace Fellowship",
-      note: null,
-      contact: { ...contact, userId: null },
-      passage: null,
-      playlist: null,
-      claimed: true,
-      createdAt: 1,
-      updatedAt: 1,
-    })
+/**
+ * The import worker: the sample's showcase names `contact`, and the
+ * studio's importer account is `importerId` (none when null).
+ */
+function importWorker(
+  options: {
+    contact?: { name: string; email: string | null } | null;
+    importerId?: string | null;
+  } = {}
+) {
+  const answered: string[] = [];
+  const client = createContentImportClient(
+    "https://import.test",
+    async (input) => {
+      const path = new URL(String(input)).pathname;
+      answered.push(path);
+      if (path.endsWith("/importer")) {
+        return Response.json(
+          options.importerId
+            ? { status: "active", userId: options.importerId }
+            : { status: "none", userId: null }
+        );
+      }
+      return Response.json({
+        token: "t",
+        studioId: STUDIO,
+        brandingId: "branding-grace",
+        preparedFor: "Grace Fellowship",
+        note: null,
+        contact: options.contact ? { ...options.contact, userId: null } : null,
+        passage: null,
+        playlist: null,
+        claimed: true,
+        createdAt: 1,
+        updatedAt: 1,
+      });
+    }
   );
+  return Object.assign(client, { answered });
+}
+
+/** What a sample's contact gives. */
+function showcaseService(contact: { name: string; email: string | null }) {
+  return importWorker({ contact });
 }
 
 describe("Getting started", () => {
@@ -161,7 +189,7 @@ describe("Getting started", () => {
   });
 
   it("keeps the assistant step done after the editor opens again", async () => {
-    const gettingStarted = createGettingStartedManager(null, () => null);
+    const gettingStarted = createGettingStartedManager(null, signal(null));
     gettingStarted.setAssistantConnected("branding-grace", true);
     editor(branding(), { gettingStarted });
     await waitFor(() => !!openStep());
@@ -197,7 +225,7 @@ describe("Getting started", () => {
   });
 
   it("shows the share link once every step is done", async () => {
-    const gettingStarted = createGettingStartedManager(null, () => null);
+    const gettingStarted = createGettingStartedManager(null, signal(null));
     gettingStarted.setAssistantConnected("branding-grace", true);
     editor(branding({ studioId: STUDIO, customDomain: "bible.grace.test" }), {
       gettingStarted,
@@ -214,7 +242,7 @@ describe("Getting started", () => {
     editor(branding({ studioId: STUDIO }), {
       gettingStarted: createGettingStartedManager(
         showcaseService({ name: "Sam Rivera", email: "sam@aolab.test" }),
-        () => "session"
+        signal("session")
       ),
     });
 
@@ -242,7 +270,7 @@ describe("Getting started", () => {
     const state = editor(branding({ studioId: STUDIO }), {
       gettingStarted: createGettingStartedManager(
         showcaseService({ name: "Sam Rivera", email: "sam@aolab.test" }),
-        () => "session"
+        signal("session")
       ),
     });
     await waitFor(() =>
@@ -269,7 +297,7 @@ describe("Getting started", () => {
     editor(branding({ studioId: STUDIO }), {
       gettingStarted: createGettingStartedManager(
         showcaseService({ name: "Sam Rivera", email: null }),
-        () => "session"
+        signal("session")
       ),
     });
     await waitFor(() =>
@@ -297,14 +325,133 @@ describe("Getting started", () => {
       sectionNames().some((name) => name.includes("Getting started"))
     ).toBe(false);
     expect(
-      createGettingStartedManager(null, () => null).isHidden("branding-grace")
+      createGettingStartedManager(null, signal(null)).isHidden("branding-grace")
     ).toBe(true);
+  });
+
+  it("closes the step that opened by itself when its header is clicked", async () => {
+    editor(branding());
+    await waitFor(() => !!openStep());
+    const assistant = stepToggles()[0]!;
+    expect(assistant.getAttribute("aria-expanded")).toBe("true");
+
+    click(assistant);
+
+    expect(assistant.getAttribute("aria-expanded")).toBe("false");
+    expect(openStep()).toBeUndefined();
+    click(assistant);
+    expect(assistant.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("doesn't count the importer account as someone on the team", async () => {
+    const worker = importWorker({ importerId: "service-1" });
+    editor(branding({ studioId: STUDIO }), {
+      studioMembers: [
+        member("user-1", "Ann"),
+        member("service-1", "Seed Bible importer"),
+      ],
+      gettingStarted: createGettingStartedManager(worker, signal("session")),
+    });
+    // Until the team is read it shows as not done either way.
+    await waitFor(() =>
+      worker.answered.some((path) => path.endsWith("/importer"))
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    click(button("Mark as done"));
+
+    expect(container.textContent).toContain("1 of 2 done");
+    expect(openStep()).toContain("To do:");
+    expect(container.textContent).not.toContain("people on your team");
+  });
+
+  it("leaves the team step out when the team can't be read", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    editor(branding({ studioId: STUDIO }), { studioMembers: "fail" });
+
+    await waitFor(() => container.textContent!.includes("0 of 1 done"));
+    expect(container.textContent).not.toContain("Bring in your team");
+  });
+
+  it("shows the contact once sign-in finishes", async () => {
+    const sessionKey = signal<string | null>(null);
+    editor(branding({ studioId: STUDIO }), {
+      gettingStarted: createGettingStartedManager(
+        showcaseService({ name: "Sam Rivera", email: null }),
+        sessionKey
+      ),
+    });
+    await waitFor(() => !!openStep());
+    expect(container.textContent).not.toContain("Questions? Talk to");
+
+    act(() => {
+      sessionKey.value = "session";
+    });
+
+    await waitFor(() =>
+      container.textContent!.includes("Questions? Talk to Sam Rivera")
+    );
+  });
+
+  it("puts only the address in an email link", async () => {
+    editor(branding({ studioId: STUDIO }), {
+      gettingStarted: createGettingStartedManager(
+        showcaseService({
+          name: "Sam Rivera",
+          email: "sam@x.test?cc=a@b.test",
+        }),
+        signal("session")
+      ),
+    });
+    await waitFor(() =>
+      container.textContent!.includes("Questions? Talk to Sam Rivera")
+    );
+    const href = "mailto:sam@x.test%3Fcc%3Da@b.test";
+    expect(button("Email Sam Rivera")?.getAttribute("href")).toBe(href);
+    expect(
+      container.querySelector(".sb-gs-contact dl a")?.getAttribute("href")
+    ).toBe(href);
+  });
+
+  it("reopens the welcome kit from Getting started", async () => {
+    const state = editor(branding());
+    await waitFor(() => !!openStep());
+
+    click(button("Open the welcome kit"));
+
+    expect(state.gettingStarted.welcomeKitFor.value).toBe("branding-grace");
+    expect(document.querySelector(".sb-welcome-kit")?.textContent).toContain(
+      "The Grace Fellowship Bible is yours."
+    );
+  });
+
+  it("won't open a hidden Getting started from a link, and General brings it back", async () => {
+    const gettingStarted = createGettingStartedManager(null, signal(null));
+    gettingStarted.setHidden("branding-grace", true);
+    const state = editor(branding(), { gettingStarted });
+
+    expect(container.textContent).not.toContain("0 of 2 done");
+    expect(container.querySelector(".sb-cz-editor-heading")?.textContent).toBe(
+      "General"
+    );
+
+    click(
+      [...container.querySelectorAll("button")].find((b) =>
+        b.textContent?.includes("Show Getting started")
+      )
+    );
+
+    expect(state.customizationEditorSection.value).toBe("start");
+    expect(gettingStarted.isHidden("branding-grace")).toBe(false);
+    expect(sectionNames()[0]).toContain("Getting started");
+    await waitFor(() => container.textContent!.includes("0 of 2 done"));
   });
 
   describe("welcome kit", () => {
     function kit(
       record: SeedBibleCustomization,
-      gettingStarted = createGettingStartedManager(null, () => null)
+      gettingStarted = createGettingStartedManager(null, signal(null))
     ) {
       const state = createCustomizationEditorState(record, { gettingStarted });
       gettingStarted.openWelcomeKit(record.id);
@@ -357,7 +504,7 @@ describe("Getting started", () => {
         branding({ studioId: STUDIO }),
         createGettingStartedManager(
           showcaseService({ name: "Sam Rivera", email: "sam@aolab.test" }),
-          () => "session"
+          signal("session")
         )
       );
       await waitFor(() => kitText().includes("Questions? Talk to Sam Rivera"));
@@ -374,7 +521,7 @@ describe("Getting started", () => {
   });
 
   it("opens over the editor when the claim asks for it", async () => {
-    const gettingStarted = createGettingStartedManager(null, () => null);
+    const gettingStarted = createGettingStartedManager(null, signal(null));
     gettingStarted.openWelcomeKit("branding-grace");
     editor(branding(), { gettingStarted });
     await waitFor(() => !!document.querySelector(".sb-welcome-kit"));
