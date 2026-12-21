@@ -1,4 +1,3 @@
-import * as z from "zod/v4";
 import { v4 as uuid } from "uuid";
 import {
   batch,
@@ -11,6 +10,7 @@ import {
 import type { CasualOSManager, StudioMember, StudioRole } from "./OsManager";
 import type { LoginManager } from "./LoginManager";
 import { isMinimalEmbedUrl } from "./EmbedMode";
+import { findCustomizationByLocator } from "./customizationLookup";
 import type { NavigationManager } from "./NavigationManager";
 import type { CustomizationVariantSelectionsManager } from "./CustomizationVariantSelectionsManager";
 import type { CustomizationExtensionPreferencesManager } from "./CustomizationExtensionPreferencesManager";
@@ -159,13 +159,6 @@ export const POSTHOG_CUSTOMIZATION_PROPERTY = "customization_id";
  */
 export const MOVED_CUSTOMIZATION_MARKER =
   "publicRead:seedBibleCustomizationMoved";
-
-const movedCustomizationSchema = z.object({
-  movedTo: z.object({
-    recordName: z.string().min(1),
-    id: z.string().min(1),
-  }),
-});
 
 /** Where a customization was found, so its edits are saved back there. */
 function customizationRecordName(
@@ -911,57 +904,8 @@ export function createCustomizationsManager(
     }
   };
 
-  const findByLocator = async (
-    locator: string,
-    followMoves: boolean
-  ): Promise<{
-    customization: SeedBibleCustomization;
-    locator: string;
-  } | null> => {
-    // `id` is always `customization_<uuid>` (no dots); split on the LAST dot
-    // so a recordName that happens to contain one still parses correctly.
-    const dotIndex = locator.lastIndexOf(".");
-    if (dotIndex <= 0 || dotIndex === locator.length - 1) {
-      console.warn("Invalid customization locator:", locator);
-      return null;
-    }
-    const recordName = locator.slice(0, dotIndex);
-    const id = locator.slice(dotIndex + 1);
-
-    try {
-      const result = await os.getData(recordName, id);
-      if (!result.success || !result.data) {
-        console.warn("Customization not found for locator:", locator);
-        return null;
-      }
-      const customization = parseCustomization(result.data);
-      if (customization) {
-        return { customization, locator };
-      }
-      // A customization moved into a studio leaves a note at its old
-      // address, so links shared before the move still open it. Only one
-      // hop is followed, so two notes pointing at each other can't loop.
-      const moved = movedCustomizationSchema.safeParse(result.data);
-      if (moved.success && followMoves) {
-        return findByLocator(
-          buildCustomizationLocator(
-            moved.data.movedTo.recordName,
-            moved.data.movedTo.id
-          ),
-          false
-        );
-      }
-      console.warn("Invalid customization record for locator:", locator);
-      return null;
-    } catch (error) {
-      console.error(
-        "Failed to load customization from locator:",
-        locator,
-        error
-      );
-      return null;
-    }
-  };
+  const findByLocator = (locator: string, followMoves: boolean) =>
+    findCustomizationByLocator(os, locator, followMoves);
 
   /** The branding the page opened with; set once it's known. */
   let initialLocator: string | null = null;

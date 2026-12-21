@@ -1692,7 +1692,7 @@ export function createReadingPlansManager(
     navigation,
     kind: "readingPlan",
     schema: ReadingPlanSchema,
-    authorUserId: (plan) => plan.authorUserId,
+    author: (plan) => plan,
     initialSeed: options.initialReadingPlanPageSeed,
   });
 

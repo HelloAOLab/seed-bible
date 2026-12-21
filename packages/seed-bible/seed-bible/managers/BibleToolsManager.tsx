@@ -986,7 +986,12 @@ function getDefaultQuickToolbarTools(
 export function readingPlanDayPlaylist(
   plan: Pick<
     ReadingPlan,
-    "address" | "title" | "description" | "heroImageUrl" | "authorUserId"
+    | "address"
+    | "title"
+    | "description"
+    | "heroImageUrl"
+    | "authorUserId"
+    | "customizationLocator"
   >,
   items: PlaylistItemData[]
 ): SimplePlaylist {
@@ -997,6 +1002,7 @@ export function readingPlanDayPlaylist(
     heroImageUrl: plan.heroImageUrl,
     // So the player can say who made the plan.
     authorUserId: plan.authorUserId,
+    customizationLocator: plan.customizationLocator,
     items,
   };
 }

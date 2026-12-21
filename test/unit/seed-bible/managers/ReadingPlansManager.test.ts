@@ -3030,6 +3030,44 @@ describe("createReadingPlansManager", () => {
       });
     });
 
+    it("credits a plan from a branding's content library to the branding, not whoever made it", async () => {
+      const plan = makePlan({
+        customizationLocator: "studio-1.customization_1",
+      });
+      respondWith({
+        "record-1/plan-1": { success: true, data: plan },
+        "author-1/profile": { success: true, data: { name: "Ruth" } },
+        "studio-1/customization_1": {
+          success: true,
+          data: {
+            id: "customization_1",
+            name: "Grace Church",
+            variants: [
+              {
+                id: "variant-1",
+                name: "Light",
+                baseTheme: "light",
+                themes: {},
+                highlightColors: {},
+                createdAt: 1,
+                updatedAt: 1,
+              },
+            ],
+            defaultVariantId: "variant-1",
+            logoUrl: null,
+            icons: {},
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        },
+      });
+
+      const manager = makeManager(null, PAGE);
+      await manager.initialReadingPlanPageLoadPromise;
+
+      expect(manager.readingPlanPage.value?.authorName).toBe("Grace Church");
+    });
+
     it("reports a plan that doesn't exist as not found", async () => {
       respondWith({});
 

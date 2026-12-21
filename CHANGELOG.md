@@ -17,6 +17,7 @@
 - Keep playlists and reading plans in a Custom Branding's content library. Start one from Add content, which now also holds each way of adding links: by hand or pasted, from a website, from a YouTube playlist, or from an RSS feed; they're made in the same editors as your own and listed with the library's links.
   - Save a draft as often as you like: only you can open it. Publish it when it's ready to get a link to share, and unpublish it to take it back to a draft.
   - Its share link opens Seed Bible in your Custom Branding, so readers see your look and your library beside it.
+  - They're shown "By" your Custom Branding's name, wherever readers see them (the playlist or reading plan's page and the player), rather than the name of whoever on your team made them.
   - Choose the passages a playlist or reading plan goes with, and once it's published, readers find it in Discover beside them, under "Playlists & reading plans".
   - They're kept in the library rather than in your own lists, and deleting the library deletes them too.
 - Let the MCP server make playlists: an assistant can create one with its title, description and cover, add, change, move and delete its steps (passages with notes, videos, links and notes) in a single call that saves them all at once, publish it, list your playlists and get the share link. A playlist made in a sample's content library can then be featured on its showcase page in the same run.

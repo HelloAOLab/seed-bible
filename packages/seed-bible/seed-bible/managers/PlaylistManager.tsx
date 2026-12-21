@@ -69,6 +69,7 @@ import {
   createSharedPageLoader,
   loadSharedPageAuthorName,
   type SharedPage,
+  type SharedPageAuthor,
   type SharedPageSeed,
 } from "./SharedPageLoader";
 import { carryOverLinkPreview, createLinkPreviewLoader } from "./linkPreview";
@@ -131,9 +132,11 @@ export type SimplePlaylist = Pick<
   /**
    * Who made it, when someone did: a saved playlist, or the reading plan a
    * day's queue came from. Absent for a queue no one authored, such as an
-   * AI-generated playlist played before it's saved.
+   * AI-generated playlist played before it's saved. `customizationLocator`
+   * when it's from a Custom Branding's content library, which it's then
+   * credited to.
    */
-  Partial<Pick<Playlist, "authorUserId">>;
+  Partial<Pick<Playlist, "authorUserId" | "customizationLocator">>;
 
 /** A shared `/{lang}/playlist/...` page's playlist and its author. */
 export type PlaylistPage = SharedPage<Playlist>;
@@ -4187,56 +4190,67 @@ export function createPlaylistManager(
     navigation,
     kind: "playlist",
     schema: PlaylistSchema,
-    authorUserId: (playlist) => playlist.authorUserId,
+    author: (playlist) => playlist,
     initialSeed: initialPlaylistPageSeed,
   });
   const playlistPage = playlistPageLoader.page;
 
   /**
-   * Author names already looked up, by user id, so playback doesn't re-read
-   * a profile every time it starts. A lookup that found no name isn't kept,
-   * so a later playback can try again.
+   * Author names already looked up, by the branding or user they're credited
+   * to, so playback doesn't re-read a profile every time it starts. A lookup
+   * that found no name isn't kept, so a later playback can try again.
    */
   const authorNameCache = new Map<string, Promise<string | null>>();
-  const getAuthorName = (userId: string): Promise<string | null> => {
-    const cached = authorNameCache.get(userId);
+  const getAuthorName = (author: SharedPageAuthor): Promise<string | null> => {
+    const key = author.customizationLocator
+      ? `customization:${author.customizationLocator}`
+      : `user:${author.authorUserId}`;
+    const cached = authorNameCache.get(key);
     if (cached) {
       return cached;
     }
-    const lookup = loadSharedPageAuthorName(os, userId).then((name) => {
+    const lookup = loadSharedPageAuthorName(os, author).then((name) => {
       if (!name) {
-        authorNameCache.delete(userId);
+        authorNameCache.delete(key);
       }
       return name;
     });
-    authorNameCache.set(userId, lookup);
+    authorNameCache.set(key, lookup);
     return lookup;
   };
 
   /**
-   * The display name of whoever made the playlist (or reading plan) that's
-   * playing, for the player. Null while it loads, and for queues no one
-   * authored or whose author has no name.
+   * The name the playlist (or reading plan) that's playing is credited to,
+   * for the player: its Custom Branding's, or else its author's. Null while
+   * it loads, and for queues no one authored or whose author has no name.
    */
   const playingAuthorName = signal<string | null>(null);
   effect(() => {
-    const userId = playing.value?.playlists.value[0]?.authorUserId;
+    const first = playing.value?.playlists.value[0];
+    const userId = first?.authorUserId;
+    const customizationLocator = first?.customizationLocator;
     playingAuthorName.value = null;
     if (!userId) {
       return;
     }
     // Started from a playlist page, the name is already loaded.
     const page = playlistPage.peek();
-    if (page?.item.authorUserId === userId && page.authorName) {
+    if (
+      page?.item.authorUserId === userId &&
+      page.item.customizationLocator === customizationLocator &&
+      page.authorName
+    ) {
       playingAuthorName.value = page.authorName;
       return;
     }
     let current = true;
-    void getAuthorName(userId).then((name) => {
-      if (current) {
-        playingAuthorName.value = name;
+    void getAuthorName({ authorUserId: userId, customizationLocator }).then(
+      (name) => {
+        if (current) {
+          playingAuthorName.value = name;
+        }
       }
-    });
+    );
     return () => {
       current = false;
     };

@@ -435,6 +435,30 @@ function makeTabWithExtensionMocks(
   return { tab, enableExtension, disableExtension };
 }
 
+/** A Custom Branding record, as its content library's playlists point at it. */
+function brandingRecord(name: string) {
+  return {
+    id: "customization_1",
+    name,
+    variants: [
+      {
+        id: "variant-1",
+        name: "Light",
+        baseTheme: "light",
+        themes: {},
+        highlightColors: {},
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ],
+    defaultVariantId: "variant-1",
+    logoUrl: null,
+    icons: {},
+    createdAt: 1,
+    updatedAt: 1,
+  };
+}
+
 describe("createPlaylistManager", () => {
   let recordDataMock: Mock;
   let listDataByMarkerMock: Mock;
@@ -5680,6 +5704,67 @@ describe("createPlaylistManager", () => {
       expect(manager.playlistPage.value?.authorName).toBeNull();
     });
 
+    it("credits a playlist from a branding's content library to the branding, not whoever made it", async () => {
+      const playlist = makePlaylist({
+        authorUserId: "author-1",
+        customizationLocator: "studio-1.customization_1",
+      });
+      respondWith({
+        "user-1/playlist-1": { success: true, data: playlist },
+        "author-1/profile": { success: true, data: { name: "Ruth" } },
+        "studio-1/customization_1": {
+          success: true,
+          data: brandingRecord("Grace Church"),
+        },
+      });
+
+      const manager = makeManager("user-1", undefined, PAGE_HREF);
+      await manager.initialPlaylistPageLoadPromise;
+
+      expect(manager.playlistPage.value?.authorName).toBe("Grace Church");
+      expect(manager.getPlaylistPageSeed()?.authorName).toBe("Grace Church");
+    });
+
+    it("follows a branding that moved into a studio to credit it", async () => {
+      const playlist = makePlaylist({
+        authorUserId: "author-1",
+        customizationLocator: "owner-1.customization_1",
+      });
+      respondWith({
+        "user-1/playlist-1": { success: true, data: playlist },
+        "author-1/profile": { success: true, data: { name: "Ruth" } },
+        "owner-1/customization_1": {
+          success: true,
+          data: { movedTo: { recordName: "studio-1", id: "customization_1" } },
+        },
+        "studio-1/customization_1": {
+          success: true,
+          data: brandingRecord("Grace Church"),
+        },
+      });
+
+      const manager = makeManager("user-1", undefined, PAGE_HREF);
+      await manager.initialPlaylistPageLoadPromise;
+
+      expect(manager.playlistPage.value?.authorName).toBe("Grace Church");
+    });
+
+    it("falls back to the author's name when the playlist's branding can't be read", async () => {
+      const playlist = makePlaylist({
+        authorUserId: "author-1",
+        customizationLocator: "studio-1.customization_1",
+      });
+      respondWith({
+        "user-1/playlist-1": { success: true, data: playlist },
+        "author-1/profile": { success: true, data: { name: "Ruth" } },
+      });
+
+      const manager = makeManager("user-1", undefined, PAGE_HREF);
+      await manager.initialPlaylistPageLoadPromise;
+
+      expect(manager.playlistPage.value?.authorName).toBe("Ruth");
+    });
+
     it("reports a playlist that doesn't exist as not found", async () => {
       respondWith({});
 
@@ -5921,6 +6006,77 @@ describe("createPlaylistManager", () => {
 
       expect(manager.playingAuthorName.value).toBe("Ruth");
       expect(getDataMock).not.toHaveBeenCalledWith("author-1", "profile");
+    });
+
+    it("credits a playing playlist from a branding's content library to the branding", async () => {
+      respondWith({
+        "author-1/profile": { success: true, data: { name: "Ruth" } },
+        "studio-1/customization_1": {
+          success: true,
+          data: brandingRecord("Grace Church"),
+        },
+      });
+      const manager = makeManager(
+        null,
+        undefined,
+        "http://localhost:3000/en/AAB/john/3"
+      );
+
+      manager.startPlaying(
+        makePlaylist({
+          authorUserId: "author-1",
+          customizationLocator: "studio-1.customization_1",
+          items: [{ type: "bible-verse", ref: { bookId: "JHN", chapter: 3 } }],
+        })
+      );
+      await flush();
+      expect(manager.playingAuthorName.value).toBe("Grace Church");
+
+      // The same person's own playlist is still credited to them.
+      manager.stopPlaying();
+      manager.startPlaying(
+        makePlaylist({
+          id: "playlist-2",
+          authorUserId: "author-1",
+          items: [{ type: "bible-verse", ref: { bookId: "JHN", chapter: 3 } }],
+        })
+      );
+      await flush();
+      expect(manager.playingAuthorName.value).toBe("Ruth");
+    });
+
+    it("credits a library reading plan day's queue to its branding", async () => {
+      respondWith({
+        "author-1/profile": { success: true, data: { name: "Ruth" } },
+        "studio-1/customization_1": {
+          success: true,
+          data: brandingRecord("Grace Church"),
+        },
+      });
+      const manager = makeManager(
+        null,
+        undefined,
+        "http://localhost:3000/en/AAB/john/3"
+      );
+
+      manager.startPlaying(
+        readingPlanDayPlaylist(
+          {
+            address: "plan-1",
+            title: "Advent",
+            description: null,
+            heroImageUrl: null,
+            authorUserId: "author-1",
+            customizationLocator: "studio-1.customization_1",
+          },
+          [{ type: "bible-verse", ref: { bookId: "JHN", chapter: 3 } }]
+        ),
+        0,
+        { history: false }
+      );
+      await flush();
+
+      expect(manager.playingAuthorName.value).toBe("Grace Church");
     });
 
     describe("playing at the playlist's own path", () => {
