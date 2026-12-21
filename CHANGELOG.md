@@ -4,6 +4,16 @@
 
 ### ✨ Added
 
+### 🔧 Changed
+
+### 🐛 Fixed
+
+### 🗑️ Removed
+
+## v1.24.0 — 2026-12-21
+
+### ✨ Added
+
 - Add a Christmas theme, next to Light and Dark in Display & Theme, with twinkling lights, falling snow and a Santa hat on your profile picture. ([#2471](https://github.com/HelloAOLab/seed-bible/pull/2471), [#2479](https://github.com/HelloAOLab/seed-bible/pull/2479))
   - From December 1 to January 6, readers on another theme get a small card inviting them to try it, once a season.
   - The snow and lights hold still when "reduce motion" is on.
@@ -69,8 +79,6 @@
 - Fix the app endlessly retrying its live connection when your sign-in is no longer valid; it now asks you to sign in again. ([#2444](https://github.com/HelloAOLab/seed-bible/pull/2444))
 - Fix an empty gap where the bottom tab bar should be when you open a note from Your content on a phone. ([#2443](https://github.com/HelloAOLab/seed-bible/pull/2443))
 - Fix the Extensions page shifting sideways when you switch between All and Installed. ([#2452](https://github.com/HelloAOLab/seed-bible/pull/2452))
-
-### 🗑️ Removed
 
 ## v1.23.0 — 2026-12-14
 
