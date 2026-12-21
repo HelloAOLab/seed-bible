@@ -31,6 +31,7 @@ import {
   type SharedPage,
   type SharedPageSeed,
 } from "./SharedPageLoader";
+import type { LoadedCustomizationLookup } from "./customizationLookup";
 import { DEFAULT_UI_LANGUAGE } from "./ReadingUrlPath";
 import {
   createFriendContentFreshness,
@@ -1591,6 +1592,11 @@ export function createReadingPlansManager(
      * Omitted means a limit of this manager's own.
      */
     friendReads?: FriendReadLimiter;
+    /**
+     * The Custom Branding the app already has, so crediting a library's
+     * plan to it doesn't read it again.
+     */
+    findLoadedCustomization?: LoadedCustomizationLookup;
   } = {}
 ) {
   const userReadingPlanProgresses = signal<ReadingPlanProgress[]>([]);
@@ -1692,8 +1698,9 @@ export function createReadingPlansManager(
     navigation,
     kind: "readingPlan",
     schema: ReadingPlanSchema,
-    authorUserId: (plan) => plan.authorUserId,
+    author: (plan) => plan,
     initialSeed: options.initialReadingPlanPageSeed,
+    findLoadedCustomization: options.findLoadedCustomization,
   });
 
   /**
