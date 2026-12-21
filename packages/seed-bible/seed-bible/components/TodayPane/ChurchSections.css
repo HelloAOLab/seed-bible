@@ -5,6 +5,13 @@
   align-items: center;
 }
 
+/* The sample card, above the Welcome screen. */
+.sb-today-welcome-stack > .sb-sample-notice {
+  width: 90%;
+  max-width: 40rem;
+  margin-top: 1.5rem;
+}
+
 .sb-today-welcome-church:empty {
   display: none;
 }

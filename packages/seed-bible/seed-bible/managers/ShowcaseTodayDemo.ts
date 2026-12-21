@@ -325,6 +325,8 @@ export function createShowcaseTodayDemo(options: {
           chapter: passage.chapter,
         }),
       onTakeTour: () => {},
+      // The showcase page has its own way to claim the sample.
+      onClaimSample: undefined,
       church: { ...screen.church, ...options.church },
     },
     dispose: () => {
