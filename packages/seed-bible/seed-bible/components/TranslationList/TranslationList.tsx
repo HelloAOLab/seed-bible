@@ -131,9 +131,27 @@ export function TranslationList(props: TranslationListProps) {
           // Keep arrow keys inside the list; stopPropagation prevents the
           // reader's global window handler from opening search / changing chapter.
           e.stopPropagation();
-          handleVerticalListKeyNav(e, e.currentTarget as HTMLElement, {
-            itemSelector:
-              "button.sb-translation-list-language, button.translation-option, button.sb-translation-list-load-more",
+          const list = e.currentTarget as HTMLElement;
+          const active = document.activeElement as HTMLElement | null;
+          const stops = Array.from(
+            list.querySelectorAll<HTMLElement>(LIST_STOP_SELECTOR)
+          ).filter((el) => el.offsetParent !== null);
+          // From a row's own button (info, share, download) the arrows go to
+          // the neighbouring row, not back to the top of the list.
+          const rowPick = active
+            ?.closest(".translation-option-row")
+            ?.querySelector<HTMLElement>("button.translation-option");
+          if (active && rowPick && active !== rowPick) {
+            const target =
+              stops[stops.indexOf(rowPick) + (e.key === "ArrowDown" ? 1 : -1)];
+            if (target) {
+              e.preventDefault();
+              target.focus();
+            }
+            return;
+          }
+          handleVerticalListKeyNav(e, list, {
+            itemSelector: LIST_STOP_SELECTOR,
           });
         }
       }}
@@ -185,6 +203,9 @@ export function TranslationList(props: TranslationListProps) {
     </div>
   );
 }
+
+const LIST_STOP_SELECTOR =
+  "button.sb-translation-list-language, button.translation-option, button.sb-translation-list-load-more";
 
 /** Books in the Protestant canon, the whole a translation is measured against. */
 const CANON_BOOK_COUNT = 66;

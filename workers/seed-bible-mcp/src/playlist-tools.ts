@@ -1120,7 +1120,9 @@ export function registerPlaylistTools(
             });
           }
         }
-        playlists.sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+        // Reversed first so that two saved in the same millisecond list the
+        // one made last first (the sort keeps ties in the order it's given).
+        playlists.reverse().sort((a, b) => b.updatedAtMs - a.updatedAtMs);
         return {
           playlists: playlists.map((p) => describePlaylist(p, false)),
         };
