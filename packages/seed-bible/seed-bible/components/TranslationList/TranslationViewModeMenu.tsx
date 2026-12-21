@@ -44,7 +44,30 @@ export function TranslationViewModeMenu(props: {
   const { t } = useI18n();
 
   return (
-    <div className="sb-translation-view-mode-menu" role="menu">
+    <div
+      className="sb-translation-view-mode-menu"
+      role="menu"
+      onKeyDown={(event: KeyboardEvent) => {
+        const keys = ["ArrowUp", "ArrowDown", "Home", "End"];
+        if (!keys.includes(event.key) || event.defaultPrevented) return;
+        const options = Array.from(
+          event.currentTarget instanceof HTMLElement
+            ? event.currentTarget.querySelectorAll<HTMLElement>(
+                '[role="menuitemradio"]'
+              )
+            : []
+        );
+        const index = options.indexOf(document.activeElement as HTMLElement);
+        let next: number;
+        if (event.key === "Home") next = 0;
+        else if (event.key === "End") next = options.length - 1;
+        else if (event.key === "ArrowDown")
+          next = Math.min(index + 1, options.length - 1);
+        else next = Math.max(index - 1, 0);
+        event.preventDefault();
+        options[next]?.focus();
+      }}
+    >
       {VIEW_MODES.map(({ mode, label }) => {
         const isSelected = viewMode === mode;
         return (

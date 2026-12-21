@@ -26,6 +26,8 @@
   position: relative;
   user-select: none;
   min-height: 0;
+  /* Last in the DOM so Tab reaches it after the reader, but drawn first. */
+  order: -1;
 
   /* Sidebar is hidden by inline styles */
   opacity: 1;

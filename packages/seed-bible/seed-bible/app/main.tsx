@@ -311,7 +311,6 @@ function MainContent(props: {
         }}
       >
         {resourceDependencies}
-        {!isMinimalEmbed && <Sidebar state={state} />}
 
         <div className="sb-content-row">
           {/* A fullscreen pane (Today, Profile…) covers the reader without
@@ -326,7 +325,17 @@ function MainContent(props: {
           )}
         </div>
 
+        {/* The toolbar is position:fixed, so where it sits in the DOM only
+            sets Tab order: after the heading, header buttons and verses, then
+            the sidebar last. */}
+        <Suspense fallback={null}>
+          <BibleReaderToolbar state={state} />
+        </Suspense>
+
         <PaneLayout state={state} />
+
+        {/* Last in Tab order; the stylesheet keeps it on the left. */}
+        {!isMinimalEmbed && <Sidebar state={state} />}
 
         <ToastHost app={state.app} />
 
@@ -353,13 +362,6 @@ function MainContent(props: {
         />
 
         <FloatingReaderPanels state={state} />
-
-        {/* The toolbar suspends during SSR until the reading position is
-            known, so its chapter links land in the server-rendered HTML.
-            Nothing suspends here on the client. */}
-        <Suspense fallback={null}>
-          <BibleReaderToolbar state={state} />
-        </Suspense>
 
         <SharedSessionsToasts state={state} />
 
