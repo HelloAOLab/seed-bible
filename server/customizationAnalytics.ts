@@ -98,6 +98,14 @@ export interface CustomizationAnalyticsDay {
   averageSessionSeconds: number | null;
 }
 
+/** What visitors read over the period. Each is `null` when there's nothing to go on yet. */
+export interface CustomizationReading {
+  /** The book visitors spent the most time in, all of them together. */
+  topBook: { bookId: string; seconds: number } | null;
+  /** The translation the most people read in. */
+  favoriteTranslation: { translationId: string; readers: number } | null;
+}
+
 export interface CustomizationAnalytics {
   days: CustomizationAnalyticsRange;
   timeZone: string;
@@ -109,6 +117,8 @@ export interface CustomizationAnalytics {
   averageSessionSeconds: number;
   /** Every day of the period, oldest first, today last; days without visits are zeros. */
   daily: CustomizationAnalyticsDay[];
+  /** `null` when PostHog couldn't say; the visitor numbers are still good. */
+  reading: CustomizationReading | null;
 }
 
 export type CustomizationAnalyticsErrorCode =
@@ -379,17 +389,40 @@ const POSTHOG_COLUMNS = [
   "average_session_seconds",
 ] as const;
 
-async function queryPostHog(
+/**
+ * The PostHog endpoint for what visitors read, separate from the one above so
+ * a problem with it can't take the visitor numbers down too. It takes the same
+ * variables and returns up to two rows, told apart by `kind`: `book` (the book
+ * with the most `user_reading_time` seconds) and `translation` (the one with
+ * the most people sending `user_chapter_read`). `id` is the book or
+ * translation, `amount` its seconds or people. A kind with no data has no row.
+ */
+export const POSTHOG_READING_ENDPOINT_NAME = "customization_reading";
+/** Pinned for the same reason as {@link POSTHOG_ENDPOINT_VERSION}. */
+export const POSTHOG_READING_ENDPOINT_VERSION = 1;
+
+const POSTHOG_READING_COLUMNS = ["kind", "id", "amount"] as const;
+
+interface PostHogEndpoint<Column extends string> {
+  name: string;
+  version: number;
+  limit: number;
+  columns: readonly Column[];
+}
+
+/** An endpoint's rows by column name; `null`, with a warning logged, if it can't be trusted. */
+async function runPostHogEndpoint<Column extends string>(
   fetchImpl: Fetch,
   config: CustomizationAnalyticsConfig,
+  endpoint: PostHogEndpoint<Column>,
   locators: string[],
   days: CustomizationAnalyticsRange,
-  timeZone: string,
-  now: number
-): Promise<CustomizationAnalytics | null> {
+  timeZone: string
+): Promise<Record<Column, unknown>[] | null> {
+  const label = `[customization-analytics] PostHog endpoint ${endpoint.name}`;
   try {
     const response = await fetchImpl(
-      `${config.posthogHost}/api/environments/${encodeURIComponent(config.posthogProjectId)}/endpoints/${POSTHOG_ENDPOINT_NAME}/run`,
+      `${config.posthogHost}/api/environments/${encodeURIComponent(config.posthogProjectId)}/endpoints/${endpoint.name}/run`,
       {
         method: "POST",
         headers: {
@@ -397,8 +430,8 @@ async function queryPostHog(
           Authorization: `Bearer ${config.posthogApiKey}`,
         },
         body: JSON.stringify({
-          version: POSTHOG_ENDPOINT_VERSION,
-          limit: POSTHOG_ROW_LIMIT,
+          version: endpoint.version,
+          limit: endpoint.limit,
           // The endpoint requires every variable. An empty previous address
           // matches nothing, since the query ignores untagged events.
           variables: {
@@ -411,9 +444,7 @@ async function queryPostHog(
       }
     );
     if (!response.ok) {
-      console.warn(
-        `[customization-analytics] PostHog endpoint failed: ${response.status}`
-      );
+      console.warn(`${label} failed: ${response.status}`);
       return null;
     }
     const json = (await response.json()) as {
@@ -422,61 +453,127 @@ async function queryPostHog(
       hasMore?: boolean;
     };
     const columns = json.columns ?? [];
-    const indexes = POSTHOG_COLUMNS.map((name) => columns.indexOf(name));
-    if (indexes.some((index) => index < 0)) {
+    const indexes = endpoint.columns.map(
+      (name) => [name, columns.indexOf(name)] as const
+    );
+    if (indexes.some(([, index]) => index < 0)) {
       console.warn(
-        `[customization-analytics] PostHog endpoint returned unexpected columns: ${JSON.stringify(columns)}`
+        `${label} returned unexpected columns: ${JSON.stringify(columns)}`
       );
       return null;
     }
     if (json.hasMore) {
-      console.warn(
-        "[customization-analytics] PostHog endpoint returned more rows than asked for"
-      );
+      console.warn(`${label} returned more rows than asked for`);
       return null;
     }
-    const [dayAt, pageViewsAt, usersAt, sessionsAt, averageAt] = indexes as [
-      number,
-      number,
-      number,
-      number,
-      number,
-    ];
-    const rows = (json.results ?? []).map((row) => {
-      const sessions = toNumber(row[sessionsAt]);
-      return {
-        day: typeof row[dayAt] === "string" ? (row[dayAt] as string) : null,
-        pageViews: toNumber(row[pageViewsAt]),
-        uniqueUsers: toNumber(row[usersAt]),
-        sessions,
-        // `avg` over no visits is null.
-        averageSessionSeconds:
-          sessions > 0 ? Math.round(toNumber(row[averageAt])) : null,
-      };
-    });
-    const totals = rows.find((row) => row.day === null);
-    if (!totals) {
-      console.warn(
-        "[customization-analytics] PostHog endpoint returned no totals row"
-      );
-      return null;
-    }
-    const daily = rows.flatMap(({ day, ...numbers }) =>
-      day !== null ? [{ date: day, ...numbers }] : []
+    return (json.results ?? []).map(
+      (row) =>
+        Object.fromEntries(
+          indexes.map(([name, index]) => [name, row[index]])
+        ) as Record<Column, unknown>
     );
-    return {
-      days,
-      timeZone,
-      pageViews: totals.pageViews,
-      uniqueUsers: totals.uniqueUsers,
-      sessions: totals.sessions,
-      averageSessionSeconds: totals.averageSessionSeconds ?? 0,
-      daily: fillDays(daily, days, timeZone, now),
-    };
   } catch (error) {
-    console.warn("[customization-analytics] PostHog endpoint failed:", error);
+    console.warn(`${label} failed:`, error);
     return null;
   }
+}
+
+async function queryVisits(
+  fetchImpl: Fetch,
+  config: CustomizationAnalyticsConfig,
+  locators: string[],
+  days: CustomizationAnalyticsRange,
+  timeZone: string,
+  now: number
+): Promise<Omit<CustomizationAnalytics, "reading"> | null> {
+  const results = await runPostHogEndpoint(
+    fetchImpl,
+    config,
+    {
+      name: POSTHOG_ENDPOINT_NAME,
+      version: POSTHOG_ENDPOINT_VERSION,
+      limit: POSTHOG_ROW_LIMIT,
+      columns: POSTHOG_COLUMNS,
+    },
+    locators,
+    days,
+    timeZone
+  );
+  if (!results) {
+    return null;
+  }
+  const rows = results.map((row) => {
+    const sessions = toNumber(row.sessions);
+    return {
+      day: typeof row.day === "string" ? row.day : null,
+      pageViews: toNumber(row.page_views),
+      uniqueUsers: toNumber(row.unique_users),
+      sessions,
+      // `avg` over no visits is null.
+      averageSessionSeconds:
+        sessions > 0 ? Math.round(toNumber(row.average_session_seconds)) : null,
+    };
+  });
+  const totals = rows.find((row) => row.day === null);
+  if (!totals) {
+    console.warn(
+      "[customization-analytics] PostHog endpoint returned no totals row"
+    );
+    return null;
+  }
+  const daily = rows.flatMap(({ day, ...numbers }) =>
+    day !== null ? [{ date: day, ...numbers }] : []
+  );
+  return {
+    days,
+    timeZone,
+    pageViews: totals.pageViews,
+    uniqueUsers: totals.uniqueUsers,
+    sessions: totals.sessions,
+    averageSessionSeconds: totals.averageSessionSeconds ?? 0,
+    daily: fillDays(daily, days, timeZone, now),
+  };
+}
+
+async function queryReading(
+  fetchImpl: Fetch,
+  config: CustomizationAnalyticsConfig,
+  locators: string[],
+  days: CustomizationAnalyticsRange,
+  timeZone: string
+): Promise<CustomizationReading | null> {
+  const rows = await runPostHogEndpoint(
+    fetchImpl,
+    config,
+    {
+      name: POSTHOG_READING_ENDPOINT_NAME,
+      version: POSTHOG_READING_ENDPOINT_VERSION,
+      limit: 2,
+      columns: POSTHOG_READING_COLUMNS,
+    },
+    locators,
+    days,
+    timeZone
+  );
+  if (!rows) {
+    return null;
+  }
+  const top = (kind: string) => {
+    const row = rows.find((candidate) => candidate.kind === kind);
+    const amount = Math.round(toNumber(row?.amount));
+    return typeof row?.id === "string" && row.id && amount > 0
+      ? { id: row.id, amount }
+      : null;
+  };
+  const book = top("book");
+  const translation = top("translation");
+  return {
+    topBook: book && { bookId: book.id, seconds: book.amount },
+    favoriteTranslation: translation && {
+      translationId: translation.id,
+      readers: translation.amount,
+    },
+  };
 }
 
 function toNumber(value: unknown): number {
@@ -541,17 +638,27 @@ export function createCustomizationAnalyticsService(
       if (cached && cached.expiresAt > now()) {
         return { success: true, analytics: cached.analytics };
       }
-      const analytics = await queryPostHog(
-        fetchImpl,
-        config,
-        locators,
-        request.days,
-        request.timeZone,
-        now()
-      );
-      if (!analytics) {
+      const [visits, reading] = await Promise.all([
+        queryVisits(
+          fetchImpl,
+          config,
+          locators,
+          request.days,
+          request.timeZone,
+          now()
+        ),
+        queryReading(
+          fetchImpl,
+          config,
+          locators,
+          request.days,
+          request.timeZone
+        ),
+      ]);
+      if (!visits) {
         return { success: false, errorCode: "upstream_error" };
       }
+      const analytics: CustomizationAnalytics = { ...visits, reading };
       cache.delete(cacheKey);
       cache.set(cacheKey, { expiresAt: now() + CACHE_TTL_MS, analytics });
       if (cache.size > CACHE_MAX_ENTRIES) {

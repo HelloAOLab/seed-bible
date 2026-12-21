@@ -187,6 +187,14 @@ export interface CustomizationAnalyticsDay {
   averageSessionSeconds: number | null;
 }
 
+/** What visitors read over the period. Each is `null` when there's nothing to go on yet. */
+export interface CustomizationReading {
+  /** The book visitors spent the most time in, all of them together. */
+  topBook: { bookId: string; seconds: number } | null;
+  /** The translation the most people read in. */
+  favoriteTranslation: { translationId: string; readers: number } | null;
+}
+
 /** Visitor numbers for one customization, from people who arrived through its link. */
 export interface CustomizationAnalytics {
   days: CustomizationAnalyticsRange;
@@ -201,6 +209,8 @@ export interface CustomizationAnalytics {
    * daily numbers, which then only has the totals to give.
    */
   daily: CustomizationAnalyticsDay[];
+  /** `null` or missing when the server couldn't work it out, or predates it. */
+  reading?: CustomizationReading | null;
 }
 
 /** Why a customization's analytics couldn't be loaded, as the server reports it. */
