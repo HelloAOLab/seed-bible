@@ -37,6 +37,7 @@
 
 ### 🐛 Fixed
 
+- In a narrow desktop window, a video with a long title playing above the passage no longer makes the page scroll sideways.
 - On a phone, keep the bottom tab bar under Discover when a note is opened from Your content. Before, its space was left empty and the reader showed through. ([#2443](https://github.com/HelloAOLab/seed-bible/pull/2443))
 
 ### 🗑️ Removed

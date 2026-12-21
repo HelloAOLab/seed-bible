@@ -21,10 +21,15 @@
   gap: 0.5rem;
 }
 
+/* `contain` stops the one-line title's full length from setting the card's
+   minimum width: the reader sizes itself to its content, so a long title
+   otherwise widened it past its pane and the page scrolled sideways. */
 .sb-inline-video-heading {
   display: flex;
   flex-direction: column;
+  flex: 1 1 auto;
   min-width: 0;
+  contain: inline-size;
 }
 
 .sb-inline-video-title {
