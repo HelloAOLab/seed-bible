@@ -313,10 +313,18 @@ function MainContent(props: {
         {resourceDependencies}
         {!isMinimalEmbed && <Sidebar state={state} />}
 
-        {/* Search and Chat panels are position:fixed so their visual placement
-            is unaffected by DOM order, but Tab order follows the DOM. Placing
-            them here (before sb-content-row) lets keyboard users reach them
-            after the sidebar and before the verse text. */}
+        {/* The toolbar is position:fixed so it stays visually at the bottom,
+            but placing it before the Bible text in DOM order means Tab reaches
+            Today/Books/Search/More right after the sidebar — before any verse.
+            It suspends during SSR until the reading position is known, so its
+            chapter links land in the server-rendered HTML; nothing suspends
+            here on the client. */}
+        <Suspense fallback={null}>
+          <BibleReaderToolbar state={state} />
+        </Suspense>
+
+        {/* Search and Chat panels are position:fixed too, and follow the
+            toolbar, so keyboard users reach them before the verse text. */}
         <FloatingReaderPanels state={state} />
 
         <div className="sb-content-row">
@@ -357,13 +365,6 @@ function MainContent(props: {
           bibleDataManager={state.bibleData}
           tutorial={state.tutorial}
         />
-
-        {/* The toolbar suspends during SSR until the reading position is
-            known, so its chapter links land in the server-rendered HTML.
-            Nothing suspends here on the client. */}
-        <Suspense fallback={null}>
-          <BibleReaderToolbar state={state} />
-        </Suspense>
 
         <SharedSessionsToasts state={state} />
 

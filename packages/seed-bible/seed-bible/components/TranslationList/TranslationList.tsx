@@ -296,6 +296,19 @@ function TranslationLanguageSection(props: {
         onClick={() => {
           showSig.value = !showSig.value;
         }}
+        onKeyDown={(event: KeyboardEvent) => {
+          if (event.target !== event.currentTarget) return;
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            showSig.value = !showSig.value;
+          } else if (event.key === "ArrowRight" && !showSig.value) {
+            event.preventDefault();
+            showSig.value = true;
+          } else if (event.key === "ArrowLeft" && showSig.value) {
+            event.preventDefault();
+            showSig.value = false;
+          }
+        }}
         style={{
           backgroundColor: showSig.value ? "" : "var(--sb-background)",
           marginBottom: showSig.value ? "0px" : "0.625rem",

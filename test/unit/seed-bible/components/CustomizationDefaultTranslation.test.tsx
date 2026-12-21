@@ -119,7 +119,9 @@ describe("Custom Branding default translation on a custom domain", () => {
     )
       .map((row) => {
         const name = row.querySelector(".translation-description")?.textContent;
-        return row.textContent?.includes(NOT_ON_DOMAIN) ? `${name} *` : name;
+        // The note sits beside the pick button, in the same row.
+        const whole = row.closest(".translation-option-row") ?? row;
+        return whole.textContent?.includes(NOT_ON_DOMAIN) ? `${name} *` : name;
       })
       .filter((name): name is string => Boolean(name));
   }
