@@ -1,5 +1,9 @@
-/* Scrolls by itself: the app's root is a fixed, non-scrolling viewport. */
+/* Scrolls by itself: the app's root is a fixed, non-scrolling viewport.
+   Positioned so absolutely placed descendants (like .sb-visually-hidden
+   labels) are placed inside this scroller; otherwise they're placed against
+   the page and stretch it, giving the document a second scrollbar. */
 .sb-showcase {
+  position: relative;
   box-sizing: border-box;
   height: 100dvh;
   width: 100%;
