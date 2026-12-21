@@ -92,6 +92,11 @@ export interface NewAnnotationOptions {
    * to where it was. Not run when something else replaces the draft.
    */
   onDone?: () => void;
+  /**
+   * Runs just before the draft opens. Not run when no draft opens: no chapter
+   * is open, or the person keeps editing an unsaved note instead.
+   */
+  onStarted?: () => void;
 }
 
 export interface AnnotationsManager {
@@ -1489,12 +1494,14 @@ export function createAnnotationsManager(
 
   // Read like a friend's notes: straight from the server, and again once
   // they've been on screen a while. Not during SSR, which wouldn't wait for
-  // the read; the browser reads them once the page has loaded.
+  // the read; the browser reads them once the page has loaded. Nor with a
+  // `recordOverride`, which every read goes to, so the section would show
+  // that record's notes under the branding's name.
   const brandingAnnotationsForChapter = (
     bookId: string,
     chapterNumber: number
   ): Annotation[] => {
-    if (import.meta.env.SSR) {
+    if (import.meta.env.SSR || recordOverride) {
       return [];
     }
     const branding = activeBranding.value;
@@ -1939,6 +1946,7 @@ export function createAnnotationsManager(
     userId: string | null,
     options: NewAnnotationOptions
   ): void => {
+    options.onStarted?.();
     const now = Date.now();
     isDraftingNewAnnotation.value = true;
     draftTabId.value = tab.id;

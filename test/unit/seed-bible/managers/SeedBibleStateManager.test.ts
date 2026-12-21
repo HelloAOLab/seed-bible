@@ -6220,3 +6220,130 @@ describe("a friend's full profile", () => {
     expect(paneIds(state)).not.toContain(READING_PLANS_PANE_ID);
   });
 });
+
+describe("a Custom Branding's notes", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    jsdom.reconfigure({ url: "https://example.com" });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const LIBRARY = "seedbible-content-1";
+  const BRANDING: SeedBibleCustomization = {
+    id: "branding-1",
+    name: "Grace Church",
+    contentRecordName: LIBRARY,
+    variants: ["light-theme", "dark-theme"].map((id) => ({
+      id,
+      name: id,
+      baseTheme: id === "light-theme" ? "light" : "dark",
+      themes: {},
+      highlightColors: {},
+      createdAt: 1,
+      updatedAt: 1,
+    })),
+    defaultVariantId: "light-theme",
+    logoUrl: null,
+    createdAt: 1,
+    updatedAt: 1,
+    extensionSettings: {},
+    extensionSettingDefaults: {},
+    extensionSensitiveProxies: {},
+  };
+
+  /**
+   * Signs in as a member of BRANDING's team, with the records server
+   * answering its reads. `failFirst` makes the first read of the user's
+   * brandings fail, as it does offline.
+   */
+  async function signIn(state: SeedBibleState, { failFirst = false } = {}) {
+    let fail = failFirst;
+    vi.spyOn(state.os, "listStudios").mockResolvedValue({
+      success: true,
+      studios: [],
+    } as never);
+    vi.spyOn(state.os, "listAllDataByMarker").mockImplementation(
+      async (_recordName, marker) => {
+        if (marker !== CUSTOMIZATION_MARKER) {
+          return { success: true, items: [] } as never;
+        }
+        if (fail) {
+          fail = false;
+          throw new Error("offline");
+        }
+        return {
+          success: true,
+          items: [{ address: BRANDING.id, data: BRANDING }],
+        } as never;
+      }
+    );
+    vi.spyOn(state.os, "listDataByMarker").mockResolvedValue({
+      success: true,
+      items: [],
+    } as never);
+    vi.spyOn(state.os, "getData").mockResolvedValue({
+      success: false,
+      errorCode: "data_not_found",
+      errorMessage: "Data not found",
+    } as never);
+    state.os.sessionKey.value = formatV1SessionKey(
+      "user-1",
+      "session-1",
+      "secret-1",
+      Date.now() + 60 * 60 * 1000
+    );
+    await waitFor(() => state.login.userId.value === "user-1");
+  }
+
+  it("lets a team member edit the branding's notes as soon as they view it", async () => {
+    const state = await createState();
+    await signIn(state);
+
+    state.customizations.editingCustomization.value = BRANDING;
+
+    await waitForCondition(() =>
+      state.annotations.canEditBrandingNotes(LIBRARY)
+    );
+  });
+
+  it("tries the list of brandings again when a new note starts after it failed to load", async () => {
+    const state = await createState();
+    await signIn(state, { failFirst: true });
+
+    state.customizations.editingCustomization.value = BRANDING;
+    await waitForCondition(() => !state.customizations.isLoading.value);
+    await Promise.resolve();
+    expect(state.annotations.brandings.value).toEqual([]);
+
+    await state.annotations.createNewAnnotation();
+
+    await waitForCondition(
+      () => state.annotations.brandings.value.length === 1
+    );
+    expect(state.annotations.brandings.value).toEqual([
+      { recordName: LIBRARY, name: "Grace Church" },
+    ]);
+  });
+
+  it("closes the branding editor once New note opens a note for its library", async () => {
+    const state = await createState();
+    await signIn(state);
+    state.customizations.customizations.value = [BRANDING];
+    state.openCustomizationEditor(BRANDING.id);
+    await Promise.resolve();
+
+    state.createLibraryAnnotation();
+    // Until the note opens (here, once the sign-in check settles), the editor
+    // stays: if no note opens, there's nothing to close it for.
+    expect(state.customizationEditorId.value).toBe(BRANDING.id);
+    await waitForCondition(
+      () => state.annotations.isDraftingNewAnnotation.value
+    );
+
+    expect(state.customizationEditorId.value).toBeNull();
+    expect(state.annotations.editingRecordName.value).toBe(LIBRARY);
+  });
+});

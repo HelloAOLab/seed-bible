@@ -1472,8 +1472,13 @@ export function createSeedBibleState(
     ) {
       return;
     }
-    annotationBrandingsLoadedFor = userId;
-    void customizations.load();
+    // Remembered only once the list has actually arrived, so a read that
+    // failed (offline for a moment, say) is tried again next time.
+    void customizations.load().then((loaded) => {
+      if (loaded && login.userId.peek() === userId) {
+        annotationBrandingsLoadedFor = userId;
+      }
+    });
   };
   const activeAnnotationBranding = computed<AnnotationBranding | null>(() => {
     const active = customizations.activeCustomization.value;
@@ -1483,6 +1488,18 @@ export function createSeedBibleState(
           name: active.name,
         }
       : null;
+  });
+  // Whether someone may edit the notes of the branding they're viewing
+  // depends on the list of brandings they're on, which otherwise loads only
+  // when a new note starts.
+  const disposeBrandingListForNotes = effect(() => {
+    if (
+      !import.meta.env.SSR &&
+      activeAnnotationBranding.value &&
+      login.userId.value
+    ) {
+      untracked(loadAnnotationBrandings);
+    }
   });
   const annotations = createAnnotationsManager(
     os,
@@ -4870,18 +4887,18 @@ export function createSeedBibleState(
       });
     });
   };
-  // The note follows the passage in the reader, which the editor covers.
+  // The note follows the passage in the reader, which the editor covers, so
+  // the editor closes once the draft opens. If no draft opens (no chapter, or
+  // the person keeps an unsaved note instead) the editor stays where it is.
   const createLibraryAnnotation = () => {
     const library = libraryReturn();
     if (!library) {
       return;
     }
-    navigation.batchWrites(() => {
-      closeCustomizationEditor();
-      void annotations.createNewAnnotation({
-        recordName: library.recordName,
-        onDone: library.reopen,
-      });
+    void annotations.createNewAnnotation({
+      recordName: library.recordName,
+      onDone: library.reopen,
+      onStarted: closeCustomizationEditor,
     });
   };
   const editLibraryPlaylist = (playlist: Playlist) => {
@@ -5046,6 +5063,7 @@ export function createSeedBibleState(
       disposeReadingTicker();
       disposeShowcaseReload();
       disposeLayoutAttribute();
+      disposeBrandingListForNotes();
       disposeInlineVideoAutoPause();
     },
     app: {

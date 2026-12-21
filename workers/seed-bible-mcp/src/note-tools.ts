@@ -286,16 +286,24 @@ export function registerNoteTools(
               `"${passage}" isn't a Bible passage Seed Bible recognizes.`
             );
           }
-          const chapters = references.flatMap((reference) => {
-            const last = reference.endChapter ?? reference.chapter;
-            return Array.from(
-              { length: last - reference.chapter + 1 },
-              (_, i) => ({
-                book: reference.book,
-                chapter: reference.chapter + i,
+          // "John 3:16; John 3:18" names John 3 twice; it's read once.
+          const chapters = [
+            ...new Map(
+              references.flatMap((reference) => {
+                const last = reference.endChapter ?? reference.chapter;
+                return Array.from(
+                  { length: last - reference.chapter + 1 },
+                  (_, i) => {
+                    const chapter = reference.chapter + i;
+                    return [
+                      `${reference.book} ${chapter}`,
+                      { book: reference.book, chapter },
+                    ] as const;
+                  }
+                );
               })
-            );
-          });
+            ).values(),
+          ];
           if (chapters.length > MAX_LISTED_CHAPTERS) {
             throw new NoteInputError(
               `That's ${chapters.length} chapters. Give at most ${MAX_LISTED_CHAPTERS} at once, or no passage to list every note.`

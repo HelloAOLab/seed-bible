@@ -277,6 +277,18 @@ describe("listBrandingNotes", () => {
     ]);
   });
 
+  it("lists a note once when the passage names its chapter twice", async () => {
+    await add("John 3:16", "Love");
+
+    const result = await callTool("listBrandingNotes", {
+      branding: "c_lib",
+      passage: "John 3:16; John 3:18",
+    });
+
+    expect(result.total).toBe(1);
+    expect(result.notes.map((n: { text: string }) => n.text)).toEqual(["Love"]);
+  });
+
   it("leaves out everything in the library that isn't a note", async () => {
     records.put(LIBRARY, "item.x", { title: "Not a note" }, [
       BRANDING_ANNOTATION_MARKER,

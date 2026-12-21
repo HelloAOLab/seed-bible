@@ -3736,6 +3736,8 @@ describe("AnnotationsManager", () => {
         brandings?: { recordName: string; name: string }[];
         activeBranding?: { recordName: string; name: string } | null;
         loadBrandings?: () => void;
+        confirmDiscardUnsavedAnnotation?: (onDiscard: () => void) => void;
+        recordOverride?: string;
       } = {}
     ) {
       const manager = createAnnotationsManager(
@@ -3743,12 +3745,14 @@ describe("AnnotationsManager", () => {
         login,
         tabs,
         discover,
-        undefined,
+        options.recordOverride,
         {
           store,
           brandings: signal(options.brandings ?? [grace]),
           activeBranding: signal(options.activeBranding ?? null),
           loadBrandings: options.loadBrandings,
+          confirmDiscardUnsavedAnnotation:
+            options.confirmDiscardUnsavedAnnotation,
         }
       );
       managers.push(manager);
@@ -3762,6 +3766,50 @@ describe("AnnotationsManager", () => {
       };
       await manager.saveEditingAnnotation();
     }
+
+    describe("onStarted", () => {
+      it("runs as the note opens", async () => {
+        const onStarted = vi.fn();
+        const manager = createBrandingManager();
+
+        await manager.createNewAnnotation({ recordName: LIBRARY, onStarted });
+
+        expect(onStarted).toHaveBeenCalledTimes(1);
+        expect(manager.isDraftingNewAnnotation.value).toBe(true);
+      });
+
+      it("doesn't run when no chapter is open", async () => {
+        tab = createMockTab({ bookId: null });
+        tabs = createMockTabsManager(tab);
+        vi.spyOn(console, "warn").mockImplementation(() => {});
+        const onStarted = vi.fn();
+        const manager = createBrandingManager();
+
+        await manager.createNewAnnotation({ recordName: LIBRARY, onStarted });
+
+        expect(onStarted).not.toHaveBeenCalled();
+        expect(manager.isDraftingNewAnnotation.value).toBe(false);
+      });
+
+      it("doesn't run while the person keeps editing an unsaved note, and runs once they discard it", async () => {
+        const confirmDiscardUnsavedAnnotation = vi.fn();
+        const manager = createBrandingManager({
+          confirmDiscardUnsavedAnnotation,
+        });
+        manager.editAnnotation(createCommentAnnotation());
+        manager.setAnnotationEditorDirtyCheck(() => true);
+        const onStarted = vi.fn();
+
+        await manager.createNewAnnotation({ recordName: LIBRARY, onStarted });
+
+        expect(confirmDiscardUnsavedAnnotation).toHaveBeenCalledTimes(1);
+        expect(onStarted).not.toHaveBeenCalled();
+
+        confirmDiscardUnsavedAnnotation.mock.calls[0]![0]!();
+        expect(onStarted).toHaveBeenCalledTimes(1);
+        expect(manager.editingRecordName.value).toBe(LIBRARY);
+      });
+    });
 
     it("saves a new note for the branding in its library record, not with the user's own", async () => {
       tab = createMockTab({ bookId: "JHN", chapterNumber: 3 });
@@ -3933,6 +3981,26 @@ describe("AnnotationsManager", () => {
         });
         // Kept apart from the user's own and their friends' notes.
         expect(manager.visibleAnnotationsForChapter("GEN", 1)).toEqual([]);
+      });
+
+      it("aren't shown when the address names a record for every note", async () => {
+        // Every read goes to that record, so its notes would show under the
+        // branding's name.
+        const other = createCommentAnnotation({ id: "other-note" });
+        listDataByMarkerMock.mockResolvedValue({
+          success: true,
+          items: [{ address: other.id, data: other }],
+          totalCount: 1,
+        });
+        const manager = createBrandingManager({
+          activeBranding: grace,
+          recordOverride: "custom-record",
+        });
+
+        manager.brandingAnnotationsForChapter("GEN", 1);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+
+        expect(manager.brandingAnnotationsForChapter("GEN", 1)).toEqual([]);
       });
 
       it("are empty when no branding with notes is being viewed", () => {

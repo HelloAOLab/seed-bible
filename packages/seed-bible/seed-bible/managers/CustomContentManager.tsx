@@ -1,6 +1,7 @@
 import { computed, effect, signal, type ReadonlySignal } from "@preact/signals";
 import { v4 as uuid } from "uuid";
 import type { CustomizationsManager } from "./CustomizationsManager";
+import { BRANDING_ANNOTATION_MARKER } from "./annotationSchema";
 import type {
   DiscoverContentResult,
   DiscoverManager,
@@ -1251,6 +1252,7 @@ export function createCustomContentManager(deps: {
           CONTENT_CHAPTER_MARKER,
           CONTENT_ITEM_MARKER,
           ...LIBRARY_COLLECTION_MARKERS,
+          BRANDING_ANNOTATION_MARKER,
         ]) {
           for (const entry of await store.listByMarker(record, marker)) {
             complete = (await erase(entry.address)) && complete;

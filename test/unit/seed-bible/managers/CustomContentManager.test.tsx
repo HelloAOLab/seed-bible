@@ -24,6 +24,10 @@ import {
 } from "@packages/seed-bible/seed-bible/managers/customContent/schema";
 import type { Mock } from "vitest";
 import {
+  BRANDING_ANNOTATION_MARKER,
+  getAnnotationMarker,
+} from "@packages/seed-bible/seed-bible/managers/annotationSchema";
+import {
   createApp,
   fakeRecordsServer,
   OWNER,
@@ -1988,6 +1992,20 @@ describe("CustomContentManager", () => {
       await owner.customContent.deleteLibrary();
       expect(server.records.get(recordName)?.size).toBe(0);
       expect(owner.customContent.status.value).toBe("closed");
+    });
+
+    it("erases the notes written for the Custom Branding along with it", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      const recordName = owner.customContent.recordName.value!;
+      server.records.get(recordName)!.set("annotation_1", {
+        data: { id: "annotation_1", bookId: "ROM", chapterNumber: 8 },
+        markers: [getAnnotationMarker("ROM", 8), BRANDING_ANNOTATION_MARKER],
+      });
+
+      await owner.customContent.deleteLibrary();
+
+      expect(server.records.get(recordName)?.has("annotation_1")).toBe(false);
     });
 
     it("erases the library and unlinks it from the Custom Branding", async () => {

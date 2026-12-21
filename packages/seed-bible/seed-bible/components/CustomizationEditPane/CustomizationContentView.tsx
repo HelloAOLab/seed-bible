@@ -932,7 +932,7 @@ function ContentLibraryEditor(props: { state: SeedBibleState }) {
             }}
           >
             {t("custom-content-confirm-delete-library", {
-              defaultValue: "Delete library and all its content",
+              defaultValue: "Delete library, its content and its notes",
             })}
           </Button>
         ) : (

@@ -1336,7 +1336,7 @@
   "custom-content-categories-hint": "Each category gets its own filter and section in Discover.",
   "custom-content-category": "Category",
   "custom-content-confirm-delete-item": "Confirm delete",
-  "custom-content-confirm-delete-library": "Delete library and all its content",
+  "custom-content-confirm-delete-library": "Delete library, its content and its notes",
   "custom-content-create": "Create content library",
   "custom-content-default-author": "Default author",
   "custom-content-delete-item": "Delete",
