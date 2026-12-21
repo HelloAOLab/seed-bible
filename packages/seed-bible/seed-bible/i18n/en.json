@@ -469,6 +469,8 @@
   "everyone": "Everyone",
   "open-chat": "Open chat",
   "tutorial.promptTitle": "Welcome to Seed Bible. Would you like a tutorial?",
+  "tutorial.promptTitle-ministry": "Welcome to the {{name}} Bible. Would you like a tutorial?",
+  "tutorial.promptTitle-named-bible": "Welcome to the {{name}}. Would you like a tutorial?",
   "tutorial.promptBody": "A guided tour is available to help you learn the ins and outs of Seed Bible.",
   "tutorial.promptDecline": "No, thanks",
   "tutorial.promptAccept": "Take the tour",
