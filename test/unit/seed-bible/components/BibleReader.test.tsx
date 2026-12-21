@@ -20,6 +20,7 @@ import {
 } from "@packages/seed-bible/seed-bible/managers/BibleReadingManager";
 import type { BibleSelectorState } from "@packages/seed-bible/seed-bible/managers/BibleSelectorManager";
 import type { TabSlot } from "@packages/seed-bible/seed-bible/managers/TabsLayoutManager";
+import type { SeedBibleCustomization } from "@packages/seed-bible/seed-bible/managers/CustomizationsManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import {
   FreeUseBibleAPI,
@@ -49,6 +50,8 @@ import type { Annotation } from "@packages/seed-bible/seed-bible/managers/Annota
 import {
   createDiscoverManager,
   createModalManager,
+  type DiscoverContentResult,
+  type DiscoverManager,
   type BibleReadingSession,
   type ReadingExtensionRuntime,
 } from "@packages/seed-bible/seed-bible/managers";
@@ -313,6 +316,7 @@ function createFixture(): ReaderFixture {
     ),
     defaultTranslation: { id: "BSB", language: "en" },
     discoveredContent: signal([]),
+    featuredContent: signal([]),
     discoveredCrossReferences: signal([]),
     discoveredStudyNotes: signal([]),
     isDiscovering: signal(false),
@@ -491,7 +495,7 @@ function createMobileState(selectorState?: BibleSelectorState): SeedBibleState {
     panes: {} as any,
     modals: { openModal: vi.fn(), closeModal: vi.fn() },
     discover: {
-      scrollToVerse: signal(null),
+      scrollToAnnotation: signal(null),
       view: signal(null),
       inlineVideo: signal(null),
     },
@@ -3613,7 +3617,7 @@ describe("BibleReader", () => {
     });
 
     expect(readingState.discoverContentPanelInline.value).toBe(true);
-    expect(state.discover.scrollToVerse.value).toEqual({
+    expect(state.discover.scrollToAnnotation.value).toEqual({
       bookId: "GEN",
       chapterNumber: 1,
       verseNumber: 1,
@@ -3657,7 +3661,7 @@ describe("BibleReader", () => {
     });
 
     expect(state.discover.view.value).toBe("discover");
-    expect(state.discover.scrollToVerse.value).toEqual({
+    expect(state.discover.scrollToAnnotation.value).toEqual({
       bookId: "GEN",
       chapterNumber: 1,
       verseNumber: 1,
@@ -3717,7 +3721,7 @@ describe("BibleReader", () => {
     // Simulating "Discard note" runs the deferred action and switches the view.
     act(() => deferredAction!());
     expect(state.discover.view.value).toBe("discover");
-    expect(state.discover.scrollToVerse.value).toEqual({
+    expect(state.discover.scrollToAnnotation.value).toEqual({
       bookId: "GEN",
       chapterNumber: 1,
       verseNumber: 1,
@@ -3752,7 +3756,7 @@ describe("BibleReader", () => {
     });
 
     expect(readingState.discoverContentPanelInline.value).toBe(false);
-    expect(state.discover.scrollToVerse.value).toBeNull();
+    expect(state.discover.scrollToAnnotation.value).toBeNull();
     expect(readingState.pendingAnnotationScrollVerse.value).toBe(1);
     expect(selectVerse).toHaveBeenCalledTimes(1);
   });
@@ -3962,6 +3966,225 @@ describe("BibleReader", () => {
     author: "Bible Project",
     url: "https://www.youtube.com/watch?v=abc123",
   };
+
+  /**
+   * Renders `tab-1`'s reader with the given featured content, on a desktop or
+   * a phone, while a Custom Branding called "Grace Church" is active. Results
+   * open their media through a real DiscoverManager, as Discover's do.
+   */
+  function renderReaderWithFeaturedContent(options: {
+    compact: boolean;
+    featured?: (discover: DiscoverManager) => DiscoverContentResult[];
+    brandingName?: string | null;
+    isShared?: boolean;
+  }) {
+    const { selectorState, readingState } = createFixture();
+    const isCompactReader = signal(options.compact);
+    const discover = createDiscoverManager({
+      modals: createModalManager(),
+      selectedTabId: () => "tab-1",
+      isCompactReader: () => isCompactReader.peek(),
+    });
+    const featured = signal<DiscoverContentResult[]>(
+      options.featured?.(discover) ?? []
+    );
+    (readingState as any).featuredContent = featured;
+    // A cross reference, so the compact Discover panel shows beside the text.
+    (readingState as any).discoveredCrossReferences = signal([
+      {
+        providerId: "p1",
+        results: [
+          {
+            type: "cross-reference",
+            reference: { chapter: 1, bookData: { name: "Genesis" } },
+            crossReference: {
+              chapter: 5,
+              verse: 3,
+              bookData: { commonName: "Exodus", name: "Exodus" },
+            },
+          },
+        ],
+      },
+    ]);
+    const slot: TabSlot = {
+      id: "slot-1",
+      tab: { id: "tab-1", readingState } as any,
+    };
+    const base = createMobileState();
+    const state = {
+      ...base,
+      app: {
+        ...base.app,
+        isMobile: isCompactReader,
+        isCompactReader,
+        effectiveSlots: signal([{ id: "slot-tab-1", tab: { id: "tab-1" } }]),
+      },
+      tabs: { ...base.tabs, selectedTabId: signal("tab-1") },
+      customizations: {
+        activeCustomization: signal(
+          options.brandingName === null
+            ? null
+            : { name: options.brandingName ?? "Grace Church" }
+        ),
+        activeLogoUrl: signal(null),
+      },
+      discover,
+      settings: {
+        settings: signal({ discoveredContent: { showContent: true } }),
+      },
+    } as any as SeedBibleState;
+
+    act(() => {
+      render(
+        <BibleReader
+          currentSlot={slot}
+          selectorState={selectorState}
+          readingState={readingState}
+          state={state}
+        />,
+        container
+      );
+    });
+
+    const section = () =>
+      container.querySelector<HTMLElement>(".sb-featured-content");
+    const item = (title: string) =>
+      [
+        ...container.querySelectorAll<HTMLButtonElement>(
+          ".sb-featured-content-item"
+        ),
+      ].find((button) => button.textContent?.includes(title));
+    return { discover, featured, section, item };
+  }
+
+  function featuredVideo(discover: DiscoverManager): DiscoverContentResult {
+    const media = { url: "https://www.youtube.com/watch?v=abc123" };
+    return {
+      type: "content",
+      featured: true,
+      title: "The Good Shepherd",
+      description: "Jesus, the shepherd who lays down his life.",
+      author: "Pastor Sam",
+      reference: { book: "GEN", chapter: 1 },
+      media,
+      onClick: () =>
+        discover.openMedia({
+          title: "The Good Shepherd",
+          author: "Pastor Sam",
+          media,
+        }),
+    };
+  }
+
+  it("puts featured content beside the scripture above the compact Discover panel on desktop, and above the heading for when there's no room beside", () => {
+    const { section } = renderReaderWithFeaturedContent({
+      compact: false,
+      featured: (discover) => [featuredVideo(discover)],
+    });
+
+    // CSS shows one of the two, depending on whether the side column sits
+    // beside the scripture (BibleReader.inline.css).
+    const side = container.querySelector(
+      ".sb-bible-reader-content > .sb-bible-reader-side-column > .sb-featured-content--side"
+    );
+    const discoverPanel = container.querySelector(
+      ".sb-bible-reader-side-column > .sb-bible-reader-discover-panel"
+    );
+    expect(side).not.toBeNull();
+    expect(discoverPanel).not.toBeNull();
+    expect(
+      side!.compareDocumentPosition(discoverPanel!) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(side!.textContent).toContain("The Good Shepherd");
+
+    const top = container.querySelector(
+      ".sb-bible-reader > .sb-featured-content--top"
+    );
+    const header = container.querySelector(".sb-bible-reader-header");
+    expect(top).toBe(section());
+    expect(
+      top!.compareDocumentPosition(header!) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(section()!.getAttribute("aria-label")).toBe("From Grace Church");
+    expect(section()!.textContent).toContain("From Grace Church");
+    expect(section()!.textContent).toContain("The Good Shepherd");
+    expect(section()!.textContent).toContain("Pastor Sam");
+  });
+
+  it("shows featured content above the chapter title on a phone", () => {
+    const { section } = renderReaderWithFeaturedContent({
+      compact: true,
+      featured: (discover) => [featuredVideo(discover)],
+    });
+
+    const title = container.querySelector(
+      ".sb-reader-swipe-panel-current .sb-bible-reader-mobile-content-title"
+    );
+    expect(title).not.toBeNull();
+    expect(section()).not.toBeNull();
+    expect(
+      section()!.compareDocumentPosition(title!) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+  });
+
+  it("plays a featured video in the inline player beside the scripture", () => {
+    const { item } = renderReaderWithFeaturedContent({
+      compact: false,
+      featured: (discover) => [featuredVideo(discover)],
+    });
+
+    act(() => item("The Good Shepherd")!.click());
+
+    const player = container.querySelector(
+      ".sb-bible-reader-side-column .sb-inline-video"
+    );
+    expect(player).not.toBeNull();
+    expect(player!.textContent).toContain("The Good Shepherd");
+    expect(new URL(player!.querySelector("iframe")!.src).pathname).toBe(
+      "/embed/abc123"
+    );
+  });
+
+  it("hides featured content while a video plays inline, and brings it back when the video closes", () => {
+    for (const compact of [false, true]) {
+      const { section, item, discover } = renderReaderWithFeaturedContent({
+        compact,
+        featured: (discover) => [featuredVideo(discover)],
+      });
+
+      act(() => item("The Good Shepherd")!.click());
+      expect(container.querySelector(".sb-inline-video")).not.toBeNull();
+      expect(section()).toBeNull();
+
+      act(() => discover.closeInlineVideo());
+      expect(section()).not.toBeNull();
+      act(() => render(null, container));
+    }
+  });
+
+  it("shows nothing above the heading when nothing is featured, and updates when the chapter's featured content arrives", () => {
+    const { section, featured, discover } = renderReaderWithFeaturedContent({
+      compact: false,
+    });
+    expect(section()).toBeNull();
+
+    act(() => {
+      featured.value = [featuredVideo(discover)];
+    });
+    expect(section()).not.toBeNull();
+  });
+
+  it("titles featured content plainly when the branding has no name", () => {
+    const { section } = renderReaderWithFeaturedContent({
+      compact: false,
+      brandingName: "  ",
+      featured: (discover) => [featuredVideo(discover)],
+    });
+
+    expect(section()!.getAttribute("aria-label")).toBe("Featured");
+  });
 
   it("plays an inline video beside the scripture, above the compact discover panel, until it's closed", () => {
     const { discover, player } = renderReaderWithInlineVideo({
@@ -4325,7 +4548,7 @@ describe("BibleReader", () => {
       true
     );
     expect(state.discover.view.value).toBe("discover");
-    expect(state.discover.scrollToVerse.value).toEqual({
+    expect(state.discover.scrollToAnnotation.value).toEqual({
       bookId: "GEN",
       chapterNumber: 1,
       verseNumber: 3,
@@ -4365,7 +4588,7 @@ describe("BibleReader", () => {
     });
 
     expect(state.discover.view.value).toBe("discover");
-    expect(state.discover.scrollToVerse.value).toEqual({
+    expect(state.discover.scrollToAnnotation.value).toEqual({
       bookId: "GEN",
       chapterNumber: 1,
       verseNumber: 3,
@@ -4434,7 +4657,7 @@ describe("BibleReader", () => {
       notesButton.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
 
-    expect(discover.scrollToVerse.value).toEqual({
+    expect(discover.scrollToAnnotation.value).toEqual({
       bookId: "GEN",
       chapterNumber: 1,
       verseNumber: 3,
@@ -4478,7 +4701,7 @@ describe("BibleReader", () => {
       notesButton.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
 
-    expect(state.discover.scrollToVerse.value).toBeNull();
+    expect(state.discover.scrollToAnnotation.value).toBeNull();
     expect(state.app.openDiscover).toHaveBeenCalledTimes(1);
   });
 
@@ -7286,7 +7509,7 @@ describe("BibleReader", () => {
       },
       tools: createBibleToolsManager(testBranding),
       tabs: { selectedTabId: signal(""), ...createAttachedReadingStates() },
-      discover: { scrollToVerse: signal(null), inlineVideo: signal(null) },
+      discover: { scrollToAnnotation: signal(null), inlineVideo: signal(null) },
       playlists: {
         playing: signal(null),
         openingPlayback: signal(false),
@@ -8429,7 +8652,7 @@ describe("BibleReader — compact embed header", () => {
           isCompactReader: signal(compact),
         },
         discover: {
-          scrollToVerse: signal(null),
+          scrollToAnnotation: signal(null),
           contentTypes: signal([]),
           inlineVideo: signal(null),
         },
@@ -8506,6 +8729,71 @@ describe("BibleReader — compact embed header", () => {
     });
 
     expect(container.querySelector("[data-highlight-fill]")).not.toBeNull();
+  });
+
+  function withBrand(
+    state: SeedBibleState,
+    customization: Partial<SeedBibleCustomization> | null,
+    logoUrl: string | null = "https://example.org/logo.png"
+  ): SeedBibleState {
+    return {
+      ...state,
+      customizations: {
+        activeCustomization: signal(
+          customization
+            ? { id: "c1", name: "Riverside Church", ...customization }
+            : null
+        ),
+        activeLogoUrl: signal(logoUrl),
+        activeCustomizationLocator: signal(null),
+      },
+    } as any as SeedBibleState;
+  }
+
+  it("shows the Custom Branding's logo, which opens its About card", () => {
+    renderEmbedHeader(
+      withBrand(createEmbedState(), {
+        about: { description: "A church on the river." },
+      })
+    );
+
+    const logo = container.querySelector<HTMLButtonElement>(
+      "button.sb-bible-reader-mobile-header-brand"
+    );
+    expect(logo?.getAttribute("aria-label")).toBe("About Riverside Church");
+    expect(logo?.querySelector("img")?.getAttribute("src")).toBe(
+      "https://example.org/logo.png"
+    );
+
+    act(() => logo!.click());
+
+    expect(document.body.textContent).toContain("A church on the river.");
+    act(() => logo!.click());
+  });
+
+  it("shows no logo without a Custom Branding, or when it has no logo", () => {
+    renderEmbedHeader(withBrand(createEmbedState(), null));
+    expect(
+      container.querySelector(".sb-bible-reader-mobile-header-brand")
+    ).toBeNull();
+
+    renderEmbedHeader(
+      withBrand(createEmbedState(), { about: { description: "Hi" } }, null)
+    );
+    expect(
+      container.querySelector(".sb-bible-reader-mobile-header-brand")
+    ).toBeNull();
+  });
+
+  it("keeps the logo out of the full app's header", () => {
+    renderEmbedHeader(
+      withBrand(createMobileState(), {
+        about: { description: "A church on the river." },
+      })
+    );
+    expect(
+      container.querySelector(".sb-bible-reader-mobile-header-brand")
+    ).toBeNull();
   });
 
   it("opens the current chapter in a new tab without the embed param", () => {

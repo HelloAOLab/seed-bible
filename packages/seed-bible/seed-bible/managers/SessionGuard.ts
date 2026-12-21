@@ -38,7 +38,8 @@ export const FATAL_SESSION_ERROR_CODES = [
 export type FatalSessionErrorCode = (typeof FATAL_SESSION_ERROR_CODES)[number];
 
 /**
- * Published when the records API reports that our session key is dead.
+ * Published when the records API, or the websocket refusing our connection
+ * token, reports that our session key is dead.
  */
 export interface SessionInvalidatedEvent {
   /** The code the server answered with. */
@@ -52,7 +53,10 @@ export interface SessionInvalidatedEvent {
    */
   id: number;
 
-  /** The records client method whose response reported the session dead. */
+  /**
+   * The records client method whose response reported the session dead, or
+   * `websocketLogin` when the websocket refused our connection token.
+   */
   method: string;
 
   /** The server's accompanying message, if it sent one. */

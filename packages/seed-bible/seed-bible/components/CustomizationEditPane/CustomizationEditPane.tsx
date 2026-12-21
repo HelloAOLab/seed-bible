@@ -21,7 +21,7 @@ import {
 import { LoadingStatus } from "../LoadingStatus/LoadingStatus";
 import {
   CUSTOMIZATION_COLOR_GROUPS,
-  CUSTOMIZATION_CONTRAST_PAIRS,
+  findContrastIssues,
   CUSTOMIZATION_FONT_FIELDS,
   CUSTOMIZATION_ICON_IDS,
   EXTENSION_AVAILABILITY_VALUES,
@@ -125,34 +125,21 @@ const CustomizationContentView = lazy(() =>
 );
 
 /**
- * Whether `foregroundKey` (e.g. `primaryFontColor`) has a known reading
- * pair (e.g. `primaryColor`) in `CUSTOMIZATION_CONTRAST_PAIRS`, and if so,
- * whether its resolved color falls short of `MIN_READABLE_CONTRAST_RATIO`
- * against that pair's background. `null` when the field has no such pair,
- * or its contrast is already sufficient.
+ * The worst of `foregroundKey`'s (e.g. `primaryFontColor`) reading pairs
+ * in `CUSTOMIZATION_CONTRAST_PAIRS` (e.g. on `primaryColor`) whose resolved
+ * colors fall short of `MIN_READABLE_CONTRAST_RATIO`. Pairs whose colors are
+ * both `baseTheme`'s own are skipped: that's how Seed Bible itself looks,
+ * and there's nothing in the theme to fix. `null` when no pair falls short.
  */
 function getContrastWarning(
   foregroundKey: ThemeColorKey,
-  resolvedTheme: BibleTheme
+  resolvedTheme: BibleTheme,
+  baseTheme: BibleTheme
 ): { ratio: number; label: string } | null {
-  const pair = CUSTOMIZATION_CONTRAST_PAIRS.find(
-    (p) => p.foreground === foregroundKey
+  const worst = findContrastIssues(resolvedTheme, baseTheme).find(
+    (issue) => issue.foreground === foregroundKey
   );
-  if (!pair) {
-    return null;
-  }
-  const foreground = resolvedTheme.variables[pair.foreground];
-  const background = resolvedTheme.variables[pair.background];
-  // `inherit`/`transparent` take their color from elsewhere on the page, so
-  // there's no fixed pair of colors here to measure.
-  if (!isPaintableColor(foreground) || !isPaintableColor(background)) {
-    return null;
-  }
-  const ratio = getContrastRatio(foreground, background);
-  if (ratio >= MIN_READABLE_CONTRAST_RATIO) {
-    return null;
-  }
-  return { ratio, label: pair.label };
+  return worst ? { ratio: worst.ratio, label: worst.label } : null;
 }
 
 /** Low-contrast badge on a color tile, e.g. "3.0:1", with the full warning as its tooltip. */
@@ -2298,6 +2285,7 @@ function CustomizationEditVariantView(props: { state: SeedBibleState }) {
   const isDefault = isDefaultVariant(record, variant);
   const canDelete = record.variants.length > 1;
   const resolvedTheme = customizations.resolveEditingVariantTheme(variant);
+  const baseTheme = customizations.resolveVariantBaseTheme(variant);
   const isMobile = state.app.isMobile.value;
   const preview = (
     <PreviewAbovePicker>
@@ -2403,7 +2391,8 @@ function CustomizationEditVariantView(props: { state: SeedBibleState }) {
                       isOverridden={variant.themes[field.key] !== undefined}
                       contrastWarning={getContrastWarning(
                         field.key,
-                        resolvedTheme
+                        resolvedTheme,
+                        baseTheme
                       )}
                       onChange={(color) =>
                         customizations.setEditingVariantColor(

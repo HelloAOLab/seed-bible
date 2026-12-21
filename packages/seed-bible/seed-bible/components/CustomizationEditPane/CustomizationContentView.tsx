@@ -8,11 +8,13 @@ import {
   type ContentItemInput,
   type PlaylistPreview,
 } from "../../managers/CustomContentManager";
-import type {
-  ContentCategory,
-  ContentItem,
-  ContentItemFilter,
-  ContentReference,
+import {
+  FEATURED_FIELDS,
+  type ContentCategory,
+  type ContentItem,
+  type ContentItemFilter,
+  type ContentReference,
+  type FeaturedPlace,
 } from "../../managers/customContent/schema";
 import { LANG_META } from "../../i18n/languageMeta";
 import {
@@ -42,6 +44,7 @@ import "../visuallyHidden.inline.css";
 import { translateTitle } from "../../app/utils";
 import { CONFIDENT_PASSAGE } from "../../managers/customContent/classify";
 import { contentFeatures } from "./contentFeatures";
+import { FeatureMenuItems, FeaturedBadges } from "./FeaturedControls";
 import { ContentItemFilters } from "./ContentItemFilters";
 import {
   hasFilters,
@@ -96,6 +99,10 @@ interface ItemDraft {
   /** References separated by `;` or new lines, e.g. "John 10:1-18; Psalm 23". */
   verses: string;
   published: boolean;
+  /** Shown at the top of the reader on its passages. */
+  featured: boolean;
+  /** Listed in the Today screen's "Featured content" sections. */
+  featuredOnToday: boolean;
 }
 
 /** Items shown at a time; a big import can add thousands. */
@@ -171,6 +178,8 @@ const EMPTY_DRAFT: ItemDraft = {
   filter: "default",
   verses: "",
   published: false,
+  featured: false,
+  featuredOnToday: false,
 };
 
 /** The languages an item can be marked as, by their own names; aliases (`iw` for `he`) are left out. */
@@ -270,6 +279,8 @@ function draftFromItem(
       .map((reference) => formatReference(reference, books))
       .join("; "),
     published: item.status === "published",
+    featured: item.featured === true,
+    featuredOnToday: item.featuredOnToday === true,
   };
 }
 
@@ -1042,6 +1053,8 @@ function ItemForm(props: {
         translation:
           current.filter === "translation" ? current.translation : "",
         filter: current.filter,
+        featured: current.featured,
+        featuredOnToday: current.featuredOnToday,
       },
       publish
     );
@@ -1194,6 +1207,42 @@ function ItemForm(props: {
             };
           }}
         />
+        <div className="sb-ccl-field">
+          <Checkbox
+            label={t("custom-content-featured-label", {
+              defaultValue: "Feature it at the top of the reader",
+            })}
+            checked={form.value.featured}
+            onToggled={(featured) => {
+              form.value = { ...form.value, featured };
+            }}
+            aria-describedby="sb-ccl-featured-hint"
+          />
+          <p id="sb-ccl-featured-hint" className="sb-cz-hint">
+            {t("custom-content-featured-hint", {
+              defaultValue:
+                "Readers see it above the chapter heading on its passages, under “From” your branding's name.",
+            })}
+          </p>
+        </div>
+        <div className="sb-ccl-field">
+          <Checkbox
+            label={t("custom-content-featured-today-label", {
+              defaultValue: "Feature it on the Today screen",
+            })}
+            checked={form.value.featuredOnToday}
+            onToggled={(featuredOnToday) => {
+              form.value = { ...form.value, featuredOnToday };
+            }}
+            aria-describedby="sb-ccl-featured-today-hint"
+          />
+          <p id="sb-ccl-featured-today-hint" className="sb-cz-hint">
+            {t("custom-content-featured-today-hint", {
+              defaultValue:
+                "Readers see it in your Today screen's “Featured content” section, if you've added one.",
+            })}
+          </p>
+        </div>
         <TextField
           id="sb-ccl-author"
           className="sb-ccl-field"
@@ -2169,6 +2218,14 @@ function ItemsTable(props: {
                     item.status !== "published"
                   )
                 );
+              const toggleFeatured = (place: FeaturedPlace) =>
+                void run(() =>
+                  customContent.setItemsFeatured(
+                    [item.id],
+                    place,
+                    !item[FEATURED_FIELDS[place]]
+                  )
+                );
               const publishLabel =
                 item.status === "published"
                   ? t("custom-content-unpublish", { defaultValue: "Unpublish" })
@@ -2240,6 +2297,10 @@ function ItemsTable(props: {
                     >
                       {statusLabel(t, item.status)}
                     </span>
+                    <FeaturedBadges
+                      featured={item.featured}
+                      featuredOnToday={item.featuredOnToday}
+                    />
                   </td>
                   <td className="sb-ccl-category-cell">
                     <Select
@@ -2374,6 +2435,12 @@ function ItemsTable(props: {
                       >
                         {publishLabel}
                       </ContextMenuItem>
+                      <FeatureMenuItems
+                        disabled={item.status === "pending"}
+                        featured={item.featured}
+                        featuredOnToday={item.featuredOnToday}
+                        onToggle={toggleFeatured}
+                      />
                       {canSuggest && (
                         <ContextMenuItem
                           disabled={suggestBlocked}
@@ -3289,7 +3356,7 @@ function PlaylistImportForm(props: {
         <p className="sb-cz-hint">
           {t("custom-content-playlist-intro", {
             defaultValue:
-              'Each video is matched to the passage its title names, like "Gospel of Mark - Chapter 1" or "Romans 8". You\'ll see the matches before anything is imported.',
+              'Each video is matched to the passages its title and description name, like "Gospel of Mark - Chapter 1" or "Romans 8". You\'ll see the matches before anything is imported.',
           })}
         </p>
         <TextField

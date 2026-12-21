@@ -90,6 +90,7 @@ function createState(options: { claimLink?: boolean } = {}) {
     url.searchParams.set("claim", "1");
   }
   const section = signal<string | null>(null);
+  const currentUrl = signal(url);
   const state = {
     customizations: {
       activeCustomization: active,
@@ -100,7 +101,11 @@ function createState(options: { claimLink?: boolean } = {}) {
       "https://import.test",
       worker.fetchImpl
     ),
-    navigation: { initialUrl: url, linkToQuery: () => "?terms=open" },
+    navigation: {
+      initialUrl: url,
+      currentUrl,
+      linkToQuery: () => "?terms=open",
+    },
     login: {
       userInfo: signal(null),
       adoptSession: calls.adoptSession,
@@ -112,7 +117,7 @@ function createState(options: { claimLink?: boolean } = {}) {
     },
     gettingStarted: createGettingStartedManager(null, signal(null)),
   } as unknown as SeedBibleState;
-  return { state, active, worker, calls, section };
+  return { state, active, worker, calls, section, currentUrl };
 }
 
 describe("SampleClaim", () => {
@@ -190,6 +195,35 @@ describe("SampleClaim", () => {
     show(state);
 
     expect(dialog()).not.toBeNull();
+  });
+
+  it("opens the claim when a claim link is followed inside the app", () => {
+    const { state, currentUrl } = createState();
+    show(state);
+    expect(dialog()).toBeNull();
+
+    const claimLink = new URL(currentUrl.value);
+    claimLink.searchParams.set("claim", "1");
+    act(() => {
+      currentUrl.value = claimLink;
+    });
+
+    expect(dialog()).not.toBeNull();
+  });
+
+  it("stays closed once closed, while the address still has the claim link", async () => {
+    const { state, currentUrl } = createState({ claimLink: true });
+    show(state);
+    await act(async () => button("Cancel").click());
+    expect(dialog()).toBeNull();
+
+    const sameClaimLink = new URL(currentUrl.value);
+    sameClaimLink.searchParams.set("verse", "3");
+    act(() => {
+      currentUrl.value = sameClaimLink;
+    });
+
+    expect(dialog()).toBeNull();
   });
 
   it("shows nothing for a branding that isn't a sample", () => {

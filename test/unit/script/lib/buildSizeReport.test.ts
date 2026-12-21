@@ -1,6 +1,7 @@
 import {
   canonicalLabelFor,
   buildCanonicalMap,
+  withUniqueLabels,
   stripHash,
   formatBytes,
   diffSnapshots,
@@ -74,6 +75,60 @@ describe("buildCanonicalMap", () => {
     expect(map.get("assets/index-Bo2RveBp.css")).toBe("assets/index.css");
   });
 
+  it("tells apart chunks that share a name by their source module", () => {
+    // From a real build: the app's translations and three policy pages are
+    // all chunks named `en`, and every extension's chunk is `extension`.
+    const map = buildCanonicalMap({
+      "_en-g-l_iXew.js": { file: "assets/en-g-l_iXew.js", name: "en" },
+      "packages/seed-bible/seed-bible/i18n/policies/terms-of-service/en.json": {
+        file: "assets/en-Dupxg-O3.js",
+        name: "en",
+        src: "packages/seed-bible/seed-bible/i18n/policies/terms-of-service/en.json",
+      },
+      "packages/compare-extension/extension.json": {
+        file: "assets/extension-C7ebpbK0.js",
+        name: "extension",
+        src: "packages/compare-extension/extension.json",
+        css: ["assets/extension-Ab12Cd34.css"],
+      },
+      "packages/maps/extension.json": {
+        file: "assets/extension-BYEiNmm5.js",
+        name: "extension",
+        src: "packages/maps/extension.json",
+      },
+      "node_modules/.pnpm/@modelcontextprotocol+client@2.4.0/node_modules/@modelcontextprotocol/client/dist/index.mjs":
+        {
+          file: "assets/dist-Bg9eaFg1.js",
+          name: "dist",
+          src: "node_modules/.pnpm/@modelcontextprotocol+client@2.4.0/node_modules/@modelcontextprotocol/client/dist/index.mjs",
+        },
+      "_dist-B0-A3R46.js": { file: "assets/dist-B0-A3R46.js", name: "dist" },
+      "_vendor-DCGzEOOr.js": {
+        file: "assets/vendor-DCGzEOOr.js",
+        name: "vendor",
+      },
+    });
+    expect(map.get("assets/en-g-l_iXew.js")).toBe("assets/en.js");
+    expect(map.get("assets/en-Dupxg-O3.js")).toBe(
+      "assets/en.js (seed-bible/seed-bible/i18n/policies/terms-of-service/en.json)"
+    );
+    expect(map.get("assets/extension-C7ebpbK0.js")).toBe(
+      "assets/extension.js (compare-extension/extension.json)"
+    );
+    expect(map.get("assets/extension-Ab12Cd34.css")).toBe(
+      "assets/extension.css (compare-extension/extension.json)"
+    );
+    expect(map.get("assets/extension-BYEiNmm5.js")).toBe(
+      "assets/extension.js (maps/extension.json)"
+    );
+    expect(map.get("assets/dist-Bg9eaFg1.js")).toBe(
+      "assets/dist.js (@modelcontextprotocol/client/dist/index.mjs)"
+    );
+    expect(map.get("assets/dist-B0-A3R46.js")).toBe("assets/dist.js");
+    // A name only one chunk has stays as it was.
+    expect(map.get("assets/vendor-DCGzEOOr.js")).toBe(VENDOR_LABEL);
+  });
+
   it("does not map plain assets (left for the hash-stripping fallback)", () => {
     const map = buildCanonicalMap({
       "index.html": {
@@ -83,6 +138,21 @@ describe("buildCanonicalMap", () => {
       },
     });
     expect(map.has("assets/logo-B6X9kU6O.png")).toBe(false);
+  });
+});
+
+describe("withUniqueLabels", () => {
+  it("falls back to the file's own path for a label more than one file still shares", () => {
+    const files = withUniqueLabels([
+      { label: "assets/logo.png", relPath: "assets/logo-B6X9kU6O.png" },
+      { label: "assets/logo.png", relPath: "assets/logo-Zz81Qa0p.png" },
+      { label: "assets/index.js", relPath: "assets/index-5Jw90a8k.js" },
+    ]);
+    expect(files.map((f) => f.label)).toEqual([
+      "assets/logo-B6X9kU6O.png",
+      "assets/logo-Zz81Qa0p.png",
+      "assets/index.js",
+    ]);
   });
 });
 

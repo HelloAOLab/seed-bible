@@ -492,6 +492,36 @@ describe("CustomContentManager", () => {
       expect(reader.modals.modals.value).toEqual([]);
     });
 
+    it("gives Discover a video's length when its chapter record has one", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      await addSermon(owner.customContent, {
+        url: "https://www.youtube.com/watch?v=abc123",
+        title: "Timed",
+      });
+      await addSermon(owner.customContent, {
+        url: "https://www.youtube.com/watch?v=xyz789",
+        title: "Untimed",
+      });
+      // As publishing writes it for an item imported from a playlist.
+      const chapter = server.records
+        .get(owner.customContent.recordName.value!)!
+        .get(contentChapterAddress("JHN", 10))!;
+      const data = chapter.data as { entries: { title: string }[] };
+      chapter.data = {
+        ...data,
+        entries: data.entries.map((entry) =>
+          entry.title === "Timed" ? { ...entry, durationSeconds: 1612 } : entry
+        ),
+      };
+
+      const reader = await readerOf(server, owner);
+      const results = await discoverContent(reader.discover, "JHN", 10);
+      expect(
+        Object.fromEntries(results.map((r) => [r.title, r.durationSeconds]))
+      ).toEqual({ Timed: 1612, Untimed: undefined });
+    });
+
     it("decides from the link whether an item is a video, not from the type saved when it was published", async () => {
       const server = fakeRecordsServer();
       const owner = await ownerWithLibrary(server);
@@ -1534,6 +1564,333 @@ describe("CustomContentManager", () => {
           .map((result) => result.title)
           .sort()
       ).toEqual(["Holy Week", "The Good Shepherd"]);
+    });
+
+    it("features a playlist and a reading plan at the top of the reader on their passages, and opens them in Seed Bible", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      const library = await publishedPlaylist(owner);
+      await publishedPlan(owner);
+      await owner.customContent.setPlaylistPassages("playlist_easter", [
+        { book: "MRK", chapter: 11 },
+      ]);
+      await owner.customContent.setReadingPlanPassages("plan_mark", [
+        { book: "MRK", chapter: 11 },
+      ]);
+
+      await owner.customContent.setPlaylistFeatured(
+        "playlist_easter",
+        "reader",
+        true
+      );
+      await owner.customContent.setReadingPlanFeatured(
+        "plan_mark",
+        "reader",
+        true
+      );
+
+      expect(
+        owner.customContent.playlists.value.find(
+          (p) => p.id === "playlist_easter"
+        )?.featured
+      ).toBe(true);
+      const reader = await readerOf(server, owner);
+      const results = await discoverContent(reader.discover, "MRK", 11);
+      expect(results.map((r) => [r.title, r.featured]).sort()).toEqual([
+        ["Holy Week", true],
+        ["Through Mark", true],
+      ]);
+      results.find((r) => r.title === "Through Mark")!.onClick!();
+      expect(reader.openSharedPage).toHaveBeenCalledWith(
+        "readingPlan",
+        `${library}.plan_mark`,
+        "Through Mark"
+      );
+    });
+
+    it("stops featuring a playlist, which then shows among Discover's results again", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      await publishedPlaylist(owner, { featured: true });
+      await owner.customContent.setPlaylistPassages("playlist_easter", [
+        { book: "MRK", chapter: 11 },
+      ]);
+      const before = await readerOf(server, owner);
+      expect(
+        (await discoverContent(before.discover, "MRK", 11))[0]?.featured
+      ).toBe(true);
+
+      await owner.customContent.setPlaylistFeatured(
+        "playlist_easter",
+        "reader",
+        false
+      );
+
+      const after = await readerOf(server, owner);
+      const [result] = await discoverContent(after.discover, "MRK", 11);
+      expect(result?.title).toBe("Holy Week");
+      expect(result?.featured).toBeUndefined();
+    });
+
+    it("lists a featured playlist on Today even without passages, until it's no longer featured", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      const library = await publishedPlaylist(owner);
+
+      await owner.customContent.setPlaylistFeatured(
+        "playlist_easter",
+        "today",
+        true
+      );
+
+      const reader = await readerOf(server, owner);
+      expect(reader.customContent.activeLibrary.value?.featured).toEqual([
+        expect.objectContaining({
+          title: "Holy Week",
+          description: "A week with Jesus in Jerusalem",
+          collection: {
+            kind: "playlist",
+            locator: `${library}.playlist_easter`,
+          },
+        }),
+      ]);
+      // On no chapter, so nowhere in the reader.
+      expect(owner.customContent.chapterIndex.value?.chapters).toEqual({});
+
+      await owner.customContent.setPlaylistFeatured(
+        "playlist_easter",
+        "today",
+        false
+      );
+      const after = await readerOf(server, owner);
+      expect(after.customContent.activeLibrary.value?.featured).toEqual([]);
+    });
+
+    it("doesn't list a playlist on Today that's featured only in the reader", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      await publishedPlaylist(owner);
+      await owner.customContent.setPlaylistPassages("playlist_easter", [
+        { book: "MRK", chapter: 11 },
+      ]);
+
+      await owner.customContent.setPlaylistFeatured(
+        "playlist_easter",
+        "reader",
+        true
+      );
+
+      const reader = await readerOf(server, owner);
+      expect(reader.customContent.activeLibrary.value?.featured).toEqual([]);
+      expect(
+        (await discoverContent(reader.discover, "MRK", 11))[0]?.featured
+      ).toBe(true);
+    });
+
+    it("doesn't feature a draft playlist until it's published", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      await publishedPlaylist(owner, { draft: true });
+      await owner.customContent.setPlaylistPassages("playlist_easter", [
+        { book: "MRK", chapter: 11 },
+      ]);
+      await owner.customContent.setPlaylistFeatured(
+        "playlist_easter",
+        "reader",
+        true
+      );
+
+      const draft = await readerOf(server, owner);
+      expect(await discoverContent(draft.discover, "MRK", 11)).toEqual([]);
+
+      await owner.customContent.setPlaylistPublished("playlist_easter", true);
+      const published = await readerOf(server, owner);
+      expect(
+        (await discoverContent(published.discover, "MRK", 11))[0]?.featured
+      ).toBe(true);
+    });
+  });
+
+  describe("featured items", () => {
+    it("marks a featured item for the top of the reader, and plays its video beside the text", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      await addSermon(owner.customContent, {
+        url: "https://www.youtube.com/watch?v=abc123",
+        title: "Video sermon",
+        featured: true,
+      });
+      await addSermon(owner.customContent, {
+        url: "https://gracecommunity.org/sermons/i-am-the-door",
+        title: "I Am the Door",
+      });
+
+      const reader = await readerOf(server, owner);
+      const results = await discoverContent(reader.discover, "JHN", 10);
+      expect(results.map((r) => [r.title, r.featured]).sort()).toEqual([
+        ["I Am the Door", undefined],
+        ["Video sermon", true],
+      ]);
+      results.find((r) => r.title === "Video sermon")!.onClick!();
+      expect(reader.discover.inlineVideo.value).toMatchObject({
+        title: "Video sermon",
+        url: "https://www.youtube.com/watch?v=abc123",
+      });
+      expect(reader.modals.modals.value).toEqual([]);
+    });
+
+    it("doesn't show a featured draft to readers", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      await addSermon(owner.customContent, { featured: true }, false);
+
+      const reader = await readerOf(server, owner);
+      expect(await discoverContent(reader.discover, "JHN", 10)).toEqual([]);
+    });
+
+    it("features a published item and stops featuring it, keeping the choice through later edits", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      const saved = await addSermon(owner.customContent);
+
+      expect(
+        await owner.customContent.setItemsFeatured([saved.id], "reader", true)
+      ).toBe(1);
+      // An edit from a form that doesn't say keeps it featured.
+      await owner.customContent.saveItem({ ...saved, title: "Renamed" });
+      const featured = await readerOf(server, owner);
+      expect(await discoverContent(featured.discover, "JHN", 10)).toEqual([
+        expect.objectContaining({ title: "Renamed", featured: true }),
+      ]);
+
+      await owner.customContent.setItemsFeatured([saved.id], "reader", false);
+      const plain = await readerOf(server, owner);
+      const [result] = await discoverContent(plain.discover, "JHN", 10);
+      expect(result?.title).toBe("Renamed");
+      expect(result?.featured).toBeUndefined();
+      expect(owner.customContent.items.value[0]?.featured).toBeUndefined();
+    });
+
+    it("lists every published featured item for Today, newest first", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      await owner.customContent.setDefaultAuthor("Grace Community");
+      await addSermon(owner.customContent, {
+        url: "https://www.youtube.com/watch?v=abc123",
+        title: "Video sermon",
+        featuredOnToday: true,
+        playInline: false,
+      });
+      await addSermon(owner.customContent, {
+        url: "https://gracecommunity.org/sermons/door",
+        title: "I Am the Door",
+        featuredOnToday: true,
+      });
+      await addSermon(owner.customContent, {
+        url: "https://gracecommunity.org/sermons/plain",
+        title: "Not featured",
+      });
+      await addSermon(
+        owner.customContent,
+        {
+          url: "https://gracecommunity.org/sermons/draft",
+          title: "Featured draft",
+          featuredOnToday: true,
+        },
+        false
+      );
+
+      const reader = await readerOf(server, owner);
+      const featured = reader.customContent.activeLibrary.value!.featured;
+      expect(featured.map((entry) => entry.title)).toEqual([
+        "I Am the Door",
+        "Video sermon",
+      ]);
+      expect(featured[1]).toMatchObject({
+        url: "https://www.youtube.com/watch?v=abc123",
+        mediaKind: "embed",
+        playInline: false,
+        author: "Grace Community",
+        reference: { book: "JHN", chapter: 10, verse: 1, endVerse: 18 },
+      });
+      expect(featured[1]!.collection).toBeUndefined();
+    });
+
+    it("keeps the library in Discover when the featured list can't be read", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      await addSermon(owner.customContent, { featuredOnToday: true });
+      server.throwReadsFrom.add("featured");
+
+      const reader = await readerOf(server, owner);
+
+      const results = await discoverContent(reader.discover, "JHN", 10);
+      expect(results.map((r) => r.title)).toEqual(["The Good Shepherd"]);
+      expect(reader.customContent.activeLibrary.value?.featured).toEqual([]);
+    });
+
+    it("features an item on Today and at the top of the reader separately", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      const onToday = await addSermon(owner.customContent, {
+        title: "On Today only",
+      });
+      const inReader = await addSermon(owner.customContent, {
+        url: "https://gracecommunity.org/sermons/door",
+        title: "In the reader only",
+        featured: true,
+      });
+
+      await owner.customContent.setItemsFeatured([onToday.id], "today", true);
+
+      const reader = await readerOf(server, owner);
+      expect(
+        reader.customContent.activeLibrary.value!.featured.map((e) => e.title)
+      ).toEqual(["On Today only"]);
+      const results = await discoverContent(reader.discover, "JHN", 10);
+      expect(results.map((r) => [r.title, r.featured]).sort()).toEqual([
+        ["In the reader only", true],
+        ["On Today only", undefined],
+      ]);
+
+      // Taking one off Today leaves the other's place in the reader alone.
+      await owner.customContent.setItemsFeatured([onToday.id], "today", false);
+      await owner.customContent.setItemsFeatured([inReader.id], "today", true);
+      const after = await readerOf(server, owner);
+      expect(
+        after.customContent.activeLibrary.value!.featured.map((e) => e.title)
+      ).toEqual(["In the reader only"]);
+      expect(
+        (await discoverContent(after.discover, "JHN", 10)).find(
+          (r) => r.title === "In the reader only"
+        )?.featured
+      ).toBe(true);
+    });
+
+    it("keeps an item on Today through an edit that doesn't say", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      const saved = await addSermon(owner.customContent, {
+        featuredOnToday: true,
+      });
+
+      await owner.customContent.saveItem({ ...saved, title: "Renamed" });
+
+      expect(owner.customContent.items.value[0]?.featuredOnToday).toBe(true);
+      const reader = await readerOf(server, owner);
+      expect(
+        reader.customContent.activeLibrary.value!.featured.map((e) => e.title)
+      ).toEqual(["Renamed"]);
+    });
+
+    it("leaves items alone that are already as asked", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      const saved = await addSermon(owner.customContent, { featured: true });
+
+      expect(
+        await owner.customContent.setItemsFeatured([saved.id], "reader", true)
+      ).toBe(0);
     });
   });
 

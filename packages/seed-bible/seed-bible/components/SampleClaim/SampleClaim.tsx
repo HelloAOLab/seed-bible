@@ -1,5 +1,10 @@
 import "./SampleClaim.css";
-import { batch, useSignal } from "@preact/signals";
+import {
+  batch,
+  useComputed,
+  useSignal,
+  useSignalEffect,
+} from "@preact/signals";
 import { useRef } from "preact/hooks";
 import { useI18n } from "../../i18n/I18nManager";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
@@ -31,9 +36,17 @@ export function SampleClaim({
   const customization = state.customizations.activeCustomization.value;
   const sample = customization?.sample;
   const service = state.contentImportService;
-  const isOpen = useSignal(
-    state.navigation.initialUrl.searchParams.get("claim") === "1"
+  const isClaimLink = useComputed(
+    () => state.navigation.currentUrl.value.searchParams.get("claim") === "1"
   );
+  const isOpen = useSignal(isClaimLink.peek());
+  // Also when a claim link is followed inside the app, as a showcase's is;
+  // only on arriving at one, so the dialog stays closed once closed.
+  useSignalEffect(() => {
+    if (isClaimLink.value) {
+      isOpen.value = true;
+    }
+  });
 
   if (!customization || !sample || !customization.studioId || !service) {
     return null;

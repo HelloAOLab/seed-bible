@@ -6,7 +6,11 @@ import { IconButton } from "../IconButton/IconButton";
 import { useI18n } from "../../i18n";
 import { safeLocalStorage } from "../../app/ssrEnv";
 import type { ActiveContentLibrary } from "../../managers/CustomContentManager";
-import type { ContentRecentEntry } from "../../managers/customContent/schema";
+import type {
+  ContentEntryReference,
+  ContentFeaturedEntry,
+  ContentRecentEntry,
+} from "../../managers/customContent/schema";
 import {
   formatReadingPlanId,
   latestReadingPlanProgress,
@@ -21,6 +25,7 @@ import {
   type AnnouncementTodaySection,
   type ChurchTodayGroup,
   type ChurchTodaySection,
+  type FeaturedContentTodaySection,
   type ReadingPlanTodaySection,
   type RecentContentTodaySection,
 } from "../../managers/todayLayout";
@@ -37,6 +42,11 @@ export interface TodayChurchSources {
   readingPlanProgresses: ReadonlySignal<readonly ReadingPlanProgress[]>;
   /** Opens a plan's page, where the reader can start it or carry on. */
   onOpenReadingPlan: (plan: ReadingPlan) => void;
+  /**
+   * Opens something the library features: a playlist or reading plan's page,
+   * or an item beside its passage, playing its video there.
+   */
+  onOpenFeatured: (entry: ContentFeaturedEntry) => void;
 }
 
 /** How a church section is drawn: for visitors, or in the editor, which also shows empty and out-of-date sections. */
@@ -138,13 +148,15 @@ export function churchSectionHasContent(
       );
     case "recentContent":
       return recentEntriesFor(section, sources.contentLibrary.value).length > 0;
+    case "featuredContent":
+      return (sources.contentLibrary.value?.featured.length ?? 0) > 0;
     case "readingPlan":
       return planFor(section, sources)?.value != null;
   }
 }
 
 function formatReference(
-  reference: NonNullable<ContentRecentEntry["reference"]>,
+  reference: ContentEntryReference,
   bookNames: Map<string, string>
 ): string {
   const book = bookNames.get(reference.book) ?? reference.book;
@@ -299,6 +311,40 @@ export function RecentContentSection(props: {
   );
 }
 
+/** A library entry's picture (or an icon in its place), title and a line under it. */
+function ContentEntryBody(props: {
+  image: string | undefined;
+  icon: string;
+  title: string;
+  meta: string | undefined;
+}) {
+  return (
+    <>
+      {props.image ? (
+        <img
+          className="sb-today-recent-content-image"
+          src={props.image}
+          alt=""
+        />
+      ) : (
+        <span className="sb-today-recent-content-image" aria-hidden="true">
+          <MaterialIcon>{props.icon}</MaterialIcon>
+        </span>
+      )}
+      <span className="sb-today-recent-content-text">
+        <span className="sb-today-recent-content-title" dir="auto">
+          {props.title}
+        </span>
+        {props.meta && (
+          <span className="sb-today-recent-content-meta" dir="auto">
+            {props.meta}
+          </span>
+        )}
+      </span>
+    </>
+  );
+}
+
 function RecentContentItem(props: {
   entry: ContentRecentEntry;
   context: ChurchSectionContext;
@@ -306,31 +352,16 @@ function RecentContentItem(props: {
   const { entry, context } = props;
   const reference = entry.reference;
   const body = (
-    <>
-      {entry.image ? (
-        <img
-          className="sb-today-recent-content-image"
-          src={entry.image}
-          alt=""
-        />
-      ) : (
-        <span className="sb-today-recent-content-image" aria-hidden="true">
-          <MaterialIcon>
-            {entry.mediaKind === "link" ? "article" : "play_circle"}
-          </MaterialIcon>
-        </span>
-      )}
-      <span className="sb-today-recent-content-text">
-        <span className="sb-today-recent-content-title" dir="auto">
-          {entry.title}
-        </span>
-        {reference && (
-          <span className="sb-today-recent-content-meta">
-            {formatReference(reference, context.bookNames.value)}
-          </span>
-        )}
-      </span>
-    </>
+    <ContentEntryBody
+      image={entry.image}
+      icon={entry.mediaKind === "link" ? "article" : "play_circle"}
+      title={entry.title}
+      meta={
+        reference
+          ? formatReference(reference, context.bookNames.value)
+          : undefined
+      }
+    />
   );
   // An item about a passage opens there, where Discover shows it beside the
   // text; one about no passage can only open its own page.
@@ -360,6 +391,86 @@ function RecentContentItem(props: {
     >
       {body}
     </a>
+  );
+}
+
+export function FeaturedContentSection(props: {
+  section: FeaturedContentTodaySection;
+  context: ChurchSectionContext;
+}) {
+  const { section, context } = props;
+  const { t } = useI18n();
+  const library = context.sources.contentLibrary.value;
+  const entries = library?.featured ?? [];
+  const editing = context.mode === "edit";
+  if (entries.length === 0 && !editing) {
+    return null;
+  }
+  const heading =
+    section.heading ||
+    t("today-featured-content", { defaultValue: "Featured" });
+  return (
+    <section className="sb-today-titled-section sb-today-featured-content">
+      <div className="sb-today-titled-section-header">
+        <h5 dir="auto">{heading}</h5>
+      </div>
+      {entries.length === 0 ? (
+        <EditorNote>
+          {library
+            ? t("today-featured-content-empty", {
+                defaultValue:
+                  "Nothing featured on Today yet. Choose “Feature on the Today screen” on links, videos, playlists or reading plans in your content library, and they appear here once published.",
+              })
+            : t("today-recent-content-no-library", {
+                defaultValue:
+                  "This branding has no content library yet. Make one under Content library.",
+              })}
+        </EditorNote>
+      ) : (
+        <ul className="sb-today-recent-content-list">
+          {entries.map((entry) => (
+            <li key={entry.itemId}>
+              <button
+                type="button"
+                className="sb-today-recent-content-item sb-today-clickable"
+                onClick={() => context.sources.onOpenFeatured(entry)}
+              >
+                <ContentEntryBody
+                  image={entry.image}
+                  icon={
+                    entry.collection
+                      ? "collections_bookmark"
+                      : entry.mediaKind === "link"
+                        ? "article"
+                        : "play_circle"
+                  }
+                  title={
+                    entry.title ||
+                    (entry.collection?.kind === "readingPlan"
+                      ? t("untitled-reading-plan", {
+                          defaultValue: "Untitled plan",
+                        })
+                      : entry.collection?.kind === "playlist"
+                        ? t("untitled-playlist", {
+                            defaultValue: "Untitled playlist",
+                          })
+                        : "")
+                  }
+                  meta={
+                    entry.reference
+                      ? formatReference(
+                          entry.reference,
+                          context.bookNames.value
+                        )
+                      : entry.author
+                  }
+                />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
@@ -465,6 +576,8 @@ export function ChurchSection(props: {
       return <AnnouncementSection section={section} context={context} />;
     case "recentContent":
       return <RecentContentSection section={section} context={context} />;
+    case "featuredContent":
+      return <FeaturedContentSection section={section} context={context} />;
     case "readingPlan":
       return <ReadingPlanSection section={section} context={context} />;
   }
