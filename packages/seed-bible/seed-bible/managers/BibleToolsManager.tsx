@@ -990,6 +990,7 @@ export function readingPlanDayPlaylist(
     | "title"
     | "description"
     | "heroImageUrl"
+    | "recordName"
     | "authorUserId"
     | "customizationLocator"
   >,
@@ -1003,6 +1004,7 @@ export function readingPlanDayPlaylist(
     // So the player can say who made the plan.
     authorUserId: plan.authorUserId,
     customizationLocator: plan.customizationLocator,
+    sourceRecordName: plan.recordName,
     items,
   };
 }

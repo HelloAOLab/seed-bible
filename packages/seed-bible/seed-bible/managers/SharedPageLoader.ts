@@ -84,10 +84,12 @@ const SSR_SHARED_PAGE_TIMEOUT_MS = 5000;
 
 /**
  * Who a shared playlist or reading plan is credited to: the user who made it,
- * and the Custom Branding whose content library holds it, when it's in one.
+ * the record it's stored in, and the Custom Branding whose content library
+ * it says holds it.
  */
 export interface SharedPageAuthor {
   authorUserId: string;
+  recordName: string;
   customizationLocator?: string;
 }
 
@@ -118,8 +120,11 @@ async function loadProfileName(
  * The name a shared playlist or reading plan is shown "By": its Custom
  * Branding's name when it's from one's content library, since it's the
  * ministry's and not whoever on its team happened to make it; otherwise its
- * author's display name. Falls back to the author when the branding can't be
- * read. Null when neither has a name. `findLoadedCustomization` saves
+ * author's display name. Its author writes `customizationLocator`, so the
+ * branding is only credited when it's stored in that branding's library;
+ * otherwise anyone could put a ministry's name on their own playlist. Falls
+ * back to the author when the branding can't be read, or doesn't own the
+ * record. Null when neither has a name. `findLoadedCustomization` saves
  * reading the branding again when it's the one the app already has, as it
  * usually is: a library's share links open in its branding.
  */
@@ -134,7 +139,10 @@ export async function loadSharedPageAuthorName(
       findCustomizationByLocator(os, locator).then(
         (found) => found?.customization ?? null
       ));
-    const name = customization?.name.trim();
+    const name =
+      customization?.contentRecordName === author.recordName
+        ? customization.name.trim()
+        : null;
     if (name) {
       return name;
     }
