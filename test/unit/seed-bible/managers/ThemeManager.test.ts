@@ -781,6 +781,103 @@ describe("system theme", () => {
   });
 });
 
+describe("returning from a seasonal theme once it is removed", () => {
+  /** A later release of the app, which no longer offers the Christmas theme. */
+  function withoutChristmas(login: LoginManager) {
+    return createThemeManager(makeSettings(login), [LIGHT_THEME, DARK_THEME]);
+  }
+
+  it("returns a signed-in reader to the theme they had before Christmas", () => {
+    stubColorScheme(false);
+    const login = makeFakeLogin({ name: "Test", config: {} } as UserProfile);
+    const theme = createThemeManager(makeSettings(login));
+    theme.setTheme("dark");
+    theme.setTheme("christmas");
+    expect(theme.currentTheme.value).toBe(CHRISTMAS_THEME);
+
+    const later = withoutChristmas(login);
+    later.hydrateSystemColorScheme();
+
+    expect(later.selectedThemeId.value).toBe("dark");
+    expect(later.currentTheme.value).toBe(DARK_THEME);
+  });
+
+  it("returns an anonymous reader to their earlier theme after a page refresh", () => {
+    stubColorScheme(true);
+    const os = CasualOSManager();
+    const login1 = createLoginManager({ os });
+    const theme1 = createThemeManager(createSettings(os, login1, navWith()));
+    theme1.setTheme("light");
+    theme1.setTheme("christmas");
+
+    const login2 = createLoginManager({ os });
+    login2.hydrateLocalConfig();
+    const later = createThemeManager(createSettings(os, login2, navWith()), [
+      LIGHT_THEME,
+      DARK_THEME,
+    ]);
+    later.hydrateSystemColorScheme();
+
+    expect(later.currentTheme.value).toBe(LIGHT_THEME);
+  });
+
+  it("returns a reader who was on System to System, following the device", () => {
+    stubColorScheme(true);
+    const login = makeFakeLogin({ name: "Test", config: {} } as UserProfile);
+    createThemeManager(makeSettings(login)).setTheme("christmas");
+
+    const later = withoutChristmas(login);
+    later.hydrateSystemColorScheme();
+
+    expect(later.selectedThemeId.value).toBe("system");
+    expect(later.currentTheme.value).toBe(DARK_THEME);
+  });
+
+  it("keeps the reader's own pick when they switched away from Christmas themselves", () => {
+    stubColorScheme(false);
+    const login = makeFakeLogin({ name: "Test", config: {} } as UserProfile);
+    const theme = createThemeManager(makeSettings(login));
+    theme.setTheme("dark");
+    theme.setTheme("christmas");
+    theme.setTheme("system");
+
+    const later = withoutChristmas(login);
+    later.hydrateSystemColorScheme();
+
+    expect(later.selectedThemeId.value).toBe("system");
+    expect(later.currentTheme.value).toBe(LIGHT_THEME);
+    expect(
+      (login.profile.value as UserProfile | null)?.config?.themeIdBeforeSeasonal
+    ).toBe("");
+  });
+
+  it("remembers the newer theme when the reader leaves Christmas and later returns to it", () => {
+    stubColorScheme(false);
+    const login = makeFakeLogin({ name: "Test", config: {} } as UserProfile);
+    const theme = createThemeManager(makeSettings(login));
+    theme.setTheme("dark");
+    theme.setTheme("christmas");
+    theme.setTheme("light");
+    theme.setTheme("christmas");
+
+    expect(withoutChristmas(login).selectedThemeId.value).toBe("light");
+  });
+
+  it("falls back to System when the remembered theme is no longer offered either", () => {
+    stubColorScheme(true);
+    const login = makeFakeLogin({
+      name: "Test",
+      config: { themeId: "christmas", themeIdBeforeSeasonal: "sepia" },
+    } as UserProfile);
+
+    const later = withoutChristmas(login);
+    later.hydrateSystemColorScheme();
+
+    expect(later.selectedThemeId.value).toBe("system");
+    expect(later.currentTheme.value).toBe(DARK_THEME);
+  });
+});
+
 describe("CHRISTMAS_THEME", () => {
   const vars = CHRISTMAS_THEME.variables;
 
