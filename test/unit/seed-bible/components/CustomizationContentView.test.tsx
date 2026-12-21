@@ -111,8 +111,14 @@ function stubFeedService(
       feeds.splice(feeds.indexOf(find(id)), 1);
     }),
     updateFeedSession: vi.fn(async () => undefined),
-    getStudioImporter: vi.fn(async () => ({ status: "none" as const })),
-    restoreStudioImporter: vi.fn(async () => ({ status: "active" as const })),
+    getStudioImporter: vi.fn(async () => ({
+      status: "none" as const,
+      userId: null,
+    })),
+    restoreStudioImporter: vi.fn(async () => ({
+      status: "active" as const,
+      userId: "service-1",
+    })),
   };
 }
 
@@ -2352,7 +2358,10 @@ describe("CustomizationContentView", () => {
         ...stubFeedService({ url: "", title: "", entries: [] }),
         findActiveImport: vi.fn(async () => null),
       } as unknown as ContentImportService;
-      vi.mocked(service.getStudioImporter).mockResolvedValue({ status });
+      vi.mocked(service.getStudioImporter).mockResolvedValue({
+        status,
+        userId: null,
+      });
       return service;
     }
 

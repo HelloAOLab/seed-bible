@@ -4,6 +4,7 @@
  * section list.
  */
 export const CUSTOMIZATION_EDITOR_SECTIONS = [
+  "start",
   "general",
   "themes",
   "theme",

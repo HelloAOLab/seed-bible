@@ -18,6 +18,8 @@ import { closeContextMenus } from "../components/ContextMenu/ContextMenu";
 import type { BibleTheme } from "../managers/ThemeManager";
 import { ModalHost } from "../components/ModalHost/ModalHost";
 import { ToastHost } from "../components/ToastHost/ToastHost";
+import { ChristmasDecorations } from "../components/ChristmasDecorations/ChristmasDecorations";
+import { ChristmasThemePrompt } from "../components/ChristmasDecorations/ChristmasThemePrompt";
 import { LoginModal } from "../components/LoginModal/LoginModal";
 import { LegalDialog } from "../components/LegalDialog/LegalDialog";
 import { useMemo } from "preact/hooks";
@@ -258,6 +260,7 @@ function MainContent(props: {
   const appDirection = isRtl ? "rtl" : "ltr";
   const { theme, selector } = state;
   const isMinimalEmbed = state.app.isMinimalEmbed.value;
+  const isCompactEmbed = state.app.isCompactEmbed.value;
   const sidePane =
     state.app.effectivePanes.value.find((pane) => pane.placement === "side") ??
     null;
@@ -281,11 +284,12 @@ function MainContent(props: {
   );
 
   // A showcase page takes the reader's place; its frames show the reader.
-  if (state.showcase && !isMinimalEmbed) {
+  const showcase = state.showcase.value;
+  if (showcase && !isMinimalEmbed) {
     return (
       <div className={`sb-app-root ${webkitClass}`} dir={appDirection}>
         {resourceDependencies}
-        <ShowcasePage state={state} showcase={state.showcase} />
+        <ShowcasePage state={state} showcase={showcase} />
       </div>
     );
   }
@@ -294,7 +298,7 @@ function MainContent(props: {
     <>
       <div
         className={`sb-app-root ${webkitClass}${
-          isMinimalEmbed ? " sb-embed-minimal" : ""
+          isCompactEmbed ? " sb-embed-minimal" : ""
         }`}
         dir={appDirection}
         onClick={(e) => {
@@ -309,7 +313,7 @@ function MainContent(props: {
         }}
       >
         {resourceDependencies}
-        {!isMinimalEmbed && <Sidebar state={state} />}
+        {!isCompactEmbed && <Sidebar state={state} />}
 
         <div className="sb-content-row">
           {/* A fullscreen pane (Today, Profile…) covers the reader without
@@ -327,6 +331,14 @@ function MainContent(props: {
         <PaneLayout state={state} />
 
         <ToastHost app={state.app} />
+
+        {/* A partner site's embed is too small a frame for lights and snow. */}
+        {!isMinimalEmbed && (
+          <ChristmasDecorations
+            currentTheme={theme.currentTheme}
+            customizationTheme={state.customizations.activeResolvedTheme}
+          />
+        )}
 
         {/* The selector draws its own tour spotlight/popover internally
               (CSS dim toggled off the tutorial signals), since its elements
@@ -402,6 +414,15 @@ function MainContent(props: {
             state.customizations.activeCustomization.value?.name
           }
         />
+
+        {!isMinimalEmbed && (
+          <ChristmasThemePrompt
+            theme={theme}
+            tutorial={state.tutorial}
+            customizationTheme={state.customizations.activeResolvedTheme}
+            toast={state.app.toast}
+          />
+        )}
 
         {!isMinimalEmbed && (
           <SampleClaim state={state} className={`${webkitClass}`} />

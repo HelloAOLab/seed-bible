@@ -970,7 +970,7 @@ function openShareSheetForCurrentTab(state: SeedBibleState) {
     },
     shareLink.url,
     undefined,
-    { embeddable: shareLink.embeddable }
+    { embeddable: shareLink.embeddable, copyTitle: shareLink.copyTitle }
   );
 }
 
@@ -3113,13 +3113,17 @@ export function SelfAvatarVisual(props: { state: SeedBibleState }) {
   const isMounted = login.isLocalConfigHydrated.value;
   const imageUrl = isMounted ? (profile?.pictureUrl ?? null) : null;
 
+  // `sb-self-avatar` marks the reader's own picture, wherever it shows, for
+  // decorations that belong on it alone (the Christmas theme's Santa hat).
   return (
-    <Avatar
-      imageUrl={imageUrl}
-      visual={visual}
-      title={getSelfDisplayNameAfterMount(state, t)}
-      genericFallback={!isInMultiUserIdentityContext(state, isMounted)}
-    />
+    <span className="sb-self-avatar">
+      <Avatar
+        imageUrl={imageUrl}
+        visual={visual}
+        title={getSelfDisplayNameAfterMount(state, t)}
+        genericFallback={!isInMultiUserIdentityContext(state, isMounted)}
+      />
+    </span>
   );
 }
 

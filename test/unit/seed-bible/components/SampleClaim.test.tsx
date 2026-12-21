@@ -3,6 +3,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { SampleClaim } from "@packages/seed-bible/seed-bible/components/SampleClaim/SampleClaim";
 import { createContentImportClient } from "@packages/seed-bible/seed-bible/managers/customContent/importClient";
+import { createGettingStartedManager } from "@packages/seed-bible/seed-bible/managers/GettingStartedManager";
 import type { SeedBibleCustomization } from "@packages/seed-bible/seed-bible/managers/customizationModel";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 
@@ -88,6 +89,8 @@ function createState(options: { claimLink?: boolean } = {}) {
   if (options.claimLink) {
     url.searchParams.set("claim", "1");
   }
+  const section = signal<string | null>(null);
+  const currentUrl = signal(url);
   const state = {
     customizations: {
       activeCustomization: active,
@@ -98,14 +101,23 @@ function createState(options: { claimLink?: boolean } = {}) {
       "https://import.test",
       worker.fetchImpl
     ),
-    navigation: { initialUrl: url, linkToQuery: () => "?terms=open" },
+    navigation: {
+      initialUrl: url,
+      currentUrl,
+      linkToQuery: () => "?terms=open",
+    },
     login: {
       userInfo: signal(null),
       adoptSession: calls.adoptSession,
     },
     openCustomizationEditor: calls.openCustomizationEditor,
+    customizationEditorSection: section,
+    showCustomizationEditorSection: (next: string | null) => {
+      section.value = next;
+    },
+    gettingStarted: createGettingStartedManager(null, signal(null)),
   } as unknown as SeedBibleState;
-  return { state, active, worker, calls };
+  return { state, active, worker, calls, section, currentUrl };
 }
 
 describe("SampleClaim", () => {
@@ -185,6 +197,35 @@ describe("SampleClaim", () => {
     expect(dialog()).not.toBeNull();
   });
 
+  it("opens the claim when a claim link is followed inside the app", () => {
+    const { state, currentUrl } = createState();
+    show(state);
+    expect(dialog()).toBeNull();
+
+    const claimLink = new URL(currentUrl.value);
+    claimLink.searchParams.set("claim", "1");
+    act(() => {
+      currentUrl.value = claimLink;
+    });
+
+    expect(dialog()).not.toBeNull();
+  });
+
+  it("stays closed once closed, while the address still has the claim link", async () => {
+    const { state, currentUrl } = createState({ claimLink: true });
+    show(state);
+    await act(async () => button("Cancel").click());
+    expect(dialog()).toBeNull();
+
+    const sameClaimLink = new URL(currentUrl.value);
+    sameClaimLink.searchParams.set("verse", "3");
+    act(() => {
+      currentUrl.value = sameClaimLink;
+    });
+
+    expect(dialog()).toBeNull();
+  });
+
   it("shows nothing for a branding that isn't a sample", () => {
     const { state, active } = createState({ claimLink: true });
     active.value = sampleBranding({ sample: undefined });
@@ -209,7 +250,9 @@ describe("SampleClaim", () => {
   });
 
   it("claims the sample with the emailed code, signs in, and opens the editor", async () => {
-    const { state, worker, calls, active } = createState({ claimLink: true });
+    const { state, worker, calls, active, section } = createState({
+      claimLink: true,
+    });
     show(state);
 
     await type(field("#sb-sample-claim-email"), "pastor@gracefellowship.org");
@@ -240,6 +283,8 @@ describe("SampleClaim", () => {
     );
     expect(calls.loadByLocator).toHaveBeenCalledWith(`${STUDIO}.${BRANDING}`);
     expect(calls.openCustomizationEditor).toHaveBeenCalledWith(BRANDING);
+    expect(section.value).toBe("start");
+    expect(state.gettingStarted.welcomeKitFor.value).toBe(BRANDING);
     expect(active.value?.sample).toBeUndefined();
     expect(dialog()).toBeNull();
     expect(container.textContent).not.toContain("Sample prepared for");

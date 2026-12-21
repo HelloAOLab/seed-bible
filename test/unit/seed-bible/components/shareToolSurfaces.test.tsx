@@ -139,14 +139,14 @@ describe("share button — surface wiring", () => {
   it("offers a shared session from the share sheet", async () => {
     await renderShareSheet(false);
 
-    expect(container.textContent).toContain("Share a link");
+    expect(container.textContent).toContain("Copy to clipboard");
     expect(container.textContent).toContain("Start and share session");
   });
 
   it("drops shared session options from the share sheet in an embed", async () => {
     await renderShareSheet(true);
 
-    expect(container.textContent).toContain("Share a link");
+    expect(container.textContent).toContain("Copy to clipboard");
     expect(container.textContent).not.toContain("Start and share session");
     expect(container.textContent).not.toContain("Share current session");
   });
