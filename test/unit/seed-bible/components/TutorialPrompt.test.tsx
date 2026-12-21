@@ -19,7 +19,7 @@ describe("TutorialPrompt", () => {
     container.remove();
   });
 
-  async function titleFor(customizationName: string | null) {
+  async function textFor(customizationName: string | null) {
     const tutorial = {
       promptVisible: signal(true),
       dismissPrompt: vi.fn(),
@@ -37,24 +37,32 @@ describe("TutorialPrompt", () => {
         container
       );
     });
-    return container.querySelector(".sb-tutorial-prompt-title")?.textContent;
+    return {
+      title: container.querySelector(".sb-tutorial-prompt-title")?.textContent,
+      body: container.querySelector(".sb-tutorial-prompt-body")?.textContent,
+    };
   }
 
   it("welcomes readers to Seed Bible when no ministry's Bible is open", async () => {
-    expect(await titleFor(null)).toBe(
-      "Welcome to Seed Bible. Would you like a tutorial?"
-    );
+    expect(await textFor(null)).toEqual({
+      title: "Welcome to Seed Bible. Would you like a tutorial?",
+      body: "A guided tour is available to help you learn the ins and outs of Seed Bible.",
+    });
   });
 
   it("welcomes readers to the ministry's Bible, as its showcase names it", async () => {
-    expect(await titleFor("Ligonier Ministries")).toBe(
-      "Welcome to the Ligonier Ministries Bible. Would you like a tutorial?"
-    );
+    expect(await textFor("Ligonier Ministries")).toEqual({
+      title:
+        "Welcome to the Ligonier Ministries Bible. Would you like a tutorial?",
+      body: "A guided tour is available to help you learn the ins and outs of the Ligonier Ministries Bible.",
+    });
   });
 
   it("doesn't add a second Bible to a name that already ends in one", async () => {
-    expect(await titleFor("Grace Fellowship Bible")).toBe(
-      "Welcome to the Grace Fellowship Bible. Would you like a tutorial?"
-    );
+    expect(await textFor("Grace Fellowship Bible")).toEqual({
+      title:
+        "Welcome to the Grace Fellowship Bible. Would you like a tutorial?",
+      body: "A guided tour is available to help you learn the ins and outs of the Grace Fellowship Bible.",
+    });
   });
 });

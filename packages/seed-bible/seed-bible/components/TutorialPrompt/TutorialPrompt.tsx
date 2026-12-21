@@ -59,15 +59,27 @@ export function TutorialPrompt({
             )}
       </h3>
       <p className="sb-tutorial-prompt-body">
-        {getBrandedAppText(
-          t("tutorial.promptBody", {
-            defaultValue:
-              "A guided tour is available to help you learn the ins and outs of Seed Bible.",
-          }),
-          t,
-          branding,
-          customizationName
-        )}
+        {customizationName
+          ? namesABible(customizationName)
+            ? t("tutorial.promptBody-named-bible", {
+                name: customizationName,
+                defaultValue:
+                  "A guided tour is available to help you learn the ins and outs of the {{name}}.",
+              })
+            : t("tutorial.promptBody-ministry", {
+                name: customizationName,
+                defaultValue:
+                  "A guided tour is available to help you learn the ins and outs of the {{name}} Bible.",
+              })
+          : getBrandedAppText(
+              t("tutorial.promptBody", {
+                defaultValue:
+                  "A guided tour is available to help you learn the ins and outs of Seed Bible.",
+              }),
+              t,
+              branding,
+              customizationName
+            )}
       </p>
       <div className="sb-tutorial-prompt-actions">
         <Button variant="ghost" onClick={tutorial.dismissPrompt}>

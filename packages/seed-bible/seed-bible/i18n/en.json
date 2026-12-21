@@ -472,6 +472,8 @@
   "tutorial.promptTitle-ministry": "Welcome to the {{name}} Bible. Would you like a tutorial?",
   "tutorial.promptTitle-named-bible": "Welcome to the {{name}}. Would you like a tutorial?",
   "tutorial.promptBody": "A guided tour is available to help you learn the ins and outs of Seed Bible.",
+  "tutorial.promptBody-ministry": "A guided tour is available to help you learn the ins and outs of the {{name}} Bible.",
+  "tutorial.promptBody-named-bible": "A guided tour is available to help you learn the ins and outs of the {{name}}.",
   "tutorial.promptDecline": "No, thanks",
   "tutorial.promptAccept": "Take the tour",
   "tutorial.skipPromptTitle": "Turn off tutorials?",
