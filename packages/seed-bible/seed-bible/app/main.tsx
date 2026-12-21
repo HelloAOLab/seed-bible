@@ -283,11 +283,12 @@ function MainContent(props: {
   );
 
   // A showcase page takes the reader's place; its frames show the reader.
-  if (state.showcase && !isMinimalEmbed) {
+  const showcase = state.showcase.value;
+  if (showcase && !isMinimalEmbed) {
     return (
       <div className={`sb-app-root ${webkitClass}`} dir={appDirection}>
         {resourceDependencies}
-        <ShowcasePage state={state} showcase={state.showcase} />
+        <ShowcasePage state={state} showcase={showcase} />
       </div>
     );
   }

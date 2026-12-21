@@ -186,10 +186,17 @@ import {
 } from "../managers/CustomContentManager";
 import {
   createShowcaseManager,
-  showcaseTitle,
-  showcaseTokenFrom,
+  isShowcaseBrandingGone,
+  showcaseCustomizationLocator,
+  showcaseMeta,
   type ShowcaseManager,
+  type ShowcaseMeta,
 } from "./ShowcaseManager";
+import {
+  buildShowcasePath,
+  getShowcaseRedirect,
+  parseShowcasePath,
+} from "./ShowcasePath";
 import {
   createContentImportClient,
   type ContentImportService,
@@ -887,10 +894,10 @@ export interface SeedBibleState {
   /** The content import worker, which also hands samples over. Null when the build has none. */
   contentImportService: ContentImportService | null;
   /**
-   * The sample showcase page the link opened (`&showcase=`), which takes the
-   * place of the reader; null on every other page.
+   * The sample showcase page the address shows (`/{lang}/showcase/{token}`),
+   * which takes the place of the reader; null on every other page.
    */
-  showcase: ShowcaseManager | null;
+  showcase: ReadonlySignal<ShowcaseManager | null>;
   /** Moves the open editor to another screen. */
   showCustomizationEditorSection: (
     section: CustomizationEditorSection | null
@@ -1125,14 +1132,14 @@ export function createSeedBibleState(
   ) {
     const basePath = options.config?.basePath ?? "";
     const url = new URL(window.location.href);
-    const todayPage = getTodayPageRedirect(
-      url,
-      basePath,
+    const language =
       getUrlLanguage(url, basePath) ??
-        getInitialLanguage(options.config?.acceptedLanguages ?? [])
-    );
-    if (todayPage) {
-      window.history.replaceState(window.history.state, "", todayPage);
+      getInitialLanguage(options.config?.acceptedLanguages ?? []);
+    const redirect =
+      getShowcaseRedirect(url, basePath, language) ??
+      getTodayPageRedirect(url, basePath, language);
+    if (redirect) {
+      window.history.replaceState(window.history.state, "", redirect);
     }
   }
 
@@ -1218,6 +1225,48 @@ export function createSeedBibleState(
     createCustomizationVariantSelectionsManager(os, login);
   const customizationExtensionPreferences =
     createCustomizationExtensionPreferencesManager(os, login);
+  const contentImportUrl = import.meta.env.VITE_CONTENT_IMPORT_URL;
+  // Set at build time; without it bulk import is off, publishing happens in
+  // the browser, and samples can't be claimed.
+  const contentImportService =
+    typeof contentImportUrl === "string" && contentImportUrl
+      ? createContentImportClient(contentImportUrl)
+      : null;
+  // Only the showcase the app opened at is drawn in place: it's what decided
+  // the branding the app loaded (see `showcaseCustomizationLocator`).
+  const initialShowcasePath = parseShowcasePath(
+    navigation.initialUrl.pathname,
+    navigation.basePath
+  );
+  const initialShowcase =
+    initialShowcasePath && contentImportService
+      ? createShowcaseManager({
+          token: initialShowcasePath.token,
+          service: contentImportService,
+          getData: os.getData,
+          initialSeed: options.initialShowcaseSeed,
+        })
+      : null;
+  const showcaseToken = computed(
+    () =>
+      parseShowcasePath(
+        navigation.currentUrl.value.pathname,
+        navigation.basePath
+      )?.token ?? null
+  );
+  const showcase = computed(() =>
+    initialShowcase && showcaseToken.value === initialShowcase.token
+      ? initialShowcase
+      : null
+  );
+  // Another showcase, reached from a link inside the app, needs its own
+  // branding, which is only chosen while the app starts.
+  const disposeShowcaseReload = effect(() => {
+    const token = showcaseToken.value;
+    if (!import.meta.env.SSR && token && token !== initialShowcasePath?.token) {
+      window.location.reload();
+    }
+  });
   const customizations = createCustomizationsManager(
     os,
     login,
@@ -1227,7 +1276,8 @@ export function createSeedBibleState(
     customizationExtensionPreferences,
     options.initialCustomizationSeed,
     options.revalidateInitialCustomizationSeed,
-    options.config?.customDomain ?? null
+    options.config?.customDomain ?? null,
+    initialShowcase ? showcaseCustomizationLocator(initialShowcase) : null
   );
   const customDomains = createCustomDomainManager(
     os,
@@ -1265,29 +1315,6 @@ export function createSeedBibleState(
   })) {
     discover.registerDiscoverProvider(provider);
   }
-  const contentImportUrl = import.meta.env.VITE_CONTENT_IMPORT_URL;
-  // Set at build time; without it bulk import is off, publishing happens in
-  // the browser, and samples can't be claimed.
-  const contentImportService =
-    typeof contentImportUrl === "string" && contentImportUrl
-      ? createContentImportClient(contentImportUrl)
-      : null;
-  const showcaseToken = showcaseTokenFrom(navigation.initialUrl);
-  const showcase =
-    showcaseToken && contentImportService
-      ? createShowcaseManager({
-          token: showcaseToken,
-          brandingId: () =>
-            navigation.initialUrl.searchParams
-              .get("customization")
-              ?.split(".")
-              .slice(1)
-              .join(".") ?? null,
-          service: contentImportService,
-          getData: os.getData,
-          initialSeed: options.initialShowcaseSeed,
-        })
-      : null;
   const customContent = createCustomContentManager({
     os,
     login,
@@ -2839,6 +2866,34 @@ export function createSeedBibleState(
       : null;
   });
 
+  /** The showcase page's title and description, while it's showing. */
+  const showcasePageMeta = computed<ShowcaseMeta | null>(() => {
+    const page = showcase.value;
+    if (!page) {
+      return null;
+    }
+    void i18n.language.value;
+    const { t } = i18n;
+    const customization = customizations.activeCustomization.value;
+    const read = page.showcase.value;
+    return showcaseMeta(t, {
+      status: page.status.value,
+      showcase: read,
+      name: customization?.name ?? null,
+      brandingGone: isShowcaseBrandingGone(
+        read,
+        customization,
+        customizations.initialCustomizationLoadSettled.value
+      ),
+      siteName: getBrandedAppText(
+        t("seed-bible", { defaultValue: "Seed Bible" }),
+        t,
+        branding,
+        customization?.name
+      ),
+    });
+  });
+
   const title = computed(() => {
     const RTLE_CHAR = "\u202B";
     void i18n.language.value;
@@ -2854,6 +2909,11 @@ export function createSeedBibleState(
     );
 
     const getTitle = () => {
+      const showcasePage = showcasePageMeta.value;
+      if (showcasePage) {
+        return showcasePage.title;
+      }
+
       if (isAboutPage.value) {
         return `${t("about-title", { defaultValue: "About Seed Bible" })} | ${seedBibleTitle}`;
       }
@@ -2899,20 +2959,16 @@ export function createSeedBibleState(
     return `${isRtl ? RTLE_CHAR : ""}${getTitle()}`;
   });
 
-  /** "Meet the … Bible", on a showcase page whose branding has loaded. */
-  const showcaseSocialTitle = (): string | null => {
-    const name = customizations.activeCustomization.value?.name;
-    return showcase && name ? showcaseTitle(i18n.t, name) : null;
-  };
-
   const description = computed(() => {
     void i18n.language.value;
     const { t } = i18n;
 
-    if (showcaseSocialTitle()) {
-      return t("showcase-meta-description", {
-        defaultValue: "A private preview prepared by AO Lab",
-      });
+    const showcasePage = showcasePageMeta.value;
+    if (showcasePage) {
+      return truncateForMeta(
+        showcasePage.description,
+        META_DESCRIPTION_MAX_GRAPHEMES
+      );
     }
 
     // Ahead of Today, which is where a friend link lands.
@@ -3095,9 +3151,9 @@ export function createSeedBibleState(
       return t("about-title", { defaultValue: "About Seed Bible" });
     }
 
-    const showcaseTitle = showcaseSocialTitle();
-    if (showcaseTitle) {
-      return showcaseTitle;
+    const showcasePage = showcasePageMeta.value;
+    if (showcasePage) {
+      return showcasePage.socialTitle;
     }
 
     // Ahead of Today, which is where a friend link lands.
@@ -3175,6 +3231,14 @@ export function createSeedBibleState(
    * would point every canonical at a URL that redirects.
    */
   const canonicalUrl = computed(() => {
+    const showcasePage = showcase.value;
+    if (showcasePage) {
+      return `${navigation.basePath}${buildShowcasePath({
+        language: i18n.language.value,
+        token: showcasePage.token,
+      })}`;
+    }
+
     if (friendLinkPageUrl.value) {
       return friendLinkPageUrl.value;
     }
@@ -4676,7 +4740,7 @@ export function createSeedBibleState(
     () =>
       friendLinkPageUrl.value !== null ||
       isSamplePage.value ||
-      showcase !== null
+      showcase.value !== null
   );
 
   /**
@@ -4880,6 +4944,7 @@ export function createSeedBibleState(
       }
       i18n.dispose();
       disposeReadingTicker();
+      disposeShowcaseReload();
       disposeLayoutAttribute();
       disposeInlineVideoAutoPause();
     },

@@ -1,4 +1,4 @@
-import { signal, type ReadonlySignal } from "@preact/signals";
+import { effect, signal, type ReadonlySignal } from "@preact/signals";
 import { z } from "zod";
 import type { BookId } from "./BibleDataManager";
 import {
@@ -8,6 +8,7 @@ import {
 } from "./customContent/importApi";
 import type { ContentImportService } from "./customContent/importClient";
 import { ContentLibraryError } from "./customContent/publish";
+import { buildCustomizationLocator } from "./customizationModel";
 import {
   EMBED_CUSTOMIZATION_QUERY_PARAM,
   EMBED_MINIMAL_VALUE,
@@ -17,13 +18,7 @@ import { userProfileSchema } from "./LoginManager";
 import { PlaylistSchema, type Playlist } from "./PlaylistManager";
 import { buildReadingPath } from "./ReadingUrlPath";
 import { buildSharedPagePath, parseRecordLocator } from "./SharedPagePath";
-
-/**
- * The query param that opens a sample's showcase page, beside the
- * `customization` param that names the sample:
- * `/?customization={studioId}.{brandingId}&showcase={token}`.
- */
-export const SHOWCASE_QUERY_PARAM = "showcase";
+import { buildStaticPagePath } from "./StaticPagePath";
 
 /** Where the page's reader frames open when its showcase names no passage. */
 export const DEFAULT_SHOWCASE_PASSAGE: ShowcasePassage = {
@@ -54,6 +49,114 @@ export function showcaseTitle(t: Translate, name: string): string {
       });
 }
 
+/**
+ * Whether the branding a read showcase names is missing once the app is done
+ * loading it: deleted, or a custom domain's own, which can't be swapped. The
+ * page then says the preview isn't available.
+ */
+export function isShowcaseBrandingGone(
+  showcase: Showcase | null,
+  customization: { id: string } | null,
+  customizationSettled: boolean
+): boolean {
+  return (
+    showcase !== null &&
+    customizationSettled &&
+    customization?.id !== showcase.brandingId
+  );
+}
+
+export interface ShowcaseMeta {
+  /** The browser tab's title. */
+  title: string;
+  /** The title a link preview shows (`og:title`, `twitter:title`). */
+  socialTitle: string;
+  /** `<meta name="description">` and the link preview's text. */
+  description: string;
+}
+
+/**
+ * A showcase page's title and description, for each state the page draws:
+ * named after the sample once both are read, and saying so when the
+ * preview is gone. `siteName` ends the tab title where the title doesn't
+ * already name the Bible.
+ */
+export function showcaseMeta(
+  t: Translate,
+  options: {
+    status: ShowcaseStatus;
+    showcase: Showcase | null;
+    /** The sample's name, once its branding has loaded. */
+    name: string | null;
+    brandingGone: boolean;
+    siteName: string;
+  }
+): ShowcaseMeta {
+  const { status, showcase, name, siteName } = options;
+  const withSite = (title: string, description: string): ShowcaseMeta => ({
+    title: `${title} | ${siteName}`,
+    socialTitle: title,
+    description,
+  });
+  if (status === "removed") {
+    return withSite(
+      t("showcase-removed-title", {
+        defaultValue: "This preview has been removed",
+      }),
+      t("showcase-removed-text", {
+        defaultValue:
+          "The sample Bible and this page are gone for good. Thank you for taking a look.",
+      })
+    );
+  }
+  if (status === "notFound" || (status === "ready" && options.brandingGone)) {
+    return withSite(
+      t("showcase-not-found-title", {
+        defaultValue: "This preview isn't available",
+      }),
+      t("showcase-not-found-text", {
+        defaultValue:
+          "It may have been removed, or the link may be incomplete.",
+      })
+    );
+  }
+  const preparedBy = t("showcase-meta-description", {
+    defaultValue: "A private preview prepared by AO Lab",
+  });
+  if (status === "error") {
+    return withSite(
+      t("showcase-error-title", {
+        defaultValue: "This preview couldn't be loaded",
+      }),
+      preparedBy
+    );
+  }
+  if (status === "loading" || !showcase || !name) {
+    return withSite(
+      t("showcase-meta-title", { defaultValue: "A private preview" }),
+      preparedBy
+    );
+  }
+  const title = showcaseTitle(t, name);
+  const ministry = showcase.preparedFor.trim();
+  return {
+    title,
+    socialTitle: title,
+    description: showcase.claimed
+      ? t("showcase-live-meta-description", {
+          ministry: ministry || name,
+          defaultValue: "Claimed by {{ministry}}. This Bible is now live.",
+        })
+      : ministry
+        ? t("showcase-meta-description-for", {
+            ministry,
+            defaultValue:
+              "A private preview prepared for {{ministry}} by AO Lab: your name, your colors and your teaching beside the text.",
+          })
+        : preparedBy,
+  };
+}
+
 /** "Open the Grace Fellowship Bible", on a claimed sample's showcase. */
 export function showcaseOpenLabel(t: Translate, name: string): string {
   return namesABible(name)
@@ -65,14 +168,6 @@ export function showcaseOpenLabel(t: Translate, name: string): string {
         name,
         defaultValue: "Open the {{name}} Bible",
       });
-}
-
-/** The showcase token `url` names, when it also names the branding to show. */
-export function showcaseTokenFrom(url: URL): string | null {
-  const token = url.searchParams.get(SHOWCASE_QUERY_PARAM)?.trim();
-  return token && url.searchParams.get(EMBED_CUSTOMIZATION_QUERY_PARAM)
-    ? token
-    : null;
 }
 
 /**
@@ -92,10 +187,13 @@ export type ShowcaseStatus =
 export type ShowcaseRemoveFailure = "claimed" | "failed";
 
 /**
- * A finished read of a showcase, which the server embeds in the page (see
+ * A read of a showcase, which the server embeds in the page (see
  * `entry-ssr.tsx`'s `<!-- SHOWCASE_JSON -->`) so the browser starts from the
  * page the server drew instead of reading it again. Only a read that
  * settled what the page shows: one that failed is read again in the browser.
+ * It's embedded even when the server gave up waiting on the playlist and
+ * the contact's picture (`complete: false`), since the record alone names
+ * the branding the page was drawn in; the browser then reads the rest.
  */
 export const showcaseSeedSchema = z.object({
   token: z.string(),
@@ -103,6 +201,7 @@ export const showcaseSeedSchema = z.object({
   showcase: showcaseSchema.nullable(),
   playlist: PlaylistSchema.nullable(),
   contactPicture: z.string().nullable(),
+  complete: z.boolean(),
 });
 
 export type ShowcaseSeed = z.infer<typeof showcaseSeedSchema>;
@@ -140,7 +239,10 @@ export interface ShowcaseManager {
    * seconds, so the page arrives drawn whole.
    */
   readonly initialLoadPromise: Promise<void>;
-  /** The read to embed in a server-rendered page; null if it didn't settle. */
+  /**
+   * The read to embed in a server-rendered page; null if the record wasn't
+   * read. `complete` is false while the playlist or picture are still read.
+   */
   getSeed(): ShowcaseSeed | null;
   /** Reads the showcase again, as the page's "Try again" does. */
   load(): Promise<void>;
@@ -150,8 +252,6 @@ export interface ShowcaseManager {
 
 export function createShowcaseManager(deps: {
   token: string;
-  /** The branding the page's link names; a showcase for another isn't shown. */
-  brandingId: () => string | null;
   service: ContentImportService;
   /** Reads a record, signed in or not (`OsManager.getData`). */
   getData: (
@@ -171,23 +271,9 @@ export function createShowcaseManager(deps: {
   const load = async () => {
     try {
       const found = await deps.service.getShowcase(deps.token);
-      if (found.brandingId !== deps.brandingId()) {
-        status.value = "notFound";
-        return;
-      }
       showcase.value = found;
       status.value = "ready";
-      const contactUserId = found.contact?.userId;
-      await Promise.all([
-        found.playlist &&
-          readPlaylist(found.playlist).then((read) => {
-            playlist.value = read;
-          }),
-        contactUserId &&
-          readPicture(contactUserId).then((read) => {
-            contactPicture.value = read;
-          }),
-      ]);
+      await loadExtras(found);
     } catch (error) {
       if (
         error instanceof ContentLibraryError &&
@@ -201,6 +287,21 @@ export function createShowcaseManager(deps: {
       // without a read to go on and tries again itself.
       status.value = import.meta.env.SSR ? "loading" : "error";
     }
+  };
+
+  /** The playlist and the contact's picture, which `found` only names. */
+  const loadExtras = async (found: Showcase) => {
+    const contactUserId = found.contact?.userId;
+    await Promise.all([
+      found.playlist &&
+        readPlaylist(found.playlist).then((read) => {
+          playlist.value = read;
+        }),
+      contactUserId &&
+        readPicture(contactUserId).then((read) => {
+          contactPicture.value = read;
+        }),
+    ]);
   };
 
   const readPlaylist = async (locator: string): Promise<Playlist | null> => {
@@ -261,22 +362,25 @@ export function createShowcaseManager(deps: {
   };
 
   const seed = showcaseSeedSchema.safeParse(deps.initialSeed);
-  const seeded =
-    seed.success &&
-    seed.data.token === deps.token &&
-    (seed.data.status === "notFound" ||
-      seed.data.showcase?.brandingId === deps.brandingId());
+  const seeded = seed.success && seed.data.token === deps.token;
   // Whether the first read has finished, playlist and picture included, so
-  // a server render that gave up waiting doesn't embed half of it.
+  // a server render that gave up waiting says its seed is partial.
   let firstLoadDone = false;
   let initialLoadPromise: Promise<void>;
   if (seeded) {
-    showcase.value = seed.data.showcase;
+    const { showcase: found } = seed.data;
+    showcase.value = found;
     playlist.value = seed.data.playlist;
     contactPicture.value = seed.data.contactPicture;
     status.value = seed.data.status;
-    firstLoadDone = true;
-    initialLoadPromise = Promise.resolve();
+    if (seed.data.complete || !found) {
+      firstLoadDone = true;
+      initialLoadPromise = Promise.resolve();
+    } else {
+      initialLoadPromise = loadExtras(found).then(() => {
+        firstLoadDone = true;
+      });
+    }
   } else {
     const firstLoad = load().then(() => {
       firstLoadDone = true;
@@ -298,13 +402,14 @@ export function createShowcaseManager(deps: {
 
   const getSeed = (): ShowcaseSeed | null => {
     const settled = status.peek();
-    return firstLoadDone && (settled === "ready" || settled === "notFound")
+    return settled === "ready" || settled === "notFound"
       ? {
           token: deps.token,
           status: settled,
           showcase: showcase.peek(),
           playlist: playlist.peek(),
           contactPicture: contactPicture.peek(),
+          complete: firstLoadDone,
         }
       : null;
   };
@@ -322,6 +427,40 @@ export function createShowcaseManager(deps: {
     load,
     remove,
   };
+}
+
+/**
+ * The branding a showcase page is drawn in (`{studioId}.{brandingId}`), which
+ * its record names: at once when the showcase is already read (the server's
+ * read came with the page), else once it is. Null when there's no showcase.
+ * A server render settles with the first read, or when it gives up waiting;
+ * a browser whose first read failed waits for "Try again" to succeed.
+ */
+export function showcaseCustomizationLocator(
+  manager: ShowcaseManager
+): string | null | Promise<string | null> {
+  const locatorOf = () => {
+    const found = manager.showcase.peek();
+    return found
+      ? buildCustomizationLocator(found.studioId, found.brandingId)
+      : null;
+  };
+  const isSettled = (status: ShowcaseStatus) =>
+    status === "ready" || status === "notFound" || status === "removed";
+  if (isSettled(manager.status.peek())) {
+    return locatorOf();
+  }
+  if (import.meta.env.SSR) {
+    return manager.initialLoadPromise.then(locatorOf);
+  }
+  return new Promise((resolve) => {
+    const dispose = effect(() => {
+      if (isSettled(manager.status.value)) {
+        resolve(locatorOf());
+        queueMicrotask(() => dispose());
+      }
+    });
+  });
 }
 
 /**
@@ -352,19 +491,26 @@ export function showcaseFrameUrl(options: {
   })}?${params.toString()}`;
 }
 
-/** The sample's own link, from the site's root; `claim` opens "Make it yours". */
-export function showcaseBibleUrl(
-  basePath: string,
-  customizationLocator: string,
-  options: { claim?: boolean } = {}
-): string {
+/**
+ * The sample's Today page, from the site's root, in its branding; `claim`
+ * opens "Make it yours".
+ */
+export function showcaseBibleUrl(options: {
+  basePath: string;
+  language: string;
+  customizationLocator: string;
+  claim?: boolean;
+}): string {
   const params = new URLSearchParams({
-    [EMBED_CUSTOMIZATION_QUERY_PARAM]: customizationLocator,
+    [EMBED_CUSTOMIZATION_QUERY_PARAM]: options.customizationLocator,
   });
   if (options.claim) {
     params.set("claim", "1");
   }
-  return `${basePath}/?${params.toString()}`;
+  return `${options.basePath}${buildStaticPagePath({
+    language: options.language,
+    page: "today",
+  })}?${params.toString()}`;
 }
 
 /**

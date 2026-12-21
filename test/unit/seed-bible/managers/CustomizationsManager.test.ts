@@ -195,7 +195,8 @@ describe("CustomizationsManager", () => {
     nav: NavigationManager = navigation,
     initialCustomizationSeed?: InitialCustomizationSeed,
     revalidateInitialCustomizationSeed?: boolean,
-    customDomainCustomization?: string
+    customDomainCustomization?: string,
+    showcaseLocator?: string | Promise<string | null>
   ) {
     const customDomain = customDomainCustomization
       ? {
@@ -224,7 +225,8 @@ describe("CustomizationsManager", () => {
       extensionPreferences,
       initialCustomizationSeed,
       revalidateInitialCustomizationSeed,
-      customDomain
+      customDomain,
+      showcaseLocator
     );
     return { theme, variantSelections, extensionPreferences, manager };
   }
@@ -4143,6 +4145,99 @@ describe("CustomizationsManager", () => {
       vi.clearAllTimers();
       vi.useRealTimers();
     }
+  });
+
+  describe("a showcase page's branding, which its record names", () => {
+    const showcasePage = () =>
+      createNavigationManager({
+        initialHref: "http://localhost/en/showcase/tok_123",
+      });
+
+    it("loads once the showcase is read", async () => {
+      getDataMock.mockResolvedValue({
+        success: true,
+        data: {
+          id: "customization_grace",
+          name: "Grace Fellowship",
+          variants: [
+            {
+              id: "variant_grace",
+              name: "Light",
+              themes: {},
+              createdAt: 1,
+              updatedAt: 1,
+            },
+          ],
+          defaultVariantId: "variant_grace",
+          logoUrl: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      });
+      let readShowcase!: (locator: string | null) => void;
+      const { manager } = createManager(
+        showcasePage(),
+        undefined,
+        undefined,
+        undefined,
+        new Promise((resolve) => (readShowcase = resolve))
+      );
+      expect(manager.initialCustomizationLoadSettled.value).toBe(false);
+
+      readShowcase("studio-grace.customization_grace");
+      await manager.initialCustomizationLoadPromise;
+
+      expect(getDataMock).toHaveBeenCalledWith(
+        "studio-grace",
+        "customization_grace"
+      );
+      expect(manager.linkedCustomization.value?.id).toBe("customization_grace");
+    });
+
+    it("settles with none when there's no showcase", async () => {
+      const { manager } = createManager(
+        showcasePage(),
+        undefined,
+        undefined,
+        undefined,
+        Promise.resolve(null)
+      );
+      await manager.initialCustomizationLoadPromise;
+
+      expect(manager.initialCustomizationLoadSettled.value).toBe(true);
+      expect(manager.linkedCustomization.value).toBeNull();
+    });
+
+    // The branding can't be read before the showcase names it, but a slow
+    // showcase mustn't stretch the server's wait to two timeouts.
+    it("SSR: reading the showcase and then the branding fits in one timeout", async () => {
+      vi.useFakeTimers();
+      getDataMock.mockReturnValue(new Promise(() => {}));
+      try {
+        import.meta.env.SSR = true;
+        const { manager } = createManager(
+          showcasePage(),
+          undefined,
+          undefined,
+          undefined,
+          new Promise((resolve) =>
+            setTimeout(() => resolve("studio-grace.customization_grace"), 4000)
+          )
+        );
+
+        await vi.advanceTimersByTimeAsync(4000);
+        expect(getDataMock).toHaveBeenCalled();
+        expect(manager.initialCustomizationLoadSettled.value).toBe(false);
+
+        await vi.advanceTimersByTimeAsync(1000);
+
+        expect(manager.initialCustomizationLoadSettled.value).toBe(true);
+      } finally {
+        delete import.meta.env.SSR;
+        vi.clearAllTimers();
+        vi.useRealTimers();
+      }
+    });
   });
 
   it("client-side: initialCustomizationLoadSettled does not time out on a hung getData()", async () => {
