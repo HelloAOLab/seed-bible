@@ -22,6 +22,7 @@ import { FRIEND_PROFILE_PANE_ID } from "@packages/seed-bible/seed-bible/componen
 import { FRIENDS_PANE_ID } from "@packages/seed-bible/seed-bible/components/FriendsPane/FriendsPane";
 import type { ReadingPlanMetadata } from "@packages/seed-bible/seed-bible/managers/ReadingPlansManager";
 import { fakeSharedPermissions } from "../testUtils/fakeSharedPermissions";
+import { stubPageVisibility } from "../testUtils/pageVisibility";
 import type { VNode } from "preact";
 import {
   PlaylistPlayHistorySchema,
@@ -2592,16 +2593,106 @@ describe("createSeedBibleState", () => {
       vi.advanceTimersByTime(20_000);
       setSelectedTabChapter(state, "genesis", 2, "esv");
 
+      const chapterReads = () =>
+        mockPosthogCapture.mock.calls
+          .filter(([name]) => name === "user_chapter_read")
+          .map(([, properties]) => properties);
       vi.advanceTimersByTime(29_999);
-      expect(mockPosthogCapture).not.toHaveBeenCalled();
+      expect(chapterReads()).toEqual([]);
 
       vi.advanceTimersByTime(1);
-      expect(mockPosthogCapture).toHaveBeenCalledTimes(1);
-      expect(mockPosthogCapture).toHaveBeenCalledWith("user_chapter_read", {
-        translationId: "esv",
-        bookId: "genesis",
-        chapter: "2",
+      expect(chapterReads()).toEqual([
+        { translationId: "esv", bookId: "genesis", chapter: "2" },
+      ]);
+    });
+  });
+
+  describe("posthog user_reading_time", () => {
+    let mockPosthogCapture: Mock;
+    let visibility: ReturnType<typeof stubPageVisibility>;
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      visibility = stubPageVisibility();
+      mockPosthogCapture = vi.fn();
+      (globalThis as any).posthog = {
+        capture: mockPosthogCapture,
+        onFeatureFlags: vi.fn(),
+        register_for_session: vi.fn(),
+        unregister_for_session: vi.fn(),
+      };
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+      visibility.restore();
+      delete (globalThis as any).posthog;
+    });
+
+    function readChapter(state: SeedBibleState, bookId: string) {
+      const tab = state.tabs.tabs.value.find(
+        (t) => t.id === state.tabs.selectedTabId.value
+      )!;
+      tab.readingState.chapterData.value = {
+        translation: { id: "esv", name: "ESV" },
+        book: { id: bookId, name: bookId, abbreviation: bookId },
+        chapter: { number: 1, id: `${bookId}-1`, reference: `${bookId} 1` },
+        verses: [],
+        notes: [],
+      } as any;
+    }
+
+    // Earlier tests' states are still listening for the page being hidden, so
+    // each test looks only at the book it opened.
+    const reportCalls = (bookId: string) =>
+      mockPosthogCapture.mock.calls.filter(
+        ([name, properties]) =>
+          name === "user_reading_time" && properties.bookId === bookId
+      );
+    const reported = (bookId: string) =>
+      reportCalls(bookId).map(([, properties]) => properties);
+
+    it("reports how long a chapter was on screen when the reader moves on", async () => {
+      const state = await createState();
+      readChapter(state, "GEN");
+      vi.advanceTimersByTime(60_000);
+      expect(reported("GEN")).toEqual([]);
+
+      readChapter(state, "EXO");
+
+      expect(reported("GEN")).toEqual([
+        { translationId: "esv", bookId: "GEN", chapter: "1", seconds: 60 },
+      ]);
+    });
+
+    it("reports right away when the page is hidden, and only new time after that", async () => {
+      const state = await createState();
+      readChapter(state, "JON");
+      vi.advanceTimersByTime(20_000);
+
+      visibility.set("hidden");
+      expect(reported("JON").map((event) => event.seconds)).toEqual([20]);
+      // The page may be closing, so this can't wait in PostHog's queue.
+      expect(reportCalls("JON")[0]?.[2]).toMatchObject({
+        send_instantly: true,
+        transport: "sendBeacon",
       });
+
+      vi.advanceTimersByTime(600_000);
+      visibility.set("visible");
+      vi.advanceTimersByTime(10_000);
+      readChapter(state, "MIC");
+
+      expect(reported("JON").map((event) => event.seconds)).toEqual([20, 10]);
+    });
+
+    it("doesn't report a chapter flicked past", async () => {
+      const state = await createState();
+      readChapter(state, "NAM");
+      vi.advanceTimersByTime(2_000);
+      readChapter(state, "HAB");
+
+      expect(reported("NAM")).toEqual([]);
     });
   });
 
