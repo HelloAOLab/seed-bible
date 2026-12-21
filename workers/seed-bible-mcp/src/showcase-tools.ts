@@ -33,10 +33,13 @@ import { runStructured } from "./branding-tools";
 /** The translation a passage opens in when the branding names none. */
 const FALLBACK_TRANSLATION = "BSB";
 
-/** The link that opens a sample's showcase page; it names its branding. */
+/**
+ * The link that opens a sample's showcase page; the showcase names its
+ * branding. It names no language, so the ministry sees the page in theirs.
+ */
 export function showcaseLink(token: string): string {
   return new URL(
-    buildShowcasePath({ language: "en", token }),
+    buildShowcasePath({ language: null, token }),
     SEED_BIBLE_ORIGIN
   ).toString();
 }

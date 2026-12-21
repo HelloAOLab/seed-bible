@@ -102,7 +102,7 @@ describe("createBrandingShowcase", () => {
     });
 
     expect(result.showcaseLink).toBe(
-      `https://seedbible.org/en/showcase/${importer.showcases.get(sample.studioId)!.token}`
+      `https://seedbible.org/showcase/${importer.showcases.get(sample.studioId)!.token}`
     );
     expect(result).toMatchObject({
       brandingId: sample.id,

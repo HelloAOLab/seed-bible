@@ -2,7 +2,7 @@
 import {
   acceptLanguageRedirect,
   legacyReadingUrlRedirect,
-  legacyShowcaseRedirect,
+  showcaseLinkRedirect,
   sharedPageQueryRedirect,
   render,
   stripDefaultOgImageMeta,
@@ -21,10 +21,10 @@ import { resetSsrTranslationsCacheForTests } from "../../../standalone/ssrTransl
 import { resetSsrApiResponseCacheForTests } from "../../../standalone/ssrApiResponseCache";
 import i18n from "i18next";
 
-describe("legacyShowcaseRedirect", () => {
+describe("showcaseLinkRedirect", () => {
   it("sends an old showcase link to the showcase's own page", () => {
     expect(
-      legacyShowcaseRedirect(
+      showcaseLinkRedirect(
         "/en/today?customization=owner.customization_grace&showcase=tok_123",
         "",
         []
@@ -34,7 +34,7 @@ describe("legacyShowcaseRedirect", () => {
 
   it("picks the visitor's language when the link names none", () => {
     expect(
-      legacyShowcaseRedirect(
+      showcaseLinkRedirect(
         "/?customization=owner.customization_grace&showcase=tok_123",
         "",
         ["es-MX", "en"]
@@ -42,11 +42,23 @@ describe("legacyShowcaseRedirect", () => {
     ).toBe("/es/showcase/tok_123");
   });
 
+  it("sends a link that names no language to the visitor's", () => {
+    expect(showcaseLinkRedirect("/showcase/tok_123", "", ["es-MX", "en"])).toBe(
+      "/es/showcase/tok_123"
+    );
+    expect(showcaseLinkRedirect("/showcase/tok_123", "", [])).toBe(
+      "/en/showcase/tok_123"
+    );
+  });
+
   it("leaves every other link alone", () => {
     expect(
-      legacyShowcaseRedirect("/en/today?customization=owner.c", "", [])
+      showcaseLinkRedirect("/en/today?customization=owner.c", "", [])
     ).toBeNull();
-    expect(legacyShowcaseRedirect("/en/showcase/tok_123", "", [])).toBeNull();
+    expect(
+      showcaseLinkRedirect("/en/BSB/john/3?showcase=tok_123", "", [])
+    ).toBeNull();
+    expect(showcaseLinkRedirect("/en/showcase/tok_123", "", [])).toBeNull();
   });
 });
 
@@ -548,6 +560,20 @@ describe("render() redirect wiring", () => {
     });
 
     expect(result).toEqual({ redirectTo: "/en/AAB/genesis/3" });
+  });
+
+  it("sends a showcase link that names no language to the visitor's, varying on it", async () => {
+    const result = await render({
+      path: "/showcase/tok_123",
+      config: { ...DEFAULT_APP_CONFIG, acceptedLanguages: ["es"] },
+      html: "",
+    });
+
+    expect(result).toEqual({
+      redirectTo: "/es/showcase/tok_123",
+      redirectStatus: 302,
+      vary: "Accept-Language",
+    });
   });
 
   it("returns a plain 301 from an old ?playlist= share link to the playlist page", async () => {
@@ -1734,6 +1760,7 @@ describe("render() server-rendered meta tags", () => {
         showcase: showcaseBody(),
         playlist: null,
         contactPicture: null,
+        complete: true,
       });
     });
 
@@ -1763,6 +1790,7 @@ describe("render() server-rendered meta tags", () => {
         showcase: null,
         playlist: null,
         contactPicture: null,
+        complete: true,
       });
     });
 

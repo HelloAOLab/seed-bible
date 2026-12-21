@@ -187,10 +187,13 @@ export type ShowcaseStatus =
 export type ShowcaseRemoveFailure = "claimed" | "failed";
 
 /**
- * A finished read of a showcase, which the server embeds in the page (see
+ * A read of a showcase, which the server embeds in the page (see
  * `entry-ssr.tsx`'s `<!-- SHOWCASE_JSON -->`) so the browser starts from the
  * page the server drew instead of reading it again. Only a read that
  * settled what the page shows: one that failed is read again in the browser.
+ * It's embedded even when the server gave up waiting on the playlist and
+ * the contact's picture (`complete: false`), since the record alone names
+ * the branding the page was drawn in; the browser then reads the rest.
  */
 export const showcaseSeedSchema = z.object({
   token: z.string(),
@@ -198,6 +201,7 @@ export const showcaseSeedSchema = z.object({
   showcase: showcaseSchema.nullable(),
   playlist: PlaylistSchema.nullable(),
   contactPicture: z.string().nullable(),
+  complete: z.boolean(),
 });
 
 export type ShowcaseSeed = z.infer<typeof showcaseSeedSchema>;
@@ -235,7 +239,10 @@ export interface ShowcaseManager {
    * seconds, so the page arrives drawn whole.
    */
   readonly initialLoadPromise: Promise<void>;
-  /** The read to embed in a server-rendered page; null if it didn't settle. */
+  /**
+   * The read to embed in a server-rendered page; null if the record wasn't
+   * read. `complete` is false while the playlist or picture are still read.
+   */
   getSeed(): ShowcaseSeed | null;
   /** Reads the showcase again, as the page's "Try again" does. */
   load(): Promise<void>;
@@ -266,17 +273,7 @@ export function createShowcaseManager(deps: {
       const found = await deps.service.getShowcase(deps.token);
       showcase.value = found;
       status.value = "ready";
-      const contactUserId = found.contact?.userId;
-      await Promise.all([
-        found.playlist &&
-          readPlaylist(found.playlist).then((read) => {
-            playlist.value = read;
-          }),
-        contactUserId &&
-          readPicture(contactUserId).then((read) => {
-            contactPicture.value = read;
-          }),
-      ]);
+      await loadExtras(found);
     } catch (error) {
       if (
         error instanceof ContentLibraryError &&
@@ -290,6 +287,21 @@ export function createShowcaseManager(deps: {
       // without a read to go on and tries again itself.
       status.value = import.meta.env.SSR ? "loading" : "error";
     }
+  };
+
+  /** The playlist and the contact's picture, which `found` only names. */
+  const loadExtras = async (found: Showcase) => {
+    const contactUserId = found.contact?.userId;
+    await Promise.all([
+      found.playlist &&
+        readPlaylist(found.playlist).then((read) => {
+          playlist.value = read;
+        }),
+      contactUserId &&
+        readPicture(contactUserId).then((read) => {
+          contactPicture.value = read;
+        }),
+    ]);
   };
 
   const readPlaylist = async (locator: string): Promise<Playlist | null> => {
@@ -352,16 +364,23 @@ export function createShowcaseManager(deps: {
   const seed = showcaseSeedSchema.safeParse(deps.initialSeed);
   const seeded = seed.success && seed.data.token === deps.token;
   // Whether the first read has finished, playlist and picture included, so
-  // a server render that gave up waiting doesn't embed half of it.
+  // a server render that gave up waiting says its seed is partial.
   let firstLoadDone = false;
   let initialLoadPromise: Promise<void>;
   if (seeded) {
-    showcase.value = seed.data.showcase;
+    const { showcase: found } = seed.data;
+    showcase.value = found;
     playlist.value = seed.data.playlist;
     contactPicture.value = seed.data.contactPicture;
     status.value = seed.data.status;
-    firstLoadDone = true;
-    initialLoadPromise = Promise.resolve();
+    if (seed.data.complete || !found) {
+      firstLoadDone = true;
+      initialLoadPromise = Promise.resolve();
+    } else {
+      initialLoadPromise = loadExtras(found).then(() => {
+        firstLoadDone = true;
+      });
+    }
   } else {
     const firstLoad = load().then(() => {
       firstLoadDone = true;
@@ -383,13 +402,14 @@ export function createShowcaseManager(deps: {
 
   const getSeed = (): ShowcaseSeed | null => {
     const settled = status.peek();
-    return firstLoadDone && (settled === "ready" || settled === "notFound")
+    return settled === "ready" || settled === "notFound"
       ? {
           token: deps.token,
           status: settled,
           showcase: showcase.peek(),
           playlist: playlist.peek(),
           contactPicture: contactPicture.peek(),
+          complete: firstLoadDone,
         }
       : null;
   };

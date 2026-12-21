@@ -30,7 +30,7 @@ import {
 } from "@packages/seed-bible/seed-bible/i18n/I18nManager";
 import { loadLegalText } from "@packages/seed-bible/seed-bible/components/LegalDialog/LegalDialog";
 import { getTodayPageRedirect } from "@packages/seed-bible/seed-bible/managers/TodayManager";
-import { getLegacyShowcaseRedirect } from "@packages/seed-bible/seed-bible/managers/ShowcasePath";
+import { getShowcaseRedirect } from "@packages/seed-bible/seed-bible/managers/ShowcasePath";
 import {
   composeThemeStyleText,
   THEME_PRESET_STYLE_TEXT,
@@ -582,18 +582,20 @@ export function todayPageRedirect(
 }
 
 /**
- * Redirects an old showcase link, `/?customization=…&showcase={token}`, to
- * the showcase's own page, `/{lang}/showcase/{token}`. The language comes
+ * Redirects a showcase link that isn't the page's own address (one that
+ * names no language, `/showcase/{token}`, or an old
+ * `/?customization=…&showcase={token}`) to `/{lang}/showcase/{token}`
+ * (see `getShowcaseRedirect`). The language comes
  * from the URL when it names one, else from `Accept-Language`, so the answer
  * is a 302 that varies on it.
  */
-export function legacyShowcaseRedirect(
+export function showcaseLinkRedirect(
   path: string,
   basePath: string,
   acceptedLanguages: string[]
 ): string | null {
   const url = new URL(path, "http://ssr.local");
-  return getLegacyShowcaseRedirect(
+  return getShowcaseRedirect(
     url,
     basePath,
     getUrlLanguage(url, basePath) ??
@@ -624,8 +626,9 @@ export async function render(options: RenderOptions): Promise<
   const { config: injectedConfig } = options;
 
   // Before every other redirect: an old showcase link also names a
-  // customization, and maybe a reading position, which the showcase drops.
-  const showcaseRedirectTo = legacyShowcaseRedirect(
+  // customization, and maybe a reading position, which the showcase drops,
+  // and `/showcase/{token}` would read as a book and chapter.
+  const showcaseRedirectTo = showcaseLinkRedirect(
     options.path,
     injectedConfig.basePath,
     injectedConfig.acceptedLanguages

@@ -193,7 +193,7 @@ import {
 } from "./ShowcaseManager";
 import {
   buildShowcasePath,
-  getLegacyShowcaseRedirect,
+  getShowcaseRedirect,
   parseShowcasePath,
 } from "./ShowcasePath";
 import {
@@ -1135,7 +1135,7 @@ export function createSeedBibleState(
       getUrlLanguage(url, basePath) ??
       getInitialLanguage(options.config?.acceptedLanguages ?? []);
     const redirect =
-      getLegacyShowcaseRedirect(url, basePath, language) ??
+      getShowcaseRedirect(url, basePath, language) ??
       getTodayPageRedirect(url, basePath, language);
     if (redirect) {
       window.history.replaceState(window.history.state, "", redirect);

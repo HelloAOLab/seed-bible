@@ -106,7 +106,71 @@ describe("a showcase the server already read", () => {
       showcase: expect.objectContaining({ note: showcaseBody().note }),
       playlist: null,
       contactPicture: "https://cdn.test/c.png",
+      complete: true,
     });
+  });
+
+  // The record names the branding the server drew the page in, so it's
+  // embedded even when the server stopped waiting for the rest; otherwise
+  // the browser would drop the branding until it read the showcase again.
+  it("hands a server that gave up on the picture the record it did read", async () => {
+    vi.useFakeTimers();
+    vi.stubEnv("SSR", true);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+      vi.useRealTimers();
+    });
+    const quiet = vi.spyOn(console, "warn").mockImplementation(() => {});
+    onTestFinished(() => quiet.mockRestore());
+    const { service } = worker(() => Response.json(showcaseBody()));
+    const manager = createShowcaseManager({
+      token: TOKEN,
+      service,
+      getData: () => new Promise(() => {}),
+    });
+
+    await vi.advanceTimersByTimeAsync(5000);
+    await manager.initialLoadPromise;
+
+    expect(manager.getSeed()).toEqual({
+      token: TOKEN,
+      status: "ready",
+      showcase: expect.objectContaining({ brandingId: BRANDING }),
+      playlist: null,
+      contactPicture: null,
+      complete: false,
+    });
+  });
+
+  it("finishes a partial read from the server without reading the record again", async () => {
+    const partial = {
+      token: TOKEN,
+      status: "ready",
+      showcase: showcaseBody(),
+      playlist: null,
+      contactPicture: null,
+      complete: false,
+    };
+    const { manager, reads } = create(
+      () => Response.json({ error: "unexpected" }, { status: 500 }),
+      partial,
+      {
+        "craig/profile": {
+          name: "Craig",
+          pictureUrl: "https://cdn.test/c.png",
+        },
+      }
+    );
+
+    expect(manager.status.value).toBe("ready");
+    expect(showcaseCustomizationLocator(manager)).toBe(
+      `studio-grace.${BRANDING}`
+    );
+    await manager.initialLoadPromise;
+
+    expect(reads).toEqual([]);
+    expect(manager.contactPicture.value).toBe("https://cdn.test/c.png");
+    expect(manager.getSeed()?.complete).toBe(true);
   });
 
   it("starts from the server's read without asking the worker again", async () => {
@@ -176,6 +240,7 @@ describe("a showcase the server already read", () => {
         showcase: showcaseBody(),
         playlist: null,
         contactPicture: null,
+        complete: true,
         ...("token" in change ? { token: change.token } : {}),
         ...("showcase" in change ? { showcase: change.showcase } : {}),
       };
