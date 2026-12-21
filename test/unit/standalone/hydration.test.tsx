@@ -385,6 +385,20 @@ describe("client hydration", () => {
     expect(isInert(".sb-main-content")).toBe(false);
   });
 
+  it("draws a showcase page's desktop frame with the sidebar and toolbar, and its phone frame without", async () => {
+    const desktop = (await installSsrDocument(`${PATH}&embed=showcase-desktop`))
+      .container;
+    expect(desktop.querySelector(".sb-tabs-sidebar")).not.toBeNull();
+    expect(desktop.querySelector(".sb-reader-toolbar")).not.toBeNull();
+    expect(desktop.querySelector(".sb-embed-minimal")).toBeNull();
+
+    const phone = (await installSsrDocument(`${PATH}&embed=showcase`))
+      .container;
+    expect(phone.querySelector(".sb-tabs-sidebar")).toBeNull();
+    expect(phone.querySelector(".sb-reader-toolbar")).toBeNull();
+    expect(phone.querySelector(".sb-embed-minimal")).not.toBeNull();
+  });
+
   // A link to the terms has the server draw them open, so the policy text is
   // in the page before any script runs; the browser must keep that dialog
   // where the server put it rather than drawing its own somewhere else.
@@ -1066,7 +1080,7 @@ describe("client hydration with a shared customization link", () => {
 describe("client hydration with a showcase link", () => {
   const CALL_PROCEDURE_URL = "https://auth.seedbible.org/api/v3/callProcedure";
   const SHOWCASE_URL = "https://import.test/showcases/tok_123";
-  const path = `${PATH}&customization=owner.customization_grace&showcase=tok_123`;
+  const path = "/en/showcase/tok_123?useFreeBibleAPI=true";
   const brandingResponse = () =>
     Response.json({
       success: true,
@@ -1156,19 +1170,77 @@ describe("client hydration with a showcase link", () => {
       initialCustomizationSeed: readInjectedCustomizationSeed(),
       initialShowcaseSeed: readTrustedShowcaseSeed(config, __GIT_COMMIT__),
     });
-    expect(state.showcase?.status.value).toBe("ready");
+    expect(state.showcase.value?.status.value).toBe("ready");
     await state.i18n.ready;
 
     await act(async () => {
       hydrateApp(state, config, container);
     });
 
-    const withoutSuspenseMarkers = (markup: string) =>
-      markup.replace(/<!--\/?\$s-->/g, "");
-    expect(withoutSuspenseMarkers(container.innerHTML)).toBe(
-      withoutSuspenseMarkers(beforeHtml)
-    );
+    // The Today screen is drawn into its window once the page is running,
+    // on purpose: the server can only draw Today's signed-out welcome.
+    const todayBox = ".sb-showcase-today";
+    expect(
+      new DOMParser()
+        .parseFromString(beforeHtml, "text/html")
+        .querySelector(todayBox)?.innerHTML
+    ).toBe("");
+    expect(container.querySelector(todayBox)?.textContent).toContain("Jordan");
+    const comparable = (markup: string) => {
+      const page = new DOMParser().parseFromString(markup, "text/html");
+      page.querySelector(todayBox)?.replaceChildren();
+      return page.body.innerHTML.replace(/<!--\/?\$s-->/g, "");
+    };
+    expect(comparable(container.innerHTML)).toBe(comparable(beforeHtml));
     expect(requested).not.toContain(SHOWCASE_URL);
+  });
+
+  // "Open your Bible" changes the address without reloading the page, so
+  // the showcase has to follow the address, not only the one it opened at.
+  it("closes the showcase when the app moves on to another page, and shows it again on the way back", async () => {
+    const html = await renderSsrDocument(path, {
+      [CALL_PROCEDURE_URL]: brandingResponse(),
+      [SHOWCASE_URL]: showcaseResponse(),
+    });
+    document.open();
+    document.write(html);
+    document.close();
+    jsdom.reconfigure({ url: `http://ssr.local${path}` });
+    const container = document.getElementById("app")!;
+    const config = readInjectedConfig();
+    const state = createSeedBibleState({
+      config,
+      apiResponseSnapshot: readInjectedApiResponseSnapshot(),
+      initialCustomizationSeed: readInjectedCustomizationSeed(),
+      initialShowcaseSeed: readTrustedShowcaseSeed(config, __GIT_COMMIT__),
+    });
+    await state.i18n.ready;
+    await act(async () => {
+      hydrateApp(state, config, container);
+    });
+    expect(container.querySelector(".sb-showcase")).not.toBeNull();
+    expect(state.app.title.value).toBe("Meet the Grace Fellowship Bible");
+
+    await act(async () => {
+      state.navigation.push(
+        "/en/today?useFreeBibleAPI=true&customization=owner.customization_grace"
+      );
+    });
+
+    expect(state.showcase.value).toBeNull();
+    expect(state.app.title.value).toBe("Today | Grace Fellowship");
+    expect(state.app.canonicalUrl.value).toBe("/en/today");
+    expect(container.querySelector(".sb-showcase")).toBeNull();
+    // Still in the sample's branding, which the showcase chose.
+    expect(state.customizations.activeCustomization.value?.id).toBe(
+      "customization_grace"
+    );
+
+    await act(async () => {
+      state.navigation.push(path);
+    });
+
+    expect(container.querySelector(".sb-showcase")).not.toBeNull();
   });
 });
 

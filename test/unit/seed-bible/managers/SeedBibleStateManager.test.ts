@@ -1981,6 +1981,31 @@ describe("createSeedBibleState", () => {
       expect(document.documentElement.dataset.sbAppLayout).toBe("mobile");
     });
 
+    // The showcase page shows a computer's screen in this frame, drawn at a
+    // computer's width and shrunk to fit even when that page is on a phone.
+    it("keeps a showcase page's desktop frame in the desktop layout on a phone", async () => {
+      const state = await createTestSeedBibleState({
+        config: { ...DEFAULT_APP_CONFIG, renderedAsMobile: true },
+        embed: "showcase-desktop",
+      });
+      expect(state.app.isMobile.value).toBe(false);
+
+      stubViewport({ ...SIDEWAYS_PHONE, width: 896, height: 560 });
+      state.app.applyViewport();
+
+      expect(state.app.isMobile.value).toBe(false);
+      expect(document.documentElement.dataset.sbAppLayout).toBe("desktop");
+    });
+
+    it("still treats any other embed on a phone as mobile", async () => {
+      const state = await createTestSeedBibleState({ embed: "showcase" });
+
+      stubViewport({ ...SIDEWAYS_PHONE, width: 896, height: 560 });
+      state.app.applyViewport();
+
+      expect(state.app.isMobile.value).toBe(true);
+    });
+
     it("keeps a sideways tablet in the desktop layout", async () => {
       const state = await createTestSeedBibleState();
 
@@ -2410,15 +2435,20 @@ describe("createSeedBibleState", () => {
       expect(mockSaveReadingSpan).not.toHaveBeenCalled();
     });
 
-    it("does not credit reading time in a minimal embed", async () => {
-      const state = await createStateWithOptions({ embed: "minimal" });
-      setSelectedTabChapter(state, "genesis", 1);
-      mockSaveReadingSpan.mockClear();
+    // A showcase page's desktop frame shows the app's sidebar and toolbar,
+    // but is still an embed on the visitor's own origin.
+    it.each(["minimal", "showcase-desktop"])(
+      "does not credit reading time in an embed=%s frame",
+      async (embed) => {
+        const state = await createStateWithOptions({ embed });
+        setSelectedTabChapter(state, "genesis", 1);
+        mockSaveReadingSpan.mockClear();
 
-      vi.advanceTimersByTime(60000);
+        vi.advanceTimersByTime(60000);
 
-      expect(mockSaveReadingSpan).not.toHaveBeenCalled();
-    });
+        expect(mockSaveReadingSpan).not.toHaveBeenCalled();
+      }
+    );
 
     it("does not credit the chapter behind Today while Today covers it", async () => {
       const state = await createStateWithOptions({ todayOpen: true });
@@ -3827,15 +3857,18 @@ describe("createSeedBibleState", () => {
       ).toEqual(readStoredTabs().slotTabIds);
     });
 
-    it("does not write stored tabs from a minimal embed", async () => {
-      const state = await createStateWithOptions({ embed: "minimal" });
-      const readingState = state.tabs.tabs.value[0]!.readingState;
+    it.each(["minimal", "showcase-desktop"])(
+      "does not write stored tabs from an embed=%s frame",
+      async (embed) => {
+        const state = await createStateWithOptions({ embed });
+        const readingState = state.tabs.tabs.value[0]!.readingState;
 
-      await readingState.selectChapter("EXO", 2);
-      await waitForInitialLoad(readingState, 1000);
+        await readingState.selectChapter("EXO", 2);
+        await waitForInitialLoad(readingState, 1000);
 
-      expect(localStorage.getItem("sb-tabs-state")).toBeNull();
-    });
+        expect(localStorage.getItem("sb-tabs-state")).toBeNull();
+      }
+    );
   });
 
   describe("UI language Bible translation switch", () => {

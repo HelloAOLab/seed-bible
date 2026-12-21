@@ -268,13 +268,13 @@ describe("DiscoverPopup", () => {
       // What clicking a note's verse number does with the compact panel off.
       act(() => {
         state.discover.view.value = "discover";
-        state.discover.scrollToVerse.value = target;
+        state.discover.scrollToAnnotation.value = target;
       });
 
       expect(popup()).not.toBeNull();
       expect(discoverPaneOpen(state)).toBe(false);
       expect(state.discover.view.value).toBeNull();
-      expect(state.discover.scrollToVerse.value).toEqual(target);
+      expect(state.discover.scrollToAnnotation.value).toEqual(target);
     });
 
     it("opens the popup from a link copied from a phone with Discover open", async () => {

@@ -1,30 +1,48 @@
 import "./ShowcasePage.css";
-import { useSignal } from "@preact/signals";
+import "../visuallyHidden.inline.css";
+import {
+  useComputed,
+  useSignal,
+  type ReadonlySignal,
+  type Signal,
+} from "@preact/signals";
 import type { ComponentChildren } from "preact";
+import { useEffect, useMemo } from "preact/hooks";
 import { useAppConfig } from "../../app/appConfig";
 import { useI18n } from "../../i18n/I18nManager";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import {
   DEFAULT_SHOWCASE_PASSAGE,
+  isShowcaseBrandingGone,
   showcaseBibleUrl,
   showcaseFrameUrl,
   showcaseOpenLabel,
-  showcasePlaylistUrl,
+  showcasePassageUrl,
+  showcaseSharedPageUrl,
   showcaseTitle,
   type ShowcaseManager,
 } from "../../managers/ShowcaseManager";
 import type { ShowcasePassage } from "../../managers/customContent/importApi";
+import { getReadingPlanLocator } from "../../managers/ReadingPlansManager";
+import { createShowcaseTodayDemo } from "../../managers/ShowcaseTodayDemo";
+import { TodayPane } from "../TodayPane/TodayPane";
+import { BrandLogo } from "../BrandAbout/BrandLogo";
+import { ShowcaseDesktopPreview } from "./ShowcaseDesktopPreview";
 import { Button } from "../Button/Button";
 import { Dialog } from "../Dialog/Dialog";
-import { FilterPills } from "../FilterPills/FilterPills";
 import { MaterialIcon } from "../icons";
 import { ProfileAvatar } from "../ProfileAvatar/ProfileAvatar";
 import { Spinner } from "../Spinner/Spinner";
 
 type Device = "desktop" | "phone";
 
+const DEVICE_OPTIONS: { value: Device; icon: string }[] = [
+  { value: "desktop", icon: "desktop_windows" },
+  { value: "phone", icon: "smartphone" },
+];
+
 /**
- * A sample's showcase page (`/?customization=…&showcase=…`): what its maker
+ * A sample's showcase page (`/{lang}/showcase/{token}`): what its maker
  * sends the ministry it was made for. Drawn in the sample's own branding,
  * it shows a personal note, the sample's reader in frames (light and dark,
  * desktop and phone), and the ways to open it, claim it, or turn it down.
@@ -44,9 +62,12 @@ export function ShowcasePage({
   const status = showcase.status.value;
   const data = showcase.showcase.value;
 
-  const brandingGone =
-    !customization &&
-    state.customizations.initialCustomizationLoadSettled.value;
+  const language = state.i18n.language.value;
+  const brandingGone = isShowcaseBrandingGone(
+    data,
+    customization,
+    state.customizations.initialCustomizationLoadSettled.value
+  );
 
   if (status === "removed") {
     return (
@@ -119,7 +140,11 @@ export function ShowcasePage({
               variant="primary"
               shape="pill"
               size="lg"
-              href={showcaseBibleUrl(basePath, locator)}
+              href={showcaseBibleUrl({
+                basePath,
+                language,
+                customizationLocator: locator,
+              })}
             >
               {showcaseOpenLabel(t, name)}
             </Button>
@@ -137,7 +162,7 @@ export function ShowcasePage({
   };
   const frameProps = {
     basePath,
-    language: state.i18n.language.value,
+    language,
     passage,
     name,
     initialDevice: (state.app.isMobile.value ? "phone" : "desktop") as Device,
@@ -196,6 +221,15 @@ export function ShowcasePage({
             </figure>
           )}
 
+          <ShowcaseToday
+            state={state}
+            basePath={basePath}
+            language={frameProps.language}
+            passage={passage}
+            locator={locator}
+            initialDevice={frameProps.initialDevice}
+          />
+
           <section className="sb-showcase-section">
             <h2>
               {t("showcase-reader-title", {
@@ -247,7 +281,11 @@ export function ShowcasePage({
                 variant="primary"
                 shape="pill"
                 size="lg"
-                href={showcaseBibleUrl(basePath, locator)}
+                href={showcaseBibleUrl({
+                  basePath,
+                  language,
+                  customizationLocator: locator,
+                })}
               >
                 {t("showcase-open", { defaultValue: "Open your Bible" })}
               </Button>
@@ -255,7 +293,12 @@ export function ShowcasePage({
                 variant="secondary"
                 shape="pill"
                 size="lg"
-                href={showcaseBibleUrl(basePath, locator, { claim: true })}
+                href={showcaseBibleUrl({
+                  basePath,
+                  language,
+                  customizationLocator: locator,
+                  claim: true,
+                })}
               >
                 {t("sample-make-it-yours", { defaultValue: "Make it yours" })}
               </Button>
@@ -273,6 +316,250 @@ export function ShowcasePage({
       )}
     </div>
   );
+}
+
+/** Opens a page of the sample beside the showcase, which stays where it was. */
+function openInNewTab(url: string) {
+  window.open(url, "_blank", "noopener");
+}
+
+/**
+ * The sample's Today screen as one of its signed-in readers would see it,
+ * with a made-up reader, friends and reading around everything the branding
+ * set up for Today. Anything opened from it opens the sample in a new tab.
+ */
+function ShowcaseToday(props: {
+  state: SeedBibleState;
+  basePath: string;
+  language: string;
+  passage: ShowcasePassage;
+  locator: string;
+  initialDevice: Device;
+}) {
+  const { t } = useI18n();
+  const device = useSignal<Device>(props.initialDevice);
+  // Drawn in the browser only: on the server, and on the first pass that
+  // matches it, Today always shows its signed-out welcome instead.
+  const mounted = useSignal(false);
+  useEffect(() => {
+    mounted.value = true;
+  }, []);
+  const isMobile = useComputed(() => device.value === "phone");
+  const isPhone = isMobile.value;
+
+  return (
+    <section className="sb-showcase-section">
+      <p className="sb-showcase-eyebrow">
+        {t("showcase-today-eyebrow", { defaultValue: "The Today screen" })}
+      </p>
+      <h2>
+        {t("showcase-today-title", {
+          defaultValue: "Where your people start their day",
+        })}
+      </h2>
+      <p>
+        {t("showcase-today-text", {
+          defaultValue:
+            "When someone signs in, Today greets them with where they left off, the verse of the day and what their friends are reading, along with everything you put there: announcements, new teaching and your reading plans.",
+        })}
+      </p>
+      <div className="sb-showcase-frames">
+        <ShowcaseDeviceSwitch device={device} />
+        {/* One tree for both, with the screen in the same place, so
+            switching devices keeps the screen (and its made-up reading)
+            as it is. */}
+        <ShowcaseDesktopPreview
+          enabled={!isPhone}
+          label={t("showcase-today-desktop-label", {
+            defaultValue: "The Today screen on a computer",
+          })}
+        >
+          <div className={isPhone ? "sb-showcase-phone" : "sb-showcase-window"}>
+            {!isPhone && (
+              <div className="sb-showcase-window-bar" aria-hidden="true">
+                <span />
+                <span />
+                <span />
+              </div>
+            )}
+            <div className="sb-showcase-today-device">
+              {!isPhone && (
+                <ShowcaseSidebar state={props.state} passage={props.passage} />
+              )}
+              <div className="sb-showcase-today">
+                {mounted.value && (
+                  <ShowcaseTodayScreen {...props} isMobile={isMobile} />
+                )}
+              </div>
+            </div>
+          </div>
+        </ShowcaseDesktopPreview>
+      </div>
+      <p className="sb-showcase-fine-print">
+        {t("showcase-today-made-up", {
+          defaultValue:
+            "The reader, their friends and their reading are made up, to show how it looks.",
+        })}
+      </p>
+    </section>
+  );
+}
+
+/**
+ * The app's sidebar as it sits, folded, beside Today on a computer: the
+ * branding's logo above the reader's open tab. Only a picture of it; the
+ * logo is the one part that does anything.
+ */
+function ShowcaseSidebar({
+  state,
+  passage,
+}: {
+  state: SeedBibleState;
+  passage: ShowcasePassage;
+}) {
+  const customization = state.customizations.activeCustomization.value;
+  const logoUrl = state.customizations.activeLogoUrl.value;
+  return (
+    <div className="sb-showcase-sidebar">
+      <MaterialIcon className="sb-showcase-sidebar-icon rtl-mirror">
+        left_panel_open
+      </MaterialIcon>
+      {customization && logoUrl && (
+        <BrandLogo
+          customization={customization}
+          logoUrl={logoUrl}
+          isMobile={false}
+          className="sb-showcase-sidebar-logo"
+        />
+      )}
+      <span className="sb-showcase-sidebar-tab">
+        {`${passage.book} ${passage.chapter}`}
+      </span>
+      <MaterialIcon className="sb-showcase-sidebar-icon">add</MaterialIcon>
+      <span className="sb-showcase-sidebar-end">
+        <MaterialIcon className="sb-showcase-sidebar-icon">
+          settings
+        </MaterialIcon>
+        <MaterialIcon className="sb-showcase-sidebar-icon">
+          account_circle
+        </MaterialIcon>
+      </span>
+    </div>
+  );
+}
+
+function ShowcaseTodayScreen({
+  state,
+  basePath,
+  language,
+  passage,
+  locator,
+  isMobile,
+}: {
+  state: SeedBibleState;
+  basePath: string;
+  language: string;
+  passage: ShowcasePassage;
+  locator: string;
+  isMobile: ReadonlySignal<boolean>;
+}) {
+  const { t } = useI18n();
+  const demo = useMemo(() => {
+    const passageUrl = (target: {
+      bookId: string;
+      chapter: number;
+      verse?: number;
+      translationId?: string;
+    }) =>
+      showcasePassageUrl({
+        basePath,
+        language,
+        translationId: target.translationId ?? passage.translation,
+        bookId: target.bookId,
+        chapter: target.chapter,
+        verse: target.verse,
+        customizationLocator: locator,
+      });
+    const sharedPageUrl = (
+      kind: "playlist" | "readingPlan",
+      pageLocator: string,
+      title: string | null
+    ) =>
+      showcaseSharedPageUrl({
+        basePath,
+        language,
+        kind,
+        locator: pageLocator,
+        title,
+        customizationLocator: locator,
+      });
+    return createShowcaseTodayDemo({
+      screen: state.getTodayScreenProps(),
+      passage,
+      copy: {
+        readerName: t("showcase-demo-reader", { defaultValue: "Jordan" }),
+        friendNames: [
+          t("showcase-demo-friend-1", { defaultValue: "Grace" }),
+          t("showcase-demo-friend-2", { defaultValue: "Daniel" }),
+          t("showcase-demo-friend-3", { defaultValue: "Maria" }),
+        ],
+        notes: [
+          t("showcase-demo-note-1", {
+            defaultValue:
+              "Read this one twice this morning. So much hope here.",
+          }),
+          t("showcase-demo-note-2", {
+            defaultValue:
+              "We're talking about this chapter at small group on Thursday, if anyone wants to come.",
+          }),
+          t("showcase-demo-note-3", {
+            defaultValue: "Writing this down so I remember it next week.",
+          }),
+        ],
+        bookmarkNames: [
+          t("showcase-demo-bookmark-1", { defaultValue: "This week" }),
+          t("showcase-demo-bookmark-2", { defaultValue: "Favorites" }),
+          t("showcase-demo-bookmark-3", { defaultValue: "Small group" }),
+        ],
+      },
+      onOpenPassage: (target) => openInNewTab(passageUrl(target)),
+      church: {
+        onOpenReadingPlan: (plan) =>
+          openInNewTab(
+            sharedPageUrl(
+              "readingPlan",
+              getReadingPlanLocator(plan),
+              plan.title
+            )
+          ),
+        onOpenFeatured: (entry) => {
+          if (entry.collection) {
+            openInNewTab(
+              sharedPageUrl(
+                entry.collection.kind,
+                entry.collection.locator,
+                entry.title
+              )
+            );
+          } else if (entry.reference) {
+            openInNewTab(
+              passageUrl({
+                bookId: entry.reference.book,
+                chapter: entry.reference.chapter,
+                verse: entry.reference.verse,
+              })
+            );
+          } else {
+            openInNewTab(entry.mediaUrl ?? entry.url);
+          }
+        },
+      },
+    });
+    // Made once: the made-up reading would otherwise start over.
+  }, []);
+  useEffect(() => demo.dispose, [demo]);
+
+  return <TodayPane {...demo.props} isMobile={isMobile} />;
 }
 
 function ShowcaseTogether({
@@ -337,18 +624,21 @@ function ShowcaseTogether({
         <div className="sb-showcase-series">
           <p className="sb-showcase-series-intro">
             {t("showcase-series-intro", {
-              defaultValue: "Your current series is already a playlist",
+              defaultValue: "This series is already a playlist",
             })}
           </p>
           <a
             className="sb-showcase-series-card"
-            href={showcasePlaylistUrl({
+            href={showcaseSharedPageUrl({
               basePath,
               language,
-              playlistLocator,
+              kind: "playlist",
+              locator: playlistLocator,
               title: playlist.title,
               customizationLocator: locator,
             })}
+            target="_blank"
+            rel="noopener"
           >
             {playlist.heroImageUrl ? (
               <img
@@ -385,6 +675,11 @@ function ShowcaseTogether({
                 <MaterialIcon className="rtl-mirror" aria-hidden="true">
                   arrow_forward
                 </MaterialIcon>
+                <span className="sb-visually-hidden">
+                  {t("opens-in-new-tab", {
+                    defaultValue: "(opens in a new tab)",
+                  })}
+                </span>
               </span>
             </span>
           </a>
@@ -555,6 +850,7 @@ function ShowcaseFrames({
     passage,
     themeId,
     customizationLocator: locator,
+    device: device.value,
   });
   const title = t("showcase-frame-title", {
     passage: passage.label,
@@ -564,40 +860,23 @@ function ShowcaseFrames({
 
   return (
     <div className="sb-showcase-frames">
-      <FilterPills
-        className="sb-showcase-device"
-        aria-label={t("showcase-device-label", {
-          defaultValue: "Show it on",
-        })}
-        options={[
-          {
-            value: "desktop",
-            label: t("showcase-device-desktop", { defaultValue: "Desktop" }),
-          },
-          {
-            value: "phone",
-            label: t("showcase-device-phone", { defaultValue: "Phone" }),
-          },
-        ]}
-        value={device.value}
-        onChange={(value) => {
-          device.value = value;
-        }}
-      />
+      <ShowcaseDeviceSwitch device={device} />
       {device.value === "desktop" ? (
-        <div className="sb-showcase-window">
-          <div className="sb-showcase-window-bar" aria-hidden="true">
-            <span />
-            <span />
-            <span />
+        <ShowcaseDesktopPreview label={title}>
+          <div className="sb-showcase-window">
+            <div className="sb-showcase-window-bar" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+            </div>
+            <iframe
+              className="sb-showcase-frame"
+              src={src}
+              title={title}
+              loading="lazy"
+            />
           </div>
-          <iframe
-            className="sb-showcase-frame"
-            src={src}
-            title={title}
-            loading="lazy"
-          />
-        </div>
+        </ShowcaseDesktopPreview>
       ) : (
         <div className="sb-showcase-phone">
           <iframe
@@ -608,6 +887,37 @@ function ShowcaseFrames({
           />
         </div>
       )}
+    </div>
+  );
+}
+
+/** The Desktop / Phone switch above a section's frames. */
+function ShowcaseDeviceSwitch({ device }: { device: Signal<Device> }) {
+  const { t } = useI18n();
+  return (
+    <div
+      className="sb-showcase-device"
+      role="group"
+      aria-label={t("showcase-device-label", {
+        defaultValue: "Show it on",
+      })}
+    >
+      {DEVICE_OPTIONS.map(({ value, icon }) => (
+        <button
+          key={value}
+          type="button"
+          className="sb-showcase-device-option"
+          aria-pressed={device.value === value}
+          onClick={() => {
+            device.value = value;
+          }}
+        >
+          <MaterialIcon aria-hidden="true">{icon}</MaterialIcon>
+          {value === "desktop"
+            ? t("showcase-device-desktop", { defaultValue: "Desktop" })
+            : t("showcase-device-phone", { defaultValue: "Phone" })}
+        </button>
+      ))}
     </div>
   );
 }

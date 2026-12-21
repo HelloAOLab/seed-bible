@@ -496,6 +496,54 @@ describe("importing into a content library", () => {
       expect(await languagesAfterImport("en")).toEqual({ a: "en", b: "en" });
     });
 
+    it("keeps each video's length for Discover, until its link changes", async () => {
+      const { owner, worker, server, recordName } = await setup();
+      worker.youtube.playlists.set(PLAYLIST, {
+        title: "LUMO - Gospel of Mark",
+        channel: "LUMO",
+        items: [
+          {
+            videoId: "mark1",
+            title: "Gospel of Mark - Chapter 1",
+            channel: "LUMO",
+            duration: "PT26M52S",
+          },
+        ],
+      });
+      const preview = await owner.customContent.findPlaylist(LINK);
+      expect(preview.videos[0]?.durationSeconds).toBe(1612);
+      await owner.customContent.importPlaylist(preview);
+      await worker.drain();
+      await waitForCondition(
+        () => owner.customContent.items.value.length === 1
+      );
+      const imported = owner.customContent.items.value[0]!;
+      expect(imported.metadata?.durationSeconds).toBe(1612);
+
+      await owner.customContent.setItemPublished(imported.id, true);
+      // What a reader's Discover reads for Mark 1.
+      const chapter = server.records
+        .get(recordName)!
+        .get(contentChapterAddress("MRK", 1))?.data as {
+        entries: { durationSeconds?: number }[];
+      };
+      expect(chapter.entries.map((entry) => entry.durationSeconds)).toEqual([
+        1612,
+      ]);
+
+      // Editing anything else keeps it; it belongs to the link.
+      const edited = await owner.customContent.saveItem({
+        ...imported,
+        title: "Mark 1",
+      });
+      expect(edited.metadata?.durationSeconds).toBe(1612);
+      const relinked = await owner.customContent.saveItem({
+        ...edited,
+        url: "https://www.youtube.com/watch?v=other",
+      });
+      expect(relinked.metadata).toBeUndefined();
+    });
+
     it("shows imported videos to the audience chosen for the import", async () => {
       const { owner, worker } = await setup();
       worker.youtube.playlists.set(PLAYLIST, {
