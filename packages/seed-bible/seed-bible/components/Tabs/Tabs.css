@@ -1218,6 +1218,11 @@
   transition: transform var(--sb-duration-fast) ease;
 }
 
+.sb-self-avatar {
+  position: relative;
+  display: inline-flex;
+}
+
 .sb-sidebar-self-avatar:hover {
   transform: scale(1.05);
 }

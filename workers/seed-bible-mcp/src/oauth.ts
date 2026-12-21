@@ -16,7 +16,7 @@
 // it expires after 5 minutes instead, and is useless without its PKCE
 // verifier. Signing out of Seed Bible (or the session expiring) ends access
 // for every token made from that session.
-import { escapeHtml } from "./website";
+import escapeHtml from "escape-html";
 import {
   RecordsClient,
   DEFAULT_SEED_BIBLE_RECORDS_ENDPOINT,

@@ -239,6 +239,16 @@ export interface LoginManager {
     code: string,
     request: LoginRequestSuccess
   ) => Promise<CompleteLoginResult>;
+
+  /**
+   * Signs in with a session made for this person elsewhere (claiming a
+   * sample), signing out whoever was signed in first. Resolves with their
+   * user info, or null if the session doesn't work.
+   */
+  adoptSession: (session: {
+    sessionKey: string;
+    connectionKey: string;
+  }) => Promise<UserInfo | null>;
 }
 
 export const userProfileSchema = z.object({
@@ -428,8 +438,16 @@ function isSuccessorSessionKey(
 
 export function createLoginManager({
   os,
+  onCustomDomain = false,
 }: {
   os: CasualOSManager;
+  /**
+   * True on a Custom Branding's own domain. CasualOS signs people in there to
+   * accounts belonging to the domain's studio, separate from their
+   * seedbible.org account, and turns away a sign-in that asks for Seed
+   * Bible's own accounts instead.
+   */
+  onCustomDomain?: boolean;
 }): LoginManager {
   const { client, parsedSessionKey, sessionKey, connectionKey } = os;
 
@@ -1006,7 +1024,9 @@ export function createLoginManager({
     const result = await client.requestLogin({
       address: email,
       addressType: "email",
-      comId: "seed-bible",
+      // Without a comId, CasualOS picks the accounts of the studio that owns
+      // the domain the request comes from.
+      ...(onCustomDomain ? {} : { comId: "seed-bible" }),
     });
 
     if (result.success) {
@@ -1038,6 +1058,28 @@ export function createLoginManager({
     }
 
     return result;
+  }
+
+  /**
+   * Signs in with a session made for this person somewhere else: claiming a
+   * sample signs the claimer in through the import worker, which has to
+   * send the code itself to check the address. Whoever was signed in before
+   * is signed out first, since the claimer may be someone else.
+   */
+  async function adoptSession(session: {
+    sessionKey: string;
+    connectionKey: string;
+  }): Promise<UserInfo | null> {
+    const current = sessionKey.peek();
+    if (current && current !== session.sessionKey) {
+      await logout();
+    }
+    batch(() => {
+      sessionKey.value = session.sessionKey;
+      connectionKey.value = session.connectionKey;
+    });
+    client.sessionKey = session.sessionKey;
+    return loadUserInfo();
   }
 
   async function loadUserInfo(): Promise<UserInfo | null> {
@@ -1496,5 +1538,6 @@ export function createLoginManager({
     cancelLogin,
     requestLoginByEmail,
     submitLoginCode,
+    adoptSession,
   };
 }

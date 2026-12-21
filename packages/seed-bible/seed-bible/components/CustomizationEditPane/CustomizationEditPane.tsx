@@ -21,7 +21,7 @@ import {
 import { LoadingStatus } from "../LoadingStatus/LoadingStatus";
 import {
   CUSTOMIZATION_COLOR_GROUPS,
-  CUSTOMIZATION_CONTRAST_PAIRS,
+  findContrastIssues,
   CUSTOMIZATION_FONT_FIELDS,
   CUSTOMIZATION_ICON_IDS,
   EXTENSION_AVAILABILITY_VALUES,
@@ -54,6 +54,7 @@ import {
   type ThemeFontFamilyKey,
 } from "../../managers/ThemeManager";
 import type { TutorialStep } from "../../managers/TutorialManager";
+import { isUnavailableOnCustomDomain } from "../../managers/FreeUseBibleAPI";
 import { i18n } from "../../i18n";
 import { useI18n, type I18nHook } from "../../i18n/I18nManager";
 import { MaterialIcon, SeedBibleIcon, TodayIcon } from "../icons";
@@ -96,6 +97,10 @@ import {
   CustomizationPeopleView,
   studioRoleLabel,
 } from "./CustomizationPeopleView";
+import {
+  CustomizationDomainView,
+  canSetUpCustomDomain,
+} from "./CustomizationDomainView";
 import { CustomizationAnalyticsView } from "./CustomizationAnalyticsView";
 import { CustomizationAboutFields } from "./CustomizationAboutFields";
 import { TodayLayoutEditor, todayLayoutSummary } from "./TodayLayoutEditor";
@@ -118,34 +123,21 @@ const CustomizationContentView = lazy(() =>
 );
 
 /**
- * Whether `foregroundKey` (e.g. `primaryFontColor`) has a known reading
- * pair (e.g. `primaryColor`) in `CUSTOMIZATION_CONTRAST_PAIRS`, and if so,
- * whether its resolved color falls short of `MIN_READABLE_CONTRAST_RATIO`
- * against that pair's background. `null` when the field has no such pair,
- * or its contrast is already sufficient.
+ * The worst of `foregroundKey`'s (e.g. `primaryFontColor`) reading pairs
+ * in `CUSTOMIZATION_CONTRAST_PAIRS` (e.g. on `primaryColor`) whose resolved
+ * colors fall short of `MIN_READABLE_CONTRAST_RATIO`. Pairs whose colors are
+ * both `baseTheme`'s own are skipped: that's how Seed Bible itself looks,
+ * and there's nothing in the theme to fix. `null` when no pair falls short.
  */
 function getContrastWarning(
   foregroundKey: ThemeColorKey,
-  resolvedTheme: BibleTheme
+  resolvedTheme: BibleTheme,
+  baseTheme: BibleTheme
 ): { ratio: number; label: string } | null {
-  const pair = CUSTOMIZATION_CONTRAST_PAIRS.find(
-    (p) => p.foreground === foregroundKey
+  const worst = findContrastIssues(resolvedTheme, baseTheme).find(
+    (issue) => issue.foreground === foregroundKey
   );
-  if (!pair) {
-    return null;
-  }
-  const foreground = resolvedTheme.variables[pair.foreground];
-  const background = resolvedTheme.variables[pair.background];
-  // `inherit`/`transparent` take their color from elsewhere on the page, so
-  // there's no fixed pair of colors here to measure.
-  if (!isPaintableColor(foreground) || !isPaintableColor(background)) {
-    return null;
-  }
-  const ratio = getContrastRatio(foreground, background);
-  if (ratio >= MIN_READABLE_CONTRAST_RATIO) {
-    return null;
-  }
-  return { ratio, label: pair.label };
+  return worst ? { ratio: worst.ratio, label: worst.label } : null;
 }
 
 /** Low-contrast badge on a color tile, e.g. "3.0:1", with the full warning as its tooltip. */
@@ -377,8 +369,19 @@ const SECTION_LIST: {
   { section: "extensions", icon: "extension" },
   { section: "content", icon: "video_library" },
   { section: "people", icon: "group" },
+  { section: "domain", icon: "language" },
   { section: "analytics", icon: "bar_chart" },
 ];
+
+/** The sections this viewer gets for this Custom Branding. */
+function sectionsFor(
+  state: SeedBibleState,
+  record: SeedBibleCustomization
+): typeof SECTION_LIST {
+  return SECTION_LIST.filter(
+    (item) => item.section !== "domain" || canSetUpCustomDomain(state, record)
+  );
+}
 
 function sectionLabel(
   t: I18nHook["t"],
@@ -399,6 +402,8 @@ function sectionLabel(
       return t("custom-content-library", { defaultValue: "Content library" });
     case "people":
       return t("customization-people", { defaultValue: "People" });
+    case "domain":
+      return t("customization-domain", { defaultValue: "Domain" });
     case "analytics":
       return t("customization-analytics", { defaultValue: "Analytics" });
   }
@@ -827,7 +832,7 @@ export function CustomizationEditPane(props: { state: SeedBibleState }) {
       mainClassName="sb-cz-editor-main"
       nav={
         <>
-          {SECTION_LIST.map((item) => (
+          {sectionsFor(state, record).map((item) => (
             <SectionNavItem
               key={item.section}
               icon={item.icon}
@@ -909,6 +914,8 @@ function CustomizationSectionView(props: {
       );
     case "people":
       return <CustomizationPeopleView state={state} />;
+    case "domain":
+      return <CustomizationDomainView state={state} />;
     case "analytics":
       return <CustomizationAnalyticsView state={state} />;
   }
@@ -969,6 +976,11 @@ function CustomizationSectionList(props: {
       : t("customization-people-row-hint-private", {
           defaultValue: "Only you can edit this",
         }),
+    domain: record.customDomain
+      ? record.customDomain
+      : t("customization-domain-row-hint", {
+          defaultValue: "Give it its own web address",
+        }),
     analytics: t("customization-analytics-row-hint", {
       defaultValue: "Page views, visitors and time spent",
     }),
@@ -977,7 +989,7 @@ function CustomizationSectionList(props: {
   return (
     <div className="sb-settings-page sb-cz-page">
       <section className="sb-settings-section sb-cz-body">
-        {SECTION_LIST.map((item) => (
+        {sectionsFor(state, record).map((item) => (
           <button
             key={item.section}
             type="button"
@@ -1261,6 +1273,15 @@ function CustomizationGeneralView(props: { state: SeedBibleState }) {
         >
           <DefaultTranslationPickerMenuContent state={state} />
         </ContextMenuWithButton>
+        {record.defaultTranslationId &&
+          isUnavailableOnCustomDomain(record.defaultTranslationId) && (
+            <p className="sb-cz-hint sb-cz-translation-domain-note">
+              {t("customization-translation-not-on-custom-domain-hint", {
+                defaultValue:
+                  "This translation isn't available on a branding's own domain, which reads Bible text from the Free Use Bible API. If this branding has its own domain, choose another translation.",
+              })}
+            </p>
+          )}
 
         <CustomizationAboutFields
           key={`${record.id}:${customizations.draftReplacedCount.value}`}
@@ -2110,6 +2131,15 @@ function DefaultTranslationPickerMenuContent(props: { state: SeedBibleState }) {
           translation?.id ?? null
         );
       }}
+      renderActions={(translation) =>
+        isUnavailableOnCustomDomain(translation.id) ? (
+          <span className="sb-cz-translation-domain-tag">
+            {t("customization-translation-not-on-custom-domain", {
+              defaultValue: "Not on custom domain",
+            })}
+          </span>
+        ) : null
+      }
     />
   );
 }
@@ -2195,6 +2225,7 @@ function CustomizationEditVariantView(props: { state: SeedBibleState }) {
   const isDefault = isDefaultVariant(record, variant);
   const canDelete = record.variants.length > 1;
   const resolvedTheme = customizations.resolveEditingVariantTheme(variant);
+  const baseTheme = customizations.resolveVariantBaseTheme(variant);
   const isMobile = state.app.isMobile.value;
   const preview = (
     <PreviewAbovePicker>
@@ -2300,7 +2331,8 @@ function CustomizationEditVariantView(props: { state: SeedBibleState }) {
                       isOverridden={variant.themes[field.key] !== undefined}
                       contrastWarning={getContrastWarning(
                         field.key,
-                        resolvedTheme
+                        resolvedTheme,
+                        baseTheme
                       )}
                       onChange={(color) =>
                         customizations.setEditingVariantColor(

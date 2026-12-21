@@ -31,6 +31,11 @@ export function createTestD1(): D1Database & { sqlite: DatabaseSync } {
     "0005_feeds.sql",
     "0006_feed_audience.sql",
     "0007_service_accounts.sql",
+    "0008_samples.sql",
+    "0009_showcases.sql",
+    "0010_showcase_playlist.sql",
+    "0011_showcase_contact_user.sql",
+    "0012_sample_removing.sql",
   ]) {
     sqlite.exec(readFileSync(path.join(MIGRATIONS, file), "utf-8"));
   }
@@ -129,6 +134,15 @@ export function createFakeCasualOS(
   const usedRequestIds = new Set<string>();
   const allowedOrigins = new Set([APP_ORIGIN]);
   const PAGE_SIZE = 2;
+  /** The code every emailed sign-in accepts. */
+  const LOGIN_CODE = "123456";
+  /** Email address → user id, for accounts made by signing in. */
+  const users = new Map<string, string>();
+  /** Sign-in codes sent: request id → who it's for, and whether it was used. */
+  const loginRequests = new Map<
+    string,
+    { userId: string; email: string; used: boolean }
+  >();
 
   const signIn = (userId: string, sessionId?: string) => {
     const key = sessionKeyFor(userId, sessionId);
@@ -176,8 +190,49 @@ export function createFakeCasualOS(
     switch (procedure) {
       case "getUserInfo":
         return user && user === input.userId
-          ? { success: true, userId: user, email: `${user}@example.org` }
+          ? {
+              success: true,
+              userId: user,
+              email:
+                [...users].find(([, id]) => id === user)?.[0] ??
+                `${user}@example.org`,
+            }
           : fail(user ? "not_authorized" : "not_logged_in");
+      case "requestLogin": {
+        const email = String(input.address);
+        let userId = users.get(email);
+        if (!userId) {
+          userId = `user-${users.size + 1}`;
+          users.set(email, userId);
+        }
+        const requestId = `login-${loginRequests.size + 1}`;
+        loginRequests.set(requestId, { userId, email, used: false });
+        return {
+          success: true,
+          userId,
+          requestId,
+          address: email,
+          addressType: "email",
+          expireTimeMs: time.now() + 10 * 60 * 1000,
+        };
+      }
+      case "completeLogin": {
+        const request = loginRequests.get(String(input.requestId));
+        if (!request || request.used || request.userId !== input.userId) {
+          return fail("invalid_request");
+        }
+        if (input.code !== LOGIN_CODE) {
+          return fail("invalid_code");
+        }
+        request.used = true;
+        return {
+          success: true,
+          userId: request.userId,
+          sessionKey: signIn(request.userId, `login-${input.requestId}`),
+          connectionKey: "connection",
+          expireTimeMs: time.now() + 14 * 24 * 60 * 60 * 1000,
+        };
+      }
       case "getData": {
         const entry = records
           .get(String(input.recordName))
@@ -281,6 +336,17 @@ export function createFakeCasualOS(
           String(input.addedUserId),
           input.role as "admin" | "member"
         );
+        return { success: true };
+      }
+      case "removeStudioMember": {
+        const members = studios.get(String(input.studioId));
+        if (!user) {
+          return fail("not_logged_in");
+        }
+        if (members?.get(user) !== "admin" || input.removedUserId === user) {
+          return fail("not_authorized");
+        }
+        members.delete(String(input.removedUserId));
         return { success: true };
       }
       case "getLinkPreview": {
@@ -401,6 +467,9 @@ export function createFakeCasualOS(
     records,
     sessions,
     studios,
+    users,
+    loginRequests,
+    LOGIN_CODE,
     serviceAccounts,
     time,
     /**
@@ -674,6 +743,8 @@ interface FakePlaylistItem {
   audioLanguage?: string;
   /** The video's `defaultLanguage`: the language of its title and description. */
   language?: string;
+  /** The video's `contentDetails.duration`, like `PT8M5S`. */
+  duration?: string;
 }
 
 /**
@@ -701,7 +772,7 @@ export function createFakeYouTube() {
     reason?: string;
     fromItem?: number;
     offline?: boolean;
-    /** Refuse only the `videos` endpoint, which gives the videos' languages. */
+    /** Refuse only the `videos` endpoint, which gives the videos' languages and lengths. */
     videos?: boolean;
   } = {};
   /** Item pages requested, by where each started. */
@@ -794,6 +865,8 @@ export function createFakeYouTube() {
         );
       }
       const ids = (url.searchParams.get("id") ?? "").split(",");
+      // As the real API does, only the parts asked for come back.
+      const parts = (url.searchParams.get("part") ?? "").split(",");
       videoLookups.push(ids);
       const videos = [...playlists.values()].flatMap((p) => p.items);
       return json({
@@ -811,6 +884,9 @@ export function createFakeYouTube() {
                       ? { defaultLanguage: video.language }
                       : {}),
                   },
+                  ...(video.duration && parts.includes("contentDetails")
+                    ? { contentDetails: { duration: video.duration } }
+                    : {}),
                 },
               ]
             : [];

@@ -109,6 +109,7 @@ import {
   FriendsPaneTitle,
 } from "../components/FriendsPane/FriendsPane";
 import { setupFriendLinks } from "../components/FriendsPane/FriendLinkPrompts";
+import { openPersonProfile } from "../components/FriendsPane/PersonCard";
 import {
   FRIEND_PROFILE_PANE_ID,
   FriendProfilePane,
@@ -182,7 +183,20 @@ import {
   createCustomContentManager,
   type CustomContentManager,
 } from "../managers/CustomContentManager";
-import { createContentImportClient } from "../managers/customContent/importClient";
+import {
+  createShowcaseManager,
+  showcaseTitle,
+  showcaseTokenFrom,
+  type ShowcaseManager,
+} from "./ShowcaseManager";
+import {
+  createContentImportClient,
+  type ContentImportService,
+} from "../managers/customContent/importClient";
+import {
+  createCustomDomainManager,
+  type CustomDomainManager,
+} from "../managers/CustomDomainManager";
 import {
   createCustomizationsManager,
   CUSTOMIZATION_FONT_FIELDS,
@@ -290,6 +304,11 @@ import {
 } from "../managers/NavigationManager";
 import { CasualOSManager } from "./OsManager";
 import { type AppConfig } from "../app/appConfig";
+import {
+  BRANDING_APPLE_TOUCH_ICON_FILE,
+  BRANDING_FAVICON_FILE,
+  currentAppIcons,
+} from "../app/brandingIcons";
 import {
   getCustomizationFavicons,
   type CustomizationFavicon,
@@ -550,12 +569,22 @@ export interface AppState {
    * This page's favicon links for the active customization (see
    * `getCustomizationFavicons`): the logo of its default Light theme for a
    * device set to light, and of its default Dark theme for one set to dark,
-   * whatever theme the viewer picked in the app. The first one is also the
-   * apple-touch-icon and the `og:image` (see entry-ssr.tsx's meta block).
+   * whatever theme the viewer picked in the app. Where a scheme shows the
+   * branding's main logo and it has app icons made from it (see
+   * `app/brandingIcons.ts`), its favicon is the square one made from it.
    * Null when no customization is active or it has no logo — either way, the
    * page keeps the defaults already in index.html.
    */
   customizationFavicons: ReadonlySignal<CustomizationFavicon[] | null>;
+
+  /**
+   * The page's apple-touch-icon (the "Add to Home Screen" icon) for the
+   * active customization, or null to keep index.html's: the logo
+   * `customizationFavicons` gives a light device. Where that's the
+   * branding's main logo and it has app icons made from it (see
+   * `app/brandingIcons.ts`), the square one made for iOS.
+   */
+  customizationAppleTouchIcon: ReadonlySignal<string | null>;
 
   /**
    * The `og:image` this page should advertise instead of index.html's
@@ -628,10 +657,17 @@ export interface AppState {
   toggleDiscoverSearch: () => void;
 
   /**
-   * Whether crawlers should be told not to index this page: true only when
-   * it previews as a friend link (see `canonicalUrl`).
+   * Whether crawlers should be told not to index this page: when it previews
+   * as a friend link (see `canonicalUrl`), or shows a sample branding.
    */
   noIndex: ReadonlySignal<boolean>;
+
+  /**
+   * Whether the open Custom Branding is a sample nobody has claimed yet. It
+   * uses a ministry's name and logo before they've agreed to anything, so
+   * the server keeps its page out of search results and sends no referrer.
+   */
+  isSamplePage: ReadonlySignal<boolean>;
 }
 
 /**
@@ -660,6 +696,8 @@ export interface SeedBibleState {
   };
   /** Saved, named "look and feel" color profiles the user can create/activate. */
   customizations: CustomizationsManager;
+  /** Sets up Custom Brandings' own domains (the editor's Domain screen). */
+  customDomains: CustomDomainManager;
   /** Sidebar/settings visibility manager. */
   sidebar: SidebarManager;
   /** Reader tab lifecycle manager. */
@@ -845,6 +883,13 @@ export interface SeedBibleState {
     id: string,
     options?: { onBack?: () => void }
   ) => void;
+  /** The content import worker, which also hands samples over. Null when the build has none. */
+  contentImportService: ContentImportService | null;
+  /**
+   * The sample showcase page the link opened (`&showcase=`), which takes the
+   * place of the reader; null on every other page.
+   */
+  showcase: ShowcaseManager | null;
   /** Moves the open editor to another screen. */
   showCustomizationEditorSection: (
     section: CustomizationEditorSection | null
@@ -1037,6 +1082,12 @@ export interface CreateSeedBibleStateOptions {
   initialFriendLinkSeed?: FriendLinkSeed;
 
   /**
+   * The showcase read the server embedded in the page, unvalidated;
+   * `ShowcaseManager` checks it.
+   */
+  initialShowcaseSeed?: unknown;
+
+  /**
    * Start from the real window instead of `config.renderedAsMobile`. Only for
    * a page with no server markup on screen for the first render to match
    * (see `hasServerRenderedContent` in `app/hydrationGate.ts`): the native
@@ -1091,7 +1142,9 @@ export function createSeedBibleState(
   const branding = options.config?.branding;
   const brandingThemes = branding?.whiteLabelThemes;
   const api = new FreeUseBibleAPI(
-    getDefaultAPIEndpoint(navigation.currentUrl.value),
+    getDefaultAPIEndpoint(navigation.currentUrl.value, {
+      onCustomDomain: Boolean(options.config?.customDomain),
+    }),
     options.apiResponseCache
   );
   if (options.apiResponseSnapshot) {
@@ -1106,7 +1159,10 @@ export function createSeedBibleState(
     translationsCache: options.translationsCache,
   });
   const os = CasualOSManager();
-  const login = createLoginManager({ os });
+  const login = createLoginManager({
+    os,
+    onCustomDomain: Boolean(options.config?.customDomain),
+  });
   const modals = createModalManager();
   // Every manager asks through the same prompt, so one sign-in raises one
   // dialog even when the device holds highlights, notes and bookmarks.
@@ -1169,7 +1225,13 @@ export function createSeedBibleState(
     customizationVariantSelections,
     customizationExtensionPreferences,
     options.initialCustomizationSeed,
-    options.revalidateInitialCustomizationSeed
+    options.revalidateInitialCustomizationSeed,
+    options.config?.customDomain ?? null
+  );
+  const customDomains = createCustomDomainManager(
+    os,
+    customizations,
+    options.config?.customDomainTarget ?? null
   );
   // The active Customization's chosen default translation, if any — see
   // `createTabs`'s `activeCustomizationDefaultTranslationId` parameter for how
@@ -1203,6 +1265,28 @@ export function createSeedBibleState(
     discover.registerDiscoverProvider(provider);
   }
   const contentImportUrl = import.meta.env.VITE_CONTENT_IMPORT_URL;
+  // Set at build time; without it bulk import is off, publishing happens in
+  // the browser, and samples can't be claimed.
+  const contentImportService =
+    typeof contentImportUrl === "string" && contentImportUrl
+      ? createContentImportClient(contentImportUrl)
+      : null;
+  const showcaseToken = showcaseTokenFrom(navigation.initialUrl);
+  const showcase =
+    showcaseToken && contentImportService
+      ? createShowcaseManager({
+          token: showcaseToken,
+          brandingId: () =>
+            navigation.initialUrl.searchParams
+              .get("customization")
+              ?.split(".")
+              .slice(1)
+              .join(".") ?? null,
+          service: contentImportService,
+          getData: os.getData,
+          initialSeed: options.initialShowcaseSeed,
+        })
+      : null;
   const customContent = createCustomContentManager({
     os,
     login,
@@ -1219,12 +1303,7 @@ export function createSeedBibleState(
           title,
         })
       ),
-    // Set at build time; without it bulk import is off and publishing
-    // happens in the browser.
-    importService:
-      typeof contentImportUrl === "string" && contentImportUrl
-        ? createContentImportClient(contentImportUrl)
-        : null,
+    importService: contentImportService,
   });
   const readingExtensions = createBibleReadingExtensionManager();
   const tabs = createTabs(
@@ -2819,9 +2898,21 @@ export function createSeedBibleState(
     return `${isRtl ? RTLE_CHAR : ""}${getTitle()}`;
   });
 
+  /** "Meet the … Bible", on a showcase page whose branding has loaded. */
+  const showcaseSocialTitle = (): string | null => {
+    const name = customizations.activeCustomization.value?.name;
+    return showcase && name ? showcaseTitle(i18n.t, name) : null;
+  };
+
   const description = computed(() => {
     void i18n.language.value;
     const { t } = i18n;
+
+    if (showcaseSocialTitle()) {
+      return t("showcase-meta-description", {
+        defaultValue: "A private preview prepared by AO Lab",
+      });
+    }
 
     // Ahead of Today, which is where a friend link lands.
     const person = friendLinkPerson.value;
@@ -2928,9 +3019,33 @@ export function createSeedBibleState(
     );
   });
 
-  const customizationFavicons = computed(() =>
+  /** The logo each device scheme shows, before any app icon stands in for it. */
+  const schemeLogoFavicons = computed(() =>
     getCustomizationFavicons(customizations.activeSchemeLogoUrls.value)
   );
+
+  /** The square app icon made for `file` from `logoUrl`, if the active customization has one. */
+  const appIconFor = (logoUrl: string, file: string): string | null => {
+    const active = customizations.activeCustomization.value;
+    const icons = active && currentAppIcons(active);
+    return icons && active.logoUrl === logoUrl ? (icons[file] ?? null) : null;
+  };
+
+  const customizationFavicons = computed(() => {
+    const logos = customizations.activeSchemeLogoUrls.value;
+    const iconFor = (logo: string | null) =>
+      logo ? (appIconFor(logo, BRANDING_FAVICON_FILE) ?? logo) : null;
+    return getCustomizationFavicons(
+      logos && { light: iconFor(logos.light), dark: iconFor(logos.dark) }
+    );
+  });
+
+  const customizationAppleTouchIcon = computed(() => {
+    const logo = schemeLogoFavicons.value?.[0]?.href;
+    return logo
+      ? (appIconFor(logo, BRANDING_APPLE_TOUCH_ICON_FILE) ?? logo)
+      : null;
+  });
 
   const socialImage = computed<{ url: string; alt: string } | null>(() => {
     const heroImageUrl = sharedPage.value?.heroImageUrl;
@@ -2941,7 +3056,8 @@ export function createSeedBibleState(
     if (person?.pictureUrl) {
       return { url: person.pictureUrl, alt: person.name };
     }
-    const logoUrl = customizationFavicons.value?.[0]?.href;
+    // The logo as uploaded: a link preview is shown large, not in a square.
+    const logoUrl = schemeLogoFavicons.value?.[0]?.href;
     if (logoUrl) {
       return { url: logoUrl, alt: siteName.value };
     }
@@ -2976,6 +3092,11 @@ export function createSeedBibleState(
 
     if (isAboutPage.value) {
       return t("about-title", { defaultValue: "About Seed Bible" });
+    }
+
+    const showcaseTitle = showcaseSocialTitle();
+    if (showcaseTitle) {
+      return showcaseTitle;
     }
 
     // Ahead of Today, which is where a friend link lands.
@@ -4547,7 +4668,15 @@ export function createSeedBibleState(
     friendReads,
   });
 
-  const noIndex = computed(() => friendLinkPageUrl.value !== null);
+  const isSamplePage = computed(
+    () => !!customizations.activeCustomization.value?.sample
+  );
+  const noIndex = computed(
+    () =>
+      friendLinkPageUrl.value !== null ||
+      isSamplePage.value ||
+      showcase !== null
+  );
 
   /**
    * The open Custom Branding's content library, and how to come back to it
@@ -4652,6 +4781,7 @@ export function createSeedBibleState(
       googleFontFamiliesToLoad,
     },
     customizations,
+    customDomains,
     sidebar,
     tabs,
     tabsLayout,
@@ -4716,6 +4846,8 @@ export function createSeedBibleState(
     customizationEditorSection,
     customizationEditorBack,
     openCustomizationEditor,
+    contentImportService,
+    showcase,
     showCustomizationEditorSection,
     createLibraryPlaylist,
     editLibraryPlaylist,
@@ -4783,6 +4915,7 @@ export function createSeedBibleState(
       description,
       siteName,
       customizationFavicons,
+      customizationAppleTouchIcon,
       socialImage,
       canonicalUrl,
       socialTitle,
@@ -4797,6 +4930,7 @@ export function createSeedBibleState(
       openDiscoverSearch,
       toggleDiscoverSearch,
       noIndex,
+      isSamplePage,
     },
   };
 
@@ -4988,6 +5122,7 @@ export function createSeedBibleState(
     customizationLogoUrl: customizations.activeLogoUrl,
     customizationPending: customizations.activeCustomizationPending,
     onOpenPassage: (target) => openTodayPassage(state, today, target),
+    onOpenProfile: (userId) => openPersonProfile(state, userId),
     onOpenBookSelector: openTodayBookSelector,
     onTakeTour: () => tutorial.acceptPrompt(),
     onClose: () => today.close(),

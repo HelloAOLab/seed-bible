@@ -52,6 +52,7 @@ import { openConfirmDeleteModal } from "../ConfirmDeleteModal/ConfirmDeleteModal
 import { LoadingStatus } from "../LoadingStatus/LoadingStatus";
 import { ReadingPlanOptionsMenu } from "../ReadingPlansPane/ReadingPlanOptionsMenu";
 import { useI18n, type I18nHook } from "../../i18n";
+import { useAppConfig } from "../../app/appConfig";
 import {
   AnnotationCard,
   contentFilterLabel,
@@ -86,8 +87,8 @@ export interface YourContentScreenProps {
   /** Opens a passage in the reader and leaves this screen. */
   onOpenPassage: (target: TodayPassageTarget) => void;
   /**
-   * Opens the passage a note is on with its thread unfolded in Discover, and
-   * leaves this screen.
+   * Opens the passage a note is on with its thread unfolded and flashed in
+   * Discover, and leaves this screen.
    */
   onOpenAnnotationThread: (annotation: Annotation) => void;
   /** Starts a playlist and leaves this screen. */
@@ -133,8 +134,7 @@ function OwnAnnotationCard(props: {
    * dialog can say it has when the chapter's notes can't be read.
    */
   ownReplyCount: number;
-  onOpenPassage: (target: TodayPassageTarget) => void;
-  /** Opens a reply in Discover, under the note it answers. */
+  /** Opens the note in Discover, in its thread (a reply, under the note it answers). */
   onOpenThread: () => void;
   onEdit: () => void;
   /** Erases the annotation, once the user has confirmed. */
@@ -195,7 +195,6 @@ function OwnAnnotationCard(props: {
     <AnnotationCard
       state={state}
       annotation={annotation}
-      onOpenPassage={props.onOpenPassage}
       onOpenThread={props.onOpenThread}
       menu={
         <ContextMenuWithButton
@@ -720,6 +719,7 @@ export function YourContentPane(props: YourContentScreenProps) {
   } = state;
   const { t, language } = useI18n();
   const userId = state.login.userId.value;
+  const { customDomain } = useAppConfig();
 
   // Every open refreshes, so a verse highlighted or annotated in the reader
   // since the last visit shows up. It's quiet when content is already
@@ -1042,7 +1042,34 @@ export function YourContentPane(props: YourContentScreenProps) {
                 })}
               </ContextMenuItem>
             ) : null}
-            {userId ? (
+            {/* A Custom Branding's own domain can't make a studio (CasualOS
+                only allows that from Seed Bible's own site), and its accounts
+                are separate anyway, so brandings are made on the main site. */}
+            {customDomain ? (
+              <ContextMenuItem
+                onClick={() => {
+                  window.open(
+                    `${customDomain.mainSiteOrigin}/?content=open`,
+                    "_blank",
+                    "noopener,noreferrer"
+                  );
+                }}
+                aria-label={t("create-custom-branding-on-main-site", {
+                  site: new URL(customDomain.mainSiteOrigin).hostname,
+                  defaultValue: "Custom Branding (opens {{site}})",
+                })}
+              >
+                <MaterialIcon className="sb-context-menu-item-icon">
+                  palette
+                </MaterialIcon>
+                {t("create-custom-branding-menu-item", {
+                  defaultValue: "Custom Branding",
+                })}
+                <MaterialIcon className="sb-content-create-external-icon">
+                  open_in_new
+                </MaterialIcon>
+              </ContextMenuItem>
+            ) : userId ? (
               <ContextMenuItem onClick={props.onCreateCustomization}>
                 <MaterialIcon className="sb-context-menu-item-icon">
                   palette
@@ -1157,7 +1184,6 @@ export function YourContentPane(props: YourContentScreenProps) {
                     state={state}
                     annotation={annotation}
                     ownReplyCount={ownReplyCounts.get(annotation.id) ?? 0}
-                    onOpenPassage={onOpenPassage}
                     onOpenThread={() =>
                       props.onOpenAnnotationThread(annotation)
                     }

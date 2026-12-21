@@ -18,6 +18,8 @@ import { closeContextMenus } from "../components/ContextMenu/ContextMenu";
 import type { BibleTheme } from "../managers/ThemeManager";
 import { ModalHost } from "../components/ModalHost/ModalHost";
 import { ToastHost } from "../components/ToastHost/ToastHost";
+import { ChristmasDecorations } from "../components/ChristmasDecorations/ChristmasDecorations";
+import { ChristmasThemePrompt } from "../components/ChristmasDecorations/ChristmasThemePrompt";
 import { LoginModal } from "../components/LoginModal/LoginModal";
 import { LegalDialog } from "../components/LegalDialog/LegalDialog";
 import { useMemo } from "preact/hooks";
@@ -46,6 +48,8 @@ import { DisplayNamePrompt } from "../components/DisplayNamePrompt/DisplayNamePr
 import { OfflineDownloadPrompt } from "../components/OfflineDownloadPrompt/OfflineDownloadPrompt";
 import { OfflineUpdatePrompt } from "../components/OfflineDownloadPrompt/OfflineUpdatePrompt";
 import { OfflineRecoveryToast } from "../components/OfflineDownloadPrompt/OfflineRecoveryToast";
+import { SampleClaim } from "../components/SampleClaim/SampleClaim";
+import { ShowcasePage } from "../components/ShowcasePage/ShowcasePage";
 import { customFontStylesheet } from "./fontStylesheets";
 import { JoiningSessionModal } from "../components/JoinSessionModal/JoinSessionModal";
 
@@ -263,6 +267,30 @@ function MainContent(props: {
     state.app.effectivePanes.value.find(
       (pane) => pane.placement === "fullscreen"
     ) ?? null;
+  const resourceDependencies = (
+    <ExternalResourceDependencies
+      activeCustomizationTheme={state.customizations.activeResolvedTheme}
+      themeCssVariables={theme.themeCssVariables}
+      themeCssClasses={theme.themeCssClasses}
+      googleFontFamilies={theme.googleFontFamiliesToLoad}
+      initialCustomizationLoadPromise={
+        state.customizations.initialCustomizationLoadPromise
+      }
+      initialCustomizationLoadSettled={
+        state.customizations.initialCustomizationLoadSettled
+      }
+    />
+  );
+
+  // A showcase page takes the reader's place; its frames show the reader.
+  if (state.showcase && !isMinimalEmbed) {
+    return (
+      <div className={`sb-app-root ${webkitClass}`} dir={appDirection}>
+        {resourceDependencies}
+        <ShowcasePage state={state} showcase={state.showcase} />
+      </div>
+    );
+  }
 
   return (
     <>
@@ -282,18 +310,7 @@ function MainContent(props: {
           overflow: "hidden",
         }}
       >
-        <ExternalResourceDependencies
-          activeCustomizationTheme={state.customizations.activeResolvedTheme}
-          themeCssVariables={theme.themeCssVariables}
-          themeCssClasses={theme.themeCssClasses}
-          googleFontFamilies={theme.googleFontFamiliesToLoad}
-          initialCustomizationLoadPromise={
-            state.customizations.initialCustomizationLoadPromise
-          }
-          initialCustomizationLoadSettled={
-            state.customizations.initialCustomizationLoadSettled
-          }
-        />
+        {resourceDependencies}
         {!isMinimalEmbed && <Sidebar state={state} />}
 
         <div className="sb-content-row">
@@ -312,6 +329,14 @@ function MainContent(props: {
         <PaneLayout state={state} />
 
         <ToastHost app={state.app} />
+
+        {/* A partner site's embed is too small a frame for lights and snow. */}
+        {!isMinimalEmbed && (
+          <ChristmasDecorations
+            currentTheme={theme.currentTheme}
+            customizationTheme={state.customizations.activeResolvedTheme}
+          />
+        )}
 
         {/* The selector draws its own tour spotlight/popover internally
               (CSS dim toggled off the tutorial signals), since its elements
@@ -387,6 +412,19 @@ function MainContent(props: {
             state.customizations.activeCustomization.value?.name
           }
         />
+
+        {!isMinimalEmbed && (
+          <ChristmasThemePrompt
+            theme={theme}
+            tutorial={state.tutorial}
+            customizationTheme={state.customizations.activeResolvedTheme}
+            toast={state.app.toast}
+          />
+        )}
+
+        {!isMinimalEmbed && (
+          <SampleClaim state={state} className={`${webkitClass}`} />
+        )}
 
         <OfflineDownloadPrompt
           offline={state.bibleData.offline}

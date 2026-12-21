@@ -41,6 +41,25 @@ export class FakeRecordsServer {
   /** url -> the preview getLinkPreview answers with. */
   readonly linkPreviews = new Map<string, Record<string, unknown>>();
   readonly calls: { procedure: string; input: any }[] = [];
+  /** CasualOS custom domains, by id. */
+  readonly customDomains = new Map<
+    string,
+    {
+      studioId: string;
+      domainName: string;
+      verificationKey: string;
+      verified: boolean;
+      lastCheckedAtMs: number | null;
+      consecutiveFailedChecks: number;
+      appConfig: Record<string, unknown> | null;
+    }
+  >();
+  /** Studios whose plan includes custom domains and comIDs. */
+  readonly domainStudios = new Set<string>();
+  /** studioId -> comID */
+  readonly comIds = new Map<string, string>();
+  /** The TXT records public DNS answers with: "name value". */
+  readonly dnsTxt = new Set<string>();
   /** Page size for listData, small so paging gets exercised. */
   pageSize = 2;
   private nextId = 1;
@@ -267,7 +286,16 @@ export class FakeRecordsServer {
         };
       }
       case "getData": {
-        const item = this.records.get(input.recordName)?.get(input.address);
+        const record = this.records.get(input.recordName);
+        // As the real server: a record nobody has written to doesn't exist.
+        if (!record) {
+          return {
+            success: false,
+            errorCode: "record_not_found",
+            errorMessage: "The record was not found.",
+          };
+        }
+        const item = record.get(input.address);
         if (!item) {
           return {
             success: false,
@@ -378,6 +406,141 @@ export class FakeRecordsServer {
           markers: input.markers,
         };
       }
+      case "listCustomDomains": {
+        if (!userId) return notLoggedIn;
+        if (this.studios.get(input.studioId)?.get(userId) !== "admin") {
+          return notAuthorized;
+        }
+        return {
+          success: true,
+          domains: [...this.customDomains.entries()]
+            .filter(([, domain]) => domain.studioId === input.studioId)
+            .map(([id, domain]) => ({
+              id,
+              domainName: domain.domainName,
+              verified: domain.verified,
+              lastCheckedAtMs: domain.lastCheckedAtMs,
+              consecutiveFailedChecks: domain.consecutiveFailedChecks,
+              appConfig: domain.appConfig,
+            })),
+        };
+      }
+      case "addCustomDomain": {
+        if (!userId) return notLoggedIn;
+        if (
+          this.studios.get(input.studioId)?.get(userId) !== "admin" ||
+          !this.domainStudios.has(input.studioId)
+        ) {
+          return notAuthorized;
+        }
+        const taken = [...this.customDomains.values()].some(
+          (domain) =>
+            domain.domainName === input.domain &&
+            domain.verified &&
+            domain.studioId !== input.studioId
+        );
+        if (taken) {
+          return {
+            success: false,
+            errorCode: "domain_already_verified",
+            errorMessage: "The domain is already verified by another studio.",
+          };
+        }
+        // Zero-padded, so ids sort by when they were made, as CasualOS's do.
+        const id = `cd_${String(this.nextId++).padStart(6, "0")}`;
+        const verificationKey = `key${id}`;
+        this.customDomains.set(id, {
+          studioId: input.studioId,
+          domainName: input.domain,
+          verificationKey,
+          verified: false,
+          lastCheckedAtMs: null,
+          consecutiveFailedChecks: 0,
+          appConfig: null,
+        });
+        return {
+          success: true,
+          items: [
+            {
+              recordType: "TXT",
+              name: `_casualos-verification.${input.domain}`,
+              value: `casualos-verification=${verificationKey}`,
+              ttlSeconds: 300,
+              purpose: "verification",
+            },
+            {
+              recordType: "CNAME",
+              name: input.domain,
+              value: "casualos.test",
+              ttlSeconds: 300,
+              purpose: "routing",
+            },
+          ],
+        };
+      }
+      case "verifyCustomDomain":
+      case "deleteCustomDomain":
+      case "updateCustomDomainAppConfig": {
+        if (!userId) return notLoggedIn;
+        const domain = this.customDomains.get(input.customDomainId);
+        if (!domain) {
+          return {
+            success: false,
+            errorCode: "not_found",
+            errorMessage: "The custom domain was not found.",
+          };
+        }
+        if (this.studios.get(domain.studioId)?.get(userId) !== "admin") {
+          return notAuthorized;
+        }
+        if (procedure === "deleteCustomDomain") {
+          this.customDomains.delete(input.customDomainId);
+          return { success: true };
+        }
+        if (procedure === "updateCustomDomainAppConfig") {
+          domain.appConfig = input.appConfig;
+          return { success: true };
+        }
+        domain.lastCheckedAtMs = 1_700_000_000_000;
+        const found = this.dnsTxt.has(
+          `_casualos-verification.${domain.domainName} casualos-verification=${domain.verificationKey}`
+        );
+        if (!found) {
+          return {
+            success: false,
+            errorCode: "not_found",
+            errorMessage: "The verification record was not found.",
+          };
+        }
+        domain.verified = true;
+        domain.consecutiveFailedChecks = 0;
+        return { success: true };
+      }
+      case "getStudio": {
+        if (!userId) return notLoggedIn;
+        if (!this.studios.get(input.studioId)?.has(userId)) {
+          return notAuthorized;
+        }
+        return {
+          success: true,
+          studio: {
+            id: input.studioId,
+            displayName: this.studioNames.get(input.studioId),
+            comId: this.comIds.get(input.studioId),
+          },
+        };
+      }
+      case "requestStudioComId": {
+        if (!userId) return notLoggedIn;
+        if (this.studios.get(input.studioId)?.get(userId) !== "admin") {
+          return notAuthorized;
+        }
+        if (!this.domainStudios.has(input.studioId)) {
+          return { success: true, status: "pending" };
+        }
+        this.comIds.set(input.studioId, input.comId);
+        return { success: true, status: "approved" };
+      }
       default:
         return {
           success: false,
@@ -408,6 +571,16 @@ export class FakeImportService {
     full?: boolean;
   }[] = [];
   readonly playlists = new Map<string, unknown>();
+  /** Samples registered, by studio id. */
+  readonly samples = new Map<
+    string,
+    { brandingId: string; domain: string; userId: string }
+  >();
+  /** Showcase pages, by studio id. */
+  readonly showcases = new Map<string, Record<string, unknown>>();
+  /** What the next POST /samples answers instead, as when the worker isn't set up for samples. */
+  sampleFailure: { status: number; error: string; message: string } | null =
+    null;
   private nextId = 1;
 
   constructor(private readonly records: FakeRecordsServer) {}
@@ -520,6 +693,84 @@ export class FakeImportService {
         }
       );
       return Response.json(index);
+    }
+    if (method === "POST" && path === "/samples") {
+      if (this.sampleFailure) {
+        const { status, ...failure } = this.sampleFailure;
+        return Response.json(failure, { status });
+      }
+      // Like the worker: the branding must already be saved as this sample.
+      const saved = this.records.get(body.studioId, body.brandingId) as any;
+      if (saved?.sample?.domain !== body.domain) {
+        return Response.json({ error: "sample_not_found" }, { status: 404 });
+      }
+      this.samples.set(body.studioId, {
+        brandingId: body.brandingId,
+        domain: body.domain,
+        userId: this.records.sessions.get(key)!.userId,
+      });
+      return Response.json(
+        { ...body, serviceAccountUserId: "service-1" },
+        { status: 201 }
+      );
+    }
+    const showcase = /^\/samples\/([^/]+)\/showcase$/.exec(path);
+    if (showcase) {
+      const studioId = decodeURIComponent(showcase[1]!);
+      const existing = this.showcases.get(studioId);
+      if (method === "GET") {
+        return Response.json(existing ?? null);
+      }
+      if (!this.samples.has(studioId)) {
+        return Response.json({ error: "sample_not_found" }, { status: 404 });
+      }
+      if (method === "POST") {
+        if (existing) {
+          return Response.json(
+            {
+              error: "showcase_exists",
+              message: "This sample already has a showcase. Change it instead.",
+            },
+            { status: 409 }
+          );
+        }
+        const { brandingId, preparedFor, ...fields } = body;
+        const created = {
+          token: `token-${this.nextId++}`,
+          studioId,
+          brandingId,
+          preparedFor,
+          note: null,
+          contact: null,
+          passage: null,
+          playlist: null,
+          claimed: false,
+          createdAt: 1,
+          updatedAt: 1,
+          ...fields,
+        };
+        this.showcases.set(studioId, created);
+        return Response.json(created, { status: 201 });
+      }
+      if (method === "PATCH") {
+        if (!existing) {
+          return Response.json(
+            {
+              error: "showcase_not_found",
+              message: "This sample has no showcase yet. Make one first.",
+            },
+            { status: 404 }
+          );
+        }
+        const updated = { ...existing, ...body, updatedAt: 2 };
+        this.showcases.set(studioId, updated);
+        return Response.json(updated);
+      }
+    }
+    const sample = /^\/samples\/([^/]+)$/.exec(path);
+    if (method === "DELETE" && sample) {
+      const deleted = this.samples.delete(decodeURIComponent(sample[1]!));
+      return Response.json({ deleted });
     }
     const playlist = /^\/playlists\/([^/]+)$/.exec(path);
     if (method === "GET" && playlist) {

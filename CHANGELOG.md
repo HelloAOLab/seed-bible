@@ -4,6 +4,8 @@
 
 ### ✨ Added
 
+- A Christmas theme, next to Light and Dark in Display & Theme: pine green with cream text, gold accents and cranberry cards. While it's on, a string of twinkling lights hangs across the top of the screen, snow drifts down across Today and other fullscreen screens and in the margins beside the Bible text, icy snow caps with icicles rest on the toolbar, "Continue where you left off" and the Verse of the Day, and your profile picture wears a Santa hat. None of it gets in the way of taps, and with "reduce motion" on, the snow and lights hold still. ([#2414](https://github.com/HelloAOLab/seed-bible/issues/2414))
+  - From December 1 to January 6, readers on another theme get a small card inviting them to try it, once a season.
 - Lay out the Today screen for a Custom Branding: a new Today screen section in the editor shows the real Today screen, where each section can be picked, dragged into place, hidden or removed. The church's own sections sit together in a group, which can be dragged around the built-in sections as a whole.
   - Add the church's own sections: an announcement (with an optional button and the days it shows), recent sermons and videos from the content library, and a featured reading plan with each person's progress.
   - The church's sections sit together under a heading ("From {name}" unless you write one), which visitors can fold away; visitors can also dismiss an announcement.
@@ -17,6 +19,7 @@
   - Its share link opens Seed Bible in your Custom Branding, so readers see your look and your library beside it.
   - Choose the passages a playlist or reading plan goes with, and once it's published, readers find it in Discover beside them, under "Playlists & reading plans".
   - They're kept in the library rather than in your own lists, and deleting the library deletes them too.
+- Let the MCP server make playlists: an assistant can create one with its title, description and cover, add, change, move and delete its steps (passages with notes, videos, links and notes) in a single call that saves them all at once, publish it, list your playlists and get the share link. A playlist made in a sample's content library can then be featured on its showcase page in the same run.
 
 ### 🔧 Changed
 

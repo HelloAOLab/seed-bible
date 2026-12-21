@@ -79,6 +79,9 @@ describe("production host: SSR runs only a branch's latest build", () => {
     await writeBuild("broken", "good");
     await writeBuild("broken", "bad", { broken: true });
     await setLatest("broken", "bad");
+    // Not whitelisted: its pinned builds are served as-is.
+    await writeBuild("plain", "p1");
+    await setLatest("plain", "p1");
 
     Object.assign(process.env, {
       STORE_BACKEND: "local",
@@ -135,6 +138,44 @@ describe("production host: SSR runs only a branch's latest build", () => {
     expect(page.status).toBe(200);
     expect(page.body).toBe("html of good");
     expect(await importedBuilds()).not.toContain("good");
+  });
+
+  it("answers a build segment that isn't a build with a 404, not a render error", async () => {
+    // A query string that lost its `?` lands where the build ID goes.
+    const page = await get(
+      "/b/main/customization=71c204ab.customization_0a626fba&showcase=L1GYDsfQ"
+    );
+
+    expect(page.status).toBe(404);
+    expect(page.body).toContain('href="/b/main"');
+  });
+
+  it("answers an unknown build on a branch without SSR with a 404", async () => {
+    const page = await get("/b/plain/no-such-build/en/AAB/genesis/1");
+
+    expect(page.status).toBe(404);
+  });
+
+  it("answers a build segment that names a file in the store with a 404", async () => {
+    // The local store reads `branches/main/current.json/index.html`.
+    const page = await get("/b/main/current.json");
+
+    expect(page.status).toBe(404);
+  });
+
+  it("escapes the branch and build named in a 404 page", async () => {
+    const missingBuild = await get(
+      `/b/main/${encodeURIComponent("<img src=x onerror=alert(1)>")}`
+    );
+    const missingBranch = await get(
+      `/b/${encodeURIComponent("<img src=x onerror=alert(1)>")}`
+    );
+
+    for (const page of [missingBuild, missingBranch]) {
+      expect(page.status).toBe(404);
+      expect(page.body).not.toContain("<img");
+      expect(page.body).toContain("&lt;img src=x onerror=alert(1)&gt;");
+    }
   });
 
   it("still answers the broken latest build itself with an error", async () => {
