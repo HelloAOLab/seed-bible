@@ -8,11 +8,13 @@ import {
   type CustomizationAnalytics,
   type CustomizationAnalyticsDay,
   type CustomizationAnalyticsRange,
+  type CustomizationContentItem,
   type CustomizationReading,
 } from "../../managers/CustomizationsManager";
 import { useI18n } from "../../i18n/I18nManager";
 import { Button } from "../Button/Button";
 import { FilterPills } from "../FilterPills/FilterPills";
+import { MaterialIcon } from "../icons";
 import { Skeleton, SkeletonContainer } from "../Skeleton/Skeleton";
 import { AnalyticsTrendChart, type TrendPoint } from "./AnalyticsTrendChart";
 
@@ -310,6 +312,78 @@ function ReadingStats(props: {
   );
 }
 
+const CONTENT_ICONS: Record<string, string> = {
+  video: "play_circle",
+  playlist: "collections_bookmark",
+  readingPlan: "collections_bookmark",
+};
+
+/** The library items the most people opened, and how long videos were watched. */
+function TopContent(props: {
+  items: CustomizationContentItem[];
+  formatCount: (value: number) => string;
+  formatDuration: (seconds: number) => string;
+}) {
+  const { t } = useI18n();
+  const { items, formatCount, formatDuration } = props;
+  return (
+    <section className="sb-cz-analytics-content">
+      <h3>
+        {t("customization-analytics-top-content", {
+          defaultValue: "Top content",
+        })}
+      </h3>
+      {items.length === 0 ? (
+        <p className="sb-cz-analytics-note">
+          {t("customization-analytics-top-content-empty", {
+            defaultValue:
+              "Nothing from your content library has been opened in this time.",
+          })}
+        </p>
+      ) : (
+        <ol className="sb-cz-analytics-content-list">
+          {items.map((item) => (
+            <li key={item.itemId} className="sb-cz-analytics-content-item">
+              <MaterialIcon>
+                {CONTENT_ICONS[item.kind] ?? "article"}
+              </MaterialIcon>
+              <div>
+                <div className="sb-cz-analytics-content-title" dir="auto">
+                  {item.title ||
+                    t("customization-analytics-untitled-content", {
+                      defaultValue: "Untitled",
+                    })}
+                </div>
+                <div className="sb-cz-analytics-note">
+                  {t("customization-analytics-content-opened", {
+                    count: item.openedBy,
+                    formattedCount: formatCount(item.openedBy),
+                    defaultValue_one: "Opened by {{formattedCount}} person",
+                    defaultValue_other: "Opened by {{formattedCount}} people",
+                  })}
+                </div>
+                {item.watchedSeconds > 0 && (
+                  <div className="sb-cz-analytics-note">
+                    {t("customization-analytics-content-watched", {
+                      count: item.watchedBy,
+                      formattedCount: formatCount(item.watchedBy),
+                      duration: formatDuration(item.watchedSeconds),
+                      defaultValue_one:
+                        "Watched for {{duration}} by {{formattedCount}} person",
+                      defaultValue_other:
+                        "Watched for {{duration}} by {{formattedCount}} people",
+                    })}
+                  </div>
+                )}
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}
+
 function AnalyticsResults(props: {
   state: SeedBibleState;
   analytics: CustomizationAnalytics;
@@ -460,6 +534,13 @@ function AnalyticsResults(props: {
             </div>
           )}
         </>
+      )}
+      {analytics.topContent && (
+        <TopContent
+          items={analytics.topContent}
+          formatCount={formatCount}
+          formatDuration={formatDuration}
+        />
       )}
     </div>
   );

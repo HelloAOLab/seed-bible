@@ -10,6 +10,7 @@ import type { TranslatableTitle } from "./BibleToolsManager";
 import { SHARED_CONTENT_TYPE_DEFINITIONS } from "./DiscoverSharedContentTypes";
 import type { ModalManager } from "./ModalManager";
 import { isPlayableVideo } from "./resolveLinkMedia";
+import { WatchedLinkContent } from "../components/Discover/WatchedLinkContent";
 import { PlaylistLinkContent } from "../components/PlaylistLinkContent/PlaylistLinkContent";
 
 export type DiscoverView =
@@ -100,6 +101,14 @@ export interface DiscoverMedia {
    * pop-up.
    */
   playInline?: boolean;
+  /** Called each time the media is opened. */
+  onOpen?: () => void;
+  /**
+   * Called with the seconds of a video watched since the last call, when its
+   * player closes or the page is hidden. `leavingPage` means the page may be
+   * closing, so anything sent has to go at once.
+   */
+  onWatched?: (seconds: number, options?: { leavingPage?: boolean }) => void;
 }
 
 /** Whether clicking `media` plays it in the reader rather than a pop-up. */
@@ -279,6 +288,8 @@ export interface DiscoverInlineVideo {
   url: string;
   /** Shown under the title, e.g. "Bible Project". */
   author?: string;
+  /** See {@link DiscoverMedia.onWatched}. */
+  onWatched?: DiscoverMedia["onWatched"];
 }
 
 export interface DiscoverManager {
@@ -627,14 +638,25 @@ export function createDiscoverManager(
     // The URL is the identity: two sources listing the same video share the
     // player rather than restarting it.
     const id = `discover-media:${media.url}`;
+    const { onWatched } = media;
+    media.onOpen?.();
     if (playsInline(media)) {
-      playInline({ id, title, url: media.url, author });
+      playInline({ id, title, url: media.url, author, onWatched });
       return;
     }
     options.modals.openModal({
       id,
       title,
-      content: () => <PlaylistLinkContent url={media.url} title={title} />,
+      content: () =>
+        onWatched ? (
+          <WatchedLinkContent
+            url={media.url}
+            title={title}
+            onWatched={onWatched}
+          />
+        ) : (
+          <PlaylistLinkContent url={media.url} title={title} />
+        ),
     });
   };
 

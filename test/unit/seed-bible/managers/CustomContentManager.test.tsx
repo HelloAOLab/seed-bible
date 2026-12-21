@@ -1711,6 +1711,75 @@ describe("CustomContentManager", () => {
     });
   });
 
+  describe("reporting what visitors open and watch", () => {
+    const capture = vi.fn();
+
+    beforeEach(() => {
+      capture.mockClear();
+      vi.stubGlobal("posthog", {
+        capture,
+        identify: vi.fn(),
+        register_for_session: vi.fn(),
+        unregister_for_session: vi.fn(),
+      });
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it("reports an opened video and the time it's watched", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      const saved = await addSermon(owner.customContent, {
+        url: "https://www.youtube.com/watch?v=abc123",
+        title: "Video sermon",
+      });
+      const reader = await readerOf(server, owner);
+      const [result] = await discoverContent(reader.discover, "JHN", 10);
+      capture.mockClear();
+
+      result!.onClick!();
+      expect(capture.mock.calls).toEqual([
+        [
+          "content_opened",
+          {
+            contentItemId: saved.id,
+            contentTitle: "Video sermon",
+            contentKind: "video",
+            openedFrom: "discover",
+          },
+        ],
+      ]);
+
+      reader.discover.inlineVideo.value!.onWatched!(42);
+      expect(capture).toHaveBeenLastCalledWith("content_watched", {
+        contentItemId: saved.id,
+        contentTitle: "Video sermon",
+        contentKind: "video",
+        seconds: 42,
+      });
+    });
+
+    it("reports a featured link as opened from the reader", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      await addSermon(owner.customContent, { featured: true });
+      const reader = await readerOf(server, owner);
+      const [result] = await discoverContent(reader.discover, "JHN", 10);
+      capture.mockClear();
+
+      result!.onClick!();
+
+      expect(capture).toHaveBeenCalledWith(
+        "content_opened",
+        expect.objectContaining({
+          contentKind: "link",
+          openedFrom: "reader_featured",
+        })
+      );
+    });
+  });
+
   describe("featured items", () => {
     it("marks a featured item for the top of the reader, and plays its video beside the text", async () => {
       const server = fakeRecordsServer();

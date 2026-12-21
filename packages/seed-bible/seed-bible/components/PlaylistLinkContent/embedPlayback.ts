@@ -113,8 +113,8 @@ export function pauseEmbed(iframe: HTMLIFrameElement, provider: EmbedProvider) {
 }
 
 /**
- * Listens to an embedded YouTube or Vimeo player: `onTime` gets YouTube's
- * playback position as it plays (Vimeo's isn't asked for), `onPlay` runs
+ * Listens to an embedded YouTube or Vimeo player: `onTime` gets its playback
+ * position as it plays, `onPlay` runs
  * whenever either starts or resumes playing, and `onPause` whenever it's
  * paused, by the page or by the player's own controls.
  *
@@ -178,6 +178,12 @@ export function useEmbedMessages(
       } else {
         post(iframe, provider, { method: "addEventListener", value: "play" });
         post(iframe, provider, { method: "addEventListener", value: "pause" });
+        if (handlersRef.current.onTime) {
+          post(iframe, provider, {
+            method: "addEventListener",
+            value: "timeupdate",
+          });
+        }
       }
     };
 
@@ -194,13 +200,24 @@ export function useEmbedMessages(
         }
       }
       if (!data || typeof data !== "object") return;
-      const message = data as { event?: unknown; info?: unknown };
+      const message = data as {
+        event?: unknown;
+        info?: unknown;
+        data?: unknown;
+      };
 
       if (provider === "vimeo") {
         // Vimeo is ready for listeners only once it says so.
         if (message.event === "ready") startListening();
         if (message.event === "play") handlersRef.current.onPlay?.();
         if (message.event === "pause") handlersRef.current.onPause?.();
+        if (message.event === "timeupdate") {
+          const seconds = (message.data as { seconds?: unknown } | undefined)
+            ?.seconds;
+          if (typeof seconds === "number" && Number.isFinite(seconds)) {
+            handlersRef.current.onTime?.(seconds);
+          }
+        }
         return;
       }
 

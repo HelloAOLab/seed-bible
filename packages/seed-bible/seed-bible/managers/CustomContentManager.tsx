@@ -10,6 +10,10 @@ import type { Translation, TranslationBook } from "./FreeUseBibleAPI";
 import type { LoginManager } from "./LoginManager";
 import i18n from "i18next";
 import type { CasualOSManager } from "./OsManager";
+import {
+  contentWatchTracker,
+  trackContentOpened,
+} from "./customContent/contentAnalytics";
 import { contentStoreFor } from "./customContent/osStore";
 import type { ChatProvider, ChatsManager } from "./ChatsManager";
 import type { ContentClassificationResult } from "./customContent/classify";
@@ -2828,6 +2832,7 @@ export function createCustomContentManager(deps: {
           .filter((entry) => !entry.collection || openSharedPage);
         return entries.map((entry): DiscoverContentResult => {
           const collection = entry.collection;
+          const openedFrom = entry.featured ? "reader_featured" : "discover";
           if (collection && openSharedPage) {
             return {
               type: "content",
@@ -2839,12 +2844,14 @@ export function createCustomContentManager(deps: {
               reference: entry.reference,
               author: entry.author,
               image: entry.image,
-              onClick: () =>
+              onClick: () => {
+                trackContentOpened(entry, openedFrom);
                 openSharedPage(
                   collection.kind,
                   collection.locator,
                   entry.title
-                ),
+                );
+              },
             };
           }
           const primary = entry.categoryIds.find((id) => known.has(id));
@@ -2867,6 +2874,8 @@ export function createCustomContentManager(deps: {
             media: {
               url: entry.mediaUrl ?? entry.url,
               playInline: entry.playInline,
+              onOpen: () => trackContentOpened(entry, openedFrom),
+              onWatched: contentWatchTracker(entry),
             },
           };
         });

@@ -23,6 +23,7 @@
 - Let the MCP server make playlists: an assistant can create one with its title, description and cover, add, change, move and delete its steps (passages with notes, videos, links and notes) in a single call that saves them all at once, publish it, list your playlists and get the share link. A playlist made in a sample's content library can then be featured on its showcase page in the same run.
 - Feature content from a Custom Branding's library at the top of the reader. A featured link, video, playlist or reading plan shows on its passages under "From" the branding's name, instead of in Discover: beside the text above the Discover panel on a wide screen, and above the book and chapter heading on a phone or a narrow window. Feature an item from its edit form or its menu, and a playlist or reading plan from its menu. A featured video plays beside the text like any other, and the featured content is hidden while a video plays. Content can also be featured on the Today screen, chosen separately, and a "Featured content" section for the branding's Today screen lists it. ([#2441](https://github.com/HelloAOLab/seed-bible/pull/2441))
 - See what a Custom Branding's visitors read under Analytics in its editor: the book they spent the most time in, and their favorite translation (the one the most people read in). Reading time is only counted from this release on.
+  - A Top content list shows the content library items the most people opened, and how long their videos were watched. It counts from this release on too.
 
 ### 🔧 Changed
 

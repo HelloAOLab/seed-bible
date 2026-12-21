@@ -47,6 +47,11 @@ export interface TodayChurchSources {
    * or an item beside its passage, playing its video there.
    */
   onOpenFeatured: (entry: ContentFeaturedEntry) => void;
+  /**
+   * Runs when a recent item's own page is opened in a new tab. One about a
+   * passage opens that passage instead, which isn't opening the item.
+   */
+  onRecentLinkOpened?: (entry: ContentRecentEntry) => void;
 }
 
 /** How a church section is drawn: for visitors, or in the editor, which also shows empty and out-of-date sections. */
@@ -388,6 +393,7 @@ function RecentContentItem(props: {
       href={entry.url}
       target="_blank"
       rel="noopener noreferrer"
+      onClick={() => context.sources.onRecentLinkOpened?.(entry)}
     >
       {body}
     </a>
