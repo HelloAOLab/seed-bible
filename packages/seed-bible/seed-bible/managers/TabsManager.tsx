@@ -87,6 +87,8 @@ import type { BibleReadingExtensionManager } from "./BibleReadingExtensionManage
 import { difference } from "es-toolkit";
 import {
   normalizeStoredTabsState,
+  readAppLastActive,
+  recordAbsenceSinceLastVisit,
   readQueryReadingParams,
   readStoredTabsState,
   reconcileStoredTabs,
@@ -114,6 +116,13 @@ export interface ReaderTab {
    * state.
    */
   slotOnly?: boolean;
+  /** When the tab was opened (ms since epoch). */
+  createdAt?: number;
+  /**
+   * When the tab was last selected or moved to another passage (ms since
+   * epoch). Drives the inactive-tabs sweep.
+   */
+  lastUsedAt?: Signal<number>;
 }
 
 function getInitialFirstTabBookId(url: URL, basePath: string): string {
@@ -294,6 +303,8 @@ export function createInitialTabs(
     ),
     sharedSession: null,
     sharedChat: null,
+    createdAt: Date.now(),
+    lastUsedAt: signal(Date.now()),
   };
 
   if (highlightedVerses.length > 0) {
@@ -579,6 +590,16 @@ export function createTabs(
       sharedSession: null,
       sharedChat: null,
       slotOnly: descriptor.slotOnly ?? false,
+      ...restoredActivity(descriptor),
+    };
+  };
+
+  // Tabs saved before tabs were timestamped start their clocks now.
+  const restoredActivity = (descriptor: PersistedTab) => {
+    const now = Date.now();
+    return {
+      createdAt: descriptor.createdAt ?? now,
+      lastUsedAt: signal(descriptor.lastUsedAt ?? now),
     };
   };
 
@@ -649,6 +670,11 @@ export function createTabs(
     if (!storedState || storedState.tabs.length === 0) {
       return;
     }
+    recordAbsenceSinceLastVisit(
+      storedState.tabs,
+      Date.now(),
+      readAppLastActive()
+    );
 
     // Reconciled against `initialUrl`, the frozen arrival snapshot, rather than
     // the live `currentUrl`: by the time this runs the reader has echoed its own
@@ -697,6 +723,7 @@ export function createTabs(
             id: descriptor.id,
             title: `Tab ${index + 1}`,
             slotOnly: descriptor.slotOnly ?? false,
+            ...restoredActivity(descriptor),
           }
         : buildRestoredTab(descriptor, index, restoredSelectedTabId)
     );
@@ -1287,6 +1314,22 @@ export function createTabs(
     syncSelectedTabFromUrl();
   });
 
+  // Marks the selected tab used whenever it is selected or moves to another
+  // passage, so the inactive-tabs sweep only takes tabs nobody is reading.
+  if (!import.meta.env.SSR) {
+    effect(() => {
+      const tab = selectedTab.value;
+      if (!tab?.lastUsedAt) {
+        return;
+      }
+      // Read only to re-run when the tab moves.
+      void tab.readingState.translationId.value;
+      void tab.readingState.bookId.value;
+      void tab.readingState.chapterNumber.value;
+      tab.lastUsedAt.value = Date.now();
+    });
+  }
+
   const addTab = (
     source?: NewTabSource,
     initialReadingOptions?: InitialBibleReadingOptions,
@@ -1319,6 +1362,8 @@ export function createTabs(
       sharedSession,
       sharedChat,
       slotOnly: tabOptions?.slotOnly ?? false,
+      createdAt: Date.now(),
+      lastUsedAt: signal(Date.now()),
     };
     tabs.value = [...currentTabs, nextTab];
     selectedTabId.value = nextTab.id;

@@ -576,6 +576,24 @@ export interface SavesManager {
     options?: { verse?: SaveVerse; categories?: readonly string[] }
   ) => Promise<boolean>;
 
+  /**
+   * Files chapter-level saves for every location into `categoryName` in a
+   * single write, creating the folder if it's missing. A location already
+   * saved at chapter level gets the folder added to its existing save instead
+   * of a duplicate. Unlike `addSave` it never asks the user to sign in.
+   *
+   * Resolves `true` once every location is filed, `false` when signed out or
+   * the stored saves couldn't be loaded. Rejects when the write fails.
+   */
+  fileChaptersInCategory: (
+    locations: readonly {
+      translationId: string;
+      bookId: string;
+      chapterNumber: number;
+    }[],
+    categoryName: string
+  ) => Promise<boolean>;
+
   /** True when the given playlist is saved. Reactive, like `isLocationSaved`. */
   isPlaylistSaved: (recordName: string, playlistId: string) => boolean;
 
@@ -1193,6 +1211,51 @@ export function createSavesManager(
     );
   };
 
+  const fileChaptersInCategory: SavesManager["fileChaptersInCategory"] = async (
+    locations,
+    categoryName
+  ) => {
+    if (!login.userId.value) return false;
+    if (!(await ensureLoaded())) return false;
+    let nextSaves: SaveEntry[] = entries.value;
+    let changed = false;
+    for (const { translationId, bookId, chapterNumber } of locations) {
+      const existing = nextSaves.find(
+        (entry): entry is Save =>
+          !isPlaylistSave(entry) &&
+          saveMatchesLocation(entry, translationId, bookId, chapterNumber)
+      );
+      if (existing) {
+        if (existing.categories.includes(categoryName)) continue;
+        nextSaves = nextSaves.map((entry) =>
+          entry === existing
+            ? {
+                ...existing,
+                categories: [...existing.categories, categoryName],
+              }
+            : entry
+        );
+      } else {
+        nextSaves = [
+          ...nextSaves,
+          {
+            id: makeSaveId(),
+            createdAt: Date.now(),
+            categories: [categoryName],
+            translationId,
+            bookId,
+            chapterNumber,
+          },
+        ];
+      }
+      changed = true;
+    }
+    const nextCategories = ensureCategory(categories.value, categoryName);
+    if (!changed && nextCategories === categories.value) return true;
+    await commit(nextSaves, nextCategories);
+    return true;
+  };
+
   const addPlaylistSave: SavesManager["addPlaylistSave"] = (
     playlist,
     options
@@ -1503,6 +1566,7 @@ export function createSavesManager(
     isPlaylistSaved,
     getPlaylistSave,
     addPlaylistSave,
+    fileChaptersInCategory,
     checkPlaylistSave,
     isPlaylistSaveUnavailable,
     removeSave,

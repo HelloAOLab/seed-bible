@@ -3,6 +3,11 @@ import { BrandLogo } from "../BrandAbout/BrandLogo";
 import { EmptyState } from "../EmptyState/EmptyState";
 import { TooltipTrigger } from "../TooltipTrigger/TooltipTrigger";
 import "./Tabs.inline.css";
+import {
+  InactiveTabsExplainer,
+  InactiveTabsNotice,
+} from "../InactiveTabs/InactiveTabs";
+import { INACTIVE_TABS_CATEGORY } from "../../managers/InactiveTabsManager";
 import "./Tabs.css";
 import { useSignal } from "@preact/signals";
 import {
@@ -2476,6 +2481,9 @@ function SavesSection(props: SavesSectionProps) {
 
             {isExpanded && (
               <div className="sb-save-category-items">
+                {category.name === INACTIVE_TABS_CATEGORY && (
+                  <InactiveTabsExplainer state={state} />
+                )}
                 {items.length === 0 && playlistItems.length === 0 ? (
                   <EmptyState className="sb-save-category-empty">
                     {t("save-folder-empty", {
@@ -2845,6 +2853,7 @@ export function Tabs(props: TabsProps) {
           <div className="sb-sidebar-tabs-divider" role="separator" />
         </>
       )}
+      <InactiveTabsNotice state={state} />
       {tabs.map((tab) => {
         const isSelected = tab.id === selectedTabId;
         return (
