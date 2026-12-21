@@ -7,7 +7,7 @@ import type { TabSlotLayoutId } from "../managers/TabsLayoutManager";
 
 // localStorage key holding the reader's non-ephemeral tab state so it survives a
 // browser refresh or a later revisit. Mirrors the pattern in ConfigManager.
-const TABS_STORAGE_KEY = "sb-tabs-state";
+export const TABS_STORAGE_KEY = "sb-tabs-state";
 
 // Bump when the persisted shape changes incompatibly; a stored blob with a
 // different version is ignored (treated as "no stored state").

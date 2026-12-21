@@ -9,6 +9,7 @@ import {
 } from "@packages/seed-bible/seed-bible/app/appConfig";
 import { readInjectedApiResponseSnapshot } from "@packages/seed-bible/seed-bible/app/apiResponseSeed";
 import { readInjectedCustomizationSeed } from "@packages/seed-bible/seed-bible/app/customizationSeed";
+import { readTrustedShowcaseSeed } from "@packages/seed-bible/seed-bible/app/showcaseSeed";
 import { formatV1SessionKey } from "@casual-simulation/aux-common";
 import {
   createSeedBibleState,
@@ -93,6 +94,7 @@ const TEMPLATE = [
   '</head><body><script type="application/json" id="app-config"><!-- CONFIG_JSON --></script>',
   '<script type="application/json" id="app-seed-data"><!-- SEED_JSON --></script>',
   '<script type="application/json" id="app-customization-seed"><!-- CUSTOMIZATION_JSON --></script>',
+  '<script type="application/json" id="app-showcase-seed"><!-- SHOWCASE_JSON --></script>',
   '<div id="app"><!-- APP_HTML --></div></body></html>',
 ].join("");
 
@@ -1058,6 +1060,115 @@ describe("client hydration with a shared customization link", () => {
       .map((style) => style.innerHTML)
       .find((css) => css.includes("--sb-primary-color"));
     expect(inTreeCss).toContain(`--sb-primary-color: ${DARK_VARIANT_COLOR};`);
+  });
+});
+
+describe("client hydration with a showcase link", () => {
+  const CALL_PROCEDURE_URL = "https://auth.seedbible.org/api/v3/callProcedure";
+  const SHOWCASE_URL = "https://import.test/showcases/tok_123";
+  const path = `${PATH}&customization=owner.customization_grace&showcase=tok_123`;
+  const brandingResponse = () =>
+    Response.json({
+      success: true,
+      data: {
+        id: "customization_grace",
+        name: "Grace Fellowship",
+        studioId: "owner",
+        variants: [
+          {
+            id: "variant_light",
+            name: "Light",
+            themes: { primaryColor: "#aa1111" },
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        ],
+        defaultVariantId: "variant_light",
+        logoUrl: null,
+        sample: {
+          preparedFor: "Grace Fellowship Church",
+          domain: "gracefellowship.org",
+          createdBy: "craig",
+          createdAt: 1,
+        },
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    });
+  const showcaseResponse = () =>
+    Response.json({
+      token: "tok_123",
+      studioId: "owner",
+      brandingId: "customization_grace",
+      preparedFor: "Grace Fellowship Church",
+      note: "Pastor Dan, we built this from your sermons on John.",
+      contact: { name: "Craig", email: null, userId: null },
+      passage: null,
+      playlist: null,
+      claimed: false,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+
+  let originalFetch: typeof globalThis.fetch;
+  beforeEach(() => {
+    originalFetch = globalThis.fetch;
+    resetSeedBibleIconIntroForTests();
+    vi.stubEnv("VITE_CONTENT_IMPORT_URL", "https://import.test");
+  });
+  afterEach(() => {
+    unmountHydratedApps();
+    globalThis.fetch = originalFetch;
+    localStorage.clear();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  // The page arrives with the showcase drawn and its record beside it, so
+  // the browser wakes the same page up instead of showing a spinner while
+  // it reads the showcase again.
+  it("hydrates the server's showcase without reading it again", async () => {
+    const html = await renderSsrDocument(path, {
+      [CALL_PROCEDURE_URL]: brandingResponse(),
+      [SHOWCASE_URL]: showcaseResponse(),
+    });
+    document.open();
+    document.write(html);
+    document.close();
+    jsdom.reconfigure({ url: `http://ssr.local${path}` });
+    const container = document.getElementById("app")!;
+    const beforeHtml = container.innerHTML;
+    expect(beforeHtml).toContain(
+      "Pastor Dan, we built this from your sermons on John."
+    );
+
+    const requested: string[] = [];
+    const serverFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+      requested.push(String(input));
+      return serverFetch(input, init);
+    }) as typeof globalThis.fetch;
+
+    const config = readInjectedConfig();
+    const state = createSeedBibleState({
+      config,
+      apiResponseSnapshot: readInjectedApiResponseSnapshot(),
+      initialCustomizationSeed: readInjectedCustomizationSeed(),
+      initialShowcaseSeed: readTrustedShowcaseSeed(config, __GIT_COMMIT__),
+    });
+    expect(state.showcase?.status.value).toBe("ready");
+    await state.i18n.ready;
+
+    await act(async () => {
+      hydrateApp(state, config, container);
+    });
+
+    const withoutSuspenseMarkers = (markup: string) =>
+      markup.replace(/<!--\/?\$s-->/g, "");
+    expect(withoutSuspenseMarkers(container.innerHTML)).toBe(
+      withoutSuspenseMarkers(beforeHtml)
+    );
+    expect(requested).not.toContain(SHOWCASE_URL);
   });
 });
 

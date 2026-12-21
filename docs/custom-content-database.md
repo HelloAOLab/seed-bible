@@ -164,6 +164,11 @@ interface ContentItem {
     language?: string;
     /** A Bible translation id ("BSB"), used by the "translation" filter. */
     translation?: string;
+    /**
+     * How long the video at `url` runs, in seconds. Only a YouTube playlist
+     * import sets it, and changing the item's link drops it.
+     */
+    durationSeconds?: number;
   };
   /** Who sees it in Discover; absent means "default". See below. */
   filter?: "default" | "translation" | "always";
@@ -225,6 +230,8 @@ interface ContentChapterEntry {
   language?: string;
   /** Copied from the item when its filter is "translation". */
   translation?: string;
+  /** Copied from the item's metadata; shown on the video's Discover thumbnail. */
+  durationSeconds?: number;
   /**
    * Present only when not "default". Read as any string, not just the known
    * filters: a copy of the app that meets a filter it doesn't know hides
@@ -544,7 +551,7 @@ Where the language comes from, first match wins:
 1. **What the owner gave.** A CSV's `language` column (also read as `lang` or `locale`) takes a code or a name: "es", "spa", "Spanish" and "Español" all give `es`. A value that isn't a language is reported back and that row falls back to the next step. A row with no usable language but a `translation` column (also read as `bible`) takes that translation's language. Next comes the language chosen for the whole import in the import form (the "Language" dropdown, which starts on "Find automatically").
 2. **What the source says**, which differs by import:
    - _Website pages:_ Common Crawl's index records the languages its detector read in each page's text (`languages`, main one first, e.g. `spa,eng`). That comes before the page's own `<html lang>`, which many sites leave at a theme's `lang="en"` whatever they're written in. Then the page's `og:locale`, then a `content-language` meta tag.
-   - _YouTube videos:_ the video's `defaultAudioLanguage` (the language spoken in it), then its `defaultLanguage` (its title's), then the playlist's `defaultLanguage`. The worker asks YouTube's `videos` endpoint for these, one call per 50 videos; if that call fails the playlist is still listed, just without languages. The editor shows each video's language in the playlist preview.
+   - _YouTube videos:_ the video's `defaultAudioLanguage` (the language spoken in it), then its `defaultLanguage` (its title's), then the playlist's `defaultLanguage`. The worker asks YouTube's `videos` endpoint for these, one call per 50 videos; the same call gives each video's length (its `contentDetails.duration`), which is saved as `metadata.durationSeconds` and shown on the video's Discover thumbnail. A live stream has no length and gets none. If that call fails the playlist is still listed, just without languages or lengths. The editor shows each video's language in the playlist preview.
    - _Followed feeds (§5.7.2):_ the language an entry declares (an Atom `xml:lang` on the `<entry>`, or an RSS `<dc:language>` in the item), else the feed's own (RSS `<language>` or `<dc:language>`, or `xml:lang` on the feed). The publisher wrote it for exactly these entries, so it comes before the entry page's own tags. With none, the entry's page is read as for a pasted link (below).
    - _Pasted links:_ the CasualOS link preview's `locale` (the page's `og:locale`), then a `language` or `content-language` meta tag from its list of the page's meta tags. Many pages have neither.
 3. **The AI**, when the owner asks it for suggestions (§5.4). Its JSON answer has a `language` field, and its language is used only for an item that has none: it never replaces one the owner chose or an import found. (AI suggestions aren't offered in the editor yet; see `contentFeatures.ts`.)

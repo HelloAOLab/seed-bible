@@ -43,6 +43,9 @@ function openShare(
     title,
     kind: "extension",
     hideSession: true,
+    copyTitle: t("share-copy-extension-link", {
+      defaultValue: "Copy extension link",
+    }),
     copiedMessage: t("extension-link-copied", {
       defaultValue: "Extension link copied to clipboard",
     }),

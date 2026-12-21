@@ -63,6 +63,9 @@ catalogs:
     '@tiptap/starter-kit':
       specifier: 3.32.2
       version: 3.32.2
+    '@types/escape-html':
+      specifier: ^1.0.4
+      version: 1.0.4
     '@types/json-schema':
       specifier: 7.0.15
       version: 7.0.15
@@ -75,6 +78,9 @@ catalogs:
     dompurify:
       specifier: ^3.4.17
       version: 3.4.17
+    escape-html:
+      specifier: ^1.0.3
+      version: 1.0.3
     i18next:
       specifier: 26.3.4
       version: 26.3.4
@@ -191,6 +197,9 @@ importers:
       debounce:
         specifier: ^2.2.0
         version: 2.2.0
+      escape-html:
+        specifier: 'catalog:'
+        version: 1.0.3
       get-tsconfig:
         specifier: ^4.13.0
         version: 4.13.0
@@ -303,6 +312,9 @@ importers:
       '@tiptap/starter-kit':
         specifier: 'catalog:'
         version: 3.32.2
+      '@types/escape-html':
+        specifier: 'catalog:'
+        version: 1.0.4
       '@types/express':
         specifier: ^5.0.6
         version: 5.0.6
@@ -699,6 +711,9 @@ importers:
       es-toolkit:
         specifier: 1.39.10
         version: 1.39.10
+      escape-html:
+        specifier: 'catalog:'
+        version: 1.0.3
       hash.js:
         specifier: ^1.1.7
         version: 1.1.7
@@ -745,6 +760,9 @@ importers:
       '@preact/preset-vite':
         specifier: ^2.10.5
         version: 2.10.5(@babel/core@7.29.7)(preact@10.29.8)(rollup@4.67.4)(vite@8.1.6(@types/node@24.19.2)(esbuild@0.27.2)(jiti@2.6.1)(terser@5.51.2)(tsx@4.21.0))
+      '@types/escape-html':
+        specifier: 'catalog:'
+        version: 1.0.4
       '@types/qrcode':
         specifier: ^1.5.6
         version: 1.5.6
@@ -772,6 +790,9 @@ importers:
       commander:
         specifier: ^12.1.0
         version: 12.1.0
+      escape-html:
+        specifier: 'catalog:'
+        version: 1.0.3
       hash.js:
         specifier: ^1.1.7
         version: 1.1.7
@@ -785,6 +806,9 @@ importers:
       '@preact/signals':
         specifier: 2.9.1
         version: 2.9.1(preact@10.29.2)
+      '@types/escape-html':
+        specifier: 'catalog:'
+        version: 1.0.4
       '@types/node':
         specifier: ^24.0.0
         version: 24.10.9
@@ -4014,6 +4038,9 @@ packages:
 
   '@types/deep-eql@4.0.2':
     resolution: {integrity: sha512-c9h9dVVMigMPc4bwTvC5dxqtqJZwQPePsWjPlpSOnojbor6pGqdk541lfA7AqFQr5pB1BRdq0juY9db81BwyFw==}
+
+  '@types/escape-html@1.0.4':
+    resolution: {integrity: sha512-qZ72SFTgUAZ5a7Tj6kf2SHLetiH5S6f8G5frB2SPQ3EyF02kxdyBFf4Tz4banE3xCgGnKgWLt//a6VuYHKYJTg==}
 
   '@types/estraverse@5.1.7':
     resolution: {integrity: sha512-JRVtdKYZz7VkNp7hMC/WKoiZ8DS3byw20ZGoMZ1R8eBrBPIY7iBaDAS1zcrnXQCwK44G4vbXkimeU7R0VLG8UQ==}
@@ -12046,6 +12073,8 @@ snapshots:
       '@types/node': 24.10.9
 
   '@types/deep-eql@4.0.2': {}
+
+  '@types/escape-html@1.0.4': {}
 
   '@types/estraverse@5.1.7':
     dependencies:
