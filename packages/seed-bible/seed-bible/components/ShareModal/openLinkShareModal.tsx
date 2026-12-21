@@ -17,10 +17,14 @@ export function openLinkShareModal(options: {
   /** Title handed to the device share sheet. */
   title: string;
   kind: QRCodeKind;
+  /** Names what Copy puts on the clipboard, such as "Copy playlist link". */
+  copyTitle: string;
   copiedMessage: string;
   copyFailedMessage: string;
   /** Runs once a session started from the sheet exists and is selected. */
   onSessionStarted?: (session: BibleReadingSession) => void;
+  /** Leaves out starting a reading session, for a link that isn't reading. */
+  hideSession?: boolean;
 }) {
   const { id, modals, app, url } = options;
   const close = () => modals.closeModal(id);
@@ -50,6 +54,8 @@ export function openLinkShareModal(options: {
         session={null}
         linkQRCode={{ url, kind: options.kind }}
         onSessionStarted={options.onSessionStarted}
+        hideSession={options.hideSession}
+        copyTitle={options.copyTitle}
         onClose={close}
         onShareLink={() => {
           close();

@@ -34,6 +34,8 @@ NODE_ENV=production bun run server/dist/index.js
 | `GET /healthz`                                    | Liveness probe (returns `ok`).                    |
 | `POST /__invalidate?branch=<branch>`              | Drops the cached pointer + builds for one branch. |
 | `POST /__invalidate`                              | Drops every cached pointer.                       |
+| `POST /api/customization-analytics`               | A Custom Branding's visitor numbers (see below).  |
+| `GET /api/tls-allowed?domain=<host>`              | Certificate check for the HTTPS proxy (below).    |
 
 Hashed assets are **not** served here. Each deployment's chunks are namespaced
 per branch/build (`branches/<name>/<buildId>/assets/...`) and referenced at the
@@ -46,6 +48,15 @@ the bucket/CDN root.
 ## Configuration
 
 All configuration is via environment variables. Defaults are applied at startup.
+
+For the dev server, put them in a `.env` file at the repo root: copy
+[`.env.example`](../.env.example) and uncomment what you need. Bun reads it when
+the server starts (restart to pick up a change), along with `.env.development`
+and `.env.local` if they exist. A variable set in your shell wins over all of
+them, and `.env.local` wins over `.env`. The dev server's first lines say which
+files it read. These files are ignored by git, so they can hold your own keys.
+Production never reads them: its image is started with `--no-env-file` and
+takes its settings from the real environment only.
 
 ### Server
 
@@ -65,6 +76,156 @@ All configuration is via environment variables. Defaults are applied at startup.
 | `NATIVE_APP_ID`             | `org.seedbible.app` | Bundle id / package name of the iOS and Android apps in `mobile/`, named in the two app-link files below.                                                                        |
 | `APPLE_TEAM_ID`             | `""`                | Apple Developer team id. When set, serves `/.well-known/apple-app-site-association` so iOS opens seedbible.org links in the app.                                                 |
 | `ANDROID_CERT_FINGERPRINTS` | `""`                | Comma-separated SHA-256 fingerprints of the Android app's signing certificates. When set, serves `/.well-known/assetlinks.json` so Android opens seedbible.org links in the app. |
+
+### Custom Branding analytics
+
+`POST /api/customization-analytics` ([customizationAnalytics.ts](customizationAnalytics.ts))
+gives the people who can edit a Custom Branding its page views, unique users and
+average session length for the period, and the same three numbers for each day
+of it, read from PostHog. The browser can't ask PostHog itself:
+reading data back needs a personal API key, which can read the whole project.
+So the server checks the caller's CasualOS session key first (they must own the
+Custom Branding or belong to its studio), then calls the PostHog endpoint with
+the key.
+
+The query itself is a PostHog [endpoint](https://posthog.com/docs/endpoints)
+named `customization_analytics`, kept in PostHog rather than in this repo. The
+server pins it to one version (`POSTHOG_ENDPOINT_VERSION`), so editing the query
+in PostHog, which makes a new version, changes nothing here until that constant
+is bumped. Its variables are `customization_id`, `previous_customization_id`
+(the address before a move into a studio, or empty), `lookback_days` and
+`time_zone` (the viewer's, so days start at their midnight). It returns one row
+per day that had visits, with columns `day`, `page_views`, `unique_users`,
+`sessions` and `average_session_seconds`, plus a totals row whose `day` is
+empty. The totals come from their own row because unique users can't be added
+up across days: someone who visits on Monday and Tuesday is one visitor, not
+two. The server fills days without visits with zeros. Version 1 of the endpoint
+(totals only) is kept for servers deployed before the daily numbers. PostHog
+caches each result for 15 minutes, and the server keeps it for another 5.
+
+| Variable                   | Default                      | Description                                                                                                                                               |
+| -------------------------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POSTHOG_PERSONAL_API_KEY` | `""`                         | PostHog personal API key with the `endpoint:read` scope. **Until it and the project ID are set, the endpoint answers 503.**                               |
+| `POSTHOG_PROJECT_ID`       | `""`                         | The PostHog project the app sends events to.                                                                                                              |
+| `POSTHOG_API_HOST`         | `https://us.posthog.com`     | PostHog's API host (not the `i.seedbible.org` ingestion proxy).                                                                                           |
+| `RECORDS_ENDPOINT`         | `https://auth.seedbible.org` | The CasualOS records server that checks the caller's session key.                                                                                         |
+| `RECORDS_ORIGIN`           | `https://seedbible.org`      | The site the server says its CasualOS requests come from. CasualOS refuses signed-in requests that name no site it trusts, so this must be one it allows. |
+
+### Custom domains
+
+For the full setup, from the CasualOS plan to the HTTPS proxy and the asset
+CDN, and the steps Managers follow, see
+[docs/custom-domains.md](../docs/custom-domains.md). This section covers how
+this server takes part.
+
+A Custom Branding can have its own address, such as `bible.church.org`
+([customDomains.ts](customDomains.ts)). The branding's CasualOS studio owns the
+domain: CasualOS checks the studio controls it (a DNS TXT record) and stores a
+small public `appConfig` on it, `{ "customization": "<studioId>.<id>" }`, naming
+the branding the domain shows. The branding must live in that studio's own
+record, so a studio can't put another studio's branding on its domain.
+
+Each request's `Host` is one of three things:
+
+- **One of `PRIMARY_HOSTS`:** served as before.
+- **A verified domain whose `appConfig` names a branding:** always the root
+  branch, with the branding passed to the app as `customDomain` in its config.
+  The web app manifest is renamed after the branding and lists the app icons
+  saved on it (`appIcons`; see below). A
+  `?customization=` link for the domain's own branding drops the parameter; one
+  for another branding redirects to that branding's verified domain if it has
+  one (saved on the branding as `customDomain`, and checked with CasualOS),
+  otherwise to the same page on `PUBLIC_ORIGIN`. Branch previews
+  (`/b/<branch>`), `/__invalidate` and the native app-link files aren't
+  available there.
+- **Anything else:** a "This site isn't set up" page (404), or 503 while
+  CasualOS can't be reached and nothing is cached for the host. That includes
+  domains still waiting for verification and domains CasualOS has unverified
+  after failed checks.
+
+In the app, `customDomain` fixes the branding in place of a `?customization=`
+link, signs people in to the accounts of the studio that owns the domain
+(separate from their seedbible.org account), sends "Create → Custom Branding"
+to `PUBLIC_ORIGIN`, reads Bible text from the Free Use Bible API (`bible.helloao.org`)
+rather than the private one, and repeats the `?customization=` redirect itself for pages
+the service worker answers without asking this server. The service worker saves
+the branded manifest when it installs, so a later change to the branding's name
+or logo reaches installed copies with the next deploy.
+
+Lookups are cached for `CUSTOM_DOMAIN_CACHE_TTL_MS`, and a domain stays served
+from the cache while CasualOS is down. Host names that aren't branded domains
+are remembered for as long in a cache of their own, so requests with made-up
+Host headers can't push real domains out.
+
+**App icons.** An installable app needs square PNG icons, which a branding's
+logo rarely is. When a branding's logo is set, the editor or the MCP server
+posts its address to `POST /api/branding-icons`
+([brandingIcons.ts](brandingIcons.ts)) on any host this server answers. The
+server downloads the logo, trims its margins, centres it on the logo's own
+background colour (or white, or near-black for a light logo), and sends back
+the PNGs `app/brandingIcons.ts` lists, as base64. It keeps nothing: the caller
+uploads them to the branding's files and saves their addresses on the branding
+as `appIcons`, which the branded manifest then lists.
+
+The endpoint draws at most two logos at once, with up to eight requests
+waiting, and answers 503 to the rest. Because anyone can call it, it only
+downloads from the hosts in `BRANDING_LOGO_HOSTS` (by default the S3 buckets
+CasualOS stores files in), only over `https`, only when every address the name
+leads to is a public one (so a name can't be pointed at the server's own
+network), without redirects, and stops reading past 5 MB. The server needs
+outbound HTTPS to those hosts. The native apps call the public site's endpoint, which allows their
+origins. It uses [sharp](https://sharp.pixelplumbing.com/), a native image
+library, which is why `build:server` and the `Dockerfile` keep it out of the
+bundle and it ships in `node_modules`.
+
+**Setting one up.** Managers of a shared branding set up its domain on the
+branding editor's Domain screen, on Seed Bible's own site (CasualOS refuses
+domain changes made from a custom domain). The app calls CasualOS directly with
+the signed-in Manager's session; this server takes no part. The screen shows
+CasualOS's TXT record and, in place of CasualOS's own CNAME, one pointing at
+`CUSTOM_DOMAIN_TARGET`, which this server passes to the app as
+`customDomainTarget` on `PRIMARY_HOSTS`. The screen is hidden until it's set.
+CasualOS only hands out a domain's records once, so the app keeps a copy in a
+private record in the branding's studio. The branding's studio needs a CasualOS
+plan that includes custom domains; without one, the screen says so.
+Once CasualOS accepts a domain, the app also gives the studio a comID equal to
+its studio ID, if it has none yet; nobody chooses or sees it.
+
+**HTTPS.** Custom domains need a proxy in front of this server that gets
+certificates on demand, such as Caddy. Point its `ask` check at
+`/api/tls-allowed`, which allows `PRIMARY_HOSTS` and verified branding domains
+only, so nobody can make it request certificates for names that merely point
+here:
+
+```caddy
+{
+    on_demand_tls {
+        ask http://seed-bible-host:3002/api/tls-allowed
+    }
+}
+https:// {
+    tls {
+        on_demand
+    }
+    reverse_proxy seed-bible-host:3002
+}
+```
+
+| Variable                     | Default                      | Description                                                                                                                                                                                                                          |
+| ---------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `PRIMARY_HOSTS`              | `""`                         | Comma-separated host names that are Seed Bible itself, e.g. `seedbible.org,www.seedbible.org`. **Custom domains are off until this is set**, and every host is served as before.                                                     |
+| `PUBLIC_ORIGIN`              | `https://seedbible.org`      | Where visitors go from a custom domain for anything it doesn't serve.                                                                                                                                                                |
+| `RECORDS_ENDPOINT`           | `https://auth.seedbible.org` | The CasualOS records server that owns the domains (shared with analytics above).                                                                                                                                                     |
+| `CUSTOM_DOMAIN_CACHE_TTL_MS` | `60000`                      | How long a domain or branding lookup is cached.                                                                                                                                                                                      |
+| `CUSTOM_DOMAIN_TARGET`       | `""`                         | The host name branding domains point their CNAME record at to reach this server (through the HTTPS proxy), e.g. `domains.seedbible.org`. Without it, Managers aren't offered the Domain screen; domains already set up keep working. |
+| `CUSTOM_DOMAIN_OVERRIDES`    | `""`                         | Dev server only. `host=<recordName>.<id>` pairs, comma-separated, that act as branded domains without CasualOS, e.g. `bible.localhost=<studioId>.customization_<uuid>`.                                                              |
+| `BRANDING_LOGO_HOSTS`        | `.s3.amazonaws.com`          | Comma-separated hosts `POST /api/branding-icons` may download logos from. A name starting with a dot allows every host under it. Set it if brandings' logos are stored anywhere other than CasualOS's S3 buckets.                    |
+
+To try a branded domain locally, run the dev server with
+`PRIMARY_HOSTS=localhost` and `CUSTOM_DOMAIN_OVERRIDES=bible.localhost=<locator>`
+(in your shell or your `.env`),
+then open `http://bible.localhost:3002` (browsers send `*.localhost` to your own
+machine).
 
 ### SSR workers
 

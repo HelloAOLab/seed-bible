@@ -134,6 +134,8 @@ export interface DiscoveredContentItem {
   /** Preview image fetched from the link's metadata (e.g. `og:image`). Absent for older entries generated before link previews were added. */
   imageUrl?: string;
   references: DiscoveredContentReference[];
+  /** `false` opens a video in a pop-up instead of the reader; see `DiscoverMedia`. */
+  playInline?: boolean;
 }
 
 export const discoveredContent =

@@ -1,3 +1,4 @@
+import { generateKeyPairSync, verify, type KeyObject } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -27,6 +28,14 @@ export function createTestD1(): D1Database & { sqlite: DatabaseSync } {
     "0002_site_imports.sql",
     "0003_index_blocks.sql",
     "0004_link_dispatch.sql",
+    "0005_feeds.sql",
+    "0006_feed_audience.sql",
+    "0007_service_accounts.sql",
+    "0008_samples.sql",
+    "0009_showcases.sql",
+    "0010_showcase_playlist.sql",
+    "0011_showcase_contact_user.sql",
+    "0012_sample_removing.sql",
   ]) {
     sqlite.exec(readFileSync(path.join(MIGRATIONS, file), "utf-8"));
   }
@@ -81,20 +90,59 @@ export function sessionKeyFor(userId: string, sessionId = "session-1"): string {
  * are live, and the data in each record, answering the same procedure calls
  * the worker makes. Records it shares with a browser-side fake can be passed
  * in, so both sides see the same data.
+ *
+ * A record's owner can be a studio, whose members may change it. With
+ * `serviceKey`, it makes service accounts and hour-long sessions for them
+ * for requests signed with that key, checked as CasualOS's
+ * `ServiceAccountController` does (casual-simulation/casualos#940); without
+ * one, it doesn't know those procedures, like a server not set up for them.
  */
 export function createFakeCasualOS(
-  options: { records?: Map<string, Map<string, StoredEntry>> } = {}
+  options: {
+    records?: Map<string, Map<string, StoredEntry>>;
+    serviceKey?: ServiceKeyConfig;
+  } = {}
 ) {
   const records =
     options.records ?? new Map<string, Map<string, StoredEntry>>();
   const owners = new Map<string, string>();
-  const sessions = new Map<string, { userId: string; live: boolean }>();
-  const previews = new Map<string, Record<string, string> | string>();
+  /** Studio id → member user id → role. */
+  const studios = new Map<string, Map<string, "admin" | "member">>();
+  /** User ids of the service accounts made. */
+  const serviceAccounts: string[] = [];
+  const sessions = new Map<
+    string,
+    { userId: string; live: boolean; expiresAt?: number }
+  >();
+  /** The server's clock; the test worker sets it to its own. */
+  const time = { now: () => Date.now() };
+  const serviceKey = options.serviceKey
+    ? { ...options.serviceKey, removed: false }
+    : null;
+  let serviceSessions = 0;
+  /** CasualOS's preview of each link, or the error code it answers with. */
+  const previews = new Map<string, Record<string, unknown> | string>();
   /** Procedure name → error code to answer the next N calls with. */
   const failures = new Map<string, { code: string; times: number }>();
-  const calls: { procedure: string; input: Record<string, unknown> }[] = [];
+  /** Every call, with the session key it carried (null for signed calls). */
+  const calls: {
+    procedure: string;
+    input: Record<string, unknown>;
+    sessionKey: string | null;
+  }[] = [];
+  /** Request ids signed calls have used, refused when sent again. */
+  const usedRequestIds = new Set<string>();
   const allowedOrigins = new Set([APP_ORIGIN]);
   const PAGE_SIZE = 2;
+  /** The code every emailed sign-in accepts. */
+  const LOGIN_CODE = "123456";
+  /** Email address → user id, for accounts made by signing in. */
+  const users = new Map<string, string>();
+  /** Sign-in codes sent: request id → who it's for, and whether it was used. */
+  const loginRequests = new Map<
+    string,
+    { userId: string; email: string; used: boolean }
+  >();
 
   const signIn = (userId: string, sessionId?: string) => {
     const key = sessionKeyFor(userId, sessionId);
@@ -120,26 +168,71 @@ export function createFakeCasualOS(
     input: Record<string, unknown>,
     sessionKey: string | null
   ): unknown => {
-    const failure = failures.get(procedure);
-    if (failure && failure.times > 0) {
-      failure.times--;
-      return fail(failure.code);
-    }
     const session = sessionKey ? sessions.get(sessionKey) : undefined;
     if (sessionKey && !session) {
       return fail("invalid_key");
     }
-    if (session && !session.live) {
+    if (
+      session &&
+      (!session.live ||
+        (session.expiresAt !== undefined && time.now() >= session.expiresAt))
+    ) {
       return fail("session_expired");
     }
     const user = session?.userId ?? null;
-    const canWrite = (record: string) => owners.get(record) === user;
+    const canWrite = (record: string) => {
+      const owner = owners.get(record);
+      return (
+        !!user && (owner === user || !!(owner && studios.get(owner)?.has(user)))
+      );
+    };
 
     switch (procedure) {
       case "getUserInfo":
         return user && user === input.userId
-          ? { success: true, userId: user, email: `${user}@example.org` }
+          ? {
+              success: true,
+              userId: user,
+              email:
+                [...users].find(([, id]) => id === user)?.[0] ??
+                `${user}@example.org`,
+            }
           : fail(user ? "not_authorized" : "not_logged_in");
+      case "requestLogin": {
+        const email = String(input.address);
+        let userId = users.get(email);
+        if (!userId) {
+          userId = `user-${users.size + 1}`;
+          users.set(email, userId);
+        }
+        const requestId = `login-${loginRequests.size + 1}`;
+        loginRequests.set(requestId, { userId, email, used: false });
+        return {
+          success: true,
+          userId,
+          requestId,
+          address: email,
+          addressType: "email",
+          expireTimeMs: time.now() + 10 * 60 * 1000,
+        };
+      }
+      case "completeLogin": {
+        const request = loginRequests.get(String(input.requestId));
+        if (!request || request.used || request.userId !== input.userId) {
+          return fail("invalid_request");
+        }
+        if (input.code !== LOGIN_CODE) {
+          return fail("invalid_code");
+        }
+        request.used = true;
+        return {
+          success: true,
+          userId: request.userId,
+          sessionKey: signIn(request.userId, `login-${input.requestId}`),
+          connectionKey: "connection",
+          expireTimeMs: time.now() + 14 * 24 * 60 * 60 * 1000,
+        };
+      }
       case "getData": {
         const entry = records
           .get(String(input.recordName))
@@ -199,6 +292,63 @@ export function createFakeCasualOS(
           totalCount: matching.length,
         };
       }
+      case "listStudioMembers": {
+        const members = studios.get(String(input.studioId));
+        if (!user) {
+          return fail("not_logged_in");
+        }
+        if (!members?.has(user)) {
+          return fail("not_authorized");
+        }
+        return {
+          success: true,
+          members: [...members].map(([userId, role]) => ({
+            userId,
+            role,
+            studioId: input.studioId,
+          })),
+        };
+      }
+      case "listRecords": {
+        const studioId = String(input.studioId ?? "");
+        if (!user) {
+          return fail("not_logged_in");
+        }
+        if (!studios.get(studioId)?.has(user)) {
+          return fail("not_authorized");
+        }
+        return {
+          success: true,
+          records: [...owners]
+            .filter(([, owner]) => owner === studioId)
+            .map(([name]) => ({ name, ownerId: null, studioId })),
+        };
+      }
+      case "addStudioMember": {
+        const members = studios.get(String(input.studioId));
+        if (!user) {
+          return fail("not_logged_in");
+        }
+        if (members?.get(user) !== "admin") {
+          return fail("not_authorized");
+        }
+        members.set(
+          String(input.addedUserId),
+          input.role as "admin" | "member"
+        );
+        return { success: true };
+      }
+      case "removeStudioMember": {
+        const members = studios.get(String(input.studioId));
+        if (!user) {
+          return fail("not_logged_in");
+        }
+        if (members?.get(user) !== "admin" || input.removedUserId === user) {
+          return fail("not_authorized");
+        }
+        members.delete(String(input.removedUserId));
+        return { success: true };
+      }
       case "getLinkPreview": {
         const preview = previews.get(String(input.url));
         if (typeof preview === "string") {
@@ -212,6 +362,72 @@ export function createFakeCasualOS(
       default:
         return fail("unacceptable_request");
     }
+  };
+
+  /** The two signed procedures, answered as CasualOS answers them. */
+  const signedProcedure = (
+    procedure: string,
+    input: Record<string, unknown>,
+    rawBody: string,
+    headers: Headers
+  ): unknown => {
+    if (!serviceKey) {
+      return fail("unacceptable_request");
+    }
+    const keyId = headers.get("X-CasualOS-Key-Id");
+    const timestamp = headers.get("X-CasualOS-Timestamp") ?? "";
+    const signature = headers.get("X-CasualOS-Signature") ?? "";
+    if (keyId !== serviceKey.keyId || serviceKey.removed) {
+      return fail("invalid_signature");
+    }
+    if (Math.abs(time.now() - Number(timestamp)) > 5 * 60 * 1000) {
+      return fail("request_expired");
+    }
+    const message = Buffer.from(
+      [
+        "casualos-service-request-v1",
+        serviceKey.audience,
+        keyId,
+        procedure,
+        timestamp,
+        rawBody,
+      ].join("\n")
+    );
+    if (
+      !signature.startsWith("vS1.") ||
+      !verify(
+        null,
+        message,
+        serviceKey.publicKey,
+        Buffer.from(signature.slice(4), "base64")
+      )
+    ) {
+      return fail("invalid_signature");
+    }
+    const requestId = String(input.requestId ?? "");
+    if (!requestId || usedRequestIds.has(requestId)) {
+      return fail("request_replayed");
+    }
+    usedRequestIds.add(requestId);
+    if (procedure === "createServiceAccount") {
+      const userId = `service-${serviceAccounts.length + 1}`;
+      serviceAccounts.push(userId);
+      return { success: true, userId };
+    }
+    const userId = String(input.userId);
+    if (!serviceAccounts.includes(userId)) {
+      return fail("not_authorized");
+    }
+    const expiresAt = time.now() + 60 * 60 * 1000;
+    const key = sessionKeyFor(userId, `service-${++serviceSessions}`);
+    sessions.set(key, { userId, live: true, expiresAt });
+    return {
+      success: true,
+      userId,
+      sessionKey: key,
+      connectionKey: "connection",
+      expireTimeMs: expiresAt,
+    };
   };
 
   const fetchImpl: typeof fetch = async (url, init) => {
@@ -229,19 +445,62 @@ export function createFakeCasualOS(
       procedure: string;
       input: Record<string, unknown>;
     };
-    calls.push(body);
-    return Response.json(
-      answer(
-        body.procedure,
-        body.input,
-        auth ? auth.replace(/^Bearer /, "") : null
-      )
-    );
+    const sessionKey = auth ? auth.replace(/^Bearer /, "") : null;
+    calls.push({ ...body, sessionKey });
+    const failure = failures.get(body.procedure);
+    if (failure && failure.times > 0) {
+      failure.times--;
+      return Response.json(fail(failure.code));
+    }
+    if (
+      body.procedure === "createServiceAccount" ||
+      body.procedure === "issueServiceAccountSession"
+    ) {
+      return Response.json(
+        signedProcedure(body.procedure, body.input, String(init?.body), headers)
+      );
+    }
+    return Response.json(answer(body.procedure, body.input, sessionKey));
   };
 
   return {
     records,
     sessions,
+    studios,
+    users,
+    loginRequests,
+    LOGIN_CODE,
+    serviceAccounts,
+    time,
+    /**
+     * Takes the service key out of the server's config: signed requests
+     * fail, and sessions already given under it stop working.
+     */
+    removeServiceKey: () => {
+      if (serviceKey) {
+        serviceKey.removed = true;
+      }
+      for (const [key, session] of sessions) {
+        if (session.expiresAt !== undefined) {
+          sessions.delete(key);
+        }
+      }
+    },
+    /** Ends every session a user holds, as revoking them in CasualOS does. */
+    endSessionsOf: (userId: string) => {
+      for (const session of sessions.values()) {
+        if (session.userId === userId) {
+          session.live = false;
+        }
+      }
+    },
+    /** A studio, with its members. */
+    createStudio: (
+      studioId: string,
+      members: Record<string, "admin" | "member">
+    ) => {
+      studios.set(studioId, new Map(Object.entries(members)));
+    },
     previews,
     allowedOrigins,
     failures,
@@ -261,6 +520,35 @@ export function createFakeCasualOS(
 
 export type FakeCasualOS = ReturnType<typeof createFakeCasualOS>;
 
+/** A service key as CasualOS's config holds it: only the public half. */
+export interface ServiceKeyConfig {
+  keyId: string;
+  audience: string;
+  publicKey: KeyObject;
+}
+
+/**
+ * A new service key: what CasualOS holds, and the private key in the form
+ * the worker's `SERVICE_PRIVATE_KEY` takes (base64 of the 32-byte seed).
+ */
+export function createServiceKey(keyId = "seed-bible-test") {
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const seed = Buffer.from(
+    privateKey.export({ format: "jwk" }).d!,
+    "base64url"
+  ).toString("base64");
+  return {
+    keyId,
+    privateKey: seed,
+    config: {
+      keyId,
+      // The worker's default: the origin of CASUALOS_ENDPOINT.
+      audience: "https://casualos.test",
+      publicKey,
+    } satisfies ServiceKeyConfig,
+  };
+}
+
 const SECRET = Buffer.alloc(32, 7).toString("base64");
 export const APP_ORIGIN = "https://app.test";
 const MAX_RETRIES = 5;
@@ -272,15 +560,32 @@ const MAX_RETRIES = 5;
  */
 export function createTestWorker(
   casualos: FakeCasualOS,
-  commonCrawl: FakeCommonCrawl = createFakeCommonCrawl()
+  commonCrawl: FakeCommonCrawl = createFakeCommonCrawl(),
+  youtube: FakeYouTube = createFakeYouTube()
 ) {
   const clock = { now: 1_800_000_000_000 };
+  casualos.time.now = () => clock.now;
   /** Every outside request the worker made, by host. */
   const requests: { host: string; url: string; at: number }[] = [];
+  /**
+   * Other websites (feeds), by address: each answers what its function
+   * returns for the request. Addresses not listed are unreachable.
+   */
+  const web = new Map<string, (init?: RequestInit) => Response>();
   const deps: WorkerDeps = {
     fetch: async (input, init) => {
       const url = new URL(String(input));
       requests.push({ host: url.hostname, url: url.toString(), at: clock.now });
+      if (url.hostname.endsWith(".web.test")) {
+        const page = web.get(url.toString());
+        if (!page) {
+          throw new TypeError("fetch failed");
+        }
+        return page(init);
+      }
+      if (url.hostname === "www.googleapis.com") {
+        return youtube.fetch(url);
+      }
       return url.hostname.endsWith("commoncrawl.org")
         ? commonCrawl.fetch(url, init)
         : casualos.fetch(input, init);
@@ -341,6 +646,7 @@ export function createTestWorker(
     CASUALOS_ORIGIN: APP_ORIGIN,
     ALLOWED_ORIGINS: APP_ORIGIN,
     SESSION_KEY_SECRET: SECRET,
+    YOUTUBE_API_KEY: YOUTUBE_KEY,
     DEAD_LETTER_QUEUE: "dlq",
   };
 
@@ -417,10 +723,190 @@ export function createTestWorker(
     drain,
     requests,
     commonCrawl,
+    youtube,
+    web,
   };
 }
 
 export type TestWorker = ReturnType<typeof createTestWorker>;
+
+const YOUTUBE_KEY = "youtube-key";
+
+interface FakePlaylistItem {
+  videoId: string;
+  title: string;
+  description?: string;
+  /** Absent for a private or deleted video, as YouTube lists them. */
+  channel?: string;
+  privacy?: string;
+  /** The video's `defaultAudioLanguage`: the language spoken in it. */
+  audioLanguage?: string;
+  /** The video's `defaultLanguage`: the language of its title and description. */
+  language?: string;
+  /** The video's `contentDetails.duration`, like `PT8M5S`. */
+  duration?: string;
+}
+
+/**
+ * The YouTube Data API's `playlists` and `playlistItems` endpoints, in
+ * memory, paging items as the real API does.
+ */
+export function createFakeYouTube() {
+  const playlists = new Map<
+    string,
+    {
+      title: string;
+      channel: string;
+      items: FakePlaylistItem[];
+      /** The playlist's `defaultLanguage`. */
+      language?: string;
+    }
+  >();
+  const pageSize = { value: 50 };
+  /**
+   * How YouTube fails: `reason` answers that error (403) to every request
+   * for items from `fromItem` on, as when the quota runs out partway;
+   * `offline` makes every request fail to connect.
+   */
+  const failure: {
+    reason?: string;
+    fromItem?: number;
+    offline?: boolean;
+    /** Refuse only the `videos` endpoint, which gives the videos' languages and lengths. */
+    videos?: boolean;
+  } = {};
+  /** Item pages requested, by where each started. */
+  const pagesServed: number[] = [];
+  /** The video ids each `videos` request asked about. */
+  const videoLookups: string[][] = [];
+  const json = (body: unknown, status = 200) => Response.json(body, { status });
+  const notFound = () =>
+    json(
+      {
+        error: {
+          code: 404,
+          errors: [{ reason: "playlistNotFound" }],
+        },
+      },
+      404
+    );
+
+  const fetchImpl = async (url: URL): Promise<Response> => {
+    if (failure.offline) {
+      throw new TypeError("fetch failed");
+    }
+    if (url.searchParams.get("key") !== YOUTUBE_KEY) {
+      return json(
+        { error: { code: 400, errors: [{ reason: "badRequest" }] } },
+        400
+      );
+    }
+    if (url.pathname === "/youtube/v3/playlists") {
+      const playlist = playlists.get(url.searchParams.get("id") ?? "");
+      return json({
+        items: playlist
+          ? [
+              {
+                snippet: {
+                  title: playlist.title,
+                  description: "",
+                  channelTitle: playlist.channel,
+                  ...(playlist.language
+                    ? { defaultLanguage: playlist.language }
+                    : {}),
+                },
+              },
+            ]
+          : [],
+      });
+    }
+    if (url.pathname === "/youtube/v3/playlistItems") {
+      const playlist = playlists.get(url.searchParams.get("playlistId") ?? "");
+      if (!playlist) {
+        return notFound();
+      }
+      const size = Math.min(
+        Number(url.searchParams.get("maxResults") ?? 5),
+        pageSize.value
+      );
+      const start = Number(url.searchParams.get("pageToken") ?? 0);
+      if (failure.reason && start >= (failure.fromItem ?? 0)) {
+        return json(
+          { error: { code: 403, errors: [{ reason: failure.reason }] } },
+          403
+        );
+      }
+      pagesServed.push(start);
+      const page = playlist.items.slice(start, start + size);
+      return json({
+        items: page.map((item, i) => ({
+          snippet: {
+            title: item.title,
+            description: item.description ?? "",
+            position: start + i,
+            ...(item.channel ? { videoOwnerChannelTitle: item.channel } : {}),
+            thumbnails: {
+              high: { url: `https://i.ytimg.com/vi/${item.videoId}/hq.jpg` },
+            },
+            resourceId: { kind: "youtube#video", videoId: item.videoId },
+          },
+          status: { privacyStatus: item.privacy ?? "public" },
+        })),
+        ...(start + size < playlist.items.length
+          ? { nextPageToken: String(start + size) }
+          : {}),
+      });
+    }
+    if (url.pathname === "/youtube/v3/videos") {
+      if (failure.videos) {
+        return json(
+          { error: { code: 403, errors: [{ reason: "quotaExceeded" }] } },
+          403
+        );
+      }
+      const ids = (url.searchParams.get("id") ?? "").split(",");
+      // As the real API does, only the parts asked for come back.
+      const parts = (url.searchParams.get("part") ?? "").split(",");
+      videoLookups.push(ids);
+      const videos = [...playlists.values()].flatMap((p) => p.items);
+      return json({
+        items: ids.flatMap((id) => {
+          const video = videos.find((v) => v.videoId === id);
+          return video
+            ? [
+                {
+                  id,
+                  snippet: {
+                    ...(video.audioLanguage
+                      ? { defaultAudioLanguage: video.audioLanguage }
+                      : {}),
+                    ...(video.language
+                      ? { defaultLanguage: video.language }
+                      : {}),
+                  },
+                  ...(video.duration && parts.includes("contentDetails")
+                    ? { contentDetails: { duration: video.duration } }
+                    : {}),
+                },
+              ]
+            : [];
+        }),
+      });
+    }
+    return json({}, 404);
+  };
+
+  return {
+    playlists,
+    pageSize,
+    failure,
+    pagesServed,
+    videoLookups,
+    fetch: fetchImpl,
+  };
+}
+
+export type FakeYouTube = ReturnType<typeof createFakeYouTube>;
 
 /** One saved page in the fake archive's index. */
 interface FakeCapture {
@@ -429,6 +915,8 @@ interface FakeCapture {
   status?: string;
   mime?: string;
   digest?: string;
+  /** What Common Crawl detected the text's languages to be, e.g. `"spa,eng"`. */
+  languages?: string;
   filename: string;
   offset: number;
   length: number;
@@ -519,6 +1007,7 @@ export function createFakeCommonCrawl() {
       status?: string;
       mime?: string;
       contentType?: string;
+      languages?: string;
     } = {}
   ) => {
     const filename = `crawl-data/${crawlId}/segments/1/warc/part-00000.warc.gz`;
@@ -532,6 +1021,7 @@ export function createFakeCommonCrawl() {
       status: options.status,
       mime: options.mime,
       digest: options.digest ?? `sha1:${url}`,
+      languages: options.languages,
       filename,
       offset: file.length,
       length: record.length,
@@ -564,6 +1054,7 @@ export function createFakeCommonCrawl() {
           length: String(capture.length),
           offset: String(capture.offset),
           filename: capture.filename,
+          ...(capture.languages ? { languages: capture.languages } : {}),
         })}`,
       }))
       .sort((a, b) => (a.line < b.line ? -1 : a.line > b.line ? 1 : 0));

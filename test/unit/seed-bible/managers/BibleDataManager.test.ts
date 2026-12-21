@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import {
   BOOK_ID_MAP,
   BOOK_SLUGS,
@@ -506,6 +507,25 @@ describe("createBibleDataManager", () => {
       (await manager.getDatasetBookChapter("open-cross-ref", "JHN", 3)).chapter
         .number
     ).toBe(3);
+  });
+
+  it("reads lexicon entries from the default endpoint", async () => {
+    setWebResponses({
+      [makeEndpointUrl(
+        EXAMPLE_API_ENDPOINT,
+        "api/d/stepbible-lexicon/lexicon/G3056.json"
+      )]: createResponse({
+        entry: { id: "G3056", language: "greek", senses: [] },
+      }),
+    });
+    const manager = createManager();
+
+    const result = await manager.getDatasetLexiconEntry(
+      "stepbible-lexicon",
+      "G3056"
+    );
+
+    expect(result.entry.id).toBe("G3056");
   });
 
   describe("translationsCache option", () => {

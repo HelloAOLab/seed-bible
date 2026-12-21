@@ -1,4 +1,9 @@
-import { AskIcon, MaterialIcon, SeedBibleIcon } from "../components/icons";
+import {
+  AskIcon,
+  DiscoverSearchIcon,
+  MaterialIcon,
+  SeedBibleIcon,
+} from "../components/icons";
 import { CustomizableIcon } from "../components/CustomizableIcon/CustomizableIcon";
 import type { JSX, VNode } from "preact";
 import { computed, signal } from "@preact/signals";
@@ -10,7 +15,6 @@ import {
   type BibleReadingState,
   type BibleSelectedVerse,
   type ReadingPosition,
-  getDiscoverPanelContent,
 } from "../managers/BibleReadingManager";
 import {
   buildReadingPath,
@@ -191,17 +195,16 @@ export interface BibleToolContext {
   window?: WindowContext | null;
   /** Opens the app sidebar (typically for small-screen actions). */
   openSidebar: () => void;
-  /** Opens the search interface. */
+  /** Opens Discover to search, with its search box focused. */
   openSearch: () => void;
   /**
-   * Opens search, or closes it if it's already showing, as the toolbar's
-   * Search button does. Surfaces without it fall back to `openSearch`.
+   * Opens Discover to search, or closes it if it's already showing, as the
+   * toolbar's Discover button does. Surfaces without it fall back to
+   * `openSearch`.
    */
   toggleSearch?: () => void;
   /** Opens the chat / cross-references floating panel. */
   openChat?: () => void;
-  /** Opens the discover panel */
-  openDiscover?: () => void;
   /** Shows a transient toast message at the bottom of the screen. */
   toast: (message: string) => void;
   /** Reading plans manager, for opening the plans pane. */
@@ -758,10 +761,6 @@ function PreviousItemIcon() {
   return <MaterialIcon>skip_previous</MaterialIcon>;
 }
 
-function CopyVerseIcon() {
-  return <MaterialIcon>content_copy</MaterialIcon>;
-}
-
 function ShareIcon() {
   return (
     <CustomizableIcon id="share">
@@ -946,38 +945,6 @@ function getDefaultQuickToolbarTools(
       },
     },
     {
-      id: "discover-content-panel",
-      priority: 10,
-      title: {
-        key: "discover-content-panel",
-        defaultValue: "Discover content",
-      },
-      icon: (c) => {
-        const className = c.readingState.discoverContentPanelInline.value
-          ? "sb-quick-tool-icon-active"
-          : undefined;
-        return (
-          <CustomizableIcon id="discover" className={className}>
-            <MaterialIcon className={className}>explore</MaterialIcon>
-          </CustomizableIcon>
-        );
-      },
-      isVisible: (c) => {
-        if (
-          c.app?.isMobile?.value ||
-          c.app?.isDiscoverOpen?.value ||
-          !c.settings.settings.value.discoveredContent.showContent
-        ) {
-          return false;
-        }
-        return getDiscoverPanelContent(c.readingState, c.annotations).hasAny;
-      },
-      onSelect: (c) => {
-        c.readingState.discoverContentPanelInline.value =
-          !c.readingState.discoverContentPanelInline.value;
-      },
-    },
-    {
       id: "share",
       priority: 100,
       title: { key: "share", defaultValue: "Share" },
@@ -985,16 +952,22 @@ function getDefaultQuickToolbarTools(
       // Header-level so Share stays visible instead of sitting in the bottom
       // toolbar (desktop) or More menu (mobile). Hidden on the
       // mobile-navigation-bar surface, which is reserved for the audio play
-      // control.
+      // control. Also hidden beside a playing saved playlist's list of steps
+      // on a wider screen: that list has its own Share for the playlist, as
+      // the reader's star and bookmark give way to its star while it plays.
       isVisible: (context) =>
         computed(
           () =>
             context.surface === "quick-toolbar" &&
             !!context.modals &&
-            !!context.app
+            !!context.app &&
+            !playlistStepsBeside(context)
         ),
       onSelect: (context) => {
-        openShareModal(context, getShareUrl(context.readingState));
+        const { url, embeddable, copyTitle } = getReaderShareLink(
+          context.readingState
+        );
+        openShareModal(context, url, undefined, { embeddable, copyTitle });
       },
     },
   ];
@@ -1044,7 +1017,7 @@ export interface OpenReadingPlansPaneOptions {
    * them still gets a working pane, just without the image picker.
    */
   os?: Pick<CasualOSManager, "recordFile" | "recordData">;
-  login?: Pick<LoginManager, "userId">;
+  login?: Pick<LoginManager, "userId" | "login">;
   gallery?: Pick<UserGalleryManager, "photos" | "savePhoto" | "rememberPhoto">;
   toast?: (message: string) => void;
   /** Lets a plan's Share open the share sheet rather than only copy its link. */
@@ -1232,23 +1205,6 @@ function getDefaultToolbarTools(
       isControllable: false,
     },
     {
-      id: "open-search",
-      priority: 110,
-      title: { key: "search", defaultValue: "Search" },
-      icon: () => (
-        <CustomizableIcon id="search">
-          <MaterialIcon>search</MaterialIcon>
-        </CustomizableIcon>
-      ),
-      onSelect: (context) => {
-        if (context.toggleSearch) {
-          context.toggleSearch();
-        } else {
-          context.openSearch();
-        }
-      },
-    },
-    {
       id: "open-chat",
       priority: 120,
       title: { key: "chat", defaultValue: "Chat" },
@@ -1269,20 +1225,22 @@ function getDefaultToolbarTools(
       },
     },
     {
+      // Search lives in Discover, so one button opens both: Discover with its
+      // search box focused (see `app.openDiscoverSearch`).
       id: "open-discover",
-      priority: 120,
+      priority: 110,
       title: { key: "discover", defaultValue: "Discover" },
       icon: () => (
         <CustomizableIcon id="discover">
-          <MaterialIcon>explore</MaterialIcon>
+          <DiscoverSearchIcon />
         </CustomizableIcon>
       ),
-      isVisible: (context) => !!context.openDiscover,
       onSelect: (context) => {
-        if (!context.openDiscover) {
-          return;
+        if (context.toggleSearch) {
+          context.toggleSearch();
+        } else {
+          context.openSearch();
         }
-        context.openDiscover();
       },
     },
     {
@@ -1479,26 +1437,6 @@ function getDefaultVerseToolbarTools(): ManagedBibleVerseToolbarTool[] {
       },
     },
     {
-      id: "copy-verse",
-      priority: 200,
-      showInEmbedded: true,
-      title: { key: "copy-verse", defaultValue: "Copy" },
-      icon: CopyVerseIcon,
-      isVisible: (context) =>
-        context.readingState.selectedVerses.value.length > 0,
-      onSelect: async (context) => {
-        if (context.readingState.selectedVerses.value.length === 0) return;
-        const verseTexts = formatSelectedVerses(context.readingState);
-        try {
-          await navigator.clipboard.writeText(verseTexts);
-          context.toast(i18n.t("copied", { defaultValue: "Copied" }));
-        } catch (err) {
-          console.error("Failed to copy verse:", err);
-          throw err;
-        }
-      },
-    },
-    {
       id: "share-verse",
       priority: 300,
       showInEmbedded: true,
@@ -1507,11 +1445,19 @@ function getDefaultVerseToolbarTools(): ManagedBibleVerseToolbarTool[] {
       isVisible: (context) =>
         context.readingState.selectedVerses.value.length > 0,
       onSelect: (context) => {
-        if (context.readingState.selectedVerses.value.length === 0) return;
+        const count = context.readingState.selectedVerses.value.length;
+        if (count === 0) return;
         openShareModal(
           context,
           getShareUrl(context.readingState),
-          formatSelectedVerses(context.readingState)
+          formatSelectedVerses(context.readingState),
+          {
+            copyTitle: i18n.t("share-copy-verse", {
+              count,
+              defaultValue_one: "Copy verse",
+              defaultValue_other: "Copy verses",
+            }),
+          }
         );
       },
     },
@@ -1605,6 +1551,52 @@ export interface ToolsManager {
 }
 
 /**
+ * True when this reader is playing a saved playlist (one that owns the
+ * reader's address) and its list of steps is open beside it, which only a
+ * wider screen does; a phone shows one or the other.
+ */
+function playlistStepsBeside(context: QuickToolContext): boolean {
+  return (
+    !context.playlists.isMobile.value &&
+    context.playlists.actualView.value === "play_playlist" &&
+    context.readingState.getUrlPathOverride() !== null
+  );
+}
+
+/**
+ * What Share passes on for a reader as a whole: the address it's showing.
+ * That's its passage (`getShareUrl`), except while an extension owns the
+ * reader's address, as a playing saved playlist does with its current step;
+ * then it's that address, so the link opens the playlist at that step. Such a
+ * link isn't a passage, so it can't be embedded, and Copy names it only as a
+ * link because any extension can own the address.
+ */
+export function getReaderShareLink(readingState: BibleReadingState): {
+  url: URL;
+  embeddable: boolean;
+  copyTitle: string;
+} {
+  const pathOverride = readingState.getUrlPathOverride();
+  if (!pathOverride) {
+    return {
+      url: getShareUrl(readingState),
+      embeddable: true,
+      copyTitle: i18n.t("share-copy-chapter-link", {
+        defaultValue: "Copy chapter link",
+      }),
+    };
+  }
+  const { basePath } = readInjectedConfig();
+  return {
+    url: toShareableUrl(
+      new URL(`${basePath}${pathOverride}`, window.location.origin)
+    ),
+    embeddable: false,
+    copyTitle: i18n.t("share-copy-link", { defaultValue: "Copy link" }),
+  };
+}
+
+/**
  * Generates a sharable URL for the given reading state.
  * @param readingState The Bible reading state to generate the URL from.
  * @returns A URL object representing the sharable link for the current reading state.
@@ -1669,20 +1661,31 @@ type ShareSheetContext = {
   customizationLocator?: { readonly value: string | null };
 };
 
+function buildCopyText(shareText: string, url: string) {
+  return `${shareText}\n\n${url}`;
+}
+
 /**
  * Opens the unified share sheet for a reading surface. Shared by the verse
  * toolbar's "Share" tool, the reader toolbar's "Share" tool, the mobile
  * quick-toolbar "Share" tool, and the tabs-screen Share control so every
  * surface opens the exact same modal. `shareText` is only passed by the verse
- * flow (the selected verses' text) for the native share sheet; the reader
- * flow shares a link only. The session comes from `context.sharedSession` —
+ * flow (the selected verses' text, read when the sheet opens because the
+ * toolbar clears the selection right after): Copy puts it ahead of the link and
+ * the native share sheet sends it along. The reader flow shares a link only.
+ * The session comes from `context.sharedSession` —
  * the tool's own reading surface — never from global app state, so a
  * background surface can't be shared by mistake.
  */
 export function openShareModal(
   context: ShareSheetContext,
   shareUrl: URL,
-  shareText?: string
+  shareText?: string,
+  /**
+   * `embeddable: false` leaves out Embed, for a link that isn't a passage.
+   * `copyTitle` names what Copy puts on the clipboard.
+   */
+  options: { embeddable?: boolean; copyTitle?: string } = {}
 ) {
   const modals = context.modals;
   const app = context.app;
@@ -1697,11 +1700,26 @@ export function openShareModal(
         modals={modals}
         session={context.sharedSession ?? null}
         shareUrl={shareUrl}
+        hideEmbed={options.embeddable === false}
+        copyTitle={options.copyTitle}
         themes={context.embedThemes}
         customizationLocator={context.customizationLocator}
         onClose={() => modals.closeModal(modalId)}
-        onShareLink={() => {
-          navigator.clipboard.writeText(shareUrl.toString());
+        onShareLink={async () => {
+          const url = shareUrl.toString();
+          try {
+            await navigator.clipboard.writeText(
+              shareText ? buildCopyText(shareText, url) : url
+            );
+          } catch (error) {
+            console.error("Failed to copy from the share sheet:", error);
+            context.toast?.(
+              i18n.t("copy-failed", {
+                defaultValue: "Couldn't copy to your clipboard.",
+              })
+            );
+            return;
+          }
           context.toast?.(i18n.t("copied", { defaultValue: "Copied" }));
           modals.closeModal(modalId);
         }}

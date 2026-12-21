@@ -25,7 +25,10 @@ import {
 } from "../../managers/SettingsManager";
 import { highlightContainsVerse } from "../../managers/HighlightsManager";
 import type { BibleReadingSession } from "../../managers/SessionsManager";
-import type { BibleReadingState } from "../../managers/BibleReadingManager";
+import type {
+  BibleReadingState,
+  BibleSelectedVerse,
+} from "../../managers/BibleReadingManager";
 import type { BibleReaderToolbarTool } from "../../managers/BibleToolsManager";
 import { ToolActionElement } from "../ToolActionElement";
 import { BottomSheet, type BottomSheetProps } from "../BottomSheet/BottomSheet";
@@ -40,7 +43,9 @@ import {
   SbTabsIcon,
   StopIcon,
   TodayIcon,
+  DiscoverSearchIcon,
 } from "../../components/icons";
+import { DISCOVER_PANE_ID } from "../Discover/DiscoverPane";
 import { Fragment, type ComponentChildren, type JSX, type Ref } from "preact";
 import { createPortal } from "preact/compat";
 import { useCallback, useEffect, useLayoutEffect, useRef } from "preact/hooks";
@@ -69,27 +74,26 @@ import type { AudioPlaybackController } from "../../managers/AudioPlaybackManage
 import {
   annotationVerseNumbers,
   annotationListHasOtherAuthors,
+  buildThreads,
   groupAnnotationsByVerseRange,
   type Annotation,
   type AnnotationGroup,
   type AnnotationsManager,
 } from "../../managers/AnnotationsManager";
 import {
-  AnnotationPreview,
-  AnnotationCommentMeta,
+  AnnotationThread,
   annotationLocationLabel,
-  openDeleteAnnotationConfirm,
 } from "../Discover/AnnotationsSection";
 import {
   VerseTaggedResultsSections,
+  type VerseTaggedResultGroup,
   verseTaggedResultsFor,
 } from "../Discover/DiscoveredResultsSections";
-import {
-  ContextMenuWithButton,
-  ContextMenuItem,
-} from "../ContextMenu/ContextMenu";
 import type { TabsManager } from "../../managers/TabsManager";
-import type { VerseRef } from "../../managers/BibleDataManager";
+import type {
+  BibleDataManager,
+  VerseRef,
+} from "../../managers/BibleDataManager";
 import type { LoginManager } from "../../managers/LoginManager";
 import type { ModalManager } from "../../managers/ModalManager";
 import { DEFAULT_HIGHLIGHT_IDS } from "../../managers/ThemeManager";
@@ -98,6 +102,7 @@ import {
   preloadColorPicker,
 } from "../ColorPicker/LazyColorPicker";
 import { IconButton } from "../IconButton/IconButton";
+import { FilterPills } from "../FilterPills/FilterPills";
 
 /** Shared always-true visibility for Chat when `?chatFirst=true`. */
 const CHAT_FIRST_VISIBLE = signal(true);
@@ -804,6 +809,7 @@ function VerseToolbarAnnotationGroup(props: {
   ownAnnotations: ReadonlySet<Annotation>;
   tabs: TabsManager;
   login: LoginManager;
+  bibleData: BibleDataManager;
   annotations: AnnotationsManager;
   modals: ModalManager;
   toast: SeedBibleState["app"]["toast"];
@@ -817,13 +823,14 @@ function VerseToolbarAnnotationGroup(props: {
     ownAnnotations,
     tabs,
     login,
+    bibleData,
     annotations,
     modals,
     toast,
     onReferenceClick,
     otherPeoplePresent,
   } = props;
-  const { t, language } = useI18n();
+  const { t } = useI18n();
   const expanded = useSignal(true);
   const label = annotationLocationLabel(group.annotations[0]!, tabs);
 
@@ -853,61 +860,21 @@ function VerseToolbarAnnotationGroup(props: {
       </button>
       {expanded.value ? (
         <ul className="sb-annotation-group-list">
-          {group.annotations.map((annotation) => (
-            <li key={annotation.id} className="sb-annotation-item" dir="auto">
-              <div className="sb-annotation-item-main">
-                {annotation.data.type === "comment" && (
-                  <AnnotationPreview
-                    html={annotation.data.html}
-                    onReferenceClick={onReferenceClick}
-                  />
-                )}
-                <AnnotationCommentMeta
-                  annotation={annotation}
-                  login={login}
-                  t={t}
-                  language={language}
-                  otherPeoplePresent={otherPeoplePresent}
-                />
-              </div>
-              {ownAnnotations.has(annotation) ? (
-                <ContextMenuWithButton
-                  buttonClassName="sb-annotation-item-menu"
-                  label={t("annotation-options", {
-                    defaultValue: "Annotation options",
-                  })}
-                >
-                  <ContextMenuItem
-                    onClick={() => {
-                      console.log("Editing annotation", annotation);
-                      annotations.editAnnotation(annotation);
-                    }}
-                  >
-                    <MaterialIcon className="sb-context-menu-item-icon">
-                      edit
-                    </MaterialIcon>
-                    {t("edit-annotation", { defaultValue: "Edit" })}
-                  </ContextMenuItem>
-                  <ContextMenuItem
-                    className="sb-context-menu-item--danger"
-                    onClick={() => {
-                      openDeleteAnnotationConfirm(
-                        modals,
-                        annotations,
-                        annotation,
-                        label,
-                        toast
-                      );
-                    }}
-                  >
-                    <MaterialIcon className="sb-context-menu-item-icon">
-                      delete
-                    </MaterialIcon>
-                    {t("delete-annotation", { defaultValue: "Delete" })}
-                  </ContextMenuItem>
-                </ContextMenuWithButton>
-              ) : null}
-            </li>
+          {buildThreads(group).map((thread) => (
+            <AnnotationThread
+              key={thread.annotation.id}
+              thread={thread}
+              groupAnnotations={group.annotations}
+              label={label}
+              annotations={annotations}
+              modals={modals}
+              toast={toast}
+              login={login}
+              bibleData={bibleData}
+              onReferenceClick={onReferenceClick}
+              otherPeoplePresent={otherPeoplePresent}
+              ownAnnotations={ownAnnotations}
+            />
           ))}
         </ul>
       ) : null}
@@ -933,13 +900,12 @@ const VERSE_SHEET_PINNED_MIN_NOTE_ROOM_PX = 48;
 /**
  * Registered tools that come right after Highlight and Save on the mobile
  * sheet, in this order, ahead of everything else. With Highlight and Save that
- * makes the collapsed row Highlight, Save, Note, Copy and starts the drawer
- * with Share and Compare, so extension tools (Ask AI, ...) can't
+ * makes the collapsed row Highlight, Save, Note, Share and starts the drawer
+ * with Compare, so extension tools (Ask AI, ...) can't
  * push the core actions off the first row however low their priority.
  */
 const VERSE_SHEET_LEADING_TOOL_IDS = [
   "annotate-verse",
-  "copy-verse",
   "share-verse",
   "compare-verses",
 ];
@@ -1011,6 +977,16 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
   const selectionState = useComputed(() =>
     selectedTab.value ? tabs.activeReadingState(selectedTab.value) : null
   );
+  /**
+   * What the verse sheet is closing on while it slides out. The chapter stays
+   * tappable then, so a verse picked mid-slide isn't one the close clears.
+   */
+  const closingSelection = useRef<{
+    state: BibleReadingState;
+    verses: BibleSelectedVerse[];
+    /** The verse the keyboard selected from, to hand focus back to. */
+    verseEl: HTMLElement | null;
+  } | null>(null);
   const sessionState = useComputed(
     () => selectedTab.value?.sharedSession ?? null
   );
@@ -1087,9 +1063,8 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       chats,
       openSidebar: sidebar.openSidebar,
       openSearch: sidebar.openSearch,
-      toggleSearch: sidebar.toggleSearchPanel,
+      toggleSearch: props.state.app.toggleDiscoverSearch,
       openChat: sidebar.toggleChatPanel,
-      openDiscover: props.state.app.openDiscover,
       toast: props.state.app.toast,
       modals: props.state.modals,
       app: props.state.app,
@@ -1135,9 +1110,10 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
   );
 
   // Controllable tools that keep their own button instead of going into the
-  // More menu. On mobile that's just Search (it has its own bottom tab). Chat
-  // is not kept out even under chat-first: the mobile bar is fixed at five
-  // tabs, so the More menu is chat's only home there. On desktop it's Search
+  // More menu. On mobile that's just Discover (it has its own bottom tab).
+  // Chat is not kept out even under chat-first: the mobile bar is fixed at
+  // five tabs, so the More menu is chat's only home there. On desktop it's
+  // Discover
   // plus Chat under chat-first — Books is not controllable, so it always
   // stays. Everything else, including every extension tool, goes into More on
   // mobile; on desktop it goes into More unless it all fits in the primary
@@ -1146,8 +1122,8 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
     () =>
       new Set(
         !isSmallScreen.value && isChatFirst
-          ? ["open-search", "open-chat"]
-          : ["open-search"]
+          ? ["open-discover", "open-chat"]
+          : ["open-discover"]
       )
   );
 
@@ -1247,7 +1223,6 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       openSidebar: sidebar.openSidebar,
       openSearch: sidebar.openSearch,
       openChat: sidebar.openChatPanel,
-      openDiscover: props.state.app.openDiscover,
       toast: props.state.app.toast,
       modals: props.state.modals,
       app: props.state.app,
@@ -1278,12 +1253,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
 
   const selectionDiscoveredContent = useComputed(() => {
     const rs = selectionState.value;
-    if (
-      !rs ||
-      !props.state.app.isMobile.value ||
-      isMinimalEmbed.value ||
-      !settings.settings.value.discoveredContent.showContent
-    ) {
+    if (!rs || !props.state.app.isMobile.value || isMinimalEmbed.value) {
       return [];
     }
     return verseTaggedResultsFor(rs, props.state.discover.contentTypes.value);
@@ -1548,6 +1518,20 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       saves.isFilterActive.value
   );
 
+  /**
+   * How open the overflow row is, from 0 (collapsed) to 1 (fully open). Measured
+   * against the on-screen travel, not the full note, so a long annotation still
+   * reaches 1 once the drawer is open.
+   */
+  const verseSheetRevealProgress = useComputed(() =>
+    verseSheetVisibleOverflowHeight.value > 0
+      ? Math.min(
+          1,
+          verseSheetRevealHeight.value / verseSheetVisibleOverflowHeight.value
+        )
+      : 0
+  );
+
   const isBookmarksViewOpen = useComputed(
     () =>
       sidebar.isMobileOpen.value &&
@@ -1574,10 +1558,14 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       props.state.isYourContentOpen.value
   );
   const activeMobileTab = useComputed<
-    "today" | "you" | "bible" | "search" | "more" | "none"
+    "today" | "you" | "bible" | "discover" | "more" | "none"
   >(() => {
     if (isMoreMenuOpen.value) return "more";
-    if (sidebar.isSearchPanelOpen.value) return "search";
+    // The Discover pane, not just a Discover view: on a phone the playlist
+    // editor is a Discover view too, but it stands in for the reader.
+    if (panes.panes.value.some((pane) => pane.id === DISCOVER_PANE_ID)) {
+      return "discover";
+    }
     if (isProfileOpen.value) return "you";
     if (sidebar.isSettingsOpen.value) return "none";
     // Chat, Saves and Bookmarks are all reached from More, so More stays lit
@@ -1709,8 +1697,15 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       const overflowEl = sheet.querySelector<HTMLElement>(
         ".sb-verse-toolbar-overflow"
       );
+      // The swipe hint shrinks to nothing at full open, so counting its
+      // mid-reveal height would move the drawer's cap under the finger.
+      const hintEl = sheet.querySelector<HTMLElement>(
+        ".sb-verse-toolbar-swipe-hint-collapsible"
+      );
       const chrome = Math.round(
-        sheet.offsetHeight - (overflowEl?.offsetHeight ?? 0)
+        sheet.offsetHeight -
+          (overflowEl?.offsetHeight ?? 0) -
+          (hintEl?.offsetHeight ?? 0)
       );
       if (chrome > 0 && chrome !== verseSheetChromeHeight.peek()) {
         verseSheetChromeHeight.value = chrome;
@@ -1953,18 +1948,33 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
     ".sb-verse-toolbar-swatches, .sb-verse-toolbar-discovered, .sb-verse-toolbar-overflow-scrollable";
 
   /**
-   * The phone verse sheet's ✕ and Escape: in the highlight colors they go back
-   * to the verse actions, keeping the selection; otherwise they clear it.
+   * Escape on the floating verse toolbar: in the highlight colors it goes back
+   * to the verse actions, keeping the selection; otherwise it clears it.
+   * Returns true if the selection was cleared, false if only the picker closed.
    */
-  const leaveVerseSheetStep = () => {
+  const leaveVerseSheetStep = (): boolean => {
     if (isHighlightPickerOpen.value) {
-      isHighlightPickerOpen.value = false;
-      return;
+      closeHighlightPicker();
+      return false;
     }
     selectionState.value?.clearSelectedVerses();
+    return true;
   };
 
   // Verse toolbar highlight picker state
+  // Ref to the Highlight trigger button so closing the picker returns focus to
+  // it, keeping the user inside the toolbar rather than landing on page body.
+  const highlightTriggerRef = useRef<HTMLButtonElement | null>(null);
+
+  // Closes the highlight picker and returns focus to the Highlight button.
+  // Used by the picker's Escape, the Back arrow, and the VerseToolbarFrame
+  // onEscape when the picker is open — all three paths where the picker closes
+  // without clearing the selection.
+  const closeHighlightPicker = () => {
+    isHighlightPickerOpen.value = false;
+    requestAnimationFrame(() => highlightTriggerRef.current?.focus());
+  };
+
   const customColorAnchorRef = useRef<HTMLButtonElement | null>(null);
   const customColorPickerOpen = useSignal(false);
   const customHighlightColors = useComputed(
@@ -2120,6 +2130,12 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
    */
   const verseSheetNoteScrollKeyRef = useRef<string | null>(null);
 
+  /** The verse sheet's pill filter: "all", "annotations" or a content group. */
+  const verseSheetFilter = useSignal<string>("all");
+  useEffect(() => {
+    verseSheetFilter.value = "all";
+  }, [verseSheetSelectionKey.value]);
+
   useEffect(() => {
     const placedSelection = verseSheetNoteScrollKeyRef.current;
     verseSheetNoteScrollKeyRef.current = null;
@@ -2154,6 +2170,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       );
       if (!group) return;
 
+      verseSheetFilter.value = "all";
       isVerseSheetExpanded.value = true;
       verseSheetNoteScrollKeyRef.current = verseSheetSelectionKey.peek();
       const groupKey =
@@ -2206,8 +2223,13 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
     // when the reader is scrolled down (`body.sb-scroll-hide-bars`): the
     // phone's tab bar, under the chapter pill. Chrome riding on the pill (the
     // playlist editor's bars) drops by this much with it.
-    const write = (chromePx: number, tabsPx = 0) => {
-      const next = `${chromePx + BOTTOM_CHROME_GAP_PX}px/${tabsPx}px`;
+    // `--sb-reader-bottom-bars` is the chrome's height without the mobile
+    // verse sheet: it keeps its last value while the sheet is open, for things
+    // that should stay put and be covered by the sheet rather than resize
+    // every time a verse is tapped (the inline video docked on a sideways
+    // phone).
+    const write = (chromePx: number, tabsPx = 0, isVerseSheet = false) => {
+      const next = `${chromePx + BOTTOM_CHROME_GAP_PX}px/${tabsPx}px/${isVerseSheet}`;
       if (next === lastValue) return;
       lastValue = next;
       root.style.setProperty(
@@ -2216,6 +2238,9 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       );
       root.style.setProperty("--sb-reader-bottom-chrome", `${chromePx}px`);
       root.style.setProperty("--sb-reader-bottom-tabs", `${tabsPx}px`);
+      if (!isVerseSheet) {
+        root.style.setProperty("--sb-reader-bottom-bars", `${chromePx}px`);
+      }
     };
 
     // The session group bar also sits outside its host's box (on top of the
@@ -2239,16 +2264,18 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
 
     const measure = () => {
       const verse = verseToolbarRef.current;
-      if (verse?.classList.contains("sb-verse-toolbar-mobile")) {
-        write(verse.offsetHeight);
-        return;
-      }
-
       const wrap = toolbarWrapRef.current;
       const toolbar = wrap?.querySelector(".sb-reader-toolbar");
       const nav = wrap?.querySelector(".sb-reader-floating-nav");
+      const navHeightPx = nav instanceof HTMLElement ? navHeight(nav) : 0;
+
+      if (verse?.classList.contains("sb-verse-toolbar-mobile")) {
+        write(verse.offsetHeight, 0, true);
+        return;
+      }
+
       if (nav instanceof HTMLElement && !(toolbar instanceof HTMLElement)) {
-        write(navHeight(nav));
+        write(navHeightPx);
         return;
       }
       if (!(toolbar instanceof HTMLElement)) return;
@@ -2335,6 +2362,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       root.style.removeProperty("--sb-reader-bottom-inset");
       root.style.removeProperty("--sb-reader-bottom-chrome");
       root.style.removeProperty("--sb-reader-bottom-tabs");
+      root.style.removeProperty("--sb-reader-bottom-bars");
     };
   }, []);
 
@@ -2351,6 +2379,8 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
     isSmallScreen.value,
     isMinimalEmbed.value,
     activeMobileTab.value,
+    sessionState.value?.follow?.value?.connectionId,
+    sessionState.value?.follow?.value?.status,
   ]);
 
   // Clicking anywhere outside a verse or the verse toolbar dismisses the
@@ -2422,6 +2452,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       if (target.closest(".sb-verse-toolbar")) return;
       if (target.closest(".sb-pane-side-shell")) return;
       if (target.closest(".sb-bible-reader-discover-panel")) return;
+      if (target.closest(".sb-inline-video")) return;
       if (target.closest(".sb-pane-shell-detached")) return;
       if (target.closest(".sb-context-menu")) return;
       if (target.closest(".sb-tool-context-menu")) return;
@@ -2912,6 +2943,46 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
     return getReaderNavLabel();
   };
 
+  // Pills narrow the sheet to one category (Notes, or one kind of content,
+  // named as its section is) once there's more than one to choose from.
+  const contentGroupKey = (group: VerseTaggedResultGroup) =>
+    group.definition ? `type:${group.definition.id}` : "content";
+  const verseSheetCategories = [
+    ...(selectionAnnotations.value.length > 0
+      ? [
+          {
+            value: "annotations",
+            label: t("notes", { defaultValue: "Notes" }),
+          },
+        ]
+      : []),
+    ...selectionDiscoveredContent.value.map((group) => ({
+      value: contentGroupKey(group),
+      label: group.definition
+        ? translateTitle(t, group.definition.title)
+        : t("content", { defaultValue: "Content" }),
+    })),
+  ];
+  const showVerseSheetFilters = verseSheetCategories.length > 1;
+  const verseSheetFilterOptions = showVerseSheetFilters
+    ? [
+        { value: "all", label: t("all", { defaultValue: "All" }) },
+        ...verseSheetCategories,
+      ]
+    : [];
+  // Back to All when the chosen kind is gone (another verse, say).
+  const activeVerseSheetFilter = verseSheetFilterOptions.some(
+    (option) => option.value === verseSheetFilter.value
+  )
+    ? verseSheetFilter.value
+    : "all";
+  const visibleVerseSheetContent =
+    activeVerseSheetFilter === "all"
+      ? selectionDiscoveredContent.value
+      : selectionDiscoveredContent.value.filter(
+          (group) => contentGroupKey(group) === activeVerseSheetFilter
+        );
+
   return (
     <>
       {!shouldReplaceDefaultToolbar.value && (
@@ -3247,22 +3318,24 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
 
                   <MobileBottomTab
                     iconNode={
-                      <CustomizableIcon id="search">
-                        <MaterialIcon>search</MaterialIcon>
+                      <CustomizableIcon id="discover">
+                        <DiscoverSearchIcon />
                       </CustomizableIcon>
                     }
-                    label={t("search", { defaultValue: "Search" })}
-                    active={activeMobileTab.value === "search"}
+                    label={t("discover", { defaultValue: "Discover" })}
+                    active={activeMobileTab.value === "discover"}
                     onClick={() => {
                       isMoreMenuOpen.value = false;
-                      panes.closeAll();
-                      // Dismiss the tabs/saves drawer if it's open.
-                      sidebar.closeSidebar();
-                      if (sidebar.isSearchPanelOpen.value) {
-                        sidebar.closeSearchPanel();
-                      } else {
-                        sidebar.openSearchPanel();
+                      // Dismiss whatever else covers the reader (Today, the
+                      // tabs/saves drawer, chat, settings) before Discover
+                      // fills the screen.
+                      if (activeMobileTab.value !== "discover") {
+                        panes.closeAll();
                       }
+                      sidebar.closeChatPanel();
+                      sidebar.closeSettings();
+                      sidebar.closeSidebar();
+                      props.state.app.toggleDiscoverSearch();
                     }}
                   />
 
@@ -3390,6 +3463,19 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       {isVerseToolbarVisible.value && verseToolbarTools.value.length > 0 && (
         <VerseToolbarFrame
           mobile={isSmallScreen.value}
+          onEscape={() => {
+            // Capture the element before leaveVerseSheetStep clears it.
+            // leaveVerseSheetStep returns true when it cleared the selection
+            // (toolbar will close) and false when it only closed the highlight
+            // picker (toolbar stays open, focus returns to Highlight button via
+            // the picker's own Escape handler). Only return focus to the verse
+            // when the whole toolbar is dismissed.
+            const el = selectionState.value?.selectedVerseEl.value ?? null;
+            const selectionCleared = leaveVerseSheetStep();
+            if (selectionCleared && el) {
+              el.focus({ preventScroll: true });
+            }
+          }}
           floating={{
             ref: verseToolbarRef,
             className:
@@ -3419,9 +3505,55 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
                 : ""
             }`,
             label: t("verse-actions", { defaultValue: "Verse actions" }),
-            onClose: () => selectionState.value?.clearSelectedVerses(),
-            onCloseButton: leaveVerseSheetStep,
-            onEscape: leaveVerseSheetStep,
+            onCloseStart: () => {
+              const state = selectionState.value;
+              closingSelection.current = state
+                ? {
+                    state,
+                    verses: state.selectedVerses.peek(),
+                    verseEl: state.selectedVerseEl.peek(),
+                  }
+                : null;
+            },
+            onClose: () => {
+              // Closed from the keyboard (Escape or ✕), focus is still on a
+              // control inside the sheet, which is about to go. Put it back on
+              // the verse, as the floating toolbar does. Left alone when a
+              // verse was picked mid-slide or focus already went elsewhere.
+              const handFocusBackTo = (verseEl: HTMLElement | null) => {
+                const active = document.activeElement;
+                const focusIsLost =
+                  !active ||
+                  active === document.body ||
+                  !!verseToolbarRef.current?.contains(active);
+                if (focusIsLost && verseEl?.isConnected) {
+                  verseEl.focus({ preventScroll: true });
+                }
+              };
+              const closing = closingSelection.current;
+              closingSelection.current = null;
+              if (!closing) {
+                const verseEl = selectionState.value?.selectedVerseEl.peek();
+                selectionState.value?.clearSelectedVerses();
+                handFocusBackTo(verseEl ?? null);
+                return;
+              }
+              const { state, verses, verseEl } = closing;
+              state.selectedVerses.value = state.selectedVerses.value.filter(
+                (verse) => !verses.includes(verse)
+              );
+              if (state.selectedVerses.value.length === 0) {
+                handFocusBackTo(verseEl);
+              }
+            },
+            // Only in the picker, where ✕ and Escape go back a step. Otherwise
+            // they're left to the sheet, which slides out before `onClose`.
+            onCloseButton: isHighlightPickerOpen.value
+              ? closeHighlightPicker
+              : undefined,
+            onEscape: isHighlightPickerOpen.value
+              ? closeHighlightPicker
+              : undefined,
             closeLabel: isHighlightPickerOpen.value
               ? t("back", { defaultValue: "Back" })
               : t("close", { defaultValue: "Close" }),
@@ -3473,9 +3605,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
                   className="sb-verse-toolbar-back"
                   icon="chevron_left"
                   label={t("back", { defaultValue: "Back" })}
-                  onClick={() => {
-                    isHighlightPickerOpen.value = false;
-                  }}
+                  onClick={closeHighlightPicker}
                 />
               )}
               <span
@@ -3494,7 +3624,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
               onKeyDown={(event) => {
                 if (event.key === "Escape") {
                   event.preventDefault();
-                  isHighlightPickerOpen.value = false;
+                  closeHighlightPicker();
                   return;
                 }
                 if (isSmallScreen.value) {
@@ -3735,7 +3865,11 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
               {(() => {
                 const renderTool = (
                   tool: (typeof verseToolbarTools.value)[number],
-                  floatingMenu = false
+                  floatingMenu = false,
+                  // Called just before the tool's onSelect fires. Use it to
+                  // capture state (e.g. selected verse) that the action will
+                  // clear, or to schedule post-action focus.
+                  beforeAction?: () => void
                 ) => {
                   const ToolIcon = tool.icon;
                   const menuItems =
@@ -3793,6 +3927,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
                           }
 
                           selectedVerseToolId.value = null;
+                          beforeAction?.();
                           void handleVerseAction(
                             tool.onSelect,
                             tool.preserveSelection
@@ -3884,6 +4019,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
                 const highlightCard = showHighlightCard.value ? (
                   <div key="highlight" className="sb-verse-toolbar-action-item">
                     <button
+                      ref={highlightTriggerRef}
                       type="button"
                       className="sb-verse-toolbar-action sb-verse-toolbar-highlight-trigger"
                       onClick={() => {
@@ -3941,7 +4077,11 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
                       title={saveLabel}
                     >
                       <span className="sb-verse-toolbar-action-icon">
-                        <SaveStarIcon isSaved={isSelectionSaved} size={20} />
+                        <SaveStarIcon
+                          isSaved={isSelectionSaved}
+                          size={20}
+                          dashedWhenEmpty
+                        />
                       </span>
                       <span className="sb-verse-toolbar-action-label">
                         {saveLabel}
@@ -3958,7 +4098,21 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
                       {highlightCard}
                       {saveCard}
                       {nonCancel.map((tool) => renderTool(tool))}
-                      {cancelTools.map((tool) => renderTool(tool))}
+                      {cancelTools.map((tool) =>
+                        renderTool(tool, false, () => {
+                          // Capture the element now — clearSelectedVerses runs
+                          // immediately after and nulls selectedVerseEl. The
+                          // rAF waits one frame so the toolbar has unmounted
+                          // before we try to focus the verse.
+                          const el =
+                            selectionState.value?.selectedVerseEl.value ?? null;
+                          if (el) {
+                            requestAnimationFrame(() => {
+                              el.focus({ preventScroll: true });
+                            });
+                          }
+                        })
+                      )}
                     </>
                   );
                 }
@@ -4047,44 +4201,63 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
                               {pinnedCards}
                             </div>
                           )}
-                          {selectionAnnotations.value.length > 0 && (
-                            <div className="sb-verse-toolbar-annotations">
-                              {groupAnnotationsByVerseRange(
-                                selectionAnnotations.value
-                              ).map((group) => {
-                                const groupKey =
-                                  group.annotations[0]?.id ??
-                                  `${group.startVerseNumber}-${group.endVerseNumber}`;
-                                return (
-                                  <VerseToolbarAnnotationGroup
-                                    key={groupKey}
-                                    id={`sb-verse-toolbar-annotation-group-${groupKey}`}
-                                    group={group}
-                                    ownAnnotations={
-                                      ownSelectionAnnotations.value
-                                    }
-                                    tabs={tabs}
-                                    login={props.state.login}
-                                    annotations={props.state.annotations}
-                                    modals={props.state.modals}
-                                    toast={props.state.app.toast}
-                                    openDiscover={props.state.app.openDiscover}
-                                    onReferenceClick={
-                                      props.state.app.openVerseReference
-                                    }
-                                    otherPeoplePresent={annotationListHasOtherAuthors(
-                                      selectionAnnotations.value,
-                                      props.state.login.userId.value
-                                    )}
-                                  />
-                                );
+                          {showVerseSheetFilters && (
+                            <FilterPills
+                              className="sb-verse-toolbar-filters"
+                              aria-label={t("verse-content-filters", {
+                                defaultValue:
+                                  "Filter this verse's notes and content",
                               })}
-                            </div>
+                              options={verseSheetFilterOptions}
+                              value={activeVerseSheetFilter}
+                              onChange={(value) => {
+                                verseSheetFilter.value = value;
+                              }}
+                            />
                           )}
-                          {selectionDiscoveredContent.value.length > 0 && (
+                          {selectionAnnotations.value.length > 0 &&
+                            (activeVerseSheetFilter === "all" ||
+                              activeVerseSheetFilter === "annotations") && (
+                              <div className="sb-verse-toolbar-annotations">
+                                {groupAnnotationsByVerseRange(
+                                  selectionAnnotations.value
+                                ).map((group) => {
+                                  const groupKey =
+                                    group.annotations[0]?.id ??
+                                    `${group.startVerseNumber}-${group.endVerseNumber}`;
+                                  return (
+                                    <VerseToolbarAnnotationGroup
+                                      key={groupKey}
+                                      id={`sb-verse-toolbar-annotation-group-${groupKey}`}
+                                      group={group}
+                                      ownAnnotations={
+                                        ownSelectionAnnotations.value
+                                      }
+                                      tabs={tabs}
+                                      login={props.state.login}
+                                      bibleData={props.state.bibleData}
+                                      annotations={props.state.annotations}
+                                      modals={props.state.modals}
+                                      toast={props.state.app.toast}
+                                      openDiscover={
+                                        props.state.app.openDiscover
+                                      }
+                                      onReferenceClick={
+                                        props.state.app.openVerseReference
+                                      }
+                                      otherPeoplePresent={annotationListHasOtherAuthors(
+                                        selectionAnnotations.value,
+                                        props.state.login.userId.value
+                                      )}
+                                    />
+                                  );
+                                })}
+                              </div>
+                            )}
+                          {visibleVerseSheetContent.length > 0 && (
                             <div className="sb-verse-toolbar-discovered">
                               <VerseTaggedResultsSections
-                                groups={selectionDiscoveredContent.value}
+                                groups={visibleVerseSheetContent}
                               />
                             </div>
                           )}
@@ -4104,44 +4277,49 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
               itself carries the accessible toggle. */}
           {isSmallScreen.value &&
             !isHighlightPickerOpen.value &&
-            verseSheetHasHiddenContent.value &&
-            !isVerseSheetExpanded.value && (
+            verseSheetHasHiddenContent.value && (
               <div
-                className="sb-verse-toolbar-swipe-hint"
+                className={`sb-verse-toolbar-swipe-hint sb-verse-toolbar-swipe-hint-collapsible${
+                  verseSheetRevealProgress.value === 1
+                    ? " sb-verse-toolbar-swipe-hint-closed"
+                    : ""
+                }`}
                 // Purely decorative: the panel itself owns the drag/tap
                 // gesture now, and the handle above remains the sole
                 // *accessible* control, so this stays out of the a11y tree.
                 aria-hidden="true"
                 style={{
-                  // Fades across the on-screen travel, not the full note, so a
-                  // long annotation still clears the hint once the drawer is open.
-                  opacity: verseSheetVisibleOverflowHeight.value
-                    ? 1 -
-                      Math.min(
-                        1,
-                        verseSheetRevealHeight.value /
-                          verseSheetVisibleOverflowHeight.value
-                      )
-                    : 1,
+                  // The sheet is pinned to the bottom of the screen, so height
+                  // it loses pulls its top edge down; shrinking the hint in
+                  // step with the reveal keeps that edge moving only up.
+                  gridTemplateRows: `${1 - verseSheetRevealProgress.value}fr`,
+                  opacity: 1 - verseSheetRevealProgress.value,
                 }}
               >
-                <span className="material-symbols-outlined" aria-hidden="true">
-                  keyboard_double_arrow_up
-                </span>
-                <span>
-                  {t("swipe-up-more", {
-                    defaultValue: "Swipe up to see more",
-                  })}
-                </span>
-                {selectionAnnotations.value.length > 0 && (
-                  <span>
-                    &#x2022;{" "}
-                    {t("x-notes", {
-                      defaultValue: "{{count}} notes",
-                      count: selectionAnnotations.value.length,
-                    })}
-                  </span>
-                )}
+                <div className="sb-verse-toolbar-swipe-hint-content">
+                  <div className="sb-verse-toolbar-swipe-hint-inner">
+                    <span
+                      className="material-symbols-outlined"
+                      aria-hidden="true"
+                    >
+                      keyboard_double_arrow_up
+                    </span>
+                    <span>
+                      {t("swipe-up-more", {
+                        defaultValue: "Swipe up to see more",
+                      })}
+                    </span>
+                    {selectionAnnotations.value.length > 0 && (
+                      <span>
+                        &#x2022;{" "}
+                        {t("x-notes", {
+                          defaultValue: "{{count}} notes",
+                          count: selectionAnnotations.value.length,
+                        })}
+                      </span>
+                    )}
+                  </div>
+                </div>
               </div>
             )}
           {isSmallScreen.value && isHighlightPickerOpen.value && (
@@ -4179,9 +4357,89 @@ function VerseToolbarFrame(props: {
     ref: Ref<HTMLDivElement>;
   };
   sheet: Omit<BottomSheetProps, "children">;
+  /** Called when the user presses Escape on the floating toolbar (desktop). */
+  onEscape: () => void;
   children: ComponentChildren;
 }) {
-  const { mobile, floating, sheet, children } = props;
+  const { mobile, floating, sheet, onEscape, children } = props;
+
+  // On desktop the toolbar is a plain floating div — nothing moves focus into
+  // it automatically. Focus the first button on mount so keyboard users (and
+  // mouse users whose focus landed outside) don't get stranded in the sidebar.
+  useLayoutEffect(() => {
+    if (mobile) return;
+    const toolbar = (floating.ref as { current: HTMLElement | null }).current;
+    if (!toolbar) return;
+    toolbar
+      .querySelector<HTMLElement>(
+        "button:not([disabled]), [href], input:not([disabled])"
+      )
+      ?.focus({ preventScroll: true });
+  }, []);
+
   if (mobile) return <BottomSheet {...sheet}>{children}</BottomSheet>;
-  return <div {...floating}>{children}</div>;
+
+  const handleKeyDown = (event: KeyboardEvent) => {
+    // A child (the highlight color picker, an inline tool menu) may have
+    // already handled this key and called preventDefault(). Don't double-fire:
+    // one Escape should close the picker, not close the picker AND the toolbar.
+    if (event.defaultPrevented) return;
+
+    // ArrowLeft/Right navigate between the toolbar's buttons. This also
+    // blocks the global chapter-navigation shortcut in TabsLayout (which
+    // checks event.defaultPrevented). ArrowUp/Down are swallowed so the
+    // global "open search" shortcut doesn't fire while focus is here.
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      handleHorizontalListKeyNav(event, event.currentTarget as HTMLElement);
+      // handleHorizontalListKeyNav calls preventDefault when it moves focus;
+      // call it here too so the global handler is blocked even on the edges.
+      event.preventDefault();
+      return;
+    }
+    if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+      event.preventDefault();
+      return;
+    }
+
+    // Close the toolbar on Escape, same as the mobile sheet.
+    if (event.key === "Escape") {
+      event.preventDefault();
+      onEscape();
+      return;
+    }
+
+    // Focus trap: Tab and Shift+Tab cycle within the toolbar so the
+    // background Bible text and app chrome are unreachable by keyboard
+    // while the toolbar is open. Always intercept Tab so the browser's
+    // natural DOM order (which may lead outside the floating toolbar) is
+    // never used while the toolbar is open.
+    if (event.key === "Tab") {
+      const toolbar = event.currentTarget as HTMLElement;
+      const focusable = Array.from(
+        toolbar.querySelectorAll<HTMLElement>(
+          "button:not([disabled]), [href], input:not([disabled])"
+        )
+      );
+      if (focusable.length === 0) return;
+      event.preventDefault();
+      const currentIndex = focusable.indexOf(
+        document.activeElement as HTMLElement
+      );
+      if (event.shiftKey) {
+        const prevIndex =
+          currentIndex <= 0 ? focusable.length - 1 : currentIndex - 1;
+        focusable[prevIndex]!.focus();
+      } else {
+        const nextIndex =
+          currentIndex >= focusable.length - 1 ? 0 : currentIndex + 1;
+        focusable[nextIndex]!.focus();
+      }
+    }
+  };
+
+  return (
+    <div {...floating} onKeyDown={handleKeyDown}>
+      {children}
+    </div>
+  );
 }

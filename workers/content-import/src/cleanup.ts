@@ -11,10 +11,16 @@ import {
   requeueExpiredLeases,
   setJobStatus,
   stalledJobs,
+  unfinishedJobs,
 } from "./jobs";
 import type { Env } from "./platform";
 import { startLinks } from "./queue";
-import { decryptSessionKey } from "./sessionKeys";
+import {
+  credentialSessionKey,
+  hasCredential,
+  keyForFinishing,
+} from "./serviceAccounts";
+import { finishFeedImport, scheduleDueFeeds } from "./feeds/feeds";
 import {
   failQueuedLookups,
   finishListingIfComplete,
@@ -47,14 +53,21 @@ async function finishIfLast(
   now: number
 ): Promise<void> {
   const job = await getJob(env.DB, jobId);
-  if (!job?.session_key_enc || !(await finishIfComplete(env.DB, jobId, now))) {
+  if (!job || job.status !== "running" || !hasCredential(job)) {
+    return;
+  }
+  const sessionKey = await keyForFinishing(env, deps, job);
+  if (sessionKey === "later" || !(await finishIfComplete(env.DB, jobId, now))) {
     return;
   }
   try {
-    const sessionKey = await decryptSessionKey(
-      job.session_key_enc,
-      env.SESSION_KEY_SECRET
-    );
+    if (job.feed_id) {
+      await finishFeedImport(env, sessionKey, jobId, now);
+      return;
+    }
+    if (!sessionKey) {
+      return;
+    }
     await writeImportStatus(
       createCasualOSClient(env, sessionKey, deps.fetch).store,
       await jobProgress(env.DB, (await getJob(env.DB, jobId))!),
@@ -77,7 +90,8 @@ async function finishIfLast(
  *   gives up on the lookups left and offers the pages it found, so it
  *   can't hold the library's one import slot forever;
  * - finished imports' rows are deleted after a while. The library keeps its
- *   own record of the import in `importStatus`.
+ *   own record of the import in `importStatus`;
+ * - followed feeds that are due a check are sent to be checked.
  */
 export async function runCleanup(env: Env, deps: WorkerDeps): Promise<void> {
   const now = deps.now();
@@ -101,6 +115,9 @@ export async function runCleanup(env: Env, deps: WorkerDeps): Promise<void> {
       await finishIfLast(env, deps, jobId, now);
     }
   }
+  for (const jobId of await unfinishedJobs(env.DB, now)) {
+    await finishIfLast(env, deps, jobId, now);
+  }
   for (const job of await stalledJobs(env.DB, now)) {
     if (!restarted.has(job.id)) {
       await restart(env, job.id, job.queued);
@@ -115,14 +132,16 @@ export async function runCleanup(env: Env, deps: WorkerDeps): Promise<void> {
     ) {
       continue;
     }
-    if (!job.session_key_enc) {
+    if (job.feed_id) {
+      // Its entries come back at the feed's next check.
+      await finishFeedImport(env, null, job.id, now);
+      continue;
+    }
+    if (!hasCredential(job)) {
       continue;
     }
     try {
-      const sessionKey = await decryptSessionKey(
-        job.session_key_enc,
-        env.SESSION_KEY_SECRET
-      );
+      const sessionKey = (await credentialSessionKey(env, deps, job))!;
       const expired = (await getJob(env.DB, job.id))!;
       await writeImportStatus(
         createCasualOSClient(env, sessionKey, deps.fetch).store,
@@ -143,4 +162,6 @@ export async function runCleanup(env: Env, deps: WorkerDeps): Promise<void> {
   }
 
   await deleteFinishedJobs(env.DB, now - FINISHED_JOB_RETENTION_MS);
+
+  await scheduleDueFeeds(env, now);
 }

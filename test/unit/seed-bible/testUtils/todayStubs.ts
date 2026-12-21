@@ -5,6 +5,7 @@ import type {
 import type { TodayManager } from "@packages/seed-bible/seed-bible/managers/TodayManager";
 import type { BibleTheme } from "@packages/seed-bible/seed-bible/managers/ThemeManager";
 import type { TodayScreenProps } from "@packages/seed-bible/seed-bible/components/TodayPane/TodayPane";
+import type { TodayChurchSources } from "@packages/seed-bible/seed-bible/components/TodayPane/ChurchSections";
 import { signal } from "@preact/signals";
 
 /**
@@ -18,7 +19,14 @@ import { signal } from "@preact/signals";
  * "undefined is not a function", which is the failure you want.
  */
 export function todayStub(parts: Partial<TodayManager>): TodayManager {
-  return parts as unknown as TodayManager;
+  return {
+    // Every Today screen remembers its scroll position, so these are always
+    // called; a test about something else shouldn't have to name them.
+    rememberScrollPosition: () => {},
+    returnScrollPosition: () => undefined,
+    trackScrollPosition: () => {},
+    ...parts,
+  } as unknown as TodayManager;
 }
 
 export function loginStub(parts: Partial<LoginManager>): LoginManager {
@@ -43,14 +51,33 @@ export function todayScreenPropsStub(
 ): TodayScreenProps {
   return {
     today: todayStub({}),
+    discover: { providers: signal([]), contentTypes: signal([]) },
     login: loginWithName("Tester"),
     theme: signal({ variables: {} } as unknown as BibleTheme),
     isMobile: signal(false),
     bookmarks: signal([]),
+    customization: signal(null),
+    customizationLogoUrl: signal(null),
+    customizationPending: signal(false),
     onOpenPassage: vi.fn(),
+    onOpenProfile: vi.fn(),
     onOpenBookSelector: vi.fn(),
     onTakeTour: vi.fn(),
     onClose: vi.fn(),
+    church: churchSourcesStub(),
+    ...overrides,
+  };
+}
+
+/** Church sources with no library, plans or progress, unless a test gives some. */
+export function churchSourcesStub(
+  overrides: Partial<TodayChurchSources> = {}
+): TodayChurchSources {
+  return {
+    contentLibrary: signal(null),
+    getReadingPlan: () => signal(null),
+    readingPlanProgresses: signal([]),
+    onOpenReadingPlan: vi.fn(),
     ...overrides,
   };
 }

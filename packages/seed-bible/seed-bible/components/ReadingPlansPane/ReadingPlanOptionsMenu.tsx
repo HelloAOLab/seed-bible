@@ -159,10 +159,10 @@ function openDeleteReadingPlanConfirm(
   });
 }
 
-function openReadingPlanShareModal(
+export function openReadingPlanShareModal(
   modals: ModalManager,
   app: AppState,
-  plan: ReadingPlan,
+  plan: Pick<ReadingPlan, "recordName" | "address" | "title">,
   url: string
 ) {
   openLinkShareModal({
@@ -174,6 +174,9 @@ function openReadingPlanShareModal(
       plan.title ??
       i18n.t("untitled-reading-plan", { defaultValue: "Untitled plan" }),
     kind: "readingPlan",
+    copyTitle: i18n.t("share-copy-plan-link", {
+      defaultValue: "Copy plan link",
+    }),
     copiedMessage: i18n.t("reading-plan-url-copied", {
       defaultValue: "Reading plan URL copied to clipboard",
     }),

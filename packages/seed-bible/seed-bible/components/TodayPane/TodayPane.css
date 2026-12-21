@@ -51,6 +51,18 @@
   --sb-today-muted-font-color: #989898;
 }
 
+/* On desktop the reader toolbar floats over the bottom of the page, so the
+   end of the page clears its height (mirroring BibleReaderToolbar's own
+   variables) and then some, which stops the last line ("See more") well
+   above it instead of just over it. A phone's pane already sits above its
+   bar. */
+:where(html:not([data-sb-app-layout="mobile"])) .sb-today-container {
+  padding-bottom: calc(
+    var(--sb-reader-toolbar-bottom, 1.125rem) +
+      var(--sb-reader-toolbar-button-height, 3.25rem) + 8rem
+  );
+}
+
 .sb-today-container .sb-today-divider {
   width: 100%;
   height: 0.5px;
@@ -84,6 +96,68 @@
 .sb-today-welcome-screen .sb-today-welcome-screen-greeting,
 .sb-today-welcome-screen .sb-today-welcome-screen-book {
   color: var(--sb-today-muted-font-color);
+}
+
+.sb-today-welcome-screen .sb-today-welcome-screen-logo {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: 3.25rem;
+  color: var(--sb-primary-color);
+}
+
+/* Height-led so every logo keeps its own proportions: the wide Seed Bible
+   shape, a square customization logo, or a white-label brand icon. This
+   overrides the width/height attributes SeedBibleIcon puts on both its SVG
+   and a brand icon's <img>. */
+.sb-today-welcome-screen .sb-today-welcome-screen-logo > * {
+  height: 100%;
+  width: auto;
+  max-width: 12rem;
+  object-fit: contain;
+}
+
+/* An <svg> takes its proportions from its width/height attributes, which
+   SeedBibleIcon sets square, rather than from its drawing. */
+.sb-today-welcome-screen .sb-today-welcome-screen-logo > svg {
+  aspect-ratio: 555 / 298;
+}
+
+/* A Custom Branding's logo is wrapped in a link or a button that opens its
+   About card; the image inside takes the height the wrapper gets above. */
+.sb-today-welcome-screen .sb-today-welcome-screen-logo-link {
+  display: flex;
+  padding: 0;
+  border: none;
+  border-radius: var(--sb-radius-md);
+  background: none;
+}
+
+.sb-today-welcome-screen .sb-today-welcome-screen-logo-link > img {
+  height: 100%;
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+}
+
+.sb-today-welcome-screen .sb-today-welcome-screen-logo-image {
+  border-radius: var(--sb-radius-md);
+  animation: sb-today-welcome-logo-fade-in 0.6s ease both;
+}
+
+@keyframes sb-today-welcome-logo-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sb-today-welcome-screen .sb-today-welcome-screen-logo-image {
+    animation: none;
+  }
 }
 
 .sb-today-welcome-screen .sb-today-welcome-screen-heading {
@@ -280,7 +354,7 @@
   column-gap: 0.5rem;
 }
 
-.sb-today-header > span {
+.sb-today-header > .sb-today-header-date {
   grid-column: 1 / 2;
   grid-row: 1 / 2;
   font-size: var(--sb-font-size-12);
@@ -299,6 +373,36 @@
 
 .sb-today-header > h1 > span {
   color: var(--sb-primary-color);
+}
+
+/* A Custom Branding's logo, before the date and greeting. */
+.sb-today-header.sb-today-header-with-logo {
+  grid-template-columns: auto 1fr auto auto;
+}
+
+.sb-today-header-with-logo > .sb-today-header-date,
+.sb-today-header-with-logo > h1 {
+  grid-column: 2 / 3;
+}
+
+.sb-today-header-logo {
+  grid-column: 1 / 2;
+  grid-row: 1 / 3;
+  align-self: center;
+  display: inline-flex;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--sb-divider-color);
+  border-radius: var(--sb-radius-full);
+  background: none;
+}
+
+.sb-today-header-logo > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 /* Always the last one in the row, whatever other buttons join it. */
@@ -672,6 +776,53 @@
   color: color-mix(in srgb, var(--sb-font-color), transparent 15%);
 }
 
+.sb-today-container
+  .sb-today-search-container
+  .sb-today-searchbar
+  .sb-today-searchbar-dropdown
+  .sb-today-searchbar-result-image {
+  width: 100%;
+  max-height: 8rem;
+  object-fit: cover;
+  border-radius: var(--sb-radius-md);
+}
+
+.sb-today-container
+  .sb-today-search-container
+  .sb-today-searchbar
+  .sb-today-searchbar-dropdown
+  .sb-today-searchbar-result-meta {
+  font-size: var(--sb-font-size-12);
+  color: var(--sb-secondary-font-color);
+}
+
+.sb-today-container
+  .sb-today-search-container
+  .sb-today-searchbar
+  .sb-today-searchbar-dropdown
+  .sb-today-searchbar-result-content {
+  font-size: var(--sb-font-size-14);
+  line-height: 1.5;
+}
+
+.sb-today-container
+  .sb-today-search-container
+  .sb-today-searchbar
+  .sb-today-searchbar-dropdown
+  .sb-today-searchbar-result-content
+  > :first-child {
+  margin-top: 0;
+}
+
+.sb-today-container
+  .sb-today-search-container
+  .sb-today-searchbar
+  .sb-today-searchbar-dropdown
+  .sb-today-searchbar-result-content
+  > :last-child {
+  margin-bottom: 0;
+}
+
 .sb-today-container .sb-today-feed-card {
   width: 100%;
   display: flex;
@@ -718,6 +869,8 @@
   flex-direction: column;
 }
 
+/* Rows that arrive while the feed is still loading land between the ones
+   already shown, so they fade in rather than appear with a jolt. */
 .sb-today-container .sb-today-feed-row {
   display: flex;
   align-items: center;
@@ -725,6 +878,19 @@
   padding: 0.875rem 0;
   border-top: solid 1px var(--sb-divider-color);
   color: var(--sb-font-color);
+  animation: sb-today-feed-row-in var(--sb-duration-slow) ease-out;
+}
+
+@keyframes sb-today-feed-row-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sb-today-container .sb-today-feed-row {
+    animation: none;
+  }
 }
 
 .sb-today-container .sb-today-feed-row:first-child {
@@ -760,6 +926,26 @@
 
 .sb-today-container .sb-today-feed-name {
   font-weight: 700;
+}
+
+/* A friend's name, which opens their profile card. Styled like the passage
+   beside it. */
+.sb-today-container .sb-today-feed-person {
+  appearance: none;
+  border: none;
+  background-color: transparent;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  font-weight: 700;
+  color: inherit;
+  text-align: start;
+}
+
+.sb-today-container .sb-today-feed-person:hover,
+.sb-today-container .sb-today-feed-person:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
 }
 
 .sb-today-container .sb-today-feed-reference {
@@ -805,6 +991,33 @@
   --sb-empty-state-color: var(--sb-today-muted-font-color);
 }
 
+.sb-today-container .sb-today-feed-skeleton {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Laid out like `.sb-today-feed-row`, so the real rows take the same room. */
+.sb-today-container .sb-today-feed-skeleton-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.875rem 0;
+  border-top: solid 1px var(--sb-divider-color);
+}
+
+.sb-today-container .sb-today-feed-skeleton-row:first-of-type {
+  border-top: none;
+}
+
+.sb-today-container .sb-today-feed-skeleton-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding-top: 0.25rem;
+}
+
 /* Styled as a plain text link, like a section's "see all". */
 .sb-today-container .sb-today-feed-see-more {
   align-self: center;
@@ -832,24 +1045,39 @@
   flex-shrink: 0;
 }
 
-.sb-today-container .sb-today-feed-avatar {
+/* The shared avatar, with its ring in the person's color, at the feed's
+   size. The thin page-colored halo keeps overlapping ones in a stack apart,
+   as the chat's presence stack does. */
+.sb-today-container .sb-today-feed-avatars .sb-tab-user-icon {
   width: 2.25rem;
   height: 2.25rem;
-  border-radius: 50%;
-  border: solid 2px var(--sb-reader-background);
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  object-fit: cover;
-  margin-left: -0.75rem;
-  color: #000000;
+  box-shadow: 0 0 0 2px var(--sb-reader-background);
 }
 
-.sb-today-container .sb-today-feed-avatar:first-child {
+/* Each avatar sits in a slot, a button for a friend's, which overlaps the one
+   before it in a crossed-paths stack. */
+.sb-today-container .sb-today-feed-avatar-slot {
+  display: flex;
+  margin-left: -0.75rem;
+}
+
+.sb-today-container .sb-today-feed-avatar-slot:first-child {
   margin-left: 0;
 }
 
-.sb-today-container .sb-today-feed-avatar > span {
+.sb-today-container .sb-today-feed-avatar-button {
+  appearance: none;
+  border: none;
+  background-color: transparent;
+  padding: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.sb-today-container
+  .sb-today-feed-avatars
+  .sb-tab-user-icon-animal
+  .material-symbols-outlined {
   /* stylelint-disable-next-line seed-bible/use-design-tokens -- icon size, not a text size */
   font-size: 1.125rem;
 }
@@ -1071,4 +1299,27 @@
   .sb-today-titled-section-header
   > button {
   font-size: var(--sb-font-size-12);
+}
+
+.sb-today-container
+  .sb-today-search-container
+  .sb-today-searchbar
+  .sb-today-searchbar-dropdown
+  .sb-today-searchbar-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.sb-today-container
+  .sb-today-search-container
+  .sb-today-searchbar
+  .sb-today-searchbar-dropdown
+  .sb-today-searchbar-section-title {
+  font-size: var(--sb-font-size-11);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--sb-font-color), transparent 45%);
+  padding-inline: 0.25rem;
 }

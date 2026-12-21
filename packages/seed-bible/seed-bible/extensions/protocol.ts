@@ -398,6 +398,8 @@ export interface SandboxHighlight {
 /** A note on a chapter (`sb.notes.list`). */
 export interface SandboxNote {
   id: string;
+  /** The translation it was written in; null for notes that don't say. */
+  translationId: string | null;
   /** The verses it's attached to; null for the whole chapter. */
   verses: number[] | null;
   /** The note as plain text. */
@@ -712,7 +714,142 @@ export type SandboxDiscoverResult =
       reference: SandboxReference;
       /** Plain text, up to 5,000 characters. */
       text: string;
-    };
+    }
+  | SandboxDiscoverMetadata
+  | SandboxDiscoverVideo
+  | SandboxDiscoverWebsite;
+
+/** What a `metadata` result describes; each kind gets its own section. */
+export type SandboxDiscoverMetadataKind =
+  | "person"
+  | "place"
+  | "event"
+  | "group"
+  | "object"
+  | "topic";
+
+/** A label and value shown on a `metadata` card, like `"Born"`, `"c. 1000 BC"`. */
+export interface SandboxDiscoverFact {
+  /** Up to 50 characters. */
+  label: string;
+  /** Up to 200 characters. */
+  value: string;
+}
+
+/**
+ * Something the passage mentions — a person, place, event and so on —
+ * shown as a card in that kind's section.
+ */
+export interface SandboxDiscoverMetadata {
+  type: "metadata";
+  /** Passed back to `onSelect` when the user picks it. */
+  id: string;
+  kind: SandboxDiscoverMetadataKind;
+  /** Up to 200 characters. */
+  name: string;
+  /** Up to 2,000 characters. */
+  description?: string;
+  /** The passage it appears in. */
+  reference: SandboxReference;
+  /** The verses it appears in, if not the whole reference. */
+  verses?: number[];
+  /** Other names it goes by; up to 10, each up to 100 characters. */
+  aliases?: string[];
+  /** Up to 20. */
+  facts?: SandboxDiscoverFact[];
+  /** An `https:` image on one of the manifest's `network` hosts. */
+  image?: string;
+}
+
+/**
+ * A video about the passage. Selecting a YouTube, Vimeo or video file link
+ * plays it in the reader, beside the scripture; any other link opens in a
+ * pop-up.
+ */
+export interface SandboxDiscoverVideo {
+  type: "video";
+  /** Up to 200 characters. */
+  title: string;
+  /** Up to 2,000 characters. */
+  description?: string;
+  reference: SandboxReference;
+  verses?: number[];
+  /** An `https:` link; any host. */
+  url: string;
+  /** An `https:` image on one of the manifest's `network` hosts. */
+  thumbnail?: string;
+  /** How long the video runs, in seconds. */
+  durationSeconds?: number;
+  /** Who made it, e.g. a channel name. Up to 100 characters. */
+  author?: string;
+  /** `false` opens the video in a pop-up instead of playing it in the reader. */
+  playInline?: boolean;
+}
+
+/** A web page about the passage. Selecting it opens `url` in a new browser tab. */
+export interface SandboxDiscoverWebsite {
+  type: "website";
+  /** Up to 200 characters. */
+  title: string;
+  /** Up to 2,000 characters. */
+  description?: string;
+  reference: SandboxReference;
+  verses?: number[];
+  /** An `https:` link; any host. */
+  url: string;
+  /** An `https:` image on one of the manifest's `network` hosts. */
+  image?: string;
+  /** Who published it. Up to 100 characters. */
+  author?: string;
+}
+
+/**
+ * A verse a Discover provider's `search` found. Selecting it opens the verse.
+ * Only the reference: Seed Bible shows the verse's words and reference as the
+ * translation has them, so a provider can't put its own words under Verses.
+ */
+export interface SandboxDiscoverVerse {
+  type: "verse";
+  translationId: string;
+  bookId: string;
+  chapter: number;
+  verse: number;
+}
+
+/**
+ * A book, or one of its chapters, a Discover provider's `search` found.
+ * Selecting it opens that chapter, or the book's first.
+ */
+export interface SandboxDiscoverBook {
+  type: "book";
+  bookId: string;
+  /** Up to 100 characters. */
+  name: string;
+  chapter?: number;
+  /** Defaults to the translation the search was in. */
+  translationId?: string;
+}
+
+/**
+ * What a Discover provider's `search` can return: anything `discover` can,
+ * plus verses and books.
+ */
+export type SandboxDiscoverSearchResult =
+  | SandboxDiscoverResult
+  | SandboxDiscoverVerse
+  | SandboxDiscoverBook;
+
+/** What a Discover provider's `search` is asked: what the reader typed. */
+export interface SandboxDiscoverSearchRequest {
+  /** The `id` the provider was registered with. */
+  providerId: string;
+  /** What the reader typed, trimmed; 1–200 characters. */
+  query: string;
+  /** The translation the reader has open. */
+  translationId: string;
+  /** That translation's language, an ISO 639-3 code like `"eng"`. */
+  language: string;
+}
 
 /** What a Discover provider's `discover` is asked about: the open chapter. */
 export interface SandboxDiscoverRequest {
@@ -753,6 +890,10 @@ export interface SandboxHostRequests {
   discover: {
     payload: SandboxDiscoverRequest;
     result: SandboxDiscoverResult[];
+  };
+  search: {
+    payload: SandboxDiscoverSearchRequest;
+    result: SandboxDiscoverSearchResult[];
   };
   chat: { payload: SandboxChatRequest; result: string | null };
 }
@@ -847,6 +988,8 @@ export interface SandboxMethods {
   };
   "notes.create": {
     params: {
+      /** The translation the note is about. Left out, the note names none. */
+      translationId?: string;
       bookId: string;
       chapter: number;
       verses?: number[];
@@ -925,7 +1068,13 @@ export interface SandboxMethods {
     result: SandboxDatasetChapter;
   };
   "discover.register": {
-    params: { id: string; title: string; description: string };
+    params: {
+      id: string;
+      title: string;
+      description: string;
+      /** Whether the provider has a `search`. */
+      search?: boolean;
+    };
     result: null;
   };
   "discover.unregister": { params: { id: string }; result: null };

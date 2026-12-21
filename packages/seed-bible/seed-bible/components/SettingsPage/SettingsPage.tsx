@@ -25,6 +25,7 @@ import { VIEWING_AREA_HOSTS_ONLY_MIN_USERS } from "../../managers/SessionsManage
 import {
   DARK_THEME,
   LIGHT_THEME,
+  CHRISTMAS_THEME,
   SYSTEM_THEME_ID,
 } from "../../managers/ThemeManager";
 import {
@@ -32,7 +33,10 @@ import {
   type SeedBibleCustomization,
 } from "../../managers/CustomizationsManager";
 import { UnusedSensitiveSettingsList } from "../ExtensionSettingsForm/SensitiveSettingsForm";
-import type { ExtensionListEntry } from "../../managers/ExtensionManager";
+import {
+  linkedExtensionsSupported,
+  type ExtensionListEntry,
+} from "../../managers/ExtensionManager";
 import { useI18n } from "../../i18n/I18nManager";
 import {
   ExtensionsIcon,
@@ -55,6 +59,7 @@ export { AddExtensionFromLink } from "./useExtensionCatalog";
 import { ExtensionTile } from "../ExtensionConsentModal/ExtensionConsentModal";
 import { Button } from "../Button/Button";
 import { SEED_BIBLE_DOCS_URL } from "../../app/publicLinks";
+import { nativeAppBuild } from "../../app/nativeAppBuild";
 import { IconButton } from "../IconButton/IconButton";
 import { SettingRow } from "../SettingRow/SettingRow";
 import { Switch } from "../Switch/Switch";
@@ -239,7 +244,11 @@ function ThemesGallerySection(props: { state: SeedBibleState }) {
               onClick={() => setTheme(theme.id)}
             >
               <div
-                className="sb-theme-ready-preview"
+                className={`sb-theme-ready-preview${
+                  theme.id === CHRISTMAS_THEME.id
+                    ? " sb-theme-ready-preview-christmas"
+                    : ""
+                }`}
                 style={{
                   background: vars.readerBackground ?? vars.background,
                 }}
@@ -1133,15 +1142,17 @@ function ExtensionsSettingsView(props: { state: SeedBibleState }) {
           t={t}
         />
 
-        <Button
-          size="lg"
-          shape="pill"
-          icon="link"
-          className="sb-extensions-add-link-button"
-          onClick={openAddFromLink}
-        >
-          {t("extension-add-link-label")}
-        </Button>
+        {linkedExtensionsSupported() && (
+          <Button
+            size="lg"
+            shape="pill"
+            icon="link"
+            className="sb-extensions-add-link-button"
+            onClick={openAddFromLink}
+          >
+            {t("extension-add-link-label")}
+          </Button>
+        )}
         <Button
           size="lg"
           shape="pill"
@@ -1160,10 +1171,12 @@ function ExtensionsSettingsView(props: { state: SeedBibleState }) {
 function SettingsVersionFooter() {
   const { t } = useI18n();
   const copied = useSignal(false);
+  const build = nativeAppBuild.value;
 
   const onCopy = () => {
+    const buildText = build ? ` build ${build}` : "";
     navigator.clipboard
-      ?.writeText(`v${__APP_VERSION__} (${__GIT_COMMIT__})`)
+      ?.writeText(`v${__APP_VERSION__}${buildText} (${__GIT_COMMIT__})`)
       .then(() => {
         copied.value = true;
         setTimeout(() => {
@@ -1188,11 +1201,18 @@ function SettingsVersionFooter() {
     >
       {copied.value
         ? t("copied", { defaultValue: "Copied" })
-        : t("app-version", {
-            version: __APP_VERSION__,
-            commit: __GIT_COMMIT__.slice(0, 7),
-            defaultValue: "v{{version}} · {{commit}}",
-          })}
+        : build
+          ? t("app-version-native", {
+              version: __APP_VERSION__,
+              build,
+              commit: __GIT_COMMIT__.slice(0, 7),
+              defaultValue: "v{{version}} · build {{build}} · {{commit}}",
+            })
+          : t("app-version", {
+              version: __APP_VERSION__,
+              commit: __GIT_COMMIT__.slice(0, 7),
+              defaultValue: "v{{version}} · {{commit}}",
+            })}
     </button>
   );
 }
@@ -1356,7 +1376,12 @@ function SettingsMainView(props: {
                   <MaterialIcon>info</MaterialIcon>
                 </span>
                 <span className="sb-settings-nav-label">
-                  {t("about-title", { defaultValue: "About Seed Bible" })}
+                  {/* Under a Custom Branding the page is about the brand
+                      first, so the brand's name doesn't belong to Seed
+                      Bible alone. */}
+                  {state.customizations.activeCustomization.value
+                    ? t("about-nav-label-branded", { defaultValue: "About" })
+                    : t("about-title", { defaultValue: "About Seed Bible" })}
                 </span>
                 <span className="material-symbols-outlined rtl-mirror">
                   chevron_right

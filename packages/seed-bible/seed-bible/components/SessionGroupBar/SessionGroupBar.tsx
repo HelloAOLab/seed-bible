@@ -15,10 +15,25 @@ const MAX_LISTENER_AVATARS = 4;
 export function isSessionGroupBarShown(session: BibleReadingSession): boolean {
   return (
     session.isAwayFromGroup.value ||
+    getFollowedUser(session) !== null ||
     session.audioOffer.value !== null ||
     session.leadsSharedAudio.value ||
     groupAudioListened(session) !== null
   );
+}
+
+/**
+ * Whom this reader is following, while that person is still in the session.
+ */
+function getFollowedUser(session: BibleReadingSession) {
+  const follow = session.follow.value;
+  if (!follow) {
+    return null;
+  }
+  const user = session.connectedUsers.value.find(
+    (item) => item.connectionId === follow.connectionId
+  );
+  return user ? { user, paused: follow.status === "paused" } : null;
 }
 
 /** The host's audio this reader is listening along to, if any. */
@@ -31,12 +46,16 @@ function groupAudioListened(session: BibleReadingSession) {
 
 /**
  * Row along the top of the reader toolbar, shown to someone who may not move
- * the group and has wandered off to another chapter: says where the group is
- * and takes them back there. When a host has asked them to come back, it
- * grows into that request until they answer it. While they're with the group
- * it instead offers the audio a host is sharing, until they answer that;
- * shows the host who is sharing audio who has joined them; and tells a
+ * the group and has broken off from it: says where the group is and takes
+ * them back there. It stays until they press rejoin, even if they find their
+ * own way back to the group's chapter. When a host has asked them to come
+ * back, it grows into that request until they answer it. While they're with
+ * the group it instead offers the audio a host is sharing, until they answer
+ * that; shows the host who is sharing audio who has joined them; and tells a
  * listener whether they're in step with the host, with a way back if not.
+ * Following someone outranks all of those except a question waiting on an
+ * answer (a host's come-back request or audio offer): it names who they
+ * follow and offers to stop, or after scrolling away, to resume.
  * Renders nothing otherwise.
  */
 export function SessionGroupBar({
@@ -50,6 +69,76 @@ export function SessionGroupBar({
 }) {
   const { t, isRtl } = useI18n();
   const rejoinIcon = <MaterialIcon className="rtl-mirror">undo</MaterialIcon>;
+
+  const followed = getFollowedUser(session);
+  const awaitsAnswer = session.isAwayFromGroup.value
+    ? session.incomingComeBackRequest.value !== null
+    : session.audioOffer.value !== null;
+  if (followed && !awaitsAnswer) {
+    const name = getUserDisplayName(followed.user, t);
+    return (
+      <div
+        className={`sb-session-group-bar sb-session-group-bar-${layout} sb-session-group-bar-follow`}
+        dir={isRtl ? "rtl" : "ltr"}
+      >
+        <span
+          className="sb-session-group-bar-leader sb-session-group-bar-followed"
+          style={{ "--sb-followed-color": followed.user.visual.color }}
+          aria-hidden="true"
+        >
+          <Avatar
+            imageUrl={followed.user.profile?.pictureUrl ?? null}
+            visual={followed.user.visual}
+            title={name}
+          />
+        </span>
+        {followed.paused ? (
+          // Two buttons leave little room, so the name gets a line of its own.
+          <span className="sb-session-group-bar-label sb-session-group-bar-follow-paused">
+            <span className="sb-session-group-bar-follow-name">{name}</span>
+            <span className="sb-session-group-bar-request-subtitle">
+              {t("follow-paused", { defaultValue: "Paused following" })}
+            </span>
+          </span>
+        ) : (
+          <span className="sb-session-group-bar-label">
+            {t("following-user", {
+              defaultValue: "Following {{name}}",
+              name,
+            })}
+          </span>
+        )}
+        <Button
+          variant="secondary"
+          shape="pill"
+          icon={followed.paused ? undefined : "close"}
+          className="sb-session-group-bar-stop"
+          aria-label={t("stop-following-user", {
+            defaultValue: "Stop following {{name}}",
+            name,
+          })}
+          onClick={() => session.stopFollowing()}
+        >
+          {t("stop", { defaultValue: "Stop" })}
+        </Button>
+        {followed.paused && (
+          <Button
+            variant="secondary"
+            shape="pill"
+            icon={rejoinIcon}
+            className="sb-session-group-bar-resume"
+            aria-label={t("resume-following-user", {
+              defaultValue: "Resume following {{name}}",
+              name,
+            })}
+            onClick={() => session.resumeFollowing()}
+          >
+            {t("resume", { defaultValue: "Resume" })}
+          </Button>
+        )}
+      </div>
+    );
+  }
 
   if (!session.isAwayFromGroup.value) {
     const offer = session.audioOffer.value;
@@ -101,7 +190,7 @@ export function SessionGroupBar({
                   <Avatar
                     imageUrl={user.profile?.pictureUrl ?? null}
                     visual={user.visual}
-                    title={getUserDisplayName(user)}
+                    title={getUserDisplayName(user, t)}
                   />
                 </span>
               ))}
@@ -125,7 +214,7 @@ export function SessionGroupBar({
           (user) => !user.isSelf && session.isHost(user)
         );
       const leaderName = leader
-        ? getUserDisplayName(leader)
+        ? getUserDisplayName(leader, t)
         : t("host", { defaultValue: "Host" });
       const passage = `${resolveBookName(listened.bookId)} ${listened.chapterNumber}`;
 
@@ -227,7 +316,7 @@ export function SessionGroupBar({
               <Avatar
                 imageUrl={sender.profile?.pictureUrl ?? null}
                 visual={sender.visual}
-                title={getUserDisplayName(sender)}
+                title={getUserDisplayName(sender, t)}
               />
             </span>
           )}
@@ -236,7 +325,7 @@ export function SessionGroupBar({
               {t("session-audio-offer-title", {
                 defaultValue: "{{name}} would like to play {{passage}}",
                 name: sender
-                  ? getUserDisplayName(sender)
+                  ? getUserDisplayName(sender, t)
                   : t("host", { defaultValue: "Host" }),
                 passage: `${resolveBookName(offer.bookId)} ${offer.chapterNumber}`,
               })}
@@ -291,7 +380,7 @@ export function SessionGroupBar({
       (user) => user.connectionId === request.fromConnectionId
     );
     const senderName = sender
-      ? getUserDisplayName(sender)
+      ? getUserDisplayName(sender, t)
       : t("host", { defaultValue: "Host" });
     return (
       <div
@@ -373,7 +462,7 @@ export function SessionGroupBar({
               <Avatar
                 imageUrl={user.profile?.pictureUrl ?? null}
                 visual={user.visual}
-                title={getUserDisplayName(user)}
+                title={getUserDisplayName(user, t)}
               />
             </span>
           ))}

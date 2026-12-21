@@ -1,6 +1,6 @@
 {
   "name": "seed-bible-extension-scripts",
-  "version": "1.20.0",
+  "version": "1.23.0",
   "description": "Toolkit for checking, testing, building, and running Seed Bible extensions from a standalone, out-of-tree project. Installed as a devDependency by projects scaffolded with create-seed-bible-extension.",
   "type": "module",
   "license": "AGPL-3.0-only",
@@ -24,12 +24,14 @@
     "@casual-simulation/fast-json-stable-stringify": "^4.0.5",
     "@preact/preset-vite": "^2.10.5",
     "commander": "^12.1.0",
+    "escape-html": "catalog:",
     "hash.js": "^1.1.7",
     "semver": "^7.7.3",
-    "vite": "^8.0.13"
+    "vite": "^8.1.6"
   },
   "devDependencies": {
     "@preact/signals": "2.9.1",
+    "@types/escape-html": "catalog:",
     "@types/node": "^24.0.0",
     "@types/semver": "^7.8.0",
     "preact": "10.29.2",

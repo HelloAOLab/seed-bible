@@ -8,10 +8,10 @@ import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import { useI18n } from "../../i18n/I18nManager";
 import {
   Avatar,
-  SessionUserAvatar,
   getUserDisplayName,
   getUserSessionRole,
   sessionRoleLabel,
+  SessionUserAvatar,
   sortUsersByRole,
 } from "../Avatar/Avatar";
 import {
@@ -20,6 +20,7 @@ import {
   openShareSessionModal,
 } from "../Tabs/Tabs";
 import { MaterialIcon } from "../icons";
+import { ParticipantFollowButton } from "../FollowReading/ParticipantFollowButton";
 import {
   AskToComeBackButton,
   getParticipantLocation,
@@ -92,7 +93,7 @@ export function MobileSessionParticipants({
               <Avatar
                 imageUrl={user.profile?.pictureUrl ?? null}
                 visual={user.visual}
-                title={getUserDisplayName(user)}
+                title={getUserDisplayName(user, t)}
                 isSelf={user.isSelf}
               />
             </span>
@@ -242,7 +243,7 @@ export function SessionParticipantList({
             <ParticipantName
               state={state}
               userId={user.userId}
-              displayName={getUserDisplayName(user)}
+              displayName={getUserDisplayName(user, t)}
               onOpenProfile={onOpenProfile}
               onCloseProfile={onCloseProfile}
             />
@@ -276,9 +277,10 @@ export function SessionParticipantList({
           <ParticipantFriendButton
             state={state}
             userId={user.userId}
-            displayName={getUserDisplayName(user)}
+            displayName={getUserDisplayName(user, t)}
           />
         )}
+        <ParticipantFollowButton session={session} user={user} />
       </li>
     );
   };

@@ -1,3 +1,7 @@
+import type {
+  CustomDomainDnsRecord,
+  StudioCustomDomain,
+} from "./customDomainSetup";
 import type { SharedDocument } from "@casual-simulation/aux-common/documents/SharedDocument";
 import { createRecordsClient } from "@casual-simulation/aux-records/RecordsClient";
 import { SocketManager as WebsocketManager } from "@casual-simulation/websocket";
@@ -11,10 +15,7 @@ import type { TimeSample } from "@casual-simulation/timesync";
 import { PartitionAuthSource } from "@casual-simulation/aux-common/partitions/PartitionAuthSource";
 import { AuthenticatedConnectionClient } from "@casual-simulation/aux-common/websockets/AuthenticatedConnectionClient";
 import { computed, effect, signal } from "@preact/signals";
-import {
-  parseSessionKey,
-  generateV1ConnectionToken,
-} from "@casual-simulation/aux-common";
+import { parseSessionKey } from "@casual-simulation/aux-common";
 import type { SharedMarkerPermission } from "@casual-simulation/aux-common";
 import { sha256 } from "hash.js";
 import { first, firstValueFrom, timeout } from "rxjs";
@@ -24,6 +25,7 @@ import type {
   SessionReplacementResolver,
 } from "./SessionGuard";
 import { toLinkPreview, type LinkPreview } from "./linkPreview";
+import { watchWebsocketAuth } from "./websocketAuth";
 
 export type CasualOSManager = ReturnType<typeof CasualOSManager>;
 
@@ -203,6 +205,37 @@ interface ProxyProcedures {
   >;
 }
 
+export type {
+  CustomDomainDnsRecord,
+  StudioCustomDomain,
+} from "./customDomainSetup";
+
+/**
+ * CasualOS's custom-domain procedures. They answer with `genericResult`, so
+ * a list comes back as `items`. `updateCustomDomainAppConfig` is newer than
+ * the SDK version this app pins; the client forwards any method name as a
+ * procedure call, so it works all the same.
+ */
+interface CustomDomainProcedures {
+  listCustomDomains(input: {
+    studioId: string;
+  }): Promise<ProxyResult<{ domains: StudioCustomDomain[] }>>;
+  addCustomDomain(input: {
+    studioId: string;
+    domain: string;
+  }): Promise<ProxyResult<{ items: CustomDomainDnsRecord[] }>>;
+  verifyCustomDomain(input: {
+    customDomainId: string;
+  }): Promise<ProxyResult<object>>;
+  deleteCustomDomain(input: {
+    customDomainId: string;
+  }): Promise<ProxyResult<object>>;
+  updateCustomDomainAppConfig(input: {
+    customDomainId: string;
+    appConfig: Record<string, unknown> | null;
+  }): Promise<ProxyResult<object>>;
+}
+
 /**
  * Collects every page of a listing that pages by number from 0 and reports a
  * total, as the shared-permission listings do (unlike `listData`, which pages
@@ -247,24 +280,40 @@ async function listAllPages<T>(
   }
 }
 
+/** One item of a data listing. `markers` is kept when the server sends it. */
+export interface ListedDataItem {
+  address: string;
+  data: unknown;
+  markers?: string[];
+}
+
 /**
  * Reads every page of a data listing, each continuing after the last address
  * the one before it returned. Throws on a failed page. `onPage` is called as
  * each page arrives.
+ *
+ * `startAfter` begins the listing past an address instead of at the start,
+ * and the listing ends at the first item `stopAt` returns true for, leaving
+ * that item out. Together they read one stretch of a record: pages come
+ * sorted by address, which is what lets each continue after the last.
  */
 export async function listAllByAddress(
   fetchPage: (lastAddress: string | undefined) => Promise<
     | {
         success: true;
-        items: { address: string; data: unknown }[];
+        items: ListedDataItem[];
         totalCount: number;
       }
     | { success: false; errorCode: string }
   >,
-  onPage?: () => void
-): Promise<{ success: true; items: { address: string; data: unknown }[] }> {
-  const allItems: { address: string; data: unknown }[] = [];
-  let lastAddress: string | undefined;
+  onPage?: () => void,
+  options: {
+    startAfter?: string;
+    stopAt?: (item: ListedDataItem) => boolean;
+  } = {}
+): Promise<{ success: true; items: ListedDataItem[] }> {
+  const allItems: ListedDataItem[] = [];
+  let lastAddress: string | undefined = options.startAfter;
 
   while (true) {
     const page = await fetchPage(lastAddress);
@@ -280,7 +329,19 @@ export async function listAllByAddress(
     }
 
     for (const item of page.items) {
-      allItems.push({ address: item.address, data: item.data });
+      // An item not past the cursor means the server ignored it and would
+      // send the same page forever.
+      if (lastAddress !== undefined && item.address <= lastAddress) {
+        return { success: true, items: allItems };
+      }
+      if (options.stopAt?.(item)) {
+        return { success: true, items: allItems };
+      }
+      allItems.push(
+        item.markers
+          ? { address: item.address, data: item.data, markers: item.markers }
+          : { address: item.address, data: item.data }
+      );
     }
 
     // Saves asking for the empty page that would otherwise end the loop.
@@ -327,7 +388,7 @@ export function CasualOSManager(
   /** Record sweeps still running, so concurrent callers share one. */
   const listAllDataInFlight = new Map<
     string,
-    Promise<{ success: boolean; items: { address: string; data: unknown }[] }>
+    Promise<{ success: boolean; items: ListedDataItem[] }>
   >();
 
   /** Link previews fetched this page load, keyed by locale and URL. */
@@ -404,72 +465,22 @@ export function CasualOSManager(
 
   function getAuthSource(): PartitionAuthSource {
     if (!authSource) {
-      const source = (authSource = new PartitionAuthSource());
-      source.onAuthMessage.subscribe((message) => {
-        const provideIndicator = (recordName: string | null, inst: string) => {
-          const key = connectionKey.value;
-          // Send response back asynchronously so that we can ensure the requester is listening for the response
-          setTimeout(() => {
-            let token: string | null = null;
-            if (key) {
-              token = generateV1ConnectionToken(
-                key,
-                connectionId,
-                recordName,
-                inst
-              );
-            }
-
-            source.sendAuthResponse({
-              type: "response",
-              success: true,
-              origin: message.origin,
-              indicator: token
-                ? {
-                    connectionToken: token,
-                  }
-                : {
-                    connectionId: connectionId,
-                  },
-            });
-          });
-        };
-
-        // TODO: handle other message types and error cases
-        if (message.type === "request") {
-          if (
-            message.kind === "need_indicator" ||
-            message.kind === "invalid_indicator"
-          ) {
-            provideIndicator(null, "seed-bible");
-          } else if (message.kind === "not_authorized") {
-            console.log("Handling not_authorized message:", message);
-            if (message.reason?.type === "invalid_token") {
-              const recordName = message.resource?.recordName;
-              const inst = message.resource?.inst;
-              const branch = message.resource?.branch;
-
-              if (!recordName || !inst || !branch) {
-                console.log(
-                  `[AuthCoordinator] Invalid token request missing recordName, inst, or branch`
-                );
-                return;
-              }
-
-              // Only allow automatically loading branches that start with 'doc/'
-              // This is a temporary solution to prevent loading actual existing inst data and instead only allow loading
-              // shared documents from other records
-              if (!branch.startsWith("doc/")) {
-                console.error(
-                  `[AuthCoordinator] Invalid token request branch does not start with 'doc/'`
-                );
-                return;
-              }
-
-              provideIndicator(recordName, inst);
-            }
-          }
-        }
+      authSource = new PartitionAuthSource();
+      watchWebsocketAuth({
+        authSource,
+        connectionKey,
+        connectionId,
+        getSessionKey: () => sessionKey.peek(),
+        getSessionReplacement: (key) =>
+          resolveSessionReplacement?.(key) ?? null,
+        onSessionRejected: (errorCode, errorMessage) => {
+          sessionInvalidated.value = {
+            errorCode,
+            method: "websocketLogin",
+            errorMessage,
+            id: ++sessionInvalidatedCount,
+          };
+        },
       });
     }
 
@@ -577,6 +588,34 @@ export function CasualOSManager(
     sessionInvalidated,
     setSessionReplacementResolver,
 
+    /**
+     * The studio that owns a verified custom domain, and the public
+     * `appConfig` its admins stored on it; `null` for a domain CasualOS
+     * doesn't have verified. Throws when CasualOS can't be asked. A plain
+     * request because the SDK in use predates `GET /api/v2/domains`.
+     */
+    getCustomDomain: async (
+      hostname: string
+    ): Promise<{ studioId: string; appConfig: unknown } | null> => {
+      const url = new URL("/api/v2/domains", endpoint);
+      url.searchParams.set("hostname", hostname);
+      const response = await fetch(url);
+      if (response.status === 404) {
+        return null;
+      }
+      if (!response.ok) {
+        throw new Error(`Custom domain lookup answered ${response.status}`);
+      }
+      const body = (await response.json()) as {
+        success?: boolean;
+        studioId?: unknown;
+        appConfig?: unknown;
+      };
+      return body.success === true && typeof body.studioId === "string"
+        ? { studioId: body.studioId, appConfig: body.appConfig ?? null }
+        : null;
+    },
+
     getData: async (recordName: string, address: string) => {
       const result = await client.getData({
         recordName,
@@ -590,17 +629,20 @@ export function CasualOSManager(
       recordKey: string,
       address: string,
       data: unknown,
-      options: { marker?: string }
+      /** One marker or several; reading needs permission on any one of them. */
+      options: { marker?: string | string[] }
     ) => {
+      const markers = options.marker ? [options.marker].flat() : [];
       console.log(
-        `Recording data for record ${recordKey} at address ${address} with marker ${options.marker}:`,
+        `Recording data for record ${recordKey} at address ${address} with markers ${markers.join(", ")}:`,
         data
       );
       return await client.recordData({
         recordKey,
         address,
         data,
-        markers: options.marker ? [options.marker] : undefined,
+        markers:
+          markers.length > 0 ? (markers as [string, ...string[]]) : undefined,
       });
     },
 
@@ -665,17 +707,19 @@ export function CasualOSManager(
       ),
 
     /**
-     * Adds someone to a studio by the email they sign in with. Only a studio
-     * admin may. Fails with `user_not_found` when no account uses that email:
-     * a studio can only hold people who have signed in at least once.
+     * Adds someone to a studio by their user ID. Only a studio admin may.
+     * Fails with `user_not_found` when no account has that ID. There's no
+     * by-email version: the server looks emails up outside the Seed Bible
+     * comID (casual-simulation/casualos#890), so it can add a different
+     * account that shares the address.
      */
-    addStudioMember: async (
+    addStudioMemberById: async (
       studioId: string,
-      email: string,
+      userId: string,
       role: StudioRole
     ): Promise<StudioResult<object>> =>
       toStudioResult(
-        await client.addStudioMember({ studioId, addedEmail: email, role }),
+        await client.addStudioMember({ studioId, addedUserId: userId, role }),
         () => ({})
       ),
 
@@ -689,6 +733,104 @@ export function CasualOSManager(
     ): Promise<StudioResult<object>> =>
       toStudioResult(
         await client.removeStudioMember({ studioId, removedUserId: userId }),
+        () => ({})
+      ),
+
+    /** A studio's comID, or null when it has none. */
+    getStudioComId: async (
+      studioId: string
+    ): Promise<StudioResult<{ comId: string | null }>> =>
+      toStudioResult(await client.getStudio({ studioId }), (result) => ({
+        comId: result.studio.comId ?? null,
+      })),
+
+    /**
+     * Asks for a comID for a studio. Studio admins only. Answers `approved`
+     * when the studio's plan lets CasualOS give it out straight away, or
+     * `pending` when someone at CasualOS has to approve it.
+     */
+    requestStudioComId: async (
+      studioId: string,
+      comId: string
+    ): Promise<StudioResult<{ status: "approved" | "pending" }>> =>
+      toStudioResult(
+        await client.requestStudioComId({ studioId, comId }),
+        // The pinned SDK's types predate `status`. Without it nothing says
+        // the request is waiting, so it's taken as done.
+        (result) => ({
+          status:
+            (result as { status?: string }).status === "pending"
+              ? "pending"
+              : "approved",
+        })
+      ),
+
+    /** A studio's custom domains. Studio admins only. */
+    listCustomDomains: async (
+      studioId: string
+    ): Promise<StudioResult<{ domains: StudioCustomDomain[] }>> =>
+      toStudioResult(
+        await (client as unknown as CustomDomainProcedures).listCustomDomains({
+          studioId,
+        }),
+        (result) => ({ domains: result.domains })
+      ),
+
+    /**
+     * Starts setting up a custom domain for a studio, answering with the DNS
+     * records its owner has to add. Studio admins only, and the studio's plan
+     * must include custom domains: without it CasualOS answers
+     * `not_authorized`, the same as for someone who isn't an admin.
+     */
+    addCustomDomain: async (
+      studioId: string,
+      domain: string
+    ): Promise<StudioResult<{ records: CustomDomainDnsRecord[] }>> =>
+      toStudioResult(
+        await (client as unknown as CustomDomainProcedures).addCustomDomain({
+          studioId,
+          domain,
+        }),
+        (result) => ({ records: result.items })
+      ),
+
+    /**
+     * Asks CasualOS to look up a domain's DNS records now. Fails with
+     * `not_found` while the records it asked for aren't there yet.
+     */
+    verifyCustomDomain: async (
+      customDomainId: string
+    ): Promise<StudioResult<object>> =>
+      toStudioResult(
+        await (client as unknown as CustomDomainProcedures).verifyCustomDomain({
+          customDomainId,
+        }),
+        () => ({})
+      ),
+
+    deleteCustomDomain: async (
+      customDomainId: string
+    ): Promise<StudioResult<object>> =>
+      toStudioResult(
+        await (client as unknown as CustomDomainProcedures).deleteCustomDomain({
+          customDomainId,
+        }),
+        () => ({})
+      ),
+
+    /**
+     * Sets the public settings apps on the domain read from CasualOS's
+     * domain lookup; `null` clears them. Anyone can read them, so they must
+     * never hold anything secret.
+     */
+    updateCustomDomainAppConfig: async (
+      customDomainId: string,
+      appConfig: Record<string, unknown> | null
+    ): Promise<StudioResult<object>> =>
+      toStudioResult(
+        await (
+          client as unknown as CustomDomainProcedures
+        ).updateCustomDomainAppConfig({ customDomainId, appConfig }),
         () => ({})
       ),
 
@@ -771,6 +913,31 @@ export function CasualOSManager(
     },
 
     /**
+     * Every data item in a record whose address starts with `prefix`.
+     *
+     * Listing pages by "addresses after this one", which only works because
+     * the server returns a record's items sorted by address. So the items
+     * under a prefix sit together: this starts at the prefix and stops at the
+     * first address past it, rather than sweeping the whole record the way
+     * {@link listAllData} does. Throws when a page fails.
+     */
+    listDataWithPrefix: async (
+      recordName: string,
+      prefix: string
+    ): Promise<{ address: string; data: unknown }[]> =>
+      (
+        await listAllByAddress(
+          (lastAddress) =>
+            client.listData({ recordName, address: lastAddress }),
+          undefined,
+          {
+            startAfter: prefix,
+            stopAt: (item) => !item.address.startsWith(prefix),
+          }
+        )
+      ).items,
+
+    /**
      * Every data item in a record, paged by address.
      *
      * The marker-scoped listing above can't answer "everything of mine",
@@ -792,7 +959,7 @@ export function CasualOSManager(
       recordName: string
     ): Promise<{
       success: boolean;
-      items: { address: string; data: unknown }[];
+      items: ListedDataItem[];
     }> => {
       const existing = listAllDataInFlight.get(recordName);
       if (existing) {

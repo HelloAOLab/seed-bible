@@ -166,6 +166,52 @@ export function isRightToLeftLanguage(languageCode: string): boolean {
   return false;
 }
 
+/** "a, b, and c" in English, in the language's own idiom elsewhere. */
+export function formatList(items: string[], language: string): string {
+  try {
+    return new Intl.ListFormat(language, {
+      style: "long",
+      type: "conjunction",
+    }).format(items);
+  } catch {
+    return items.join(", ");
+  }
+}
+
+/**
+ * `formatList` in pieces, for a list whose items are drawn as elements of
+ * their own: each item, by its index in `items`, and the words between them
+ * as the language joins them.
+ */
+export function formatListParts(
+  items: string[],
+  language: string
+): ({ type: "item"; index: number } | { type: "literal"; value: string })[] {
+  let parts: { type: string; value: string }[];
+  try {
+    parts = new Intl.ListFormat(language, {
+      style: "long",
+      type: "conjunction",
+    }).formatToParts(items);
+  } catch {
+    parts = items.flatMap((value, i) =>
+      i === 0
+        ? [{ type: "element", value }]
+        : [
+            { type: "literal", value: ", " },
+            { type: "element", value },
+          ]
+    );
+  }
+  // Elements come in the order the items were given.
+  let next = 0;
+  return parts.map((part) =>
+    part.type === "element"
+      ? { type: "item", index: next++ }
+      : { type: "literal", value: part.value }
+  );
+}
+
 export type I18nHook = ReturnType<typeof useI18n>;
 
 /**

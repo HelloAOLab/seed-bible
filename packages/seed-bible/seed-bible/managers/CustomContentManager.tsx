@@ -1,18 +1,30 @@
 import { computed, effect, signal, type ReadonlySignal } from "@preact/signals";
 import { v4 as uuid } from "uuid";
-import { PlaylistLinkContent } from "../components/PlaylistLinkContent/PlaylistLinkContent";
 import type { CustomizationsManager } from "./CustomizationsManager";
 import type {
   DiscoverContentResult,
   DiscoverManager,
   DiscoverProvider,
 } from "./DiscoverManager";
-import type { TranslationBook } from "./FreeUseBibleAPI";
+import type { Translation, TranslationBook } from "./FreeUseBibleAPI";
 import type { LoginManager } from "./LoginManager";
-import type { ModalManager } from "./ModalManager";
+import i18n from "i18next";
 import type { CasualOSManager } from "./OsManager";
+import { contentStoreFor } from "./customContent/osStore";
 import type { ChatProvider, ChatsManager } from "./ChatsManager";
 import type { ContentClassificationResult } from "./customContent/classify";
+import type { Playlist } from "./PlaylistManager";
+import type { ReadingPlanMetadata } from "./ReadingPlansManager";
+import {
+  LIBRARY_COLLECTION_MARKERS,
+  deleteLibraryPlaylist,
+  deleteLibraryReadingPlan,
+  loadLibraryCollections,
+  setLibraryPlaylistPassages,
+  setLibraryPlaylistPublished,
+  setLibraryReadingPlanPassages,
+  setLibraryReadingPlanPublished,
+} from "./customContent/libraryCollections";
 import {
   affectedChapterKeys,
   publishedChapterKeys,
@@ -20,14 +32,28 @@ import {
 import {
   ACTIVE_IMPORT_STATUSES,
   MAX_IMPORT_ITEMS,
+  audienceFields,
+  type ContentFeed,
+  type FeedAutoPublish,
+  type FeedEntrySummary,
+  type FeedLookup,
+  type ImportAudience,
   type ImportItemInput,
   type ImportProgress,
+  type PlaylistLookup,
   type SiteCandidate,
   type SiteImport,
+  type StudioImporter,
   type StartSiteImportRequest,
 } from "./customContent/importApi";
 import type { ContentImportService } from "./customContent/importClient";
 import type { ImportEntry } from "./customContent/importEntries";
+import { isShownToReader, parseLanguage } from "./customContent/language";
+import {
+  findTranslation,
+  translationLanguage,
+} from "./customContent/translation";
+import type { MappedPlaylistVideo } from "./customContent/youtubePlaylist";
 import { normalizeContentUrl } from "./customContent/normalizeUrl";
 import { trimSiteName } from "./customContent/titles";
 import {
@@ -37,11 +63,13 @@ import {
   publishChapters,
   readChapterIndex,
   readLibraryManifest,
-  type ContentRecordStore,
 } from "./customContent/publish";
 import {
   CONTENT_CHAPTER_INDEX_ADDRESS,
   CONTENT_CHAPTER_MARKER,
+  CONTENT_RECENT_ADDRESS,
+  contentRecentRecordSchema,
+  type ContentRecentEntry,
   CONTENT_IMPORT_ACCESS_ADDRESS,
   CONTENT_IMPORT_STATUS_ADDRESS,
   CONTENT_ITEM_MARKER,
@@ -57,10 +85,15 @@ import {
   type ContentCategory,
   type ContentChapterEntry,
   type ContentChapterIndex,
+  type ContentCollectionRef,
+  type ContentPassage,
   type ContentItem,
+  type ContentItemFilter,
+  type ContentItemMetadata,
   type ContentLibraryManifest,
   type ContentSiteSource,
   type ContentReference,
+  CONTENT_RECORD_PREFIX,
 } from "./customContent/schema";
 
 export { ContentLibraryError };
@@ -76,6 +109,20 @@ export interface ContentItemInput {
   author?: string;
   categoryIds: string[];
   references: ContentReference[];
+  /** The language the content is in. Empty clears it; absent keeps the item's. */
+  language?: string;
+  /**
+   * The Bible translation id it's for (`"BSB"`), which the `translation`
+   * filter shows it to. Empty clears it; absent keeps the item's.
+   */
+  translation?: string;
+  /** Who sees it (see {@link ContentItemFilter}). Absent keeps the item's. */
+  filter?: ContentItemFilter;
+  /**
+   * `false` opens a video in a pop-up instead of playing it in the reader.
+   * Absent keeps what the item had.
+   */
+  playInline?: boolean;
 }
 
 export type ContentLibraryStatus =
@@ -95,6 +142,46 @@ export interface ImportSummary {
   unknownCategories: string[];
   /** Passages that didn't parse; their links are imported without them. */
   unrecognizedPassages: string[];
+  /** Languages that matched no language; their links get the import's, or are detected. */
+  unrecognizedLanguages: string[];
+  /** Translations that matched none of Seed Bible's; their links are shown by language instead. */
+  unrecognizedTranslations: string[];
+}
+
+/** A YouTube playlist looked up for import, with each video's passages worked out. */
+export interface PlaylistPreview extends Pick<
+  PlaylistLookup,
+  "id" | "title" | "channelTitle" | "capped"
+> {
+  videos: (MappedPlaylistVideo & {
+    /** The library already has this video; it won't be imported again. */
+    alreadyInLibrary: boolean;
+  })[];
+}
+
+/** What the Today screen reads from the active branding's library. */
+export interface ActiveContentLibrary {
+  recordName: string;
+  categories: readonly ContentCategory[];
+  /** Newest first; empty until something has been published since this existed. */
+  recent: readonly ContentRecentEntry[];
+}
+
+/** A feed looked up before it's added, with the entries the library already has marked. */
+export interface FeedPreview extends Omit<FeedLookup, "entries"> {
+  entries: (FeedEntrySummary & { alreadyInLibrary: boolean })[];
+}
+
+/** How a followed feed treats its new entries. */
+export interface FeedSettings {
+  autoPublish: FeedAutoPublish;
+  /** The category new entries get, or null for none. */
+  categoryId: string | null;
+  /**
+   * Who sees new entries. Absent: the default. Saving a feed's settings
+   * replaces all of them, so an edit passes the audience it keeps.
+   */
+  audience?: ImportAudience;
 }
 
 export interface CustomContentManager {
@@ -106,6 +193,11 @@ export interface CustomContentManager {
   chapterIndex: ReadonlySignal<ContentChapterIndex | null>;
   /** Every item in the open library, newest first. */
   items: ReadonlySignal<readonly ContentItem[]>;
+  /**
+   * The active Custom Branding's library as visitors read it: its categories
+   * and newest published items. Null while loading, or with no library.
+   */
+  activeLibrary: ReadonlySignal<ActiveContentLibrary | null>;
   /** True while a write to the open library is in flight. */
   isSaving: ReadonlySignal<boolean>;
   /**
@@ -147,6 +239,25 @@ export interface CustomContentManager {
   ) => Promise<ContentItem>;
   setItemPublished: (id: string, published: boolean) => Promise<void>;
   deleteItem: (id: string) => Promise<void>;
+  /**
+   * Publishes or unpublishes the items with these ids, rebuilding their
+   * chapters together. Publishing leaves out items without passages, which
+   * Discover has nowhere to show. Resolves with how many items changed.
+   */
+  setItemsPublished: (
+    ids: readonly string[],
+    published: boolean
+  ) => Promise<number>;
+  /**
+   * Makes the category the main one of each item, keeping their others;
+   * `null` takes every category off them. Resolves with how many changed.
+   */
+  setItemsCategory: (
+    ids: readonly string[],
+    categoryId: string | null
+  ) => Promise<number>;
+  /** Deletes the items with these ids. Resolves with how many were deleted. */
+  deleteItems: (ids: readonly string[]) => Promise<number>;
   /** Rewrites every chapter record from the items, to repair a publish that stopped partway. */
   rebuildIndex: () => Promise<void>;
   /**
@@ -163,11 +274,38 @@ export interface CustomContentManager {
    */
   importEntries: (
     entries: readonly ImportEntry[],
-    options?: { books?: TranslationBook[] }
+    options?: {
+      books?: TranslationBook[];
+      /** For links whose row names no language. Absent: found from each link. */
+      language?: string;
+      /** The translations a CSV's `translation` column is matched against. */
+      translations?: readonly Translation[];
+      /**
+       * Who sees what it imports. A CSV row's own translation wins.
+       * Absent: the default.
+       */
+      audience?: ImportAudience;
+    }
   ) => Promise<ImportSummary>;
   cancelImport: () => Promise<void>;
   /** Continues an import that paused because the session it started with ended. */
   resumeImport: () => Promise<void>;
+  /**
+   * Whether each studio's "Seed Bible importer" account, which its imports
+   * and feeds run as, is in the studio, as last checked. `removed` when
+   * the studio took it out, so its work falls back to people's own
+   * sign-ins.
+   */
+  studioImporters: ReadonlySignal<
+    ReadonlyMap<string, StudioImporter["status"]>
+  >;
+  /** Checks the studio's importer. Does nothing without an import worker or sign-in. */
+  checkStudioImporter: (studioId: string) => Promise<void>;
+  /**
+   * Puts the importer back in the studio (a Manager only). The studio's
+   * imports and feeds that paused without it carry on.
+   */
+  restoreStudioImporter: (studioId: string) => Promise<void>;
 
   /**
    * The open library's website import while it looks pages up in Common
@@ -184,11 +322,104 @@ export interface CustomContentManager {
     site: string;
     include?: string[];
     exclude?: string[];
+    /** Every page's language. Absent: each page's own, as found. */
+    language?: string;
+    /** Who sees every page imported. Absent: the default. */
+    audience?: ImportAudience;
   }) => Promise<void>;
   /** Looks a website imported before up again, in crawls newer than the last look. */
   checkSiteForNewPages: (sourceId: string) => Promise<void>;
   /** Imports the chosen pages, and remembers the site for "Check for new pages". */
   pickSitePages: (itemIds: readonly string[]) => Promise<void>;
+
+  /**
+   * Looks a YouTube playlist up from a link to it, and works out the
+   * passage each video covers from its title ("Gospel of Mark - Chapter 1"
+   * is Mark 1). Nothing is imported yet. Throws a `ContentLibraryError`
+   * ("invalid_playlist") for a link that isn't to a playlist.
+   */
+  findPlaylist: (
+    link: string,
+    options?: { books?: TranslationBook[] }
+  ) => Promise<PlaylistPreview>;
+  /**
+   * Imports a looked-up playlist's videos, each with the passages found for
+   * it, skipping videos already in the library.
+   */
+  importPlaylist: (
+    playlist: PlaylistPreview,
+    options?: {
+      /** Every video's language. Absent: the one YouTube gave each video. */
+      language?: string;
+      /** Who sees every video imported. Absent: the default. */
+      audience?: ImportAudience;
+    }
+  ) => Promise<ImportSummary>;
+
+  /**
+   * The RSS and Atom feeds the open library follows. The import service
+   * checks each about hourly and imports entries it hasn't seen. Empty
+   * without an import service.
+   */
+  feeds: ReadonlySignal<readonly ContentFeed[]>;
+  /**
+   * Looks a feed up from its link, to show its name and entries before
+   * it's added. Throws a `ContentLibraryError` ("not_a_feed",
+   * "feed_unreachable", …) when it can't be read.
+   */
+  findFeed: (url: string) => Promise<FeedPreview>;
+  /**
+   * Follows a looked-up feed. Entries already in the library are never
+   * imported; with `importExisting: false`, neither is anything the feed
+   * holds now, only what it publishes from here on.
+   */
+  addFeed: (
+    preview: FeedPreview,
+    settings: FeedSettings & { importExisting: boolean }
+  ) => Promise<ContentFeed>;
+  updateFeed: (id: string, settings: FeedSettings) => Promise<void>;
+  /** Checks a feed for new entries now, instead of waiting for its next check. */
+  checkFeed: (id: string) => Promise<void>;
+  /** Stops following a feed. Items it already imported stay. */
+  removeFeed: (id: string) => Promise<void>;
+
+  /**
+   * The open library's playlists, drafts and published. They're made and
+   * edited in the playlist editor, which saves them to the library's record.
+   * A published one has a public page anyone with its link can open.
+   */
+  playlists: ReadonlySignal<readonly Playlist[]>;
+  /** The open library's reading plans, drafts and published, like `playlists`. */
+  readingPlans: ReadonlySignal<readonly ReadingPlanMetadata[]>;
+  /** Whether the open library's playlists and reading plans have loaded. */
+  collectionsStatus: ReadonlySignal<"loading" | "ready" | "error">;
+  /** Reads the open library's playlists and reading plans again. */
+  reloadCollections: () => Promise<void>;
+  /** Publishes a playlist, or takes it back to a draft only the owner can open. */
+  setPlaylistPublished: (id: string, published: boolean) => Promise<void>;
+  deletePlaylist: (id: string) => Promise<void>;
+  /**
+   * Publishes a reading plan, or takes it back to a draft. Throws a
+   * `ContentLibraryError` ("reading_plan_incomplete") for a plan with no
+   * title or nothing to read.
+   */
+  setReadingPlanPublished: (
+    address: string,
+    published: boolean
+  ) => Promise<void>;
+  deleteReadingPlan: (address: string) => Promise<void>;
+  /**
+   * Sets the passages Discover shows a playlist or reading plan beside once
+   * it's published; an empty list takes it off Discover.
+   */
+  setPlaylistPassages: (
+    id: string,
+    passages: readonly ContentPassage[]
+  ) => Promise<void>;
+  setReadingPlanPassages: (
+    address: string,
+    passages: readonly ContentPassage[]
+  ) => Promise<void>;
 
   /** Chat providers that can suggest categories and passages (they implement `classifyContent`). */
   classifierProviders: ReadonlySignal<readonly ChatProvider[]>;
@@ -226,7 +457,41 @@ export interface AiSuggestionRun {
   stopping?: boolean;
 }
 
-const RECORD_NAME_PREFIX = "seedbible-content-";
+/**
+ * Remembers, per user, the libraries where they've added a feed, so their
+ * app knows to hand the import service each new session key (feeds are
+ * checked with it). Nobody else's key is ever sent unasked.
+ */
+const FEED_OWNER_STORAGE_PREFIX = "seed-bible:content-feed-libraries:";
+
+function readFeedLibraries(userId: string): Set<string> {
+  try {
+    const stored = localStorage.getItem(FEED_OWNER_STORAGE_PREFIX + userId);
+    const parsed: unknown = stored ? JSON.parse(stored) : [];
+    return new Set(
+      Array.isArray(parsed)
+        ? parsed.filter((v): v is string => typeof v === "string")
+        : []
+    );
+  } catch {
+    return new Set();
+  }
+}
+
+function writeFeedLibraries(userId: string, records: Set<string>): void {
+  try {
+    if (records.size === 0) {
+      localStorage.removeItem(FEED_OWNER_STORAGE_PREFIX + userId);
+    } else {
+      localStorage.setItem(
+        FEED_OWNER_STORAGE_PREFIX + userId,
+        JSON.stringify([...records])
+      );
+    }
+  } catch {
+    // Best effort: without it, the key is handed over when the editor opens.
+  }
+}
 const DEFAULT_IMPORT_POLL_MS = 3000;
 
 /**
@@ -248,34 +513,16 @@ export function customContentTypeId(
 /** Where items with no category, or a deleted one, are listed. */
 export const UNCATEGORIZED_ID = "other";
 
-/** The SDK's data calls, in the shape the shared publishing code expects. */
-function storeFor(os: CasualOSManager): ContentRecordStore {
-  const result = (value: {
-    success: boolean;
-    errorCode?: unknown;
-    errorMessage?: unknown;
-    data?: unknown;
-  }) =>
-    value.success
-      ? { success: true as const, data: value.data }
-      : {
-          success: false as const,
-          errorCode: String(value.errorCode ?? "server_error"),
-          errorMessage:
-            typeof value.errorMessage === "string"
-              ? value.errorMessage
-              : undefined,
-        };
-  return {
-    getData: async (record, address) =>
-      result(await os.getData(record, address)),
-    recordData: async (record, address, data, marker) =>
-      result(await os.recordData(record, address, data, { marker })),
-    eraseData: async (record, address) =>
-      result(await os.eraseData(record, address)),
-    listByMarker: async (record, marker) =>
-      (await os.listAllDataByMarker(record, marker)).items,
-  };
+/**
+ * Where the library's playlists and reading plans are listed in Discover.
+ * Category ids are generated, so this one can't clash with any.
+ */
+export const COLLECTIONS_ID = "collections";
+
+function collectionFallbackTitle(kind: ContentCollectionRef["kind"]): string {
+  return kind === "playlist"
+    ? i18n.t("untitled-playlist", { defaultValue: "Untitled playlist" })
+    : i18n.t("untitled-reading-plan", { defaultValue: "Untitled plan" });
 }
 
 export function createCustomContentManager(deps: {
@@ -292,17 +539,30 @@ export function createCustomContentManager(deps: {
     DiscoverManager,
     "registerDiscoverProvider" | "registerContentType"
   >;
-  modals: Pick<ModalManager, "openModal">;
   /** Chat providers registered by extensions; ones with `classifyContent` can suggest categories and passages. */
   chats: Pick<ChatsManager, "providers">;
   /** The import worker. Without one, bulk import is off and publishing happens in the browser. */
   importService?: ContentImportService | null;
+  /**
+   * The reader's app language. Discover leaves out items in a language that
+   * matches neither this nor the Bible translation being read.
+   */
+  uiLanguage?: ReadonlySignal<string>;
+  /**
+   * Opens a playlist's or reading plan's page in Seed Bible, for the
+   * library's ones Discover shows. Without it they aren't shown there.
+   */
+  openSharedPage?: (
+    kind: ContentCollectionRef["kind"],
+    locator: string,
+    title: string
+  ) => void;
   importPollMs?: number;
 }): CustomContentManager {
-  const { os, login, customizations, discover, modals, chats } = deps;
+  const { os, login, customizations, discover, chats } = deps;
   const importService = deps.importService ?? null;
   const importPollMs = deps.importPollMs ?? DEFAULT_IMPORT_POLL_MS;
-  const store = storeFor(os);
+  const store = contentStoreFor(os);
 
   const recordName = signal<string | null>(null);
   const status = signal<ContentLibraryStatus>("closed");
@@ -311,6 +571,14 @@ export function createCustomContentManager(deps: {
   const items = signal<readonly ContentItem[]>([]);
   const importProgress = signal<ImportProgress | null>(null);
   const siteImport = signal<SiteImport | null>(null);
+  const feeds = signal<readonly ContentFeed[]>([]);
+  const playlists = signal<readonly Playlist[]>([]);
+  const readingPlans = signal<readonly ReadingPlanMetadata[]>([]);
+  const collectionsStatus = signal<"loading" | "ready" | "error">("loading");
+  // Bumped by every load (and by closing or creating a library), so when two
+  // loads overlap, a Retry during the first, say, only the newest one's
+  // result is shown, whichever finishes last.
+  let collectionsGeneration = 0;
   const pendingWrites = signal(0);
   const isSaving = computed(() => pendingWrites.value > 0);
   // Bumped after the owner publishes, so their own Discover picks it up.
@@ -361,6 +629,18 @@ export function createCustomContentManager(deps: {
       );
     }
     return { record, current, all: items.value };
+  };
+
+  /**
+   * The studio a library belongs to when its branding is shared with a team.
+   * Given to the import worker, so imports and feeds there run as the
+   * studio's own account and don't stop when this person's sign-in ends.
+   */
+  const libraryStudioId = (record: string): string | undefined => {
+    const customization = customizations.editingCustomization.value;
+    return customization?.contentRecordName === record
+      ? customization.studioId
+      : undefined;
   };
 
   const setItemsIfOpen = (record: string, next: readonly ContentItem[]) => {
@@ -631,6 +911,10 @@ export function createCustomContentManager(deps: {
     manifest.value = null;
     chapterIndex.value = null;
     items.value = [];
+    feeds.value = [];
+    playlists.value = [];
+    readingPlans.value = [];
+    collectionsStatus.value = "loading";
     try {
       const [loadedManifest, loadedIndex, loadedItems] = await Promise.all([
         readLibraryManifest(store, record),
@@ -644,6 +928,7 @@ export function createCustomContentManager(deps: {
       chapterIndex.value = loadedIndex;
       setItemsIfOpen(record, loadedItems);
       status.value = "ready";
+      void loadCollections(record);
     } catch (error) {
       if (recordName.value !== record) {
         return;
@@ -673,6 +958,7 @@ export function createCustomContentManager(deps: {
       } catch (error) {
         console.warn("Couldn't check for a running content import:", error);
       }
+      await loadFeeds(record, { resumePaused: true });
     }
   };
 
@@ -687,6 +973,142 @@ export function createCustomContentManager(deps: {
     manifest.value = null;
     chapterIndex.value = null;
     items.value = [];
+    feeds.value = [];
+    playlists.value = [];
+    readingPlans.value = [];
+    collectionsStatus.value = "loading";
+    collectionsGeneration++;
+    feedWatchGeneration++;
+  };
+
+  // --- Playlists and reading plans ---
+
+  /**
+   * `entry` knowing the Custom Branding the library belongs to, for its share
+   * link, when it was saved without it.
+   */
+  const withLibraryLocator = <T extends { customizationLocator?: string }>(
+    entry: T
+  ): T => {
+    const locator = manifest.peek()?.customizationLocator;
+    return entry.customizationLocator || !locator
+      ? entry
+      : { ...entry, customizationLocator: locator };
+  };
+
+  const loadCollections = async (record: string): Promise<void> => {
+    const generation = ++collectionsGeneration;
+    const isCurrent = () =>
+      generation === collectionsGeneration && recordName.value === record;
+    try {
+      const loaded = await loadLibraryCollections(store, record);
+      if (!isCurrent()) {
+        return;
+      }
+      playlists.value = loaded.playlists.map(withLibraryLocator);
+      readingPlans.value = loaded.readingPlans.map(withLibraryLocator);
+      collectionsStatus.value = "ready";
+    } catch (error) {
+      console.error("Failed to load the library's playlists and plans:", error);
+      if (isCurrent()) {
+        collectionsStatus.value = "error";
+      }
+    }
+  };
+
+  const reloadCollections = async (): Promise<void> => {
+    const record = recordName.value;
+    if (record) {
+      await loadCollections(record);
+    }
+  };
+
+  /**
+   * After a playlist or reading plan changes how Discover shows it: the
+   * owner's own Discover and the library's coverage catch up.
+   */
+  const collectionShownChanged = async (record: string): Promise<void> => {
+    publishedVersion.value++;
+    try {
+      const index = await readChapterIndex(store, record);
+      if (recordName.value === record) {
+        chapterIndex.value = index;
+      }
+    } catch (error) {
+      console.warn("Could not reload the library's chapter index", error);
+    }
+  };
+
+  const updatePlaylist = async (
+    change: (record: string) => Promise<Playlist>
+  ): Promise<void> => {
+    const { record } = requireOpen();
+    const saved = await change(record);
+    if (recordName.value === record) {
+      playlists.value = playlists.value.map((p) =>
+        p.id === saved.id ? withLibraryLocator(saved) : p
+      );
+    }
+    await collectionShownChanged(record);
+  };
+
+  const updateReadingPlan = async (
+    change: (record: string) => Promise<ReadingPlanMetadata>
+  ): Promise<void> => {
+    const { record } = requireOpen();
+    const saved = await change(record);
+    if (recordName.value === record) {
+      readingPlans.value = readingPlans.value.map((p) =>
+        p.address === saved.address ? withLibraryLocator(saved) : p
+      );
+    }
+    await collectionShownChanged(record);
+  };
+
+  const setPlaylistPublished = (id: string, published: boolean) =>
+    updatePlaylist((record) =>
+      setLibraryPlaylistPublished(store, record, id, published)
+    );
+
+  const setPlaylistPassages = (
+    id: string,
+    passages: readonly ContentPassage[]
+  ) =>
+    updatePlaylist((record) =>
+      setLibraryPlaylistPassages(store, record, id, passages)
+    );
+
+  const deletePlaylist = async (id: string): Promise<void> => {
+    const { record } = requireOpen();
+    await deleteLibraryPlaylist(store, record, id);
+    if (recordName.value === record) {
+      playlists.value = playlists.value.filter((p) => p.id !== id);
+    }
+    await collectionShownChanged(record);
+  };
+
+  const setReadingPlanPublished = (address: string, published: boolean) =>
+    updateReadingPlan((record) =>
+      setLibraryReadingPlanPublished(store, record, address, published)
+    );
+
+  const setReadingPlanPassages = (
+    address: string,
+    passages: readonly ContentPassage[]
+  ) =>
+    updateReadingPlan((record) =>
+      setLibraryReadingPlanPassages(store, record, address, passages)
+    );
+
+  const deleteReadingPlan = async (address: string): Promise<void> => {
+    const { record } = requireOpen();
+    await deleteLibraryReadingPlan(store, record, address);
+    if (recordName.value === record) {
+      readingPlans.value = readingPlans.value.filter(
+        (p) => p.address !== address
+      );
+    }
+    await collectionShownChanged(record);
   };
 
   // Signing out (or in as someone else) closes the library, so the last
@@ -713,7 +1135,7 @@ export function createCustomContentManager(deps: {
           "Sign in and open a Custom Branding to create a content library."
         );
       }
-      const record = `${RECORD_NAME_PREFIX}${uuid()}`;
+      const record = `${CONTENT_RECORD_PREFIX}${uuid()}`;
       // A shared customization's library belongs to its studio too, which
       // only the studio's admins may add records to.
       const createdRecord = customization.studioId
@@ -739,6 +1161,11 @@ export function createCustomContentManager(deps: {
       manifest.value = created;
       chapterIndex.value = { schemaVersion: 1, chapters: {}, updatedAt: 0 };
       items.value = [];
+      // A new library has no playlists or plans to load.
+      collectionsGeneration++;
+      playlists.value = [];
+      readingPlans.value = [];
+      collectionsStatus.value = "ready";
       status.value = "ready";
     });
 
@@ -762,13 +1189,18 @@ export function createCustomContentManager(deps: {
       };
       let complete = true;
       try {
-        for (const marker of [CONTENT_CHAPTER_MARKER, CONTENT_ITEM_MARKER]) {
+        for (const marker of [
+          CONTENT_CHAPTER_MARKER,
+          CONTENT_ITEM_MARKER,
+          ...LIBRARY_COLLECTION_MARKERS,
+        ]) {
           for (const entry of await store.listByMarker(record, marker)) {
             complete = (await erase(entry.address)) && complete;
           }
         }
         for (const address of [
           CONTENT_CHAPTER_INDEX_ADDRESS,
+          CONTENT_RECENT_ADDRESS,
           CONTENT_IMPORT_STATUS_ADDRESS,
           CONTENT_IMPORT_ACCESS_ADDRESS,
         ]) {
@@ -884,6 +1316,34 @@ export function createCustomContentManager(deps: {
       const now = Date.now();
       const knownCategories = new Set(current.categories.map((c) => c.id));
       const wasPublished = before?.status === "published";
+      const metadata: ContentItemMetadata = { ...before?.metadata };
+      // Measured from the old link's video.
+      if (before && before.url !== url) {
+        delete metadata.durationSeconds;
+      }
+      if (input.language !== undefined) {
+        const language = input.language.trim();
+        if (language) {
+          metadata.language = language;
+        } else {
+          delete metadata.language;
+        }
+      }
+      if (input.translation !== undefined) {
+        const translation = input.translation.trim();
+        if (translation) {
+          metadata.translation = translation;
+        } else {
+          delete metadata.translation;
+        }
+      }
+      const filter = input.filter ?? before?.filter;
+      if (filter === "translation" && !metadata.translation) {
+        throw new ContentLibraryError(
+          "translation_required",
+          "Pick the translation this item is for."
+        );
+      }
       const shouldPublish = options.publish ?? wasPublished;
       const parsed = contentItemSchema.safeParse({
         id: before?.id ?? `item_${uuid()}`,
@@ -905,6 +1365,14 @@ export function createCustomContentManager(deps: {
         // The embedded video belongs to the page; a new link drops it.
         ...(before?.mediaUrl && before.url === url
           ? { mediaUrl: before.mediaUrl }
+          : {}),
+        ...(Object.keys(metadata).length > 0 ? { metadata } : {}),
+        ...(filter && filter !== "default" ? { filter } : {}),
+        // Only the opt-out is stored; playing inline is the default. Like the
+        // embedded video, it was chosen for the old link, so a new one drops it.
+        ...((input.playInline ??
+          (before?.url === url ? before.playInline : undefined)) === false
+          ? { playInline: false }
           : {}),
         ...(before?.origin ? { origin: before.origin } : {}),
         createdAt: before?.createdAt ?? now,
@@ -986,25 +1454,40 @@ export function createCustomContentManager(deps: {
   /** Items saved at once by a change to many of them. */
   const PARALLEL_ITEM_WRITES = 6;
 
-  const cleanupTitles = async (): Promise<number> => {
+  /**
+   * Changes many items: each shows the change at once, they're saved a few
+   * at a time, and their chapters are rebuilt together afterwards. `change`
+   * gives the item as it should be, or the same object to leave it alone.
+   * It runs again on the item as it is when its turn to save comes, so an
+   * edit made meanwhile isn't lost, which means it must give back the same
+   * object for an item it has already changed. An item that fails to save
+   * goes back to how it was, and the first failure is thrown once the rest
+   * are saved. Resolves with how many items changed.
+   */
+  const changeItems = async (
+    ids: readonly string[] | null,
+    change: (item: ContentItem, library: ContentLibraryManifest) => ContentItem,
+    options: {
+      /**
+       * Leave an item the owner changed after this change was shown, instead
+       * of applying the change on top. A one-item publish or category pick
+       * made while a group action waits its turn is the newer choice.
+       */
+      keepNewer?: boolean;
+    } = {}
+  ): Promise<number> => {
     const { record, keys, count, failure } = await queueWrite(async () => {
       const { record, current, all } = requireOpen();
-      const clean = (item: ContentItem): ContentItem => {
-        const title = trimSiteName(
-          item.title,
-          [current.defaultAuthor],
-          item.url
-        );
-        return title === item.title
-          ? item
-          : { ...item, title, updatedAt: Date.now() };
-      };
+      const wanted = ids ? new Set(ids) : null;
       const changed = all.flatMap((before) => {
-        const after = clean(before);
+        if (wanted && !wanted.has(before.id)) {
+          return [];
+        }
+        const after = change(before, current);
         return after === before ? [] : [{ before, after }];
       });
-      // Shown at once, so an item published meanwhile is published with its
-      // cleaned title rather than putting the old one back.
+      // Shown at once, so an item published meanwhile is published with
+      // this change rather than putting the old item back.
       for (const { after } of changed) {
         putItem(record, after.id, after);
       }
@@ -1016,16 +1499,21 @@ export function createCustomContentManager(deps: {
             inItemOrder(after.id, async () => {
               // The item as it is now, in case it changed since.
               const latest = items.value.find((it) => it.id === after.id);
-              if (!latest) {
+              if (
+                !latest ||
+                (options.keepNewer &&
+                  latest !== after &&
+                  latest.updatedAt >= after.updatedAt)
+              ) {
                 return;
               }
-              const cleaned = clean(latest);
+              const saved = change(latest, current);
               try {
                 assertStored(
                   await store.recordData(
                     record,
-                    contentItemAddress(cleaned.id),
-                    cleaned,
+                    contentItemAddress(saved.id),
+                    saved,
                     CONTENT_ITEM_MARKER
                   ),
                   "save the item"
@@ -1036,10 +1524,10 @@ export function createCustomContentManager(deps: {
                 }
                 throw error;
               }
-              if (cleaned !== latest) {
-                putItem(record, cleaned.id, cleaned);
+              if (saved !== latest) {
+                putItem(record, saved.id, saved);
               }
-              for (const key of publishedChapterKeys(cleaned)) {
+              for (const key of affectedChapterKeys(before, saved)) {
                 keys.add(key);
               }
             })
@@ -1062,6 +1550,106 @@ export function createCustomContentManager(deps: {
     return count;
   };
 
+  const cleanupTitles = (): Promise<number> =>
+    changeItems(null, (item, library) => {
+      const title = trimSiteName(item.title, [library.defaultAuthor], item.url);
+      return title === item.title
+        ? item
+        : { ...item, title, updatedAt: Date.now() };
+    });
+
+  const setItemsPublished = (
+    ids: readonly string[],
+    published: boolean
+  ): Promise<number> =>
+    changeItems(
+      ids,
+      (item) =>
+        (item.status === "published") === published ||
+        // Discover has nowhere to show an item without passages.
+        (published && item.references.length === 0)
+          ? item
+          : withDefaultAuthor({
+              ...item,
+              status: published ? "published" : "draft",
+              updatedAt: Date.now(),
+            }),
+      { keepNewer: true }
+    );
+
+  const setItemsCategory = async (
+    ids: readonly string[],
+    categoryId: string | null
+  ): Promise<number> => {
+    const { current } = requireOpen();
+    if (
+      categoryId !== null &&
+      !current.categories.some((category) => category.id === categoryId)
+    ) {
+      throw new ContentLibraryError(
+        "unknown_category",
+        "That category isn't in this library."
+      );
+    }
+    return changeItems(
+      ids,
+      (item) => {
+        const next = categoryId
+          ? [categoryId, ...item.categoryIds.filter((id) => id !== categoryId)]
+          : [];
+        return next.length === item.categoryIds.length &&
+          next.every((id, i) => id === item.categoryIds[i])
+          ? item
+          : { ...item, categoryIds: next, updatedAt: Date.now() };
+      },
+      { keepNewer: true }
+    );
+  };
+
+  const deleteItems = async (ids: readonly string[]): Promise<number> => {
+    const { record, keys, count, failure } = await queueWrite(async () => {
+      const { record, all } = requireOpen();
+      const wanted = new Set(ids);
+      const doomed = all.filter((item) => wanted.has(item.id));
+      const keys = new Set<string>();
+      let count = 0;
+      let failure: unknown = null;
+      for (let i = 0; i < doomed.length; i += PARALLEL_ITEM_WRITES) {
+        const results = await Promise.allSettled(
+          doomed.slice(i, i + PARALLEL_ITEM_WRITES).map((before) =>
+            inItemOrder(before.id, async () => {
+              const erased = await store.eraseData(
+                record,
+                contentItemAddress(before.id)
+              );
+              if (!erased.success && erased.errorCode !== "data_not_found") {
+                assertStored(erased, "delete the item");
+              }
+              putItem(record, before.id, null);
+              count++;
+              for (const key of affectedChapterKeys(before, undefined)) {
+                keys.add(key);
+              }
+            })
+          )
+        );
+        for (const result of results) {
+          if (result.status === "rejected" && failure === null) {
+            failure = result.reason;
+          }
+        }
+      }
+      return { record, keys, count, failure };
+    });
+    if (keys.size > 0) {
+      await schedulePublish(record, { keys });
+    }
+    if (failure !== null) {
+      throw failure;
+    }
+    return count;
+  };
+
   const rebuildIndex = (): Promise<void> =>
     schedulePublish(requireOpen().record, { full: true });
 
@@ -1069,8 +1657,15 @@ export function createCustomContentManager(deps: {
 
   const importEntries = async (
     entries: readonly ImportEntry[],
-    options: { books?: TranslationBook[] } = {}
+    options: {
+      books?: TranslationBook[];
+      language?: string;
+      /** The translations a `translation` column is matched against. */
+      translations?: readonly Translation[];
+      audience?: ImportAudience;
+    } = {}
   ): Promise<ImportSummary> => {
+    const importAudience = audienceFields(options.audience);
     if (!importService) {
       throw new ContentLibraryError(
         "import_unavailable",
@@ -1087,6 +1682,8 @@ export function createCustomContentManager(deps: {
     );
     const unknownCategories = new Set<string>();
     const unrecognizedPassages: string[] = [];
+    const unrecognizedLanguages = new Set<string>();
+    const unrecognizedTranslations = new Set<string>();
     let alreadyInLibrary = 0;
 
     const inputs: ImportItemInput[] = [];
@@ -1121,23 +1718,60 @@ export function createCustomContentManager(deps: {
         MAX_CONTENT_DESCRIPTION_LENGTH
       );
       const author = entry.author?.slice(0, 200);
+      let rowLanguage: string | null = null;
+      if (entry.language) {
+        rowLanguage = parseLanguage(entry.language);
+        if (!rowLanguage) {
+          unrecognizedLanguages.add(entry.language);
+        }
+      }
+      let translation: string | undefined;
+      if (entry.translation) {
+        const found = findTranslation(
+          entry.translation,
+          options.translations ?? []
+        );
+        if (found) {
+          translation = found.id;
+          rowLanguage ??= translationLanguage(found);
+        } else {
+          unrecognizedTranslations.add(entry.translation);
+        }
+      }
+      const language = rowLanguage ?? options.language;
       inputs.push({
         url: entry.url,
         ...(title ? { title } : {}),
         ...(description ? { description } : {}),
         ...(author ? { author } : {}),
+        ...(language ? { language } : {}),
+        // A row naming its own translation is shown to that Bible's readers,
+        // whatever the import chose for the rest.
+        ...(translation
+          ? { filter: "translation" as const, translation }
+          : importAudience),
         ...(categoryIds.length ? { categoryIds } : {}),
         ...(references?.length ? { references } : {}),
       });
     }
-    const summary: ImportSummary = {
+    await sendImport(record, key, inputs);
+    return {
       queued: inputs.length,
       alreadyInLibrary,
       unknownCategories: [...unknownCategories],
       unrecognizedPassages,
+      unrecognizedLanguages: [...unrecognizedLanguages],
+      unrecognizedTranslations: [...unrecognizedTranslations],
     };
+  };
+
+  const sendImport = async (
+    record: string,
+    key: string,
+    inputs: ImportItemInput[]
+  ): Promise<void> => {
     if (inputs.length === 0) {
-      return summary;
+      return;
     }
     if (inputs.length > MAX_IMPORT_ITEMS) {
       throw new ContentLibraryError(
@@ -1145,12 +1779,12 @@ export function createCustomContentManager(deps: {
         `One import can hold up to ${MAX_IMPORT_ITEMS} links.`
       );
     }
-    const started = await importService.startImport(key, {
+    const started = await importService!.startImport(key, {
       contentRecordName: record,
+      studioId: libraryStudioId(record),
       items: inputs,
     });
     watchImport(record, started);
-    return summary;
   };
 
   const cancelImport = async (): Promise<void> => {
@@ -1167,6 +1801,56 @@ export function createCustomContentManager(deps: {
     importProgress.value = cancelled;
     siteImport.value = null;
     await reloadItems(record);
+  };
+
+  const studioImporters = signal<ReadonlyMap<string, StudioImporter["status"]>>(
+    new Map()
+  );
+  const setStudioImporter = (
+    studioId: string,
+    importer: StudioImporter
+  ): void => {
+    studioImporters.value = new Map(studioImporters.value).set(
+      studioId,
+      importer.status
+    );
+  };
+
+  const checkStudioImporter = async (studioId: string): Promise<void> => {
+    const key = os.sessionKey.value;
+    if (!importService || !key) {
+      return;
+    }
+    try {
+      setStudioImporter(
+        studioId,
+        await importService.getStudioImporter(key, studioId)
+      );
+    } catch (error) {
+      console.warn("Couldn't check the studio's importer:", error);
+    }
+  };
+
+  const restoreStudioImporter = async (studioId: string): Promise<void> => {
+    setStudioImporter(
+      studioId,
+      await requireImportService().restoreStudioImporter(
+        requireSessionKey(),
+        studioId
+      )
+    );
+    // The open library's paused import, if any, is running again.
+    const paused = importProgress.value;
+    const record = recordName.value;
+    if (paused?.status === "paused_signin" && record) {
+      watchImport(
+        record,
+        await requireImportService().getImport(requireSessionKey(), paused.id)
+      );
+    }
+    if (record) {
+      await loadFeeds(record);
+    }
   };
 
   const resumeImport = async (): Promise<void> => {
@@ -1208,6 +1892,7 @@ export function createCustomContentManager(deps: {
     const started = await importService.startSiteImport(requireSessionKey(), {
       ...request,
       contentRecordName: record,
+      studioId: libraryStudioId(record),
     });
     siteImport.value = started;
     watchImport(record, started.progress);
@@ -1217,12 +1902,18 @@ export function createCustomContentManager(deps: {
     site: string;
     include?: string[];
     exclude?: string[];
-  }): Promise<void> =>
-    lookUpSite({
+    language?: string;
+    audience?: ImportAudience;
+  }): Promise<void> => {
+    const audience = audienceFields(request.audience);
+    return lookUpSite({
       site: request.site,
       ...(request.include?.length ? { include: request.include } : {}),
       ...(request.exclude?.length ? { exclude: request.exclude } : {}),
+      ...(request.language ? { language: request.language } : {}),
+      ...(audience.filter ? { audience } : {}),
     });
+  };
 
   const checkSiteForNewPages = async (sourceId: string): Promise<void> => {
     const source = manifest.value?.siteSources?.find((s) => s.id === sourceId);
@@ -1238,6 +1929,17 @@ export function createCustomContentManager(deps: {
       exclude: source.exclude,
       sourceId: source.id,
       sinceCrawlId: source.newestCrawlId,
+      ...(source.language ? { language: source.language } : {}),
+      ...(source.filter
+        ? {
+            audience: {
+              filter: source.filter,
+              ...(source.translation
+                ? { translation: source.translation }
+                : {}),
+            },
+          }
+        : {}),
     });
   };
 
@@ -1275,6 +1977,8 @@ export function createCustomContentManager(deps: {
         exclude: lookup.exclude,
         lastImportedAt: Date.now(),
         newestCrawlId,
+        ...(lookup.language ? { language: lookup.language } : {}),
+        ...audienceFields(lookup.audience),
       };
       await writeManifest(record, {
         ...current,
@@ -1285,6 +1989,360 @@ export function createCustomContentManager(deps: {
       });
     });
   };
+
+  // --- Importing a YouTube playlist ---
+
+  const findPlaylist = async (
+    link: string,
+    options: { books?: TranslationBook[] } = {}
+  ): Promise<PlaylistPreview> => {
+    if (!importService) {
+      throw new ContentLibraryError(
+        "import_unavailable",
+        "Importing isn't set up on this server."
+      );
+    }
+    const { parsePlaylistId, mapPlaylistVideos } =
+      await import("./customContent/youtubePlaylist");
+    const id = parsePlaylistId(link);
+    if (!id) {
+      throw new ContentLibraryError(
+        "invalid_playlist",
+        "That isn't a link to a YouTube playlist."
+      );
+    }
+    requireOpen();
+    const playlist = await importService.getPlaylist(requireSessionKey(), id);
+    const inLibrary = new Set(
+      requireOpen()
+        .all.map((item) => normalizeContentUrl(item.url))
+        .filter(Boolean)
+    );
+    return {
+      id: playlist.id,
+      title: playlist.title,
+      ...(playlist.channelTitle ? { channelTitle: playlist.channelTitle } : {}),
+      capped: playlist.capped,
+      videos: mapPlaylistVideos(playlist, options.books).map((video) => ({
+        ...video,
+        alreadyInLibrary: inLibrary.has(normalizeContentUrl(video.url)),
+      })),
+    };
+  };
+
+  const importPlaylist = async (
+    playlist: PlaylistPreview,
+    options: { language?: string; audience?: ImportAudience } = {}
+  ): Promise<ImportSummary> => {
+    const audience = audienceFields(options.audience);
+    if (!importService) {
+      throw new ContentLibraryError(
+        "import_unavailable",
+        "Importing isn't set up on this server."
+      );
+    }
+    const { record, all } = requireOpen();
+    const key = requireSessionKey();
+    // Checked again: the library may have changed since the lookup.
+    const inLibrary = new Set(
+      all.map((item) => normalizeContentUrl(item.url)).filter(Boolean)
+    );
+    let alreadyInLibrary = 0;
+    const inputs: ImportItemInput[] = [];
+    for (const video of playlist.videos) {
+      if (inLibrary.has(normalizeContentUrl(video.url))) {
+        alreadyInLibrary++;
+        continue;
+      }
+      const title = trimSiteName(
+        video.title,
+        [video.channelTitle, playlist.channelTitle],
+        video.url
+      ).slice(0, MAX_CONTENT_TITLE_LENGTH);
+      const description = video.description.slice(
+        0,
+        MAX_CONTENT_DESCRIPTION_LENGTH
+      );
+      inputs.push({
+        url: video.url,
+        playlist: { playlistId: playlist.id },
+        ...(title ? { title } : {}),
+        ...(description ? { description } : {}),
+        ...(video.thumbnail ? { image: video.thumbnail } : {}),
+        ...(video.durationSeconds
+          ? { durationSeconds: video.durationSeconds }
+          : {}),
+        ...(video.channelTitle
+          ? { author: video.channelTitle.slice(0, 200) }
+          : {}),
+        ...(video.references.length
+          ? { references: video.references.slice(0, 50) }
+          : {}),
+        ...((options.language ?? video.language)
+          ? { language: options.language ?? video.language }
+          : {}),
+        ...audience,
+      });
+    }
+    await sendImport(record, key, inputs);
+    return {
+      queued: inputs.length,
+      alreadyInLibrary,
+      unknownCategories: [],
+      unrecognizedPassages: [],
+      unrecognizedLanguages: [],
+      unrecognizedTranslations: [],
+    };
+  };
+
+  // --- Following feeds ---
+
+  const requireImportService = (): ContentImportService => {
+    if (!importService) {
+      throw new ContentLibraryError(
+        "import_unavailable",
+        "Importing isn't set up on this server."
+      );
+    }
+    return importService;
+  };
+
+  /** Notes whether the signed-in user added any of this library's feeds. */
+  const rememberFeedOwnership = (
+    record: string,
+    list: readonly ContentFeed[]
+  ): void => {
+    const userId = login.userId.peek();
+    if (!userId) {
+      return;
+    }
+    const libraries = readFeedLibraries(userId);
+    const had = libraries.has(record);
+    const has = list.some((feed) => feed.mine);
+    if (had !== has) {
+      if (has) {
+        libraries.add(record);
+      } else {
+        libraries.delete(record);
+      }
+      writeFeedLibraries(userId, libraries);
+    }
+  };
+
+  const setFeedsIfOpen = (record: string, list: readonly ContentFeed[]) => {
+    if (recordName.value === record) {
+      feeds.value = list;
+      rememberFeedOwnership(record, list);
+    }
+  };
+
+  /**
+   * Loads the open library's feeds. With `resumePaused`, a feed of the
+   * owner's that paused because its sign-in ended gets the current one.
+   */
+  const loadFeeds = async (
+    record: string,
+    options: { resumePaused?: boolean } = {}
+  ): Promise<void> => {
+    const key = os.sessionKey.value;
+    if (!importService || !key) {
+      return;
+    }
+    try {
+      let list = await importService.listFeeds(key, record);
+      if (
+        options.resumePaused &&
+        list.some((feed) => feed.mine && feed.status === "paused_signin")
+      ) {
+        await importService.updateFeedSession(key);
+        lastHandedKey = key;
+        list = await importService.listFeeds(key, record);
+      }
+      setFeedsIfOpen(record, list);
+      if (list.some((feed) => feed.importing)) {
+        watchFeeds(record);
+      }
+    } catch (error) {
+      console.warn("Couldn't load the library's feeds:", error);
+    }
+  };
+
+  let feedWatchGeneration = 0;
+  /** Feeds asked to check, by id, with when each was last checked before asking. */
+  const awaitedChecks = new Map<string, number | null>();
+  const FEED_WATCH_TICKS = 200;
+
+  /**
+   * Polls the library's feeds while a check the owner asked for is due or
+   * an import of new entries runs, reloading the items once it's done.
+   */
+  const watchFeeds = (record: string): void => {
+    const generation = ++feedWatchGeneration;
+    const watching = () =>
+      generation === feedWatchGeneration && recordName.value === record;
+    const landed = () =>
+      feeds.value.map((feed) => feed.lastImport?.at ?? 0).join(",");
+    void (async () => {
+      let seen = landed();
+      for (let tick = 0; tick < FEED_WATCH_TICKS; tick++) {
+        await new Promise((resolve) => setTimeout(resolve, importPollMs));
+        const key = os.sessionKey.value;
+        if (!watching() || !importService || !key) {
+          return;
+        }
+        try {
+          const list = await importService.listFeeds(key, record);
+          if (!watching()) {
+            return;
+          }
+          setFeedsIfOpen(record, list);
+          for (const feed of list) {
+            if (
+              awaitedChecks.has(feed.id) &&
+              feed.lastCheckedAt !== awaitedChecks.get(feed.id)
+            ) {
+              awaitedChecks.delete(feed.id);
+            }
+          }
+          // A finished import moves its feed's `lastImport` on.
+          const now = landed();
+          const importing = list.some((feed) => feed.importing);
+          if (now !== seen) {
+            seen = now;
+            await reloadItems(record);
+          }
+          if (
+            !importing &&
+            ![...awaitedChecks.keys()].some((id) =>
+              list.some((feed) => feed.id === id)
+            )
+          ) {
+            return;
+          }
+        } catch (error) {
+          console.warn("Couldn't check on the library's feeds:", error);
+        }
+      }
+    })();
+  };
+
+  const findFeed = async (url: string): Promise<FeedPreview> => {
+    const service = requireImportService();
+    requireOpen();
+    const lookup = await service.lookUpFeed(requireSessionKey(), url.trim());
+    const inLibrary = new Set(
+      requireOpen()
+        .all.map((item) => normalizeContentUrl(item.url))
+        .filter(Boolean)
+    );
+    return {
+      ...lookup,
+      entries: lookup.entries.map((entry) => ({
+        ...entry,
+        alreadyInLibrary: inLibrary.has(normalizeContentUrl(entry.url)),
+      })),
+    };
+  };
+
+  const addFeed = async (
+    preview: FeedPreview,
+    settings: FeedSettings & { importExisting: boolean }
+  ): Promise<ContentFeed> => {
+    const service = requireImportService();
+    const { record, all } = requireOpen();
+    const key = requireSessionKey();
+    // Checked again: the library may have changed since the lookup.
+    const inLibrary = new Set(
+      all.map((item) => normalizeContentUrl(item.url)).filter(Boolean)
+    );
+    const skipUrls = preview.entries
+      .filter(
+        (entry) =>
+          !settings.importExisting ||
+          inLibrary.has(normalizeContentUrl(entry.url))
+      )
+      .map((entry) => entry.url);
+    const added = await service.addFeed(key, {
+      contentRecordName: record,
+      studioId: libraryStudioId(record),
+      url: preview.url,
+      autoPublish: settings.autoPublish,
+      categoryId: settings.categoryId,
+      ...(audienceFields(settings.audience).filter
+        ? { audience: audienceFields(settings.audience) }
+        : {}),
+      ...(skipUrls.length ? { skipUrls } : {}),
+    });
+    lastHandedKey = key;
+    awaitedChecks.set(added.id, added.lastCheckedAt);
+    setFeedsIfOpen(record, [
+      ...feeds.value.filter((feed) => feed.id !== added.id),
+      added,
+    ]);
+    watchFeeds(record);
+    return added;
+  };
+
+  const replaceFeed = (record: string, next: ContentFeed) => {
+    setFeedsIfOpen(
+      record,
+      feeds.value.map((feed) => (feed.id === next.id ? next : feed))
+    );
+  };
+
+  const updateFeed = async (
+    id: string,
+    settings: FeedSettings
+  ): Promise<void> => {
+    const service = requireImportService();
+    const { record } = requireOpen();
+    replaceFeed(
+      record,
+      await service.updateFeed(requireSessionKey(), id, settings)
+    );
+  };
+
+  const checkFeed = async (id: string): Promise<void> => {
+    const service = requireImportService();
+    const { record } = requireOpen();
+    const next = await service.checkFeed(requireSessionKey(), id);
+    awaitedChecks.set(id, next.lastCheckedAt);
+    replaceFeed(record, next);
+    watchFeeds(record);
+  };
+
+  const removeFeed = async (id: string): Promise<void> => {
+    const service = requireImportService();
+    const { record } = requireOpen();
+    await service.removeFeed(requireSessionKey(), id);
+    awaitedChecks.delete(id);
+    setFeedsIfOpen(
+      record,
+      feeds.value.filter((feed) => feed.id !== id)
+    );
+  };
+
+  // Feeds are checked with the session key of whoever added them, and the
+  // app replaces its key about weekly, which ends the old one. So a user
+  // who has added feeds hands each new key over as soon as it arrives.
+  let lastHandedKey: string | null = null;
+  effect(() => {
+    const key = os.sessionKey.value;
+    const userId = login.userId.value;
+    if (
+      !importService ||
+      !key ||
+      !userId ||
+      key === lastHandedKey ||
+      readFeedLibraries(userId).size === 0
+    ) {
+      return;
+    }
+    lastHandedKey = key;
+    importService.updateFeedSession(key).catch((error: unknown) => {
+      console.warn("Couldn't hand the feeds the new sign-in:", error);
+    });
+  });
 
   // --- Suggesting categories and passages ---
 
@@ -1558,17 +2616,33 @@ export function createCustomContentManager(deps: {
 
   // --- Reading: Discover for the active Customization's library ---
 
-  const openEntry = (entry: ContentChapterEntry): void => {
-    modals.openModal({
-      id: `custom-content-${entry.itemId}`,
-      title: entry.title,
-      content: () => (
-        <PlaylistLinkContent
-          url={entry.mediaUrl ?? entry.url}
-          title={entry.title}
-        />
-      ),
-    });
+  const activeLibrary = signal<ActiveContentLibrary | null>(null);
+
+  /** The library's newest published items; empty when they can't be read. */
+  const readRecent = async (
+    record: string
+  ): Promise<readonly ContentRecentEntry[]> => {
+    let result: Awaited<ReturnType<typeof os.getData>>;
+    try {
+      result = await os.getData(record, CONTENT_RECENT_ADDRESS);
+    } catch (error) {
+      // Only Today's recent sections need this; the rest of the library
+      // still loads without it.
+      console.warn("Could not load the library's recent items", error);
+      return [];
+    }
+    if (!result.success) {
+      if (result.errorCode !== "data_not_found") {
+        console.warn("Could not load the library's recent items", result);
+      }
+      return [];
+    }
+    const parsed = contentRecentRecordSchema.safeParse(result.data);
+    if (!parsed.success) {
+      console.warn("Invalid recent items record:", parsed.error);
+      return [];
+    }
+    return parsed.data.entries;
   };
 
   /** One page of a chapter's entries; empty when it can't be read. */
@@ -1616,13 +2690,22 @@ export function createCustomContentManager(deps: {
         title: { key: "custom-content-other", defaultValue: "Other" },
         priority: 100 + library.categories.length,
       }),
+      discover.registerContentType({
+        id: customContentTypeId(record, COLLECTIONS_ID),
+        title: {
+          key: "custom-content-collections",
+          defaultValue: "Playlists & reading plans",
+        },
+        priority: 100 + library.categories.length + 1,
+      }),
     ];
+    const openSharedPage = deps.openSharedPage;
 
     const provider: DiscoverProvider = {
       id: `custom-content:${record}`,
       title: library.name,
       description: "Content from this Custom Branding's library.",
-      discover: async ({ book, chapter }) => {
+      discover: async ({ book, chapter, language, translationId }) => {
         const key = contentChapterKey(book, chapter);
         if (!index.chapters[key]) {
           return [];
@@ -1635,10 +2718,37 @@ export function createCustomContentManager(deps: {
         // A publish running while this reads can move an entry to another
         // page, so the same item may turn up twice.
         const seen = new Set<string>();
+        // Discover keeps answers per UI language as well as per translation,
+        // so reading the UI language here can't serve a stale answer.
+        const reader = {
+          languages: [language, deps.uiLanguage?.peek() ?? ""],
+          translationId,
+        };
         const entries = pages
           .flat()
-          .filter((entry) => !seen.has(entry.itemId) && seen.add(entry.itemId));
+          .filter((entry) => !seen.has(entry.itemId) && seen.add(entry.itemId))
+          .filter((entry) => isShownToReader(entry, reader))
+          .filter((entry) => !entry.collection || openSharedPage);
         return entries.map((entry): DiscoverContentResult => {
+          const collection = entry.collection;
+          if (collection && openSharedPage) {
+            return {
+              type: "content",
+              contentType: customContentTypeId(record, COLLECTIONS_ID),
+              verses: entry.verses.length > 0 ? entry.verses : undefined,
+              title: entry.title || collectionFallbackTitle(collection.kind),
+              description: entry.description,
+              reference: entry.reference,
+              author: entry.author,
+              image: entry.image,
+              onClick: () =>
+                openSharedPage(
+                  collection.kind,
+                  collection.locator,
+                  entry.title
+                ),
+            };
+          }
           const primary = entry.categoryIds.find((id) => known.has(id));
           return {
             type: "content",
@@ -1654,7 +2764,11 @@ export function createCustomContentManager(deps: {
             reference: entry.reference,
             author: entry.author,
             image: entry.image,
-            onClick: () => openEntry(entry),
+            durationSeconds: entry.durationSeconds,
+            media: {
+              url: entry.mediaUrl ?? entry.url,
+              playInline: entry.playInline,
+            },
           };
         });
       },
@@ -1684,14 +2798,19 @@ export function createCustomContentManager(deps: {
     if (!record) {
       unregisterActive?.();
       unregisterActive = null;
+      activeLibrary.value = null;
       return;
     }
     void (async () => {
       let loaded: [ContentLibraryManifest, ContentChapterIndex] | null = null;
+      let recent: readonly ContentRecentEntry[] = [];
       try {
-        loaded = await Promise.all([
-          readLibraryManifest(store, record),
-          readChapterIndex(store, record),
+        [loaded, recent] = await Promise.all([
+          Promise.all([
+            readLibraryManifest(store, record),
+            readChapterIndex(store, record),
+          ]),
+          readRecent(record),
         ]);
       } catch (error) {
         console.warn("Could not load the content library", error);
@@ -1703,6 +2822,9 @@ export function createCustomContentManager(deps: {
       unregisterActive = loaded
         ? registerLibrary(record, loaded[0], loaded[1])
         : null;
+      activeLibrary.value = loaded
+        ? { recordName: record, categories: loaded[0].categories, recent }
+        : null;
     })();
   });
 
@@ -1712,6 +2834,7 @@ export function createCustomContentManager(deps: {
     manifest,
     chapterIndex,
     items,
+    activeLibrary,
     isSaving,
     isPublishing,
     canImport: importService !== null,
@@ -1721,6 +2844,24 @@ export function createCustomContentManager(deps: {
     startSiteImport,
     checkSiteForNewPages,
     pickSitePages,
+    findPlaylist,
+    importPlaylist,
+    feeds,
+    playlists,
+    readingPlans,
+    collectionsStatus,
+    reloadCollections,
+    setPlaylistPublished,
+    deletePlaylist,
+    setReadingPlanPublished,
+    deleteReadingPlan,
+    setPlaylistPassages,
+    setReadingPlanPassages,
+    findFeed,
+    addFeed,
+    updateFeed,
+    checkFeed,
+    removeFeed,
     openLibrary,
     closeLibrary,
     createLibrary,
@@ -1732,11 +2873,17 @@ export function createCustomContentManager(deps: {
     saveItem,
     setItemPublished,
     deleteItem,
+    setItemsPublished,
+    setItemsCategory,
+    deleteItems,
     rebuildIndex,
     cleanupTitles,
     importEntries,
     cancelImport,
     resumeImport,
+    studioImporters,
+    checkStudioImporter,
+    restoreStudioImporter,
     classifierProviders,
     classifier,
     classifyQueue,

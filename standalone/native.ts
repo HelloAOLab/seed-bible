@@ -1,5 +1,6 @@
 import { App } from "@capacitor/app";
 import { readInjectedConfig } from "../packages/seed-bible/seed-bible/app/appConfig";
+import { nativeAppBuild } from "../packages/seed-bible/seed-bible/app/nativeAppBuild";
 import {
   handleLinkClick,
   openLaunchLinkInApp,
@@ -18,6 +19,14 @@ function getSessionStorage(): Storage | null {
     return null;
   }
 }
+
+void App.getInfo()
+  .then(({ build }) => {
+    nativeAppBuild.value = build || null;
+  })
+  .catch(() => {
+    // Without it Settings just shows the version without a build number.
+  });
 
 const pageStartedAt = Date.now();
 const { publicOrigin } = readInjectedConfig();

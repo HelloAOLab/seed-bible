@@ -5,8 +5,12 @@ import { CreateAnnotationForm } from "@packages/seed-bible/seed-bible/components
 import type {
   Annotation,
   AnnotationsManager,
+  LocalSaveReason,
 } from "@packages/seed-bible/seed-bible/managers/AnnotationsManager";
 import type { TabsManager } from "@packages/seed-bible/seed-bible/managers/TabsManager";
+import type { BibleDataManager } from "@packages/seed-bible/seed-bible/managers/BibleDataManager";
+import type { TranslationBooks } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
+import { createMockLogin } from "../testUtils/mockLogin";
 
 vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
   const actual = await vi.importActual<
@@ -81,8 +85,10 @@ function createMockAnnotationsManager(editing: Annotation | null) {
   const saveEditingAnnotation = vi.fn().mockResolvedValue(undefined);
   const annotations = {
     editingAnnotation,
+    localSaveReason: signal<LocalSaveReason | null>(null),
     saveEditingAnnotation,
     cancelEditingAnnotation: vi.fn(),
+    setAnnotationEditorDirtyCheck: vi.fn(),
   } as unknown as AnnotationsManager;
   return { annotations, saveEditingAnnotation };
 }
@@ -102,6 +108,15 @@ function typeInto(textarea: HTMLTextAreaElement, value: string) {
 async function flushSave() {
   await Promise.resolve();
   await Promise.resolve();
+}
+
+function createMockBibleData(
+  translationBooks = new Map<string, TranslationBooks>()
+): BibleDataManager {
+  return {
+    translationBooks: signal(translationBooks),
+    getTranslationBooks: vi.fn(() => new Promise<TranslationBooks>(() => {})),
+  } as unknown as BibleDataManager;
 }
 
 describe("CreateAnnotationForm when the rich text editor can't load", () => {
@@ -128,7 +143,9 @@ describe("CreateAnnotationForm when the rich text editor can't load", () => {
         <CreateAnnotationForm
           onClose={vi.fn()}
           annotations={annotations}
+          login={createMockLogin()}
           tabs={createMockTabsManager()}
+          bibleData={createMockBibleData()}
           toast={toast}
         />,
         container
@@ -153,6 +170,19 @@ describe("CreateAnnotationForm when the rich text editor can't load", () => {
       "The formatting editor couldn't load, so this note will be saved as plain text."
     );
     expect(saveButton.disabled).toBe(true);
+  });
+
+  it("puts the cursor at the start of an existing note", async () => {
+    const { textarea } = await renderForm(
+      createAnnotation({
+        data: { type: "comment", html: "<p>Already written</p>" },
+      })
+    );
+
+    expect(textarea.value).toBe("Already written");
+    expect(document.activeElement).toBe(textarea);
+    expect(textarea.selectionStart).toBe(0);
+    expect(textarea.selectionEnd).toBe(0);
   });
 
   it("shows the notice as a banner outside the text box, not inside it", async () => {

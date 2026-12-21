@@ -8,11 +8,12 @@
 #   APK for Android, and an iOS Simulator build. Neither needs any signing
 #   secrets, so they also run on forks. They catch native project breakage.
 # - Test releases (every push to `develop`): a signed Android App Bundle and
-#   APK, with the bundle published to Google Play's Internal testing track.
-#   iOS still makes a Simulator build here.
+#   APK, with the bundle published to Google Play's Internal testing track,
+#   and a signed iOS .ipa, uploaded to App Store Connect for TestFlight.
 # - Release builds (every push to `main`, or a manual run with "release"
-#   ticked): a signed Android App Bundle (.aab) and APK, and a signed iOS
-#   App Store .ipa, ready to upload to Google Play and App Store Connect.
+#   ticked): the same signed Android App Bundle (.aab), APK and iOS .ipa,
+#   kept only as artifacts of the run. Nothing is sent to either store, so a
+#   store release stays a deliberate, manual step.
 #
 # A signed build falls back to a check build, with a warning, if that
 # platform's signing secrets aren't configured yet.
@@ -25,7 +26,8 @@
 # workflow's run number plus the optional `NATIVE_BUILD_NUMBER_OFFSET`
 # repository variable. Both stores reject an upload whose build number isn't
 # higher than the last one, so raise the offset if the run number is ever
-# reset (e.g. this file is renamed).
+# reset (e.g. this file is renamed). Renaming it also stops the Google Play
+# upload until Google's sign-in rule names the new file (see mobile/README.md).
 #
 # Secrets (Settings → Secrets and variables → Actions):
 #
@@ -35,13 +37,18 @@
 #     ANDROID_KEY_ALIAS           key alias inside the keystore
 #     ANDROID_KEY_PASSWORD        key password
 #
-#   Google Play publishing (develop → Internal testing):
-#     GOOGLE_PLAY_SERVICE_ACCOUNT_JSON   the JSON key of a Google Cloud service
-#                                        account invited to the Play Console
-#                                        with "Release to testing tracks"
-#   Optional repository variable:
-#     PLAY_INTERNAL_STATUS        "draft" until the app's first Play release,
-#                                 then unset (defaults to "completed")
+#   Google Play publishing (develop → Internal testing), repository variables,
+#   not secrets: the run signs in through Workload Identity Federation, so
+#   there's no key (see mobile/README.md):
+#     GOOGLE_PLAY_WORKLOAD_IDENTITY_PROVIDER  projects/<number>/locations/global/
+#                                             workloadIdentityPools/<pool>/
+#                                             providers/<provider>
+#     GOOGLE_PLAY_SERVICE_ACCOUNT             email of the service account invited
+#                                             to the Play Console with "Release
+#                                             apps to testing tracks"
+#     PLAY_INTERNAL_STATUS                    optional: "draft" until the app's
+#                                             first Play release, then unset
+#                                             (defaults to "completed")
 #
 #   iOS release signing:
 #     IOS_DISTRIBUTION_CERTIFICATE_BASE64   base64 of the "Apple Distribution"
@@ -51,7 +58,7 @@
 #                                           profile for org.seedbible.app (it
 #                                           must include Associated Domains)
 #
-#   App Store Connect upload (release builds → TestFlight):
+#   App Store Connect upload (develop → TestFlight):
 #     APP_STORE_CONNECT_API_KEY_ID          the key's Key ID
 #     APP_STORE_CONNECT_API_ISSUER_ID       the Issuer ID shown above the keys
 #     APP_STORE_CONNECT_API_KEY             the downloaded .p8 file's contents,
@@ -132,6 +139,9 @@ jobs:
     name: Android
     needs: web
     runs-on: ubuntu-latest
+    outputs:
+      upload: ${{ steps.mode.outputs.upload }}
+      artifact: ${{ steps.artifact.outputs.name }}
     env:
       VERSION: ${{ needs.web.outputs.version }}
       BUILD_NUMBER: ${{ needs.web.outputs.build-number }}
@@ -169,7 +179,7 @@ jobs:
           RELEASE: ${{ needs.web.outputs.release }}
           SIGNED_BRANCH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/develop' }}
           HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
-          HAS_PLAY_ACCOUNT: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON != '' }}
+          HAS_PLAY_ACCOUNT: ${{ vars.GOOGLE_PLAY_WORKLOAD_IDENTITY_PROVIDER != '' && vars.GOOGLE_PLAY_SERVICE_ACCOUNT != '' }}
         run: |
           if [ "$RELEASE" = "true" ]; then
             WANTED=release
@@ -187,7 +197,7 @@ jobs:
             if [ "$HAS_PLAY_ACCOUNT" = "true" ]; then
               echo "upload=true" >> "$GITHUB_OUTPUT"
             else
-              echo "::warning title=Google Play upload skipped::GOOGLE_PLAY_SERVICE_ACCOUNT_JSON isn't set, so this build wasn't sent to Internal testing. See mobile/README.md."
+              echo "::warning title=Google Play upload skipped::The GOOGLE_PLAY_WORKLOAD_IDENTITY_PROVIDER and GOOGLE_PLAY_SERVICE_ACCOUNT variables aren't set, so this build wasn't sent to Internal testing. See mobile/README.md."
             fi
           fi
 
@@ -210,18 +220,47 @@ jobs:
           ./gradlew bundleRelease assembleRelease -PversionCode="$BUILD_NUMBER" -PversionName="$VERSION"
           rm -f "$ANDROID_KEYSTORE_PATH"
 
+      - name: Name the artifact
+        id: artifact
+        run: echo "name=seed-bible-android-${{ steps.mode.outputs.mode }}-$VERSION-$BUILD_NUMBER" >> "$GITHUB_OUTPUT"
+
       - uses: actions/upload-artifact@v7
         with:
-          name: seed-bible-android-${{ steps.mode.outputs.mode }}-${{ env.VERSION }}-${{ env.BUILD_NUMBER }}
+          name: ${{ steps.artifact.outputs.name }}
           path: |
             mobile/android/app/build/outputs/apk/**/*.apk
             mobile/android/app/build/outputs/bundle/**/*.aab
           if-no-files-found: error
 
-      # After the artifact upload, so a failed Play upload still leaves the
-      # build downloadable from the run.
+  # A job of its own so that only these few steps can get Play publishing
+  # access. The Android job runs code from many third-party packages (npm,
+  # Gradle) and holds the upload keystore; none of it sees this credential.
+  google-play:
+    name: Publish to Google Play
+    needs: [web, android]
+    if: needs.android.outputs.upload == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Lets the run prove to Google which repo, workflow and branch it is, in
+      # place of a stored key. Google only accepts this file on develop.
+      id-token: write
+    env:
+      VERSION: ${{ needs.web.outputs.version }}
+      BUILD_NUMBER: ${{ needs.web.outputs.build-number }}
+    steps:
+      # For the release notes on manual runs, and the sign-in step, which
+      # writes its credential file into the workspace.
+      - uses: actions/checkout@v4
+
+      # Holds apk/… and bundle/…: the artifact drops the folders the two
+      # paths share.
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.android.outputs.artifact }}
+          path: ${{ runner.temp }}/android
+
       - name: Write release notes for testers
-        if: steps.mode.outputs.upload == 'true'
         env:
           COMMIT_SUBJECT: ${{ github.event.head_commit.message }}
         run: |
@@ -232,15 +271,25 @@ jobs:
           NOTES="develop ${GITHUB_SHA::7}: ${MESSAGE%%$'\n'*}"
           printf '%s' "${NOTES:0:500}" > "$RUNNER_TEMP/whatsnew/whatsnew-en-US"
 
+      # Trades the run's GitHub identity for a short-lived Google credential
+      # that acts as the publishing service account, valid only while this
+      # job runs.
+      # Pinned to commits, not tags, like the upload below: these steps hold
+      # the Play publishing credential, so a retagged release mustn't be able
+      # to change them.
+      - name: Sign in to Google Play
+        id: google-auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ vars.GOOGLE_PLAY_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GOOGLE_PLAY_SERVICE_ACCOUNT }}
+
       - name: Publish to Google Play Internal testing
-        if: steps.mode.outputs.upload == 'true'
-        # Pinned to a commit, not a tag: this step holds the Play publishing
-        # credential, so a retagged release mustn't be able to change it.
         uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
         with:
-          serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          serviceAccountJson: ${{ steps.google-auth.outputs.credentials_file_path }}
           packageName: org.seedbible.app
-          releaseFiles: mobile/android/app/build/outputs/bundle/release/app-release.aab
+          releaseFiles: ${{ runner.temp }}/android/bundle/release/app-release.aab
           track: internal
           # Google only accepts "draft" until the app has been published once
           # (on any track); set the PLAY_INTERNAL_STATUS variable to "draft"
@@ -252,14 +301,16 @@ jobs:
   ios:
     name: iOS
     needs: web
-    runs-on: macos-latest
+    # macos-latest only carries Xcode 26 (the iOS 26 SDK). The App Store
+    # expects builds made with the newest SDK, which is on GitHub's separate
+    # Xcode image until macos-latest catches up.
+    runs-on: xcode-27
     env:
       VERSION: ${{ needs.web.outputs.version }}
       BUILD_NUMBER: ${{ needs.web.outputs.build-number }}
     steps:
       - uses: actions/checkout@v4
-      # Capacitor 8 needs a current Xcode; pin the newest stable one rather
-      # than whatever the runner image defaults to.
+      # Pick the newest stable Xcode on the image rather than its default.
       - uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: latest-stable
@@ -280,19 +331,35 @@ jobs:
         working-directory: mobile
         run: pnpm exec cap sync ios
 
+      # release:   signed App Store .ipa, kept as an artifact (main, or a manual release run)
+      # signed:    the same, then uploaded to App Store Connect for TestFlight (develop)
+      # simulator: unsigned Simulator build (pull requests, or no certificate yet)
       - name: Decide build type
         id: mode
         env:
           RELEASE: ${{ needs.web.outputs.release }}
+          SIGNED_BRANCH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/develop' }}
           HAS_CERTIFICATE: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_BASE64 != '' && secrets.IOS_PROVISIONING_PROFILE_BASE64 != '' }}
+          HAS_API_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID != '' && secrets.APP_STORE_CONNECT_API_ISSUER_ID != '' && secrets.APP_STORE_CONNECT_API_KEY != '' }}
         run: |
-          if [ "$RELEASE" = "true" ] && [ "$HAS_CERTIFICATE" = "true" ]; then
-            echo "mode=release" >> "$GITHUB_OUTPUT"
+          if [ "$RELEASE" = "true" ]; then
+            WANTED=release
+          elif [ "$SIGNED_BRANCH" = "true" ]; then
+            WANTED=signed
           else
-            if [ "$RELEASE" = "true" ]; then
-              echo "::warning title=iOS release skipped::The iOS signing secrets aren't set, so this is an unsigned Simulator build. See .github/workflows/native.yml."
+            WANTED=simulator
+          fi
+          if [ "$WANTED" != "simulator" ] && [ "$HAS_CERTIFICATE" != "true" ]; then
+            echo "::warning title=iOS signing skipped::The iOS signing secrets aren't set, so this is an unsigned Simulator build. See .github/workflows/native.yml."
+            WANTED=simulator
+          fi
+          echo "mode=$WANTED" >> "$GITHUB_OUTPUT"
+          if [ "$WANTED" = "signed" ]; then
+            if [ "$HAS_API_KEY" = "true" ]; then
+              echo "upload=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "::warning title=TestFlight upload skipped::The App Store Connect API key secrets aren't set, so the .ipa was only saved as an artifact. See .github/workflows/native.yml."
             fi
-            echo "mode=simulator" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Build for the iOS Simulator
@@ -317,7 +384,7 @@ jobs:
             "$RUNNER_TEMP/output/SeedBible-simulator.zip"
 
       - name: Install signing certificate and provisioning profile
-        if: steps.mode.outputs.mode == 'release'
+        if: steps.mode.outputs.mode != 'simulator'
         id: signing
         env:
           CERTIFICATE_BASE64: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_BASE64 }}
@@ -357,7 +424,7 @@ jobs:
           echo "team-id=$TEAM_ID" >> "$GITHUB_OUTPUT"
 
       - name: Archive and export the App Store build
-        if: steps.mode.outputs.mode == 'release'
+        if: steps.mode.outputs.mode != 'simulator'
         working-directory: mobile/ios/App
         env:
           PROFILE_NAME: ${{ steps.signing.outputs.profile-name }}
@@ -407,27 +474,25 @@ jobs:
             ${{ runner.temp }}/output/*.zip
           if-no-files-found: error
 
-      - name: Upload to App Store Connect
-        if: steps.mode.outputs.mode == 'release'
+      # After the artifact upload, so a failed upload still leaves the .ipa
+      # downloadable from the run.
+      - name: Upload to App Store Connect for TestFlight
+        if: steps.mode.outputs.upload == 'true'
         env:
           KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
           ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}
           PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
         run: |
-          if [ -z "$KEY_ID" ] || [ -z "$ISSUER_ID" ] || [ -z "$PRIVATE_KEY" ]; then
-            echo "::warning title=iOS upload skipped::The App Store Connect API key secrets aren't set, so the .ipa was only saved as an artifact. See .github/workflows/native.yml."
-            exit 0
-          fi
           # altool only takes the key as a file named AuthKey_<id>.p8 in one
           # of a few fixed folders.
           KEY_DIR="$HOME/.appstoreconnect/private_keys"
           mkdir -p "$KEY_DIR"
+          trap 'rm -f "$KEY_DIR/AuthKey_$KEY_ID.p8"' EXIT
           printf '%s\n' "$PRIVATE_KEY" > "$KEY_DIR/AuthKey_$KEY_ID.p8"
           xcrun altool --upload-app --type ios \
             --file "$(ls "$RUNNER_TEMP"/output/*.ipa)" \
             --apiKey "$KEY_ID" --apiIssuer "$ISSUER_ID"
-          rm -f "$KEY_DIR/AuthKey_$KEY_ID.p8"
 
       - name: Remove the signing keychain
-        if: always() && steps.mode.outputs.mode == 'release'
+        if: always() && steps.mode.outputs.mode != 'simulator'
         run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true

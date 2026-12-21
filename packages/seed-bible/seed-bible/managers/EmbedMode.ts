@@ -4,6 +4,7 @@
  * `minimal` and `true` are the same compact reading chrome; any other value
  * (including a bare `?embed`) leaves the full app as it is.
  */
+import escapeHtml from "escape-html";
 
 const MINIMAL_EMBED_VALUES = new Set(["minimal", "true"]);
 
@@ -39,6 +40,22 @@ export const EMBED_THEME_QUERY_PARAM = "app.themeId";
 /** Share-link key for a customization (`recordName.id`). */
 export const EMBED_CUSTOMIZATION_QUERY_PARAM = "customization";
 
+/**
+ * `link` set to open in the Custom Branding at `customizationLocator`, when
+ * there is one, so what it shares is seen in that Custom Branding's look.
+ */
+export function withCustomizationParam(
+  link: string,
+  customizationLocator: string | null | undefined
+): string {
+  if (!customizationLocator) {
+    return link;
+  }
+  const url = new URL(link);
+  url.searchParams.set(EMBED_CUSTOMIZATION_QUERY_PARAM, customizationLocator);
+  return url.toString();
+}
+
 export interface EmbedThemeChoice {
   id: string;
   name: string;
@@ -72,13 +89,5 @@ export function buildEmbedUrl(shareUrl: URL, options: EmbedLinkOptions): URL {
 
 /** HTML a site owner pastes to embed `embedUrl`. Attribute values are escaped. */
 export function buildEmbedIframeHtml(embedUrl: URL, title: string): string {
-  return `<iframe src="${escapeHtmlAttribute(embedUrl.href)}" title="${escapeHtmlAttribute(title)}" width="560" height="400" style="border:0" allowfullscreen></iframe>`;
-}
-
-function escapeHtmlAttribute(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/"/g, "&quot;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
+  return `<iframe src="${escapeHtml(embedUrl.href)}" title="${escapeHtml(title)}" width="560" height="400" style="border:0" allowfullscreen></iframe>`;
 }

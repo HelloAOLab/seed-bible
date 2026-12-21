@@ -8,6 +8,9 @@ import type {
   DiscoverReference,
 } from "../../managers/DiscoverManager";
 import type { TranslationBook } from "../../managers/FreeUseBibleAPI";
+import { formatDuration } from "../../managers/ExtensionDiscoverKinds";
+import { isPlayableVideo } from "../../managers/resolveLinkMedia";
+import { SHARED_CONTENT_TYPES } from "../../managers/DiscoverSharedContentTypes";
 import { translateTitle } from "../../app/utils";
 import { ExpandableText } from "../ExpandableText/ExpandableText";
 import { DiscoverSection, DiscoverEmpty } from "./DiscoverSection";
@@ -250,52 +253,112 @@ export function ContentSection(props: {
   );
 }
 
-function ContentResultsList(props: { results: DiscoverContentResult[] }) {
+/**
+ * A `"custom"` result is its own whole card, so only its `content` is
+ * rendered; a `"standard"` one gets image, title, description, then
+ * `content`. A result's own `layout` wins over `defaultLayout`, which is its
+ * type's.
+ */
+function ContentResultsList(props: {
+  results: DiscoverContentResult[];
+  defaultLayout?: DiscoverContentTypeDefinition["layout"];
+}) {
   const { t } = useI18n();
 
   return (
     <ul className="sb-discover-list">
-      {props.results.map((result, index) => (
-        <li
-          key={index}
-          className={`sb-discover-item${result.onClick ? " sb-discover-item--clickable" : ""}`}
-          {...(result.onClick
-            ? {
-                role: "button",
-                tabIndex: 0,
-                onClick: result.onClick,
-                onKeyDown: (e: KeyboardEvent) => {
-                  // Only handle the event when the li itself is the target —
-                  // inner buttons and links fire their own handlers; swallowing
-                  // their Enter/Space would cancel those actions.
-                  if (e.target !== e.currentTarget) return;
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    result.onClick!();
-                  }
-                },
-              }
-            : {})}
-        >
-          {result.image ? (
-            <img className="sb-discover-item-image" src={result.image} alt="" />
-          ) : null}
-          <span className="sb-discover-item-title">{result.title}</span>
-          {result.description ? (
-            <ExpandableText
-              className="sb-discover-item-description"
-              readMoreLabel={t("read-more", { defaultValue: "Read more" })}
-              readLessLabel={t("read-less", { defaultValue: "Read less" })}
-            >
-              {result.description}
-            </ExpandableText>
-          ) : null}
-          {result.content ? (
-            <div className="sb-discover-item-content">{result.content}</div>
-          ) : null}
-        </li>
-      ))}
+      {props.results.map((result, index) =>
+        (result.layout ?? props.defaultLayout) === "custom" ? (
+          <li key={index} className="sb-discover-item">
+            {result.content}
+          </li>
+        ) : (
+          <li
+            key={index}
+            className={`sb-discover-item${result.onClick ? " sb-discover-item--clickable" : ""}`}
+            {...(result.onClick
+              ? {
+                  role: "button",
+                  tabIndex: 0,
+                  onClick: result.onClick,
+                  onKeyDown: (e: KeyboardEvent) => {
+                    // Inner buttons and links fire their own handlers;
+                    // swallowing their Enter/Space would cancel those.
+                    if (e.target !== e.currentTarget) return;
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      result.onClick!();
+                    }
+                  },
+                }
+              : {})}
+          >
+            {result.image ? (
+              isVideoResult(result) ? (
+                <VideoThumbnail
+                  image={result.image}
+                  durationSeconds={result.durationSeconds}
+                />
+              ) : (
+                <img
+                  className="sb-discover-item-image"
+                  src={result.image}
+                  alt=""
+                />
+              )
+            ) : null}
+            <span className="sb-discover-item-title">{result.title}</span>
+            {result.description ? (
+              <ExpandableText
+                className="sb-discover-item-description"
+                readMoreLabel={t("read-more", { defaultValue: "Read more" })}
+                readLessLabel={t("read-less", { defaultValue: "Read less" })}
+              >
+                {result.description}
+              </ExpandableText>
+            ) : null}
+            {result.content ? (
+              <div className="sb-discover-item-content">{result.content}</div>
+            ) : null}
+          </li>
+        )
+      )}
     </ul>
+  );
+}
+
+/**
+ * Whether a result is a video: one an extension declared as one, or one whose
+ * media is a link core can play.
+ */
+function isVideoResult(result: DiscoverContentResult): boolean {
+  return (
+    result.contentType === SHARED_CONTENT_TYPES.video ||
+    (!!result.media && isPlayableVideo(result.media.url))
+  );
+}
+
+/**
+ * A video's preview image, dimmed under a play button so it reads as
+ * something to watch rather than a picture, with the running time in the
+ * corner when the source knows it.
+ */
+function VideoThumbnail(props: { image: string; durationSeconds?: number }) {
+  return (
+    <div className="sb-discover-item-video">
+      <img className="sb-discover-item-image" src={props.image} alt="" />
+      <span
+        className="sb-discover-item-video-play material-symbols-outlined"
+        aria-hidden="true"
+      >
+        play_arrow
+      </span>
+      {props.durationSeconds != null ? (
+        <span className="sb-discover-item-video-duration">
+          {formatDuration(props.durationSeconds)}
+        </span>
+      ) : null}
+    </div>
   );
 }
 
@@ -321,7 +384,7 @@ export function ContentTypeSection(props: {
       title={translateTitle(t, definition.title)}
       count={results.length}
     >
-      <ContentTypeResultsList definition={definition} results={results} />
+      <ContentResultsList results={results} defaultLayout={definition.layout} />
     </DiscoverSection>
   );
 }
@@ -345,36 +408,16 @@ export function VerseTaggedResultsSections(props: {
           count={results.length}
         >
           {definition ? (
-            <ContentTypeResultsList definition={definition} results={results} />
+            <ContentResultsList
+              results={results}
+              defaultLayout={definition.layout}
+            />
           ) : (
             <ContentResultsList results={results} />
           )}
         </DiscoverSection>
       ))}
     </>
-  );
-}
-
-/**
- * `"custom"` types supply the whole card in each result's `content`, so only
- * that is rendered; `"standard"` ones get the same layout as ordinary content.
- */
-function ContentTypeResultsList(props: {
-  definition: DiscoverContentTypeDefinition;
-  results: DiscoverContentResult[];
-}) {
-  if (props.definition.layout !== "custom") {
-    return <ContentResultsList results={props.results} />;
-  }
-
-  return (
-    <ul className="sb-discover-list">
-      {props.results.map((result, index) => (
-        <li key={index} className="sb-discover-item">
-          {result.content}
-        </li>
-      ))}
-    </ul>
   );
 }
 

@@ -36,6 +36,8 @@ export function fakeRecordsServer() {
   const failNextCreate = { code: null as string | null };
   const failWritesTo = new Set<string>();
   const failErasesTo = new Set<string>();
+  /** Addresses whose reads throw, as a dropped connection does. */
+  const throwReadsFrom = new Set<string>();
   /** Runs before each write is stored, so a test can hold writes back. */
   const hooks = {
     beforeWrite: async (_address: string): Promise<void> => undefined,
@@ -44,16 +46,28 @@ export function fakeRecordsServer() {
   /** The studio that owns each studio-owned record. */
   const studioOwners = new Map<string, string>();
 
+  /** Studios created so far, all by the owner, who is their admin. */
+  const studios: { studioId: string; displayName: string }[] = [];
+
   function attach(os: CasualOSManager) {
-    let studioCount = 0;
-    vi.spyOn(os, "createStudio").mockImplementation(async () => {
-      const studioId = `studio-${++studioCount}`;
+    vi.spyOn(os, "createStudio").mockImplementation(async (displayName) => {
+      const studioId = `studio-${studios.length + 1}`;
+      studios.push({ studioId, displayName });
       records.set(studioId, new Map());
       studioOwners.set(studioId, studioId);
       return { success: true, studioId };
     });
     vi.spyOn(os, "createStudioRecord").mockImplementation(
       async (recordName, studioId) => {
+        if (failNextCreate.code) {
+          const errorCode = failNextCreate.code;
+          failNextCreate.code = null;
+          return {
+            success: false,
+            errorCode,
+            errorMessage: errorCode,
+          } as never;
+        }
         if (records.has(recordName)) {
           return {
             success: false,
@@ -105,12 +119,15 @@ export function fakeRecordsServer() {
         }
         record.set(address, {
           data: structuredClone(data),
-          markers: options.marker ? [options.marker] : [],
+          markers: options.marker ? [options.marker].flat() : [],
         });
         return { success: true, recordName: recordKey, address } as never;
       }
     );
     vi.spyOn(os, "getData").mockImplementation(async (recordName, address) => {
+      if (throwReadsFrom.has(address)) {
+        throw new Error("network down");
+      }
       const entry = records.get(recordName)?.get(address);
       if (!entry) {
         return {
@@ -146,10 +163,13 @@ export function fakeRecordsServer() {
       }
       return { success: true, recordName: recordKey, address } as never;
     });
-    vi.spyOn(os, "listStudios").mockResolvedValue({
+    vi.spyOn(os, "listStudios").mockImplementation(async (userId) => ({
       success: true,
-      studios: [],
-    });
+      studios:
+        userId === OWNER
+          ? studios.map((studio) => ({ ...studio, role: "admin" as const }))
+          : [],
+    }));
     vi.spyOn(os, "listAllDataByMarker").mockImplementation(
       async (recordName, marker) => ({
         success: true,
@@ -170,6 +190,7 @@ export function fakeRecordsServer() {
     failNextCreate,
     failWritesTo,
     failErasesTo,
+    throwReadsFrom,
     hooks,
   };
 }
@@ -218,8 +239,12 @@ export function createApp(
     importPollMs?: number;
     /** Chat providers, as extensions would register them. */
     chatProviders?: ChatProvider[];
+    /** The reader's app language. */
+    uiLanguage?: string;
   }
 ) {
+  /** Opens a playlist's or reading plan's page, as Discover asks it to. */
+  const openSharedPage = vi.fn();
   const os = CasualOSManager();
   server.attach(os);
   const login = loginAs(options.userId);
@@ -234,19 +259,28 @@ export function createApp(
     createCustomizationVariantSelectionsManager(os, login),
     createCustomizationExtensionPreferencesManager(os, login)
   );
-  const discover = createDiscoverManager();
   const modals = createModalManager();
+  const discover = createDiscoverManager({ modals });
   const customContent = createCustomContentManager({
     os,
     login,
     customizations,
     discover,
-    modals,
     importService: options.importService,
     importPollMs: options.importPollMs,
     chats: { providers: signal(options.chatProviders ?? []) },
+    uiLanguage: signal(options.uiLanguage ?? "en"),
+    openSharedPage,
   });
-  return { os, login, customizations, discover, modals, customContent };
+  return {
+    os,
+    login,
+    customizations,
+    discover,
+    modals,
+    customContent,
+    openSharedPage,
+  };
 }
 
 export async function waitForCondition(

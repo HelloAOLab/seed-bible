@@ -77,7 +77,8 @@ export interface RenderOptions {
    *   skip re-fetching a customization record the server already resolved.
    * - `<!--PLAYLIST_PAGE_JSON-->` and `<!--READING_PLAN_PAGE_JSON-->` where
    *   the JSON-serialized load results for a shared playlist or reading plan
-   *   page should be injected, likewise.
+   *   page should be injected, likewise. `<!--SHOWCASE_JSON-->` likewise, for
+   *   a sample's showcase page.
    * - `<!--THEME_STYLE_TAG-->` where the active theme's composed CSS text
    *   should be injected, inside a `<style id="sb-theme-styles">` tag.
    * - `<!--THEME_PRESETS_JSON-->` where the built-in theme presets' composed
@@ -588,10 +589,13 @@ export function todayPageRedirect(
  * meta block below quote the chapter — remove it and every chapter page falls
  * back to a generic description.
  */
-export async function render(
-  options: RenderOptions
-): Promise<
-  | { html: string; notFound?: true; timings?: RenderTiming[] }
+export async function render(options: RenderOptions): Promise<
+  | {
+      html: string;
+      notFound?: true;
+      timings?: RenderTiming[];
+      headers?: Record<string, string>;
+    }
   | { redirectTo: string; redirectStatus?: number; vary?: string }
   | string
 > {
@@ -703,7 +707,11 @@ async function renderState(
   href: string,
   notFound: boolean,
   timer: RenderTimer
-): Promise<{ html: string; notFound?: true }> {
+): Promise<{
+  html: string;
+  notFound?: true;
+  headers?: Record<string, string>;
+}> {
   // Block until the detected language's translations are loaded so the
   // server-rendered HTML (and og:locale meta below) is in the right language
   // rather than the bundled "en" fallback. Also block on the initial tab's
@@ -743,6 +751,8 @@ async function renderState(
       "ssr.wait.friendLinkPreview",
       state.friendLinkPreview.initialLoadPromise
     ),
+    // So a showcase page arrives drawn whole: its note, frames and sections.
+    timer.wait("ssr.wait.showcase", state.showcase?.initialLoadPromise),
   ]);
   // A reload mid-playlist names only its step, not the chapter; the reader
   // moves there once the playlist has loaded, so wait for that too before
@@ -776,7 +786,9 @@ async function renderState(
   // Read once — used both in the meta block below and to decide whether
   // `options.html`'s default `og:image` tags need stripping first (see
   // `stripDefaultOgImageMeta`).
-  const customizationLogoUrl = state.app.customizationLogoUrl.value;
+  const customizationFavicons = state.app.customizationFavicons.value;
+  const customizationAppleTouchIcon =
+    state.app.customizationAppleTouchIcon.value;
   const socialImage = state.app.socialImage.value;
 
   const metaHtml = await renderToStringAsync(
@@ -823,13 +835,19 @@ async function renderState(
       {/* Only emitted when a customization with an uploaded logo is active.
           `stripDefaultFaviconLinks` has already removed index.html's own
           `<link rel="icon">`/`<link rel="apple-touch-icon">` from `baseHtml`
-          below in that case, so there is exactly one tag of each `rel`
-          either way — see that function for why an override can't just be
-          appended after the default. */}
-      {customizationLogoUrl && (
+          below in that case, so no default is left beside an override —
+          see that function for why an override can't just be appended
+          after the default. Two icons only when the customization's default
+          Light and Dark themes show different logos, each with the `media`
+          query for its device color scheme. */}
+      {customizationFavicons && (
         <>
-          <link rel="icon" href={customizationLogoUrl} />
-          <link rel="apple-touch-icon" href={customizationLogoUrl} />
+          {customizationFavicons.map((favicon) => (
+            <link rel="icon" href={favicon.href} media={favicon.media} />
+          ))}
+          {customizationAppleTouchIcon && (
+            <link rel="apple-touch-icon" href={customizationAppleTouchIcon} />
+          )}
         </>
       )}
       <title>{state.app.title.value}</title>
@@ -890,6 +908,9 @@ async function renderState(
   const readingPlanPageSeedJson = escapeForScript(
     JSON.stringify(state.readingPlans.getReadingPlanPageSeed())
   );
+  const showcaseSeedJson = escapeForScript(
+    JSON.stringify(state.showcase?.getSeed() ?? null)
+  );
   const friendLinkSeedJson = escapeForScript(
     JSON.stringify(state.friendLinkPreview.getSeed())
   );
@@ -909,13 +930,14 @@ async function renderState(
     ["<!-- PLAYLIST_PAGE_JSON -->", playlistPageSeedJson],
     ["<!-- READING_PLAN_PAGE_JSON -->", readingPlanPageSeedJson],
     ["<!-- FRIEND_LINK_JSON -->", friendLinkSeedJson],
+    ["<!-- SHOWCASE_JSON -->", showcaseSeedJson],
     ["<!-- APP_HTML -->", appHtml],
   ];
 
   const withSocialImage = socialImage
     ? stripDefaultOgImageMeta(options.html)
     : options.html;
-  const baseHtml = customizationLogoUrl
+  const baseHtml = customizationFavicons
     ? stripDefaultFaviconLinks(withSocialImage)
     : withSocialImage;
 
@@ -933,5 +955,18 @@ async function renderState(
       baseHtml
     ),
     ...(notFound || sharedPageNotFound ? { notFound: true as const } : {}),
+    ...(state.app.isSamplePage.value || state.showcase
+      ? { headers: SAMPLE_PAGE_HEADERS }
+      : {}),
   };
 }
+
+/**
+ * A sample branding's page, and a sample's showcase page, stay out of
+ * search results, and links clicked from them don't tell other sites where
+ * the visitor came from, which would leak the private link.
+ */
+export const SAMPLE_PAGE_HEADERS: Readonly<Record<string, string>> = {
+  "x-robots-tag": "noindex, nofollow",
+  "referrer-policy": "no-referrer",
+};

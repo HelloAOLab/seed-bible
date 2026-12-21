@@ -2,6 +2,7 @@ import "./ExtensionConsentModal.css";
 import { useSignal, type ReadonlySignal } from "@preact/signals";
 import type { ComponentChildren } from "preact";
 import { useI18n } from "../../i18n/I18nManager";
+import { withSlot } from "../../i18n/withSlot";
 import type {
   ModalContentProps,
   ModalManager,
@@ -22,6 +23,7 @@ import {
   type SandboxPermission,
 } from "../../extensions/protocol";
 import { Button } from "../Button/Button";
+import { formatList } from "../../i18n/I18nContext";
 
 type Translate = ModalContentProps["t"];
 
@@ -157,25 +159,6 @@ function relationText(
     case "extension-consent-uploader-not-friend":
       return t("extension-consent-uploader-not-friend");
   }
-}
-
-// Stands in for the source in a translated sentence, so the label (an
-// element) can go wherever the language puts it.
-const SOURCE_SLOT = "\u0000";
-
-/** `text`, translated with `{{host}}` as the slot the source label fills. */
-export function withSource(
-  text: (host: string) => string,
-  label: ComponentChildren
-) {
-  const [before, after = ""] = text(SOURCE_SLOT).split(SOURCE_SLOT);
-  return (
-    <>
-      {before}
-      {label}
-      {after}
-    </>
-  );
 }
 
 type PermissionGroup =
@@ -457,18 +440,6 @@ function permissionNoun(t: Translate, permission: SandboxPermission): string {
   }
 }
 
-/** "your highlights, your notes and your camera", in the language's own idiom. */
-function formatList(items: string[], language: string): string {
-  try {
-    return new Intl.ListFormat(language, {
-      style: "long",
-      type: "conjunction",
-    }).format(items);
-  } catch {
-    return items.join(", ");
-  }
-}
-
 /** The high-risk permissions most worth saying an extension still lacks, in order. */
 const STILL_LACKS_ORDER: SandboxPermission[] = [
   "notes:read",
@@ -680,7 +651,7 @@ function ExtensionConsentContent({
         <ExtensionTile request={request} />
         <div className="sb-extension-consent-identity-text">
           <p className="sb-extension-consent-source">
-            {withSource(
+            {withSlot(
               (host) =>
                 request.version
                   ? t("extension-consent-source-version", {

@@ -1,6 +1,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { signal, type Signal } from "@preact/signals";
+import type { Mock } from "vitest";
 import { DiscoverContentPanel } from "@packages/seed-bible/seed-bible/components/Discover/DiscoverContentPanel";
 import type { ReaderTab } from "@packages/seed-bible/seed-bible/managers/TabsManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
@@ -18,6 +19,17 @@ import {
   type DiscoverContentTypeDefinition,
 } from "@packages/seed-bible/seed-bible/managers/DiscoverManager";
 import { createRealFriendContent } from "../testUtils/realFriendContent";
+import {
+  createTestSeedBibleState,
+  waitForInitialLoad,
+} from "../testUtils/createTestSeedBibleState";
+import {
+  aabBooks,
+  createResponse,
+  makeChapter,
+  makeUrl,
+  translations,
+} from "../managers/testUtils/mockBibleApiData";
 vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
   const { mockI18nManager } = await import("../testUtils/mockI18n");
   return mockI18nManager();
@@ -120,6 +132,7 @@ function createMockTab(
       chapterData: signal(overrides.chapterData ?? null),
       translationBooks: signal(null),
       translationId: signal(overrides.translationId ?? "BSB"),
+      translation: signal(null),
       selectTranslationAndChapter:
         overrides.selectTranslationAndChapter ??
         vi.fn().mockResolvedValue(undefined),
@@ -165,12 +178,18 @@ function createMockState(
     openVerseReference?: ReturnType<typeof vi.fn>;
     modals?: ModalManager;
     hasRecordOverride?: boolean;
-    deleteAnnotationAndRefreshImpl?: () => Promise<void>;
+    /** Erases a note. */
+    deleteAnnotationImpl?: () => Promise<void>;
+    /** Notes whose replies the manager already has unfolded. */
+    openThreadIds?: string[];
   } = {}
 ): SeedBibleState {
   const friendPlaylists = overrides.friendPlaylists ?? [];
+  const openThreadIds = signal<ReadonlySet<string>>(
+    new Set(overrides.openThreadIds ?? [])
+  );
   const readingPlansForChapter = overrides.readingPlansForChapter ?? [];
-  const discover = createDiscoverManager();
+  const discover = createDiscoverManager({ modals: createModalManager() });
   for (const definition of overrides.contentTypes ?? []) {
     discover.registerContentType(definition);
   }
@@ -180,7 +199,13 @@ function createMockState(
       openVerseReference:
         overrides.openVerseReference ?? vi.fn().mockResolvedValue(undefined),
       openDiscover: vi.fn(),
+      effectiveSlots: signal([]),
+      selectSlot: vi.fn(),
+      selectedTab: signal(overrides.tab ?? null),
+      selectTab: vi.fn(),
+      currentReadingState: signal(null),
     },
+    i18n: { defaultLanguage: "en" },
     login: {
       userId: signal(overrides.userId ?? null),
       getUserProfile:
@@ -194,9 +219,22 @@ function createMockState(
     panes: { closeFullscreenPanes: vi.fn() },
     modals: overrides.modals ?? { openModal: vi.fn(), closeModal: vi.fn() },
     discover,
+    bibleData: {
+      translationBooks: signal(
+        new Map([
+          [
+            "arb_vdv",
+            { translation: { id: "arb_vdv", shortName: "VDV" }, books: [] },
+          ],
+        ])
+      ),
+      getTranslationBooks: vi.fn().mockResolvedValue({ books: [] }),
+    },
     friends: {
       friends: signal(friendPlaylists.map((entry) => entry.friend)),
       friendIds: signal(friendPlaylists.map((entry) => entry.friend.userId)),
+      hasLoaded: signal(true),
+      isLoading: signal(false),
     },
     annotations: {
       getAnnotationsForChapter: vi.fn(() =>
@@ -206,10 +244,23 @@ function createMockState(
       visibleAnnotationsForChapter: vi.fn(
         () => overrides.annotationsForChapter ?? []
       ),
+      // Still loading unless a test settles it.
+      loadVisibleAnnotationsForChapter: vi.fn(() => new Promise(() => {})),
       createNewAnnotation: vi.fn().mockResolvedValue(undefined),
+      createReply: vi.fn().mockResolvedValue(undefined),
+      openThreadIds,
+      setThreadOpen: vi.fn((threadId: string, open: boolean) => {
+        const next = new Set(openThreadIds.value);
+        if (open) {
+          next.add(threadId);
+        } else {
+          next.delete(threadId);
+        }
+        openThreadIds.value = next;
+      }),
       editAnnotation: vi.fn(),
       deleteAnnotationAndRefresh: vi.fn(
-        overrides.deleteAnnotationAndRefreshImpl ?? (() => Promise.resolve())
+        overrides.deleteAnnotationImpl ?? (() => Promise.resolve())
       ),
       hasRecordOverride: overrides.hasRecordOverride ?? false,
       pendingCountForChapter: vi.fn(
@@ -550,7 +601,7 @@ describe("DiscoverContentPanel", () => {
     expect(sectionTitles).toContain("Notes");
   });
 
-  it("renders nothing when there are discovered results absent but also no annotations", () => {
+  it("in the compact panel, keeps just the search box when the chapter has nothing to show", () => {
     const tab = createMockTab();
     const state = createMockState({ annotationsForChapter: [] });
 
@@ -561,9 +612,11 @@ describe("DiscoverContentPanel", () => {
       );
     });
 
-    expect(container.innerHTML).toBe("");
+    expect(container.querySelector(".sb-dcp-search input")).not.toBeNull();
+    expect(
+      container.querySelector(".sb-discover-content-panel-scroll")?.textContent
+    ).toBe("");
   });
-
   it("in the full panel, leaves out the empty notes section when the chapter has other content", () => {
     const tab = createMockTab({ discoveredCrossReferences: RESULTS_FIXTURE });
 
@@ -605,9 +658,11 @@ describe("DiscoverContentPanel", () => {
       );
     });
 
-    expect(
-      container.querySelector(".sb-discover-panel-header-title")?.textContent
-    ).toContain("Discover GEN");
+    const title = container.querySelector(
+      ".sb-discover-panel-header-title"
+    )?.textContent;
+    expect(title).toContain("Discover");
+    expect(title).not.toContain("GEN");
     expect(
       container.querySelector(".sb-discover-panel-header-close")
     ).not.toBeNull();
@@ -700,7 +755,7 @@ describe("DiscoverContentPanel", () => {
     expect(container.textContent).toContain("Exodus 5:3");
   });
 
-  it("leaves the discovery loader out of the compact panel", () => {
+  it("shows the discovery loader in the compact panel too", () => {
     const tab = createMockTab({
       discoveredCrossReferences: RESULTS_FIXTURE,
       isDiscovering: true,
@@ -719,7 +774,7 @@ describe("DiscoverContentPanel", () => {
     });
 
     expect(container.textContent).toContain("Exodus 5:3");
-    expect(container.querySelector(".sb-dcp-discovery-loader")).toBeNull();
+    expect(container.querySelector(".sb-dcp-discovery-loader")).not.toBeNull();
   });
 
   it("with discovered content turned off, offers to create a note without waiting for discovery", () => {
@@ -918,6 +973,7 @@ describe("DiscoverContentPanel", () => {
 
   describe("notes in the full panel", () => {
     const genesis1 = {
+      translation: { id: "BSB" },
       book: { id: "GEN", name: "Genesis" },
       chapter: { number: 1 },
     };
@@ -1106,6 +1162,38 @@ describe("DiscoverContentPanel", () => {
       expect(
         items[0]?.querySelector(".sb-annotation-item-preview")?.textContent
       ).toBe("Great verse");
+    });
+
+    it("names the translation each note was written in, and nothing for a note that doesn't say", () => {
+      const tab = createMockTab({ chapterData: genesis1 });
+      renderFull(
+        tab,
+        createMockState({
+          tab,
+          annotationsForChapter: [
+            createAnnotation({
+              id: "a1",
+              verseNumber: 3,
+              translationId: "arb_vdv",
+              data: { type: "comment", html: "<p>In Arabic</p>" },
+            } as Partial<Annotation>),
+            createAnnotation({
+              id: "a2",
+              verseNumber: 3,
+              data: { type: "comment", html: "<p>Older note</p>" },
+            } as Partial<Annotation>),
+          ],
+        })
+      );
+
+      const items = [...container.querySelectorAll(".sb-annotation-item")];
+      expect(
+        items.map(
+          (item) =>
+            item.querySelector(".sb-annotation-comment-translation")
+              ?.textContent ?? null
+        )
+      ).toEqual(["| VDV", null]);
     });
 
     it("clicking a verse-reference link inside a note's preview navigates to that reference, without also navigating to the note's own verse", async () => {
@@ -1575,6 +1663,305 @@ describe("DiscoverContentPanel", () => {
       }
     });
 
+    describe("a target raised from another screen", () => {
+      const verse7 = createAnnotation({
+        id: "verse-7",
+        verseNumber: 7,
+      } as Partial<Annotation>);
+      const target = (tabId?: string) => ({
+        bookId: "GEN",
+        chapterNumber: 1,
+        verseNumber: 7,
+        tabId,
+      });
+
+      /** Frames queue up as in a browser, so a cleanup can cancel one before it runs. */
+      function queueFrames() {
+        const frames = new Map<number, FrameRequestCallback>();
+        let next = 0;
+        const raf = vi
+          .spyOn(window, "requestAnimationFrame")
+          .mockImplementation((callback) => {
+            frames.set(++next, callback);
+            return next;
+          });
+        const caf = vi
+          .spyOn(window, "cancelAnimationFrame")
+          .mockImplementation((id) => {
+            frames.delete(id);
+          });
+        return {
+          flush: () => {
+            const pending = [...frames.values()];
+            frames.clear();
+            act(() => pending.forEach((callback) => callback(0)));
+          },
+          restore: () => {
+            raf.mockRestore();
+            caf.mockRestore();
+          },
+        };
+      }
+
+      const group = () =>
+        container.querySelector<HTMLElement>(".sb-annotation-group");
+      const isHighlighted = () =>
+        !!group()?.classList.contains("sb-annotation-group--highlighted");
+
+      it("is handled by the panel once it shows the new tab, not by the tab it showed before on the same chapter", () => {
+        const previousTab = createMockTab({ chapterData: genesis1 });
+        const newTab = {
+          ...createMockTab({ chapterData: genesis1 }),
+          id: "tab-2",
+        };
+        const state = createMockState({
+          tab: newTab,
+          annotationsForChapter: [verse7],
+        });
+        vi.useFakeTimers();
+        const frames = queueFrames();
+        scrollIntoView.mockClear();
+
+        try {
+          renderFull(previousTab, state);
+
+          // As in the app: the new tab is selected and the target raised in
+          // one go, before the panel has re-rendered with the new tab.
+          act(() => {
+            state.discover.scrollToVerse.value = target(newTab.id);
+            render(
+              <DiscoverContentPanel
+                variant="full"
+                onClose={vi.fn()}
+                tab={newTab}
+                state={state}
+              />,
+              container
+            );
+          });
+          frames.flush();
+
+          expect(state.discover.scrollToVerse.value).toBeNull();
+          expect(group()?.id).toContain("tab-2");
+          expect(scrollIntoView).toHaveBeenCalledTimes(1);
+          expect(isHighlighted()).toBe(true);
+
+          act(() => {
+            vi.advanceTimersByTime(2000);
+          });
+          expect(isHighlighted()).toBe(false);
+        } finally {
+          frames.restore();
+          vi.useRealTimers();
+        }
+      });
+
+      it("doesn't leave a highlight stuck on when the panel switches tabs mid-flash", () => {
+        const firstTab = createMockTab({ chapterData: genesis1 });
+        const secondTab = {
+          ...createMockTab({ chapterData: genesis1 }),
+          id: "tab-2",
+        };
+        const state = createMockState({
+          tab: firstTab,
+          annotationsForChapter: [verse7],
+        });
+        vi.useFakeTimers();
+        const frames = queueFrames();
+
+        try {
+          renderFull(firstTab, state);
+          act(() => {
+            state.discover.scrollToVerse.value = target();
+          });
+          expect(isHighlighted()).toBe(true);
+
+          renderFull(secondTab, state);
+          act(() => {
+            vi.advanceTimersByTime(2000);
+          });
+
+          expect(isHighlighted()).toBe(false);
+        } finally {
+          frames.restore();
+          vi.useRealTimers();
+        }
+      });
+
+      it("waits for the chapter's notes to load instead of being dropped", () => {
+        const tab = createMockTab({ chapterData: genesis1 });
+        const state = createMockState({ tab });
+        const notes = signal<Annotation[]>([]);
+        Object.assign(state.annotations, {
+          getAnnotationsForChapter: vi.fn(() => notes),
+          visibleAnnotationsForChapter: vi.fn(() => notes.value),
+        });
+        const frames = queueFrames();
+
+        try {
+          renderFull(tab, state);
+          act(() => {
+            state.discover.scrollToVerse.value = target(tab.id);
+          });
+          expect(state.discover.scrollToVerse.value).not.toBeNull();
+
+          act(() => {
+            notes.value = [verse7];
+          });
+          frames.flush();
+
+          expect(state.discover.scrollToVerse.value).toBeNull();
+          expect(isHighlighted()).toBe(true);
+        } finally {
+          frames.restore();
+        }
+      });
+
+      /** A tab whose chapter has no notes yet, and a way to add some later. */
+      function setUpEmptyChapter(options: { friendsLoaded: boolean }) {
+        const tab = createMockTab({ chapterData: genesis1 });
+        const state = createMockState({ tab, userId: "me" });
+        const notes = signal<Annotation[]>([]);
+        Object.assign(state.annotations, {
+          getAnnotationsForChapter: vi.fn(() => notes),
+          visibleAnnotationsForChapter: vi.fn(() => notes.value),
+          loadVisibleAnnotationsForChapter: vi.fn(() =>
+            Promise.resolve(notes.peek())
+          ),
+        });
+        const friendsLoaded = signal(options.friendsLoaded);
+        const friendsLoading = signal(!options.friendsLoaded);
+        Object.assign(state.friends, {
+          hasLoaded: friendsLoaded,
+          isLoading: friendsLoading,
+        });
+        return { tab, state, notes, friendsLoaded, friendsLoading };
+      }
+
+      const settle = () =>
+        act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+
+      it("is dropped once the chapter's notes have loaded without it, so a note added later doesn't flash", async () => {
+        const { tab, state, notes } = setUpEmptyChapter({
+          friendsLoaded: true,
+        });
+        const frames = queueFrames();
+        scrollIntoView.mockClear();
+
+        try {
+          renderFull(tab, state);
+          act(() => {
+            state.discover.scrollToVerse.value = target(tab.id);
+          });
+          await settle();
+
+          expect(state.discover.scrollToVerse.value).toBeNull();
+
+          act(() => {
+            notes.value = [verse7];
+          });
+          frames.flush();
+
+          expect(isHighlighted()).toBe(false);
+          expect(scrollIntoView).not.toHaveBeenCalled();
+        } finally {
+          frames.restore();
+        }
+      });
+
+      it("keeps waiting while the friends list is still loading, since the note may be a friend's", async () => {
+        const { tab, state, notes, friendsLoaded } = setUpEmptyChapter({
+          friendsLoaded: false,
+        });
+        const frames = queueFrames();
+
+        try {
+          renderFull(tab, state);
+          act(() => {
+            state.discover.scrollToVerse.value = target(tab.id);
+          });
+          await settle();
+
+          expect(state.discover.scrollToVerse.value).not.toBeNull();
+
+          act(() => {
+            notes.value = [verse7];
+            friendsLoaded.value = true;
+          });
+          frames.flush();
+
+          expect(state.discover.scrollToVerse.value).toBeNull();
+          expect(isHighlighted()).toBe(true);
+        } finally {
+          frames.restore();
+        }
+      });
+
+      it("is dropped once the friends list couldn't be read, so a note added later doesn't flash", async () => {
+        const { tab, state, notes, friendsLoading } = setUpEmptyChapter({
+          friendsLoaded: false,
+        });
+        const frames = queueFrames();
+        scrollIntoView.mockClear();
+
+        try {
+          renderFull(tab, state);
+          act(() => {
+            state.discover.scrollToVerse.value = target(tab.id);
+          });
+          await settle();
+          expect(state.discover.scrollToVerse.value).not.toBeNull();
+
+          act(() => {
+            friendsLoading.value = false;
+          });
+          await settle();
+
+          expect(state.discover.scrollToVerse.value).toBeNull();
+
+          act(() => {
+            notes.value = [verse7];
+          });
+          frames.flush();
+
+          expect(isHighlighted()).toBe(false);
+          expect(scrollIntoView).not.toHaveBeenCalled();
+        } finally {
+          frames.restore();
+        }
+      });
+
+      it("unfolds the targeted group if it was folded", () => {
+        const tab = createMockTab({ chapterData: genesis1 });
+        const state = createMockState({ tab, annotationsForChapter: [verse7] });
+        const frames = queueFrames();
+
+        try {
+          renderFull(tab, state);
+          const header = container.querySelector<HTMLButtonElement>(
+            ".sb-annotation-group-header"
+          )!;
+          act(() => {
+            header.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+          });
+          expect(header.getAttribute("aria-expanded")).toBe("false");
+
+          act(() => {
+            state.discover.scrollToVerse.value = target(tab.id);
+          });
+
+          expect(header.getAttribute("aria-expanded")).toBe("true");
+          expect(
+            container.querySelectorAll(".sb-annotation-item")
+          ).toHaveLength(1);
+        } finally {
+          frames.restore();
+        }
+      });
+    });
+
     it("shows a note's author name resolved from their profile and a formatted updated time", async () => {
       const getUserProfile = vi
         .fn()
@@ -1926,7 +2313,7 @@ describe("DiscoverContentPanel", () => {
         tab,
         userId: "user-1",
         modals,
-        deleteAnnotationAndRefreshImpl: () => Promise.reject(new Error("nope")),
+        deleteAnnotationImpl: () => Promise.reject(new Error("nope")),
         annotationsForChapter: [
           createAnnotation({
             id: "a1",
@@ -1969,6 +2356,376 @@ describe("DiscoverContentPanel", () => {
 
       render(null, modalContainer);
       modalContainer.remove();
+    });
+
+    describe("replies", () => {
+      const note = createAnnotation({
+        id: "note",
+        verseNumber: 3,
+        data: { type: "comment", html: "<p>The note</p>", createdAtMs: 1 },
+      } as Partial<Annotation>);
+      const reply = createAnnotation({
+        id: "reply",
+        verseNumber: 3,
+        data: {
+          type: "comment",
+          html: "<p>The reply</p>",
+          replyTo: "note",
+          createdAtMs: 2,
+        },
+      } as Partial<Annotation>);
+
+      const previews = () =>
+        Array.from(
+          container.querySelectorAll(".sb-annotation-item-preview")
+        ).map((el) => el.textContent);
+
+      describe("deleting a note that has them", () => {
+        const myReply = createAnnotation({
+          id: "my-reply",
+          verseNumber: 3,
+          data: {
+            type: "comment",
+            html: "<p>Mine</p>",
+            replyTo: "note",
+            userId: "user-1",
+            createdAtMs: 3,
+          },
+        } as Partial<Annotation>);
+        const friendReply = createAnnotation({
+          id: "friend-reply",
+          verseNumber: 3,
+          data: {
+            type: "comment",
+            html: "<p>A friend's</p>",
+            replyTo: "note",
+            userId: "friend-1",
+            createdAtMs: 2,
+          },
+        } as Partial<Annotation>);
+
+        let modalContainer: HTMLDivElement;
+        afterEach(() => {
+          render(null, modalContainer);
+          modalContainer.remove();
+        });
+
+        /**
+         * Opens the delete confirmation of `note`, which is the user's own,
+         * with replies from their record and from friend-1's.
+         */
+        function openDeleteDialog(
+          ownReplies: Annotation[],
+          friendReplies: Annotation[]
+        ) {
+          const modals = createModalManager();
+          const tab = createMockTab({ chapterData: genesis1 });
+          const state = createMockState({
+            tab,
+            userId: "user-1",
+            modals,
+          });
+          Object.assign(state.annotations, {
+            getAnnotationsForChapter: vi.fn(() =>
+              signal([note, ...ownReplies])
+            ),
+            getUserAnnotationsForChapter: vi.fn(() => signal(friendReplies)),
+          });
+          Object.assign(state.friends, { friendIds: signal(["friend-1"]) });
+          renderFull(tab, state);
+
+          const deleteItem = openNoteMenu().find((el) =>
+            el.textContent?.includes("Delete")
+          )!;
+          act(() => {
+            deleteItem.dispatchEvent(
+              new MouseEvent("click", { bubbles: true })
+            );
+          });
+          const modal = modals.modals.value.find(
+            (m) => m.id === "delete-annotation-confirm-note"
+          )!;
+          modalContainer = document.createElement("div");
+          document.body.appendChild(modalContainer);
+          act(() => {
+            render(
+              modal.content({
+                t: (key, options) => (options?.defaultValue as string) ?? key,
+              }),
+              modalContainer
+            );
+          });
+          return {
+            state,
+            confirm: () =>
+              act(async () => {
+                modalContainer
+                  .querySelector(".sb-session-settings-end")!
+                  .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+                await Promise.resolve();
+                await Promise.resolve();
+              }),
+          };
+        }
+
+        it("says how many replies it has, and deletes only the note", async () => {
+          const { state, confirm } = openDeleteDialog([myReply], [friendReply]);
+
+          expect(modalContainer.textContent).toContain(
+            "Its 2 replies will still be shown."
+          );
+          expect(
+            modalContainer.querySelector("input[type=checkbox]")
+          ).toBeNull();
+
+          await confirm();
+
+          expect(
+            state.annotations.deleteAnnotationAndRefresh
+          ).toHaveBeenCalledTimes(1);
+          expect(
+            state.annotations.deleteAnnotationAndRefresh
+          ).toHaveBeenCalledWith(note);
+        });
+      });
+
+      it("folds a note's replies under it until its replies button is pressed", () => {
+        const selectTranslationAndChapter = vi
+          .fn()
+          .mockResolvedValue(undefined);
+        const tab = createMockTab({
+          chapterData: genesis1,
+          selectTranslationAndChapter,
+        });
+        renderFull(
+          tab,
+          createMockState({ tab, annotationsForChapter: [note, reply] })
+        );
+
+        expect(groupTitles()).toEqual(["Genesis 1:3"]);
+        expect(previews()).toEqual(["The note"]);
+        const toggle = container.querySelector<HTMLButtonElement>(
+          ".sb-annotation-item-replies"
+        )!;
+        expect(toggle.textContent).toContain("1 reply");
+        expect(toggle.getAttribute("aria-expanded")).toBe("false");
+
+        act(() => {
+          toggle.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        });
+
+        expect(previews()).toEqual(["The note", "The reply"]);
+        expect(
+          container.querySelector(
+            ".sb-annotation-replies-list .sb-annotation-item-preview"
+          )?.textContent
+        ).toBe("The reply");
+        expect(toggle.getAttribute("aria-expanded")).toBe("true");
+        expect(selectTranslationAndChapter).not.toHaveBeenCalled();
+      });
+
+      it("Reply starts a reply to that note, without navigating to its verse", async () => {
+        const selectTranslationAndChapter = vi
+          .fn()
+          .mockResolvedValue(undefined);
+        const tab = createMockTab({
+          chapterData: genesis1,
+          selectTranslationAndChapter,
+        });
+        const state = createMockState({ tab, annotationsForChapter: [note] });
+        renderFull(tab, state);
+
+        await act(async () => {
+          container
+            .querySelector(".sb-annotation-item-reply")!
+            .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+          await Promise.resolve();
+        });
+
+        expect(state.annotations.createReply).toHaveBeenCalledWith(note);
+        expect(selectTranslationAndChapter).not.toHaveBeenCalled();
+      });
+
+      it("shows a thread the manager has open already unfolded, as when returning from a reply", () => {
+        const tab = createMockTab({ chapterData: genesis1 });
+        renderFull(
+          tab,
+          createMockState({
+            tab,
+            annotationsForChapter: [note, reply],
+            openThreadIds: ["note"],
+          })
+        );
+
+        expect(previews()).toEqual(["The note", "The reply"]);
+        expect(
+          container
+            .querySelector(".sb-annotation-item-replies")
+            ?.getAttribute("aria-expanded")
+        ).toBe("true");
+      });
+
+      describe("a reply to a reply", () => {
+        const friendReply = createAnnotation({
+          id: "friend-reply",
+          verseNumber: 3,
+          data: {
+            type: "comment",
+            html: "<p>A friend's reply</p>",
+            replyTo: "note",
+            userId: "replied-friend",
+            createdAtMs: 2,
+          },
+        } as Partial<Annotation>);
+        const answer = createAnnotation({
+          id: "answer",
+          verseNumber: 3,
+          data: {
+            type: "comment",
+            html: "<p>The answer</p>",
+            replyTo: "note",
+            replyToReply: "friend-reply",
+            replyToReplyUserId: "replied-friend",
+            createdAtMs: 3,
+          },
+        } as Partial<Annotation>);
+
+        function renderThread(annotations: Annotation[]) {
+          const tab = createMockTab({ chapterData: genesis1 });
+          renderFull(
+            tab,
+            createMockState({
+              tab,
+              annotationsForChapter: annotations,
+              openThreadIds: ["note"],
+              getUserProfile: vi.fn(async (userId: string) => ({
+                name: userId === "replied-friend" ? "Ana" : "",
+              })),
+            })
+          );
+        }
+
+        const repliedTo = () =>
+          container.querySelector(".sb-annotation-item-replied-to");
+
+        it("stays one level deep, saying whose reply it answered", async () => {
+          renderThread([note, friendReply, answer]);
+
+          expect(previews()).toEqual([
+            "The note",
+            "A friend's reply",
+            "The answer",
+          ]);
+          expect(
+            container.querySelectorAll(".sb-annotation-replies-list")
+          ).toHaveLength(1);
+          await vi.waitFor(() => {
+            expect(repliedTo()?.textContent).toContain("Replied to Ana");
+          });
+          expect(
+            container.querySelectorAll(".sb-annotation-item-replied-to")
+          ).toHaveLength(1);
+        });
+
+        it("jumps to and flashes the reply it answered when the link is clicked", async () => {
+          renderThread([note, friendReply, answer]);
+          scrollIntoView.mockClear();
+          const link = await vi.waitFor(() => {
+            const el = repliedTo()?.querySelector("button");
+            expect(el).toBeTruthy();
+            return el!;
+          });
+
+          act(() => {
+            link.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+          });
+
+          const target = container.querySelector<HTMLElement>(
+            '[data-annotation-id="friend-reply"]'
+          )!;
+          expect(target.textContent).toContain("A friend's reply");
+          expect(scrollIntoView).toHaveBeenCalledTimes(1);
+          expect(document.activeElement).toBe(target);
+          expect(target.classList).toContain("sb-annotation-item--highlighted");
+        });
+
+        it("names the author but links nowhere once the reply it answered is gone", async () => {
+          renderThread([note, answer]);
+
+          await vi.waitFor(() => {
+            expect(repliedTo()?.textContent).toContain("Replied to Ana");
+          });
+          expect(repliedTo()?.querySelector("button")).toBeNull();
+        });
+      });
+
+      describe("whose note is gone", () => {
+        const orphan = createAnnotation({
+          id: "orphan",
+          verseNumber: 5,
+          data: {
+            type: "comment",
+            html: "<p>Orphan</p>",
+            replyTo: "deleted-note",
+            createdAtMs: 1,
+          },
+        } as Partial<Annotation>);
+
+        it("shows it as a note of its own, saying the note it answered was removed", () => {
+          const tab = createMockTab({ chapterData: genesis1 });
+          renderFull(
+            tab,
+            createMockState({ tab, annotationsForChapter: [note, orphan] })
+          );
+
+          expect(groupTitles()).toEqual(["Genesis 1:3", "Genesis 1:5"]);
+          expect(previews()).toEqual(["The note", "Orphan"]);
+          const orphanItem = container.querySelector(
+            '[data-annotation-id="orphan"]'
+          )!;
+          expect(
+            orphanItem.querySelector(".sb-annotation-item-replied-to")
+              ?.textContent
+          ).toContain("Replied to a note that was removed");
+          expect(
+            orphanItem.querySelector(".sb-annotation-item-replied-to button")
+          ).toBeNull();
+          expect(
+            container.querySelectorAll(".sb-annotation-item-replied-to")
+          ).toHaveLength(1);
+        });
+
+        it("links a reply to it back to it, though they're no longer in one thread", () => {
+          const answer = createAnnotation({
+            id: "answer",
+            verseNumber: 5,
+            data: {
+              type: "comment",
+              html: "<p>Answer</p>",
+              replyTo: "deleted-note",
+              replyToReply: "orphan",
+              createdAtMs: 2,
+            },
+          } as Partial<Annotation>);
+          const tab = createMockTab({ chapterData: genesis1 });
+          renderFull(
+            tab,
+            createMockState({ tab, annotationsForChapter: [orphan, answer] })
+          );
+
+          expect(previews()).toEqual(["Orphan", "Answer"]);
+          const link = container.querySelector<HTMLButtonElement>(
+            '[data-annotation-id="answer"] .sb-annotation-item-replied-to button'
+          )!;
+          act(() => {
+            link.click();
+          });
+
+          expect(document.activeElement).toBe(
+            container.querySelector('[data-annotation-id="orphan"]')
+          );
+        });
+      });
     });
   });
 
@@ -2674,5 +3431,372 @@ describe("DiscoverContentPanel", () => {
         );
       });
     });
+  });
+});
+
+describe("DiscoverContentPanel opening a note", () => {
+  let container: HTMLDivElement;
+
+  beforeEach(() => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+  });
+
+  afterEach(() => {
+    render(null, container);
+    container.remove();
+  });
+
+  function clickNote(variant: "popup" | "compact", onClose = vi.fn()) {
+    const tab = createMockTab();
+    const state = {
+      ...createMockState({
+        tab,
+        annotationsForChapter: [createAnnotation({ verseNumber: 3 })],
+      }),
+      settings: {
+        settings: signal({ discoveredContent: { showContent: true } }),
+      },
+    } as unknown as SeedBibleState;
+    act(() => {
+      render(
+        variant === "popup" ? (
+          <DiscoverContentPanel
+            variant="popup"
+            tab={tab}
+            state={state}
+            onClose={onClose}
+          />
+        ) : (
+          <DiscoverContentPanel variant="compact" tab={tab} state={state} />
+        ),
+        container
+      );
+    });
+    act(() => {
+      container
+        .querySelector<HTMLElement>(".sb-annotation-item")!
+        .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    return { tab, onClose };
+  }
+
+  // The popup covers the reader, so it steps aside for the verse the note
+  // jumps to.
+  it("closes the popup while the reader goes to the note's verse", () => {
+    const { tab, onClose } = clickNote("popup");
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(tab.readingState.selectTranslationAndChapter).toHaveBeenCalledWith(
+      "BSB",
+      "GEN",
+      1,
+      { scrollToVerse: 3 }
+    );
+  });
+
+  it("leaves the compact panel in place, since it sits beside the text", () => {
+    const { tab } = clickNote("compact");
+
+    expect(
+      container.querySelector(".sb-discover-content-panel")
+    ).not.toBeNull();
+    expect(tab.readingState.selectTranslationAndChapter).toHaveBeenCalled();
+  });
+});
+
+describe("DiscoverContentPanel search", () => {
+  let container: HTMLDivElement;
+
+  beforeEach(() => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+  });
+
+  afterEach(() => {
+    render(null, container);
+    container.remove();
+  });
+
+  /** Ticks real timers inside act() until `check` passes (or gives up). */
+  async function waitFor(check: () => boolean, timeoutMs = 2000) {
+    const deadline = Date.now() + timeoutMs;
+    while (!check()) {
+      if (Date.now() > deadline) throw new Error("condition never became true");
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      });
+    }
+  }
+
+  /** A state whose only search provider finds John 3:16. */
+  function stateWithVerseSearch(tab: ReaderTab) {
+    const state = createMockState({ tab, annotationsForChapter: [] });
+    state.discover.registerDiscoverProvider({
+      id: "verses",
+      title: "Verses",
+      description: "",
+      discover: () => [],
+      search: ({ translationId }) => [
+        {
+          type: "verse",
+          translationId,
+          reference: { book: "JHN", chapter: 3, verse: 16 },
+          label: "John 3:16",
+          text: "For God so loved the world",
+        },
+      ],
+    });
+    return state;
+  }
+
+  const input = () =>
+    container.querySelector<HTMLInputElement>(".sb-dcp-search input")!;
+
+  function type(text: string) {
+    input().value = text;
+    act(() => {
+      input().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+
+  const resultTitles = () =>
+    Array.from(container.querySelectorAll(".sb-search-result-ref")).map(
+      (el) => el.textContent
+    );
+
+  it("shows search results in place of the chapter's content, and opens a verse in the panel's own tab", async () => {
+    const tab = createMockTab({ discoveredCrossReferences: RESULTS_FIXTURE });
+    const state = stateWithVerseSearch(tab);
+
+    act(() => {
+      render(
+        <DiscoverContentPanel variant="compact" tab={tab} state={state} />,
+        container
+      );
+    });
+    expect(container.textContent).toContain("Exodus 5:3");
+
+    type("john");
+    await waitFor(() => resultTitles().length === 1);
+    expect(resultTitles()).toEqual(["John 3:16"]);
+    expect(container.textContent).not.toContain("Exodus 5:3");
+
+    act(() => {
+      container.querySelector<HTMLElement>(".sb-search-result")!.click();
+    });
+    await waitFor(
+      () =>
+        (tab.readingState.selectTranslationAndChapter as Mock).mock.calls
+          .length > 0
+    );
+
+    expect(tab.readingState.selectTranslationAndChapter).toHaveBeenCalledWith(
+      "BSB",
+      "JHN",
+      3,
+      { scrollToVerse: 16 }
+    );
+    // The box empties, so the panel goes back to discovering the chapter.
+    expect(input().value).toBe("");
+    expect(container.querySelector(".sb-search-results")).toBeNull();
+    expect(container.textContent).toContain("Exodus 5:3");
+  });
+
+  it("in the full panel, closes the pane when a result is opened, so the passage can be read", async () => {
+    const tab = createMockTab();
+    const state = stateWithVerseSearch(tab);
+    const onClose = vi.fn();
+
+    act(() => {
+      render(
+        <DiscoverContentPanel
+          variant="full"
+          onClose={onClose}
+          tab={tab}
+          state={state}
+        />,
+        container
+      );
+    });
+
+    type("john");
+    await waitFor(() => resultTitles().length === 1);
+    act(() => {
+      input().dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })
+      );
+    });
+    act(() => {
+      input().dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
+      );
+    });
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await waitFor(
+      () =>
+        (tab.readingState.selectTranslationAndChapter as Mock).mock.calls
+          .length > 0
+    );
+    expect(tab.readingState.selectTranslationAndChapter).toHaveBeenCalledWith(
+      "BSB",
+      "JHN",
+      3,
+      { scrollToVerse: 16 }
+    );
+  });
+
+  it("says so when nothing matches", async () => {
+    const tab = createMockTab();
+    const state = createMockState({ tab, annotationsForChapter: [] });
+    state.discover.registerDiscoverProvider({
+      id: "verses",
+      title: "Verses",
+      description: "",
+      discover: () => [],
+      search: () => [],
+    });
+
+    act(() => {
+      render(
+        <DiscoverContentPanel variant="compact" tab={tab} state={state} />,
+        container
+      );
+    });
+
+    type("zzz");
+    await waitFor(
+      () => container.textContent?.includes("No matching verses.") ?? false
+    );
+    expect(resultTitles()).toEqual([]);
+  });
+
+  it("empties the search box on Escape and brings the chapter's content back", async () => {
+    const tab = createMockTab({ discoveredCrossReferences: RESULTS_FIXTURE });
+    const state = stateWithVerseSearch(tab);
+
+    act(() => {
+      render(
+        <DiscoverContentPanel variant="compact" tab={tab} state={state} />,
+        container
+      );
+    });
+
+    type("john");
+    await waitFor(() => resultTitles().length === 1);
+    act(() => {
+      input().dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+      );
+    });
+
+    expect(input().value).toBe("");
+    expect(resultTitles()).toEqual([]);
+    expect(container.textContent).toContain("Exodus 5:3");
+    expect(tab.readingState.selectTranslationAndChapter).not.toHaveBeenCalled();
+  });
+});
+
+describe("DiscoverContentPanel in a split view", () => {
+  let container: HTMLDivElement;
+
+  beforeEach(() => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+  });
+
+  afterEach(() => {
+    render(null, container);
+    container.remove();
+  });
+
+  // The app reads the private API endpoint, not the shared map's default one.
+  const PRIVATE_API_ENDPOINT = "https://vmfnri.helloao.org";
+
+  it("plays a video from the side that isn't selected on that side", async () => {
+    const state = await createTestSeedBibleState({
+      responses: {
+        [makeUrl("/api/available_translations.json", PRIVATE_API_ENDPOINT)]:
+          createResponse(translations),
+        [makeUrl("/api/AAB/books.json", PRIVATE_API_ENDPOINT)]:
+          createResponse(aabBooks),
+        [makeUrl("/api/AAB/GEN/1.json", PRIVATE_API_ENDPOINT)]: createResponse(
+          makeChapter(aabBooks, "GEN", 1)
+        ),
+      },
+    });
+    const leftTabId = state.tabs.selectedTabId.value!;
+    const rightTab = state.tabs.addTab();
+    await waitForInitialLoad(rightTab.readingState, 1000);
+    state.tabsLayout.setLayout("split-2v");
+    const [leftSlot, rightSlot] = state.tabsLayout.slots.value;
+    state.tabsLayout.openTabInSlot(rightSlot!.id, rightTab.id);
+    state.app.selectSlot(leftSlot!.id);
+    expect(state.tabs.selectedTabId.value).toBe(leftTabId);
+
+    // Like the default content extension: a Discover item whose click plays
+    // the video inline.
+    state.discover.registerDiscoverProvider({
+      id: "test-videos",
+      title: "Videos",
+      description: "",
+      discover: ({ book, chapter }) => [
+        {
+          type: "content",
+          title: "A video",
+          description: "",
+          reference: { book, chapter },
+          onClick: () =>
+            state.discover.playInline({
+              id: "video-1",
+              title: "A video",
+              url: "https://www.youtube.com/watch?v=abc123",
+            }),
+        },
+      ],
+    });
+
+    // Each side selects its tab when clicked, as TabsLayout's slots do.
+    await act(async () => {
+      render(
+        <>
+          {state.app.effectiveSlots.value.map((slot) => (
+            <div
+              key={slot.id}
+              data-slot={slot.id}
+              onClick={() => state.app.selectSlot(slot.id)}
+            >
+              <DiscoverContentPanel
+                variant="compact"
+                tab={slot.tab}
+                state={state}
+              />
+            </div>
+          ))}
+        </>,
+        container
+      );
+    });
+
+    const rightItem = () =>
+      container.querySelector<HTMLElement>(
+        `[data-slot="${rightSlot!.id}"] .sb-discover-item--clickable`
+      );
+    const deadline = Date.now() + 2000;
+    while (!rightItem() && Date.now() < deadline) {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+    }
+    expect(rightItem()).not.toBeNull();
+
+    await act(async () => {
+      rightItem()!.click();
+    });
+
+    expect(state.discover.inlineVideoTabId.value).toBe(rightTab.id);
+    expect(state.tabs.selectedTabId.value).toBe(rightTab.id);
+    state.dispose();
   });
 });

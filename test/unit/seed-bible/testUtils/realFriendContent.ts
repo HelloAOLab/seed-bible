@@ -8,6 +8,7 @@ import {
   createDiscoverManager,
   type DiscoverManager,
 } from "@packages/seed-bible/seed-bible/managers/DiscoverManager";
+import { createModalManager } from "@packages/seed-bible/seed-bible/managers/ModalManager";
 import { createFriendsManager } from "@packages/seed-bible/seed-bible/managers/FriendsManager";
 import type { LoginManager } from "@packages/seed-bible/seed-bible/managers/LoginManager";
 import { CasualOSManager } from "@packages/seed-bible/seed-bible/managers/OsManager";
@@ -87,7 +88,8 @@ export async function createRealFriendContent(options: {
     tabs: signal([]),
     selectedTabId: signal(null),
   } as unknown as TabsManager;
-  const discover = options.discover ?? createDiscoverManager();
+  const discover =
+    options.discover ?? createDiscoverManager({ modals: createModalManager() });
   const annotations = createAnnotationsManager(
     os,
     login,

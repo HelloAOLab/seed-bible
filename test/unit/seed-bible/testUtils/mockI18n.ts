@@ -56,7 +56,7 @@ function englishPluralSuffix(count: unknown): "_one" | "_other" | null {
 
 /**
  * Stand-in for i18next's `t`: returns the call site's `defaultValue` with any
- * `{{param}}` placeholders substituted. An entry in
+ * `{{param}}` placeholders substituted (and `{{param, list}}` for an array). An entry in
  * {@link mockI18nTranslations} wins over the `defaultValue`, the way a real
  * locale's string does.
  *
@@ -84,6 +84,13 @@ export function mockTranslate(
   for (const [name, value] of Object.entries(options ?? {})) {
     if (name === "defaultValue" || name.startsWith("defaultValue_")) continue;
     text = text.replaceAll(`{{${name}}}`, String(value));
+    // i18next's built-in list format: "A, B, and C" in the language.
+    if (Array.isArray(value)) {
+      text = text.replaceAll(
+        `{{${name}, list}}`,
+        new Intl.ListFormat(mockI18nState.language).format(value.map(String))
+      );
+    }
   }
   return text;
 }

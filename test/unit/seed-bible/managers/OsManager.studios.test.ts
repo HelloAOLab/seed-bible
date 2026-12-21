@@ -117,7 +117,7 @@ describe("CasualOSManager studios", () => {
     });
   });
 
-  it("adds a member by email with a role, and removes one by ID", async () => {
+  it("adds a member by ID with a role, and removes one by ID", async () => {
     const add = stubProcedure("addStudioMember", () => ({ success: true }));
     const remove = stubProcedure("removeStudioMember", () => ({
       success: false,
@@ -126,7 +126,7 @@ describe("CasualOSManager studios", () => {
     }));
 
     expect(
-      await os.addStudioMember("studio-1", "bo@example.com", "member")
+      await os.addStudioMemberById("studio-1", "user-2", "member")
     ).toEqual({ success: true });
     expect(await os.removeStudioMember("studio-1", "user-2")).toEqual({
       success: false,
@@ -135,7 +135,7 @@ describe("CasualOSManager studios", () => {
     });
     expect(add).toHaveBeenCalledWith({
       studioId: "studio-1",
-      addedEmail: "bo@example.com",
+      addedUserId: "user-2",
       role: "member",
     });
     expect(remove).toHaveBeenCalledWith({

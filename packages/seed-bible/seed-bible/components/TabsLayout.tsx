@@ -16,7 +16,12 @@ import { batch, effect } from "@preact/signals";
 import { useI18n } from "../i18n/I18nManager";
 import { translateTitle } from "../app/utils";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { revealReadAlongVerse } from "./BibleReader/readerViewport";
+import { hasOpenModalLayer } from "./useModalFocus";
+import {
+  alignVerseToReaderTop,
+  revealFocusedElement,
+  revealReadAlongVerse,
+} from "./BibleReader/readerViewport";
 import {
   isPlaylistEditorTab,
   PlaylistEditorWorkspace,
@@ -54,15 +59,6 @@ const SWIPE_LOCK_THRESHOLD_PX = 10;
  * chapter falls back to dimmed text before the placeholder appears.
  */
 const SWIPE_SETTLE_BUDGET_MS = CHAPTER_SKELETON_DELAY_MS / 2;
-
-// The discover panel scrolls its own filter chip row horizontally and its own
-// content vertically — a touch that starts there must not be claimed by the
-// chapter-swipe gesture below, or the gesture's preventDefault() steals the
-// filter row's native horizontal scroll.
-const DISCOVER_PANEL_SELECTOR = ".sb-bible-reader-discover-panel";
-
-const isInsideDiscoverPanel = (target: EventTarget | null) =>
-  target instanceof Element && target.closest(DISCOVER_PANEL_SELECTOR) !== null;
 
 function clearSwipeTrackInlineStyles(track: HTMLDivElement | null) {
   if (!track) {
@@ -118,6 +114,9 @@ export function TabSlotReader(props: TabSlotReaderProps) {
   const [nextChapterPreview, setNextChapterPreview] =
     useState<TranslationBookChapter | null>(null);
   const [showMobileSettings, setShowMobileSettings] = useState(false);
+  // Read by the keyboard shortcuts below, whose listener outlives a render.
+  const showMobileSettingsRef = useRef(showMobileSettings);
+  showMobileSettingsRef.current = showMobileSettings;
   const [isScrolled, setIsScrolled] = useState(false);
 
   // Mirror scroll-direction state to a body class so chrome rendered outside
@@ -324,6 +323,157 @@ export function TabSlotReader(props: TabSlotReaderProps) {
     };
   }, [scroller, readingState]);
 
+  // Keep up with someone this reader is following. A new token is a new
+  // request, so resuming follow jumps back even when the verse number has
+  // not changed. Chapter content is watched too: a request that arrives
+  // before the chapter has loaded has to run once the verses exist.
+  useEffect(() => {
+    const session = tab.sharedSession;
+    if (!scroller || !session?.followScroll) {
+      return;
+    }
+
+    let frame = 0;
+    let appliedToken = 0;
+    const dispose = effect(() => {
+      const request = session.followScroll.value;
+      const chapter = readingState.chapterData.value;
+      if (!request || !chapter || request.token === appliedToken) {
+        return;
+      }
+      const token = request.token;
+      const verseNumber = request.verse;
+
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          const verse = scroller.querySelector(
+            `.sb-verse[data-verse-number="${verseNumber}"]`
+          );
+          if (verse instanceof HTMLElement) {
+            alignVerseToReaderTop(verse, scroller);
+            appliedToken = token;
+          }
+        });
+      });
+    });
+
+    return () => {
+      cancelAnimationFrame(frame);
+      dispose();
+    };
+  }, [scroller, tab.sharedSession, readingState]);
+
+  // Hand scrolls update follow (the anchor, or letting go). Scrolls this
+  // reader starts itself are ignored — otherwise catching up to someone
+  // would count as walking away from them.
+  useEffect(() => {
+    const session = tab.sharedSession;
+    if (!scroller || !session?.noteFollowScroll) {
+      return;
+    }
+
+    let gesture = false;
+    let idleTimer = 0;
+    let armTimer = 0;
+
+    const arm = () => {
+      if (!gesture) {
+        gesture = true;
+        session.setFollowScrollGesture?.(true);
+      }
+      window.clearTimeout(armTimer);
+      armTimer = window.setTimeout(() => {
+        if (!gesture) {
+          return;
+        }
+        // A key or a click that never moved the page must not stay armed,
+        // or the next follow alignment would look like the user scrolled.
+        gesture = false;
+        session.setFollowScrollGesture?.(false);
+      }, 150);
+    };
+
+    const onScroll = () => {
+      // Browsers mark every scroll event as trusted, including the one from
+      // setting scrollTop to catch up with someone. Only a wheel, touch,
+      // key, or pointer that already armed this gesture is a hand scroll.
+      if (!gesture) {
+        return;
+      }
+      window.clearTimeout(armTimer);
+      session.noteFollowScroll();
+      window.clearTimeout(idleTimer);
+      idleTimer = window.setTimeout(() => {
+        gesture = false;
+        session.setFollowScrollGesture?.(false);
+      }, 180);
+    };
+
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (
+        event.key === "ArrowDown" ||
+        event.key === "ArrowUp" ||
+        event.key === "PageDown" ||
+        event.key === "PageUp" ||
+        event.key === " " ||
+        event.key === "Home" ||
+        event.key === "End"
+      ) {
+        arm();
+      }
+    };
+
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.target === scroller) {
+        arm();
+      }
+    };
+
+    scroller.addEventListener("wheel", arm, { passive: true });
+    scroller.addEventListener("touchmove", arm, { passive: true });
+    scroller.addEventListener("pointerdown", onPointerDown);
+    scroller.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("keydown", onKey);
+
+    return () => {
+      window.clearTimeout(idleTimer);
+      window.clearTimeout(armTimer);
+      if (gesture) {
+        session.setFollowScrollGesture?.(false);
+      }
+      scroller.removeEventListener("wheel", arm);
+      scroller.removeEventListener("touchmove", arm);
+      scroller.removeEventListener("pointerdown", onPointerDown);
+      scroller.removeEventListener("scroll", onScroll);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [scroller, tab.sharedSession]);
+
+  // Tabbing or arrowing onto something hidden behind the header or toolbar
+  // brings it into view. Mouse focus is left alone, so clicking never scrolls.
+  useEffect(() => {
+    if (!scroller) return;
+    const handleFocusIn = (event: FocusEvent) => {
+      const target = event.target;
+      if (!(target instanceof HTMLElement)) return;
+      if (!target.matches(":focus-visible")) return;
+      revealFocusedElement(target, scroller);
+    };
+    scroller.addEventListener("focusin", handleFocusIn);
+    return () => scroller.removeEventListener("focusin", handleFocusIn);
+  }, [scroller]);
+
   // Record where the reader has scrolled to, and drive the mobile chrome. Pure
   // observation — this effect never writes `scrollTop`.
   useEffect(() => {
@@ -476,16 +626,6 @@ export function TabSlotReader(props: TabSlotReaderProps) {
     const onTouchStart = (event: TouchEvent) => {
       const touch = event.touches[0];
       if (!touch) {
-        return;
-      }
-
-      if (isInsideDiscoverPanel(event.target)) {
-        // Leave the start coordinates unset — `onTouchMove` bails out on that
-        // for the rest of this gesture, so the panel's own scrolling proceeds
-        // untouched.
-        swipeTouchStartX.current = null;
-        swipeTouchStartY.current = null;
-        swipeDirectionLocked.current = null;
         return;
       }
 
@@ -726,10 +866,27 @@ export function TabSlotReader(props: TabSlotReaderProps) {
     };
   }, [isCompactReader, readingState]);
 
-  // Keyboard chapter navigation for the selected slot. Left/Right move between
-  // chapters (respecting text direction, like the swipe gesture and toolbar
-  // chevrons), and Up surfaces the search panel. Down is intentionally unbound.
+  // Keyboard shortcuts for the selected slot:
+  //   Up          — open the search panel
+  //   Left/Right  — move between chapters (respects RTL, matches swipe/chevrons)
+  //   Down        — intentionally unbound
+  // These shortcuts must not fire when the user is interacting with a widget
+  // that owns arrow-key semantics (menus, dialogs, the tutorial, toolbars,
+  // sliders). Those widgets either call event.preventDefault() themselves (so
+  // the defaultPrevented guard below catches them) or carry an ARIA role that
+  // the explicit closest() guard catches.
   useEffect(() => {
+    const isOverlayOpen = () =>
+      hasOpenModalLayer() ||
+      state.modals.modals.value.length > 0 ||
+      state.selector.isOpen.value ||
+      state.sidebar.isSettingsOpen.value ||
+      showMobileSettingsRef.current ||
+      state.app.effectivePanes.value.some(
+        (pane) => pane.placement === "fullscreen"
+      ) ||
+      !!document.querySelector('[role="menu"], [aria-modal="true"]');
+
     const handleKeyDown = (event: KeyboardEvent) => {
       if (
         event.defaultPrevented ||
@@ -761,9 +918,48 @@ export function TabSlotReader(props: TabSlotReaderProps) {
         return;
       }
 
-      if (event.key === "ArrowUp") {
-        event.preventDefault();
-        state.sidebar.openSearch();
+      // Don't fire when focus is inside a widget that uses arrow keys for its
+      // own navigation — dialogs (including the tutorial and floating panels),
+      // menus, toolbars, and sliders. Widgets that call event.preventDefault()
+      // are already stopped by the defaultPrevented check above; this guard
+      // covers the rest (e.g. the tutorial which has no arrow handler of its own).
+      if (
+        target?.closest(
+          '[role="dialog"], [role="menu"], [role="toolbar"], [role="slider"]'
+        )
+      ) {
+        return;
+      }
+
+      // Focus isn't always inside what's open: a menu, the Bible selector or
+      // Settings opened with the mouse leaves focus on the page or on the
+      // button that opened it. Whatever is open then owns the arrow keys, so
+      // they neither change the chapter nor open search behind it.
+      const isArrow =
+        event.key === "ArrowUp" ||
+        event.key === "ArrowDown" ||
+        event.key === "ArrowLeft" ||
+        event.key === "ArrowRight";
+      if (isArrow && isOverlayOpen()) {
+        // With nothing focused, the browser would scroll the page behind.
+        if (!target || target === document.body) {
+          event.preventDefault();
+        }
+        return;
+      }
+
+      if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+        // When focus is on a verse span the chapter key handler in BibleReader
+        // owns ArrowUp/Down (verse navigation). Don't compete with it here —
+        // the explicit check is more reliable than depending on defaultPrevented
+        // across Preact's delegated event dispatch.
+        if (target?.closest(".sb-verse[data-verse-number]")) return;
+
+        if (event.key === "ArrowUp") {
+          event.preventDefault();
+          state.sidebar.openSearch();
+        }
+        // ArrowDown is intentionally unbound when focus is not on a verse.
         return;
       }
 

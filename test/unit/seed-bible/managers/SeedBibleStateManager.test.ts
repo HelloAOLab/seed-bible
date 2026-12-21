@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import {
   ABOUT_PANE_ID,
   MOBILE_BREAKPOINT,
@@ -7,9 +8,21 @@ import { TODAY_PANE_ID } from "@packages/seed-bible/seed-bible/managers/TodayMan
 import { PROFILE_PANE_ID } from "@packages/seed-bible/seed-bible/components/ProfilePane/ProfilePane";
 import { PLAYLIST_HISTORY_PANE_ID } from "@packages/seed-bible/seed-bible/components/PlaylistHistoryPane/PlaylistHistoryPane";
 import { EXTENSIONS_PANE_ID } from "@packages/seed-bible/seed-bible/components/ExtensionsPage/ExtensionsPage";
+import { CUSTOMIZATION_EDIT_PANE_ID } from "@packages/seed-bible/seed-bible/components/CustomizationEditPane/CustomizationCard";
+import { CustomizationEditPaneLeading } from "@packages/seed-bible/seed-bible/components/CustomizationEditPane/CustomizationEditPane";
+import { confirmDeleteCustomization } from "@packages/seed-bible/seed-bible/components/CustomizationEditPane/CustomizationCard";
+import {
+  CUSTOMIZATION_MARKER,
+  type SeedBibleCustomization,
+} from "@packages/seed-bible/seed-bible/managers/CustomizationsManager";
 import { DISCOVER_PANE_ID } from "@packages/seed-bible/seed-bible/components/Discover/DiscoverPane";
 import { READING_PLANS_PANE_ID } from "@packages/seed-bible/seed-bible/managers/BibleToolsManager";
 import { YOUR_CONTENT_PANE_ID } from "@packages/seed-bible/seed-bible/components/YourContentPane/YourContentPane";
+import { FRIEND_PROFILE_PANE_ID } from "@packages/seed-bible/seed-bible/components/FriendProfilePane/FriendProfilePane";
+import { FRIENDS_PANE_ID } from "@packages/seed-bible/seed-bible/components/FriendsPane/FriendsPane";
+import type { ReadingPlanMetadata } from "@packages/seed-bible/seed-bible/managers/ReadingPlansManager";
+import { fakeSharedPermissions } from "../testUtils/fakeSharedPermissions";
+import type { VNode } from "preact";
 import {
   PlaylistPlayHistorySchema,
   PlaylistSchema,
@@ -158,6 +171,7 @@ function anySpanFor(bookId: string, chapter: number) {
 const mockHighlightsManager = {
   getChapterHighlights: vi.fn().mockReturnValue(signal({ highlights: [] })),
   saveChapterHighlights: vi.fn(),
+  sync: { refusals: signal(0), stalled: signal(false) },
 };
 const mockSessionsManager = {
   createSession: vi.fn(),
@@ -189,9 +203,14 @@ vi.mock(
   })
 );
 
-vi.mock("@packages/seed-bible/seed-bible/managers/HighlightsManager", () => ({
-  createHighlightsManager: () => mockHighlightsManager,
-}));
+// Partial: friends' content parses highlights with this module's helpers.
+vi.mock(
+  "@packages/seed-bible/seed-bible/managers/HighlightsManager",
+  async (importOriginal) => ({
+    ...(await importOriginal<Record<string, unknown>>()),
+    createHighlightsManager: () => mockHighlightsManager,
+  })
+);
 
 // Partial: ChatsManager imports participant-visual helpers from this module, so
 // replacing it wholesale breaks any test that creates a chat session.
@@ -215,11 +234,17 @@ vi.mock(
   })
 );
 
-vi.mock("@packages/seed-bible/seed-bible/managers/SearchManager", () => ({
-  createSearchManager: vi.fn().mockReturnValue({
-    searchVerses: vi.fn(),
-  }),
-}));
+vi.mock(
+  "@packages/seed-bible/seed-bible/managers/SearchManager",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("@packages/seed-bible/seed-bible/managers/SearchManager")
+    >()),
+    createSearchManager: vi.fn().mockReturnValue({
+      searchVerses: vi.fn(),
+    }),
+  })
+);
 
 let logSpy: Mock;
 
@@ -351,6 +376,53 @@ describe("createSeedBibleState", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it("tells the user once per outage when changes can't reach the account", async () => {
+    mockHighlightsManager.sync.stalled.value = false;
+    const state = await createState();
+    vi.useFakeTimers();
+    try {
+      const shown = recordShownToasts(state);
+      const message =
+        "Couldn't reach your account. Your changes are saved on this device and will be sent when it's back.";
+      const stalled = mockHighlightsManager.sync.stalled;
+
+      stalled.value = true;
+      vi.advanceTimersByTime(FULL_TOAST_MS);
+      // Still the same outage: nothing more.
+      vi.advanceTimersByTime(60 * 60_000);
+      expect(shown.filter((m) => m === message)).toHaveLength(1);
+
+      // Everything was sent, then a later outage starts.
+      stalled.value = false;
+      stalled.value = true;
+      vi.advanceTimersByTime(FULL_TOAST_MS);
+
+      expect(shown.filter((m) => m === message)).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+      mockHighlightsManager.sync.stalled.value = false;
+    }
+  });
+
+  it("tells the user each time the server refuses a highlight, not just the first time", async () => {
+    const state = await createState();
+    vi.useFakeTimers();
+    try {
+      const shown = recordShownToasts(state);
+      const message =
+        "Couldn't save a highlight to your account. It's still on this device.";
+
+      mockHighlightsManager.sync.refusals.value += 1;
+      vi.advanceTimersByTime(FULL_TOAST_MS);
+      mockHighlightsManager.sync.refusals.value += 1;
+      vi.advanceTimersByTime(FULL_TOAST_MS);
+
+      expect(shown.filter((m) => m === message)).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("created with default values", async () => {
@@ -721,21 +793,98 @@ describe("createSeedBibleState", () => {
       delete (globalThis as any).posthog;
     }
   });
+  it("sets isJoiningSession while a shared session is joining", async () => {
+    const session = createMockSharedSession("session-joining");
 
-  it("does not auto-join a shared session when sessionId is missing from URL tags", async () => {
+    let finishJoin!: (joinedSession: typeof session) => void;
+
+    mockSessionsManager.joinSession.mockReturnValue(
+      new Promise((resolve) => {
+        finishJoin = resolve;
+      })
+    );
+
     const state = await createState();
 
-    await waitFor(() => state.tabs.tabs.value.length >= 1);
+    const joinPromise = state.app.joinSharedSession("session-joining");
 
-    expect(mockSessionsManager.joinSession).not.toHaveBeenCalled();
-    expect(state.tabs.tabs.value).toHaveLength(1);
+    expect(state.app.isJoiningSession.value).toBe(true);
+
+    finishJoin(session);
+    await joinPromise;
+
+    expect(state.app.isJoiningSession.value).toBe(false);
+  });
+  it("resets isJoiningSession when joining a shared session fails", async () => {
+    let failJoin!: (error: Error) => void;
+
+    mockSessionsManager.joinSession.mockReturnValue(
+      new Promise((_, reject) => {
+        failJoin = reject;
+      })
+    );
+
+    const state = await createState();
+
+    const joinPromise = state.app.joinSharedSession("session-failing");
+
+    expect(state.app.isJoiningSession.value).toBe(true);
+
+    failJoin(new Error("Failed to join session"));
+
+    await expect(joinPromise).rejects.toThrow("Failed to join session");
+
+    expect(state.app.isJoiningSession.value).toBe(false);
+  });
+  it("keeps isJoiningSession true until all concurrent joins finish", async () => {
+    const firstSession = createMockSharedSession("session-1");
+    const secondSession = createMockSharedSession("session-2");
+
+    let finishFirst!: (joinedSession: typeof firstSession) => void;
+    let finishSecond!: (joinedSession: typeof secondSession) => void;
+
+    mockSessionsManager.joinSession.mockImplementation((id: string) => {
+      return new Promise((resolve) => {
+        if (id === "session-1") {
+          finishFirst = resolve;
+        } else {
+          finishSecond = resolve;
+        }
+      });
+    });
+
+    const state = await createStateWithTwoTabs();
+
+    const firstJoin = state.app.joinSharedSession("session-1");
+    const secondJoin = state.app.joinSharedSession("session-2");
+
+    expect(state.app.isJoiningSession.value).toBe(true);
+
+    finishFirst(firstSession);
+    await firstJoin;
+
+    // One join is still pending.
+    expect(state.app.isJoiningSession.value).toBe(true);
+
+    finishSecond(secondSession);
+    await secondJoin;
+
+    expect(state.app.isJoiningSession.value).toBe(false);
   });
 
   it("auto-joins a shared session when sessionId is present in the URL", async () => {
     const session = createMockSharedSession("url-session-123");
-    mockSessionsManager.joinSession.mockResolvedValue(session);
+
+    let finishJoin!: (joinedSession: typeof session) => void;
+
+    mockSessionsManager.joinSession.mockReturnValue(
+      new Promise((resolve) => {
+        finishJoin = resolve;
+      })
+    );
 
     window.history.replaceState(null, "", "?sessionId=url-session-123");
+
     try {
       const state = await createStateWithOptions({});
 
@@ -743,11 +892,22 @@ describe("createSeedBibleState", () => {
         () => mockSessionsManager.joinSession.mock.calls.length === 1
       );
 
-      // A link that names no chapter leaves the session wherever it is.
+      // The join is still pending, so the loading state must be true.
+      expect(state.app.isJoiningSession.value).toBe(true);
+
       expect(mockSessionsManager.joinSession).toHaveBeenCalledWith(
         "url-session-123",
         undefined
       );
+
+      // Complete the join.
+      finishJoin(session);
+
+      await waitFor(() =>
+        state.tabs.tabs.value.some((tab) => tab.sharedSession === session)
+      );
+
+      expect(state.app.isJoiningSession.value).toBe(false);
       expect(state.tabs.tabs.value).toHaveLength(2);
       expect(state.tabs.tabs.value[1]?.sharedSession).toBe(session);
       expect(state.tabs.selectedTabId.value).toBe("tab-2");
@@ -890,6 +1050,7 @@ describe("createSeedBibleState", () => {
           state.app.currentToast.value?.message ===
           "Couldn't join the shared session"
       );
+      expect(state.app.isJoiningSession.value).toBe(false);
 
       const selected = state.tabs.tabs.value.find(
         (tab) => tab.id === state.tabs.selectedTabId.value
@@ -930,6 +1091,7 @@ describe("createSeedBibleState", () => {
           state.app.currentToast.value?.message ===
           "Couldn't join the shared session"
       );
+      expect(state.app.isJoiningSession.value).toBe(false);
 
       expect(state.tabs.tabs.value).toHaveLength(1);
       const [tab] = state.tabs.tabs.value;
@@ -2899,7 +3061,7 @@ describe("createSeedBibleState", () => {
         "custom-record",
         "ann-1",
         expect.any(Object),
-        { marker: "publicRead:annotations/GEN/1" }
+        { marker: ["publicRead:annotations/GEN/1"] }
       );
     });
 
@@ -3109,75 +3271,105 @@ describe("createSeedBibleState", () => {
     });
   });
 
-  describe("customizationLogoUrl", () => {
-    it("is null with no active customization", async () => {
-      const state = await createState();
+  describe("customizationFavicons", () => {
+    function variant(id: string, baseTheme: string, logoUrl?: string) {
+      return {
+        id,
+        name: id,
+        baseTheme,
+        themes: {},
+        highlightColors: {},
+        ...(logoUrl ? { logoUrl } : {}),
+        createdAt: 0,
+        updatedAt: 0,
+      };
+    }
 
-      expect(state.app.customizationLogoUrl.value).toBeNull();
-    });
-
-    it("is null when the active customization has no uploaded logo", async () => {
-      const state = await createState();
-
-      state.customizations.editingCustomization.value = {
+    function brand(options: {
+      logoUrl: string | null;
+      lightLogo?: string;
+      darkLogo?: string;
+    }): SeedBibleCustomization {
+      return {
         id: "customization_test",
         name: "Grandma's Bible",
         variants: [
-          {
-            id: "variant_test",
-            name: "Default",
-            baseTheme: "light",
-            themes: {},
-            highlightColors: {},
-            createdAt: 0,
-            updatedAt: 0,
-          },
+          variant("light_theme", "light", options.lightLogo),
+          variant("dark_theme", "dark", options.darkLogo),
         ],
-        defaultVariantId: "variant_test",
+        defaultVariantId: "light_theme",
+        defaultLightVariantId: "light_theme",
+        defaultDarkVariantId: "dark_theme",
+        logoUrl: options.logoUrl,
+        createdAt: 0,
+        updatedAt: 0,
+        extensionSettings: {},
+        extensionSettingDefaults: {},
+        extensionSensitiveProxies: {},
+      };
+    }
+
+    it("is null with no active customization, or one without any logo", async () => {
+      const state = await createState();
+      expect(state.app.customizationFavicons.value).toBeNull();
+
+      state.customizations.editingCustomization.value = brand({
         logoUrl: null,
-        createdAt: 0,
-        updatedAt: 0,
-        extensionSettings: {},
-        extensionSettingDefaults: {},
-        extensionSensitiveProxies: {},
-      };
+      });
 
-      expect(state.app.customizationLogoUrl.value).toBeNull();
+      expect(state.app.customizationFavicons.value).toBeNull();
     });
 
-    it("is the active customization's logo when one is uploaded", async () => {
+    it("is one favicon, for every device, when both default themes show the same logo", async () => {
       const state = await createState();
 
-      state.customizations.editingCustomization.value = {
-        id: "customization_test",
-        name: "Grandma's Bible",
-        variants: [
-          {
-            id: "variant_test",
-            name: "Default",
-            baseTheme: "light",
-            themes: {},
-            highlightColors: {},
-            createdAt: 0,
-            updatedAt: 0,
-          },
-        ],
-        defaultVariantId: "variant_test",
+      state.customizations.editingCustomization.value = brand({
         logoUrl: "https://example.com/logo.png",
-        createdAt: 0,
-        updatedAt: 0,
-        extensionSettings: {},
-        extensionSettingDefaults: {},
-        extensionSensitiveProxies: {},
-      };
+      });
 
-      expect(state.app.customizationLogoUrl.value).toBe(
+      expect(state.app.customizationFavicons.value).toEqual([
+        { href: "https://example.com/logo.png" },
+      ]);
+      expect(state.app.socialImage.value?.url).toBe(
         "https://example.com/logo.png"
       );
+    });
 
-      state.customizations.editingCustomization.value = null;
+    it("is one favicon per device color scheme when the default Light and Dark themes show different logos", async () => {
+      const state = await createState();
 
-      expect(state.app.customizationLogoUrl.value).toBeNull();
+      state.customizations.editingCustomization.value = brand({
+        logoUrl: "https://example.com/logo.png",
+        darkLogo: "https://example.com/dark.png",
+      });
+
+      expect(state.app.customizationFavicons.value).toEqual([
+        {
+          href: "https://example.com/logo.png",
+          media: "(prefers-color-scheme: light)",
+        },
+        {
+          href: "https://example.com/dark.png",
+          media: "(prefers-color-scheme: dark)",
+        },
+      ]);
+      // A link preview isn't shown on a dark theme: it takes the light logo.
+      expect(state.app.socialImage.value?.url).toBe(
+        "https://example.com/logo.png"
+      );
+    });
+
+    it("gives a scheme whose theme has no logo the other scheme's logo", async () => {
+      const state = await createState();
+
+      state.customizations.editingCustomization.value = brand({
+        logoUrl: null,
+        darkLogo: "https://example.com/dark.png",
+      });
+
+      expect(state.app.customizationFavicons.value).toEqual([
+        { href: "https://example.com/dark.png" },
+      ]);
     });
   });
 
@@ -4623,6 +4815,377 @@ describe("the full-screen Extensions page", () => {
   });
 });
 
+describe("the full-screen Custom Branding editor", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    jsdom.reconfigure({ url: "https://example.com" });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const BRANDING: SeedBibleCustomization = {
+    id: "branding-1",
+    name: "Our church",
+    variants: ["light-theme", "dark-theme"].map((id) => ({
+      id,
+      name: id,
+      baseTheme: id === "light-theme" ? "light" : "dark",
+      themes: {},
+      highlightColors: {},
+      createdAt: 1,
+      updatedAt: 1,
+    })),
+    defaultVariantId: "light-theme",
+    logoUrl: null,
+    createdAt: 1,
+    updatedAt: 1,
+    extensionSettings: {},
+    extensionSettingDefaults: {},
+    extensionSensitiveProxies: {},
+  };
+
+  const editorPane = (state: SeedBibleState) =>
+    state.panes.panes.value.find(
+      (pane) => pane.id === CUSTOMIZATION_EDIT_PANE_ID
+    );
+  const query = () => new URL(window.location.href).searchParams;
+
+  async function createEditingState(onBack?: () => void) {
+    const state = await createState();
+    state.customizations.customizations.value = [BRANDING];
+    state.openCustomizationEditor(BRANDING.id, { onBack });
+    await Promise.resolve();
+    return state;
+  }
+
+  /** Renders the pane's back button and clicks it, if there is one. */
+  async function clickBack(state: SeedBibleState): Promise<boolean> {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const Provider = await realI18nProvider();
+    try {
+      act(() => {
+        render(
+          h(Provider, {
+            i18n: state.i18n,
+            children: h(CustomizationEditPaneLeading, { state }),
+          }),
+          container
+        );
+      });
+      const back = container.querySelector("button");
+      if (!back) {
+        return false;
+      }
+      act(() => {
+        back.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      return true;
+    } finally {
+      render(null, container);
+      container.remove();
+    }
+  }
+
+  it("opens full-screen over the screen it was opened from", async () => {
+    const state = await createState();
+    state.openAdmin();
+    await Promise.resolve();
+    state.customizations.customizations.value = [BRANDING];
+
+    state.openCustomizationEditor(BRANDING.id);
+    await Promise.resolve();
+
+    expect(state.panes.panes.value.map((pane) => pane.id)).toEqual([
+      CUSTOMIZATION_EDIT_PANE_ID,
+    ]);
+    expect(editorPane(state)?.placement).toBe("fullscreen");
+    expect(state.customizations.editingCustomization.value?.id).toBe(
+      BRANDING.id
+    );
+    expect(query().get("edit-branding")).toBe(BRANDING.id);
+  });
+
+  it("puts the section and the theme being edited in the URL", async () => {
+    const state = await createEditingState();
+
+    state.showCustomizationEditorSection("people");
+    await Promise.resolve();
+    expect(query().get("branding-section")).toBe("people");
+    expect(query().get("branding-theme")).toBeNull();
+
+    batch(() => {
+      state.customizations.editingVariantId.value = "dark-theme";
+      state.showCustomizationEditorSection("theme");
+    });
+    await Promise.resolve();
+    expect(query().get("branding-section")).toBe("theme");
+    expect(query().get("branding-theme")).toBe("dark-theme");
+  });
+
+  it("opens at a theme from a link once the Custom Brandings have loaded", async () => {
+    jsdom.reconfigure({
+      url: "https://example.com/?edit-branding=branding-1&branding-section=theme&branding-theme=dark-theme",
+    });
+    const state = await createState();
+    expect(editorPane(state)).toBeDefined();
+    expect(state.customizationEditorSection.value).toBe("theme");
+
+    state.customizations.customizations.value = [BRANDING];
+    await Promise.resolve();
+
+    expect(state.customizations.editingCustomization.value?.id).toBe(
+      BRANDING.id
+    );
+    expect(state.customizations.editingVariantId.value).toBe("dark-theme");
+  });
+
+  it("loads the signed-in person's Custom Brandings when a reload lands on the editor", async () => {
+    jsdom.reconfigure({
+      url: `https://example.com/?edit-branding=${BRANDING.id}`,
+    });
+    const state = await createState();
+    vi.spyOn(state.os, "listAllDataByMarker").mockImplementation((async (
+      recordName: string,
+      marker: string
+    ) => ({
+      success: true,
+      items:
+        recordName === "user-1" && marker === CUSTOMIZATION_MARKER
+          ? [{ address: BRANDING.id, data: BRANDING }]
+          : [],
+    })) as never);
+    vi.spyOn(state.os, "listDataByMarker").mockResolvedValue({
+      success: true,
+      items: [],
+    } as never);
+    vi.spyOn(state.os, "listStudios").mockResolvedValue({
+      success: true,
+      studios: [],
+    } as never);
+    // Signing in loads saved settings; this account has none.
+    vi.spyOn(state.os, "getData").mockResolvedValue({
+      success: false,
+      errorCode: "data_not_found",
+      errorMessage: "Data not found",
+    } as never);
+
+    state.os.sessionKey.value = formatV1SessionKey(
+      "user-1",
+      "session-1",
+      "secret-1",
+      Date.now() + 60 * 60 * 1000
+    );
+
+    await waitFor(
+      () => state.customizations.editingCustomization.value?.id === BRANDING.id
+    );
+    expect(editorPane(state)).toBeDefined();
+  });
+
+  it("ignores a section in a link that isn't one", async () => {
+    jsdom.reconfigure({
+      url: "https://example.com/?edit-branding=branding-1&branding-section=nonsense",
+    });
+    const state = await createState();
+
+    expect(state.customizationEditorSection.value).toBeNull();
+  });
+
+  it("forgets the editor and its draft when the pane is closed", async () => {
+    const state = await createEditingState();
+    state.showCustomizationEditorSection("icons");
+    await Promise.resolve();
+
+    state.panes.closePane(CUSTOMIZATION_EDIT_PANE_ID);
+    await Promise.resolve();
+
+    expect(state.customizationEditorId.value).toBeNull();
+    expect(state.customizationEditorSection.value).toBeNull();
+    expect(state.customizations.editingCustomization.value).toBeNull();
+    expect(query().get("edit-branding")).toBeNull();
+    expect(query().get("branding-section")).toBeNull();
+  });
+
+  it("goes back from a theme to the theme list", async () => {
+    const onBack = vi.fn();
+    const state = await createEditingState(onBack);
+    batch(() => {
+      state.customizations.editingVariantId.value = "dark-theme";
+      state.showCustomizationEditorSection("theme");
+    });
+
+    expect(await clickBack(state)).toBe(true);
+
+    expect(state.customizationEditorSection.value).toBe("themes");
+    expect(editorPane(state)).toBeDefined();
+    expect(onBack).not.toHaveBeenCalled();
+  });
+
+  it("goes back out to the screen it was opened from", async () => {
+    const onBack = vi.fn();
+    const state = await createEditingState(onBack);
+
+    expect(await clickBack(state)).toBe(true);
+
+    expect(editorPane(state)).toBeUndefined();
+    expect(state.customizationEditorId.value).toBeNull();
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks about unsaved changes before going back out", async () => {
+    const onBack = vi.fn();
+    const state = await createEditingState(onBack);
+    state.customizations.updateEditingName("Our new name");
+    expect(state.customizations.hasUnsavedChanges.value).toBe(true);
+
+    await clickBack(state);
+
+    expect(state.modals.modals.value.map((modal) => modal.id)).toContain(
+      "customization-unsaved-changes-confirm"
+    );
+    expect(editorPane(state)).toBeDefined();
+    expect(onBack).not.toHaveBeenCalled();
+    state.customizations.discardEditingCustomization();
+  });
+
+  it("previews each theme in the app when Back and Forward move between them", async () => {
+    const state = await createEditingState();
+    const selectActiveVariant = vi.spyOn(
+      state.customizations,
+      "selectActiveVariant"
+    );
+    const openTheme = async (variantId: string) => {
+      batch(() => {
+        state.customizations.editingVariantId.value = variantId;
+        state.showCustomizationEditorSection("theme");
+      });
+      await Promise.resolve();
+    };
+    await openTheme("light-theme");
+    state.showCustomizationEditorSection("themes");
+    await Promise.resolve();
+    await openTheme("dark-theme");
+    selectActiveVariant.mockClear();
+
+    // Back to the theme list, then back again to the first theme.
+    window.history.back();
+    await waitFor(() => query().get("branding-section") === "themes");
+    window.history.back();
+    await waitFor(() => query().get("branding-theme") === "light-theme");
+
+    expect(state.customizationEditorSection.value).toBe("theme");
+    expect(state.customizations.editingVariantId.value).toBe("light-theme");
+    expect(selectActiveVariant).toHaveBeenCalledWith("light-theme");
+
+    window.history.forward();
+    await waitFor(() => query().get("branding-section") === "themes");
+    window.history.forward();
+    await waitFor(() => query().get("branding-theme") === "dark-theme");
+
+    expect(state.customizations.editingVariantId.value).toBe("dark-theme");
+    expect(selectActiveVariant).toHaveBeenLastCalledWith("dark-theme");
+  });
+
+  it("goes back to the screen it was opened from after deleting the Custom Branding", async () => {
+    const state = await createState();
+    vi.spyOn(state.os, "listAllDataByMarker").mockResolvedValue({
+      success: true,
+      items: [],
+    } as never);
+    vi.spyOn(state.os, "listDataByMarker").mockResolvedValue({
+      success: true,
+      items: [],
+    } as never);
+    // Signing in loads saved settings; this account has none.
+    vi.spyOn(state.os, "getData").mockResolvedValue({
+      success: false,
+      errorCode: "data_not_found",
+      errorMessage: "Data not found",
+    } as never);
+    vi.spyOn(state.os, "eraseData").mockResolvedValue({
+      success: true,
+    } as never);
+    state.os.sessionKey.value = formatV1SessionKey(
+      "user-1",
+      "session-1",
+      "secret-1",
+      Date.now() + 60 * 60 * 1000
+    );
+    await waitFor(() => state.login.userId.value === "user-1");
+    state.customizations.customizations.value = [BRANDING];
+    const onBack = vi.fn();
+    state.openCustomizationEditor(BRANDING.id, { onBack });
+    await Promise.resolve();
+
+    confirmDeleteCustomization(state, BRANDING);
+    const modal = state.modals.modals.value.find(
+      (item) => item.id === `delete-customization-confirm-${BRANDING.id}`
+    );
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const Provider = await realI18nProvider();
+    try {
+      act(() => {
+        render(
+          h(Provider, {
+            i18n: state.i18n,
+            children: modal!.content({ t: state.i18n.t }),
+          }),
+          container
+        );
+      });
+      const deleteButton = container.querySelector(".sb-delete-button");
+      act(() => {
+        deleteButton!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      await waitFor(() => onBack.mock.calls.length > 0);
+    } finally {
+      render(null, container);
+      container.remove();
+    }
+
+    expect(state.customizations.customizations.value).toEqual([]);
+    expect(editorPane(state)).toBeUndefined();
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the theme list for a link to a theme that doesn't exist", async () => {
+    window.history.replaceState(
+      null,
+      "",
+      `/?edit-branding=${BRANDING.id}&branding-section=theme&branding-theme=deleted-theme`
+    );
+    const state = await createState();
+    state.customizations.customizations.value = [BRANDING];
+    await waitFor(
+      () => state.customizations.editingCustomization.value?.id === BRANDING.id
+    );
+
+    expect(state.customizationEditorSection.value).toBe("themes");
+    await waitFor(() => query().get("branding-section") === "themes");
+  });
+
+  it("shows the theme list for a link to the theme editor that names no theme", async () => {
+    window.history.replaceState(
+      null,
+      "",
+      `/?edit-branding=${BRANDING.id}&branding-section=theme`
+    );
+    const state = await createState();
+
+    expect(state.customizationEditorSection.value).toBe("themes");
+  });
+
+  it("has no back button when there's nowhere to go back to", async () => {
+    const state = await createEditingState();
+
+    expect(await clickBack(state)).toBe(false);
+  });
+});
+
 const PLAYLIST_USER_ID = "user-1";
 
 /**
@@ -4993,7 +5556,7 @@ describe("closing the Discover pane while a playlist plays", () => {
     return state;
   }
 
-  it("has no close button, and stops playback from its back button, back to Discover", async () => {
+  it("has no close button, and stops playback from its back button, closing the pane", async () => {
     const state = await playInDiscoverPane();
     const pane = state.panes.panes.value.find(
       (item) => item.id === DISCOVER_PANE_ID
@@ -5019,7 +5582,13 @@ describe("closing the Discover pane while a playlist plays", () => {
     });
 
     await waitFor(() => state.playlists.playing.value === null);
-    expect(state.playlists.view.value).toBe("discover");
+    // On desktop Discover's own content only shows in its popup, which
+    // stopping a playlist doesn't open.
+    expect(state.playlists.view.value).toBeNull();
+    expect(
+      state.panes.panes.value.some((pane) => pane.id === DISCOVER_PANE_ID)
+    ).toBe(false);
+    expect(state.sidebar.isSearchPanelOpen.value).toBe(false);
   });
 
   it("keeps playing when the pane is closed by the app rather than the user", async () => {
@@ -5126,5 +5695,495 @@ describe("translation suggestions", () => {
     });
     expect(chatA.messages.value).toEqual([]);
     expect(chatB.translationSuggestion.value).toBeNull();
+  });
+});
+
+describe("pausing the inline video when the reader is covered", () => {
+  const video = {
+    id: "video-1",
+    title: "Genesis Overview",
+    url: "https://www.youtube.com/watch?v=abc123",
+  };
+
+  async function phoneStateWithVideo() {
+    const state = await createState();
+    (state.app.viewportWidth as unknown as { value: number }).value =
+      MOBILE_BREAKPOINT;
+    expect(state.app.isCompactReader.value).toBe(true);
+    state.discover.playInline(video);
+    expect(state.discover.inlineVideoPaused.value).toBe(false);
+    return state;
+  }
+
+  it.each([
+    [
+      "a pane opens (Today, You, Discover, an extension's screen)",
+      (state: SeedBibleState) =>
+        state.panes.openPane({
+          placement: "side",
+          title: "Test Pane",
+          component: () => null,
+        }),
+    ],
+    [
+      "the settings screen opens",
+      (state: SeedBibleState) => {
+        state.sidebar.openSettings();
+        state.sidebar.openSidebar();
+      },
+    ],
+    [
+      "the translation or book picker opens",
+      (state: SeedBibleState) =>
+        state.selector.setOpen(true, state.app.effectiveSlots.value[0]),
+    ],
+    [
+      "the chat opens",
+      (state: SeedBibleState) => state.sidebar.openChatPanel(),
+    ],
+  ])("pauses it on a phone when %s", async (_label, cover) => {
+    const state = await phoneStateWithVideo();
+
+    await cover(state);
+
+    expect(state.discover.inlineVideoPaused.value).toBe(true);
+    state.dispose();
+  });
+
+  it("pauses it on a phone when the app goes to the background, but not on desktop", async () => {
+    let visibility: DocumentVisibilityState = "visible";
+    const visibilityState = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockImplementation(() => visibility);
+    try {
+      const desktop = await createState();
+      desktop.discover.playInline(video);
+      const phone = await phoneStateWithVideo();
+
+      visibility = "hidden";
+      document.dispatchEvent(new Event("visibilitychange"));
+
+      expect(phone.discover.inlineVideoPaused.value).toBe(true);
+      expect(desktop.discover.inlineVideoPaused.value).toBe(false);
+      phone.dispose();
+      desktop.dispose();
+    } finally {
+      visibilityState.mockRestore();
+    }
+  });
+
+  it("keeps it playing on desktop when a pane opens beside the reader", async () => {
+    const state = await createState();
+    expect(state.app.isCompactReader.value).toBe(false);
+    state.discover.playInline(video);
+
+    state.panes.openPane({
+      placement: "side",
+      title: "Test Pane",
+      component: () => null,
+    });
+
+    expect(state.discover.inlineVideoPaused.value).toBe(false);
+    state.dispose();
+  });
+});
+
+describe("a friend's full profile", () => {
+  const ADA = "ada0ada0-0000-4000-8000-000000000ada";
+  let container: HTMLDivElement;
+  let active: SeedBibleState | null = null;
+
+  beforeEach(() => {
+    localStorage.clear();
+    jsdom.reconfigure({ url: "https://example.com" });
+    container = document.createElement("div");
+    document.body.appendChild(container);
+  });
+
+  afterEach(() => {
+    if (active) {
+      active.os.sessionKey.value = null;
+      active = null;
+    }
+    render(null, container);
+    container.remove();
+    localStorage.removeItem("sessionKey");
+    vi.restoreAllMocks();
+  });
+
+  const paneIds = (state: SeedBibleState) =>
+    state.panes.panes.value.map((pane) => pane.id);
+  const findPane = (state: SeedBibleState, id: string) =>
+    state.panes.panes.value.find((pane) => pane.id === id);
+
+  function adaNote() {
+    return {
+      id: "ada-note",
+      bookId: "EXO",
+      chapterNumber: 2,
+      verseNumber: 1,
+      data: { type: "comment", html: "<p>Drawn out of the water</p>" },
+    };
+  }
+
+  function adaPlaylist() {
+    return PlaylistSchema.parse({
+      id: "ada-playlist",
+      recordName: ADA,
+      authorUserId: ADA,
+      title: "Ada's mornings",
+      description: null,
+      items: [{ type: "html", html: "<p>hi</p>" }],
+      createdAtMs: 1,
+      updatedAtMs: 1,
+    });
+  }
+
+  /**
+   * Signed in as a friend of Ada's, who has one note and one playlist. The
+   * records server is the one thing stood in for.
+   */
+  async function signedInWithAda(
+    options: CreateTestSeedBibleStateOptions = {}
+  ) {
+    const state = await createTestSeedBibleState(options);
+    active = state;
+    fakeSharedPermissions(state.os, () =>
+      state.login.userId.peek()
+    ).friendsWith(ADA, PLAYLIST_USER_ID);
+    vi.spyOn(state.login, "getPublicProfile").mockResolvedValue({
+      name: "Ada",
+      pictureUrl: null,
+    } as never);
+    vi.spyOn(state.os, "listAllData").mockResolvedValue({
+      success: true,
+      items: [],
+    } as never);
+    vi.spyOn(state.os, "listAllDataByMarker").mockImplementation((async (
+      recordName: string,
+      marker: string
+    ) => ({
+      success: true,
+      items:
+        recordName === ADA && marker === "publicRead:annotations"
+          ? [{ address: adaNote().id, data: adaNote() }]
+          : [],
+    })) as never);
+    vi.spyOn(state.os, "listDataByMarker").mockImplementation((async (
+      recordName: string,
+      marker: string,
+      lastAddress?: string
+    ) => {
+      const items =
+        recordName === ADA && marker === "publicRead:playlists" && !lastAddress
+          ? [{ address: adaPlaylist().id, data: adaPlaylist() }]
+          : [];
+      return { success: true, items, totalCount: items.length };
+    }) as never);
+    vi.spyOn(state.os, "getData").mockResolvedValue({
+      success: false,
+      errorCode: "data_not_found",
+      errorMessage: "Data not found",
+    } as never);
+    state.os.sessionKey.value = formatV1SessionKey(
+      PLAYLIST_USER_ID,
+      "session-1",
+      "secret-1",
+      Date.now() + 60 * 60 * 1000
+    );
+    await waitFor(() => state.login.userId.value === PLAYLIST_USER_ID);
+    await state.friends.refresh();
+    await waitFor(() => state.friends.friendIds.value.includes(ADA));
+    return state;
+  }
+
+  async function renderInto(
+    node: preact.ComponentChild,
+    state: SeedBibleState
+  ) {
+    const Provider = await realI18nProvider();
+    act(() => {
+      render(h(Provider, { i18n: state.i18n, children: node }), container);
+    });
+  }
+
+  function click(element: Element | null | undefined) {
+    if (!element) throw new Error("Nothing to click.");
+    act(() => {
+      element.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+  }
+
+  it("opens from a ?person= link", async () => {
+    jsdom.reconfigure({ url: `https://example.com/?person=${ADA}` });
+
+    const state = await createState();
+    await Promise.resolve();
+
+    expect(state.friendProfileUserId.value).toBe(ADA);
+    expect(paneIds(state)).toContain(FRIEND_PROFILE_PANE_ID);
+  });
+
+  it("shows your own Profile for a ?person= link with your own ID, once signed in", async () => {
+    jsdom.reconfigure({
+      url: `https://example.com/?person=${PLAYLIST_USER_ID}`,
+    });
+    const entries = window.history.length;
+
+    const state = await signedInWithAda();
+    await waitFor(() => state.isProfileOpen.value);
+
+    expect(state.friendProfileUserId.value).toBeNull();
+    expect(paneIds(state)).not.toContain(FRIEND_PROFILE_PANE_ID);
+    const query = new URL(window.location.href).searchParams;
+    expect(query.get("profile")).toBe("open");
+    expect(query.has("person")).toBe(false);
+    // Replaced, so Back doesn't return to the link and bounce forward again.
+    expect(window.history.length).toBe(entries);
+  });
+
+  // A shared profile link carries no reading position. Bounced through Today
+  // first, it left a Today entry behind the profile for Back to land on.
+  it("opens a shared ?person= link over the reader, not through Today", async () => {
+    jsdom.reconfigure({ url: `https://example.com/?person=${ADA}` });
+    const entries = window.history.length;
+
+    const state = await createTestSeedBibleState({ todayOpen: "fromUrl" });
+    for (let i = 0; i < 5; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+
+    expect(state.friendProfileUserId.value).toBe(ADA);
+    expect(state.today.isOpen.value).toBe(false);
+    expect(window.location.pathname).not.toContain("/today");
+    expect(window.history.length).toBe(entries);
+  });
+
+  it("shows your own Profile for your own shared ?person= link, with nothing to bounce back to", async () => {
+    jsdom.reconfigure({
+      url: `https://example.com/?person=${PLAYLIST_USER_ID}`,
+    });
+    const entries = window.history.length;
+
+    const state = await signedInWithAda({ todayOpen: "fromUrl" });
+    await waitFor(() => state.isProfileOpen.value);
+
+    expect(window.location.pathname).not.toContain("/today");
+    expect(new URL(window.location.href).searchParams.has("person")).toBe(
+      false
+    );
+    expect(window.history.length).toBe(entries);
+  });
+
+  it("leaves Today when opened from it, and Back returns there", async () => {
+    const state = await createTestSeedBibleState({ todayOpen: true });
+    await waitFor(() => state.today.isOpen.value);
+    const entries = window.history.length;
+
+    state.openFriendProfile(ADA);
+    await waitFor(
+      () => new URL(window.location.href).searchParams.get("person") === ADA
+    );
+    for (let i = 0; i < 5; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    expect(state.today.isOpen.value).toBe(false);
+    expect(window.location.pathname).not.toContain("/today");
+    // One step, so one Back undoes it: no Today-with-the-profile in between.
+    expect(window.history.length).toBe(entries + 1);
+
+    window.history.back();
+    await waitFor(() => state.today.isOpen.value);
+    expect(window.location.pathname).toContain("/today");
+    expect(new URL(window.location.href).searchParams.has("person")).toBe(
+      false
+    );
+  });
+
+  it("is reflected in the URL while open, and leaves it once closed", async () => {
+    const state = await createState();
+
+    state.openFriendProfile(ADA);
+    await waitFor(() =>
+      new URL(window.location.href).searchParams.has("person")
+    );
+    expect(new URL(window.location.href).searchParams.get("person")).toBe(ADA);
+    expect(paneIds(state)).toEqual([FRIEND_PROFILE_PANE_ID]);
+
+    state.panes.closePane(FRIEND_PROFILE_PANE_ID);
+    await waitFor(
+      () => !new URL(window.location.href).searchParams.has("person")
+    );
+    expect(state.friendProfileUserId.value).toBeNull();
+  });
+
+  it("goes back to Friends when it was opened from there", async () => {
+    const state = await createState();
+    state.openFriends();
+    await Promise.resolve();
+
+    state.openFriendProfile(ADA);
+    await Promise.resolve();
+    expect(state.isFriendsOpen.value).toBe(false);
+
+    await renderInto(
+      findPane(state, FRIEND_PROFILE_PANE_ID)?.leading?.() ?? null,
+      state
+    );
+    click(container.querySelector(".sb-profile-pane-back"));
+    await Promise.resolve();
+
+    expect(state.friendProfileUserId.value).toBeNull();
+    expect(state.isFriendsOpen.value).toBe(true);
+    expect(paneIds(state)).toEqual([FRIENDS_PANE_ID]);
+  });
+
+  it("has no back button when the browser's Back brings it back", async () => {
+    const state = await createState();
+    state.openFriends();
+    await Promise.resolve();
+    state.openFriendProfile(ADA);
+    await Promise.resolve();
+    await renderInto(
+      findPane(state, FRIEND_PROFILE_PANE_ID)?.leading?.() ?? null,
+      state
+    );
+    click(container.querySelector(".sb-profile-pane-back"));
+    await waitFor(
+      () => new URL(window.location.href).searchParams.get("friends") === "open"
+    );
+
+    window.history.back();
+    await waitFor(() => state.friendProfileUserId.value === ADA);
+
+    expect(findPane(state, FRIEND_PROFILE_PANE_ID)?.leading).toBeUndefined();
+  });
+
+  it("has no back button when it wasn't opened from Friends", async () => {
+    const state = await createState();
+
+    state.openFriendProfile(ADA);
+    await Promise.resolve();
+
+    expect(findPane(state, FRIEND_PROFILE_PANE_ID)?.leading).toBeUndefined();
+  });
+
+  it("closes and goes to the verse when one of their notes is opened", async () => {
+    const state = await signedInWithAda();
+    state.openFriendProfile(ADA);
+    await Promise.resolve();
+    await renderInto(
+      findPane(state, FRIEND_PROFILE_PANE_ID)!.component(),
+      state
+    );
+    await waitFor(
+      () => !!container.textContent?.includes("Drawn out of the water")
+    );
+
+    click(container.querySelector(".sb-content-quote"));
+
+    expect(state.friendProfileUserId.value).toBeNull();
+    expect(paneIds(state)).not.toContain(FRIEND_PROFILE_PANE_ID);
+    const readingState = state.tabs.tabs.value.find(
+      (tab) => tab.id === state.tabs.selectedTabId.value
+    )!.readingState;
+    await waitFor(
+      () =>
+        readingState.bookId.value === "EXO" &&
+        readingState.chapterNumber.value === 2
+    );
+  });
+
+  it("closes and opens the playlist when one of their playlists is played", async () => {
+    const state = await signedInWithAda();
+    state.openFriendProfile(ADA);
+    await Promise.resolve();
+    await renderInto(
+      findPane(state, FRIEND_PROFILE_PANE_ID)!.component(),
+      state
+    );
+    await waitFor(() => !!container.textContent?.includes("Ada's mornings"));
+
+    click(container.querySelector(".sb-playlist-item"));
+
+    expect(state.friendProfileUserId.value).toBeNull();
+    expect(state.playlists.playlistPage.value?.item.id).toBe("ada-playlist");
+  });
+
+  /** What the page's reading plans card is given to open their plan with. */
+  const planOpener = (state: SeedBibleState) =>
+    (
+      findPane(state, FRIEND_PROFILE_PANE_ID)!.component() as VNode<{
+        onOpenReadingPlan?: (plan: ReadingPlanMetadata) => void;
+      }>
+    ).props.onOpenReadingPlan;
+
+  /** Opens one of Ada's plans from her page, then presses the plans' Back. */
+  async function visitTheirPlan(state: SeedBibleState) {
+    planOpener(state)!({
+      address: "plan-1",
+      recordName: ADA,
+      authorUserId: ADA,
+      locale: "en",
+      title: "Gospels in 30 days",
+      description: null,
+    } as ReadingPlanMetadata);
+    await Promise.resolve();
+    expect(paneIds(state)).toContain(READING_PLANS_PANE_ID);
+
+    await renderInto(
+      findPane(state, READING_PLANS_PANE_ID)?.leading?.(),
+      state
+    );
+    await waitFor(() => !!container.querySelector(".sb-rp-pane-back"));
+    click(container.querySelector(".sb-rp-pane-back"));
+    await Promise.resolve();
+    render(null, container);
+  }
+
+  it("still goes back to Friends after a visit to one of their reading plans", async () => {
+    const state = await signedInWithAda();
+    state.openFriends();
+    await Promise.resolve();
+    state.openFriendProfile(ADA);
+    await Promise.resolve();
+
+    await visitTheirPlan(state);
+    expect(state.friendProfileUserId.value).toBe(ADA);
+
+    await renderInto(
+      findPane(state, FRIEND_PROFILE_PANE_ID)?.leading?.() ?? null,
+      state
+    );
+    click(container.querySelector(".sb-profile-pane-back"));
+    await Promise.resolve();
+
+    expect(state.friendProfileUserId.value).toBeNull();
+    expect(state.isFriendsOpen.value).toBe(true);
+  });
+
+  it("doesn't offer to open their plan when there's no reader to open it beside", async () => {
+    const state = await signedInWithAda();
+    state.openFriendProfile(ADA);
+    await Promise.resolve();
+    expect(planOpener(state)).toBeTypeOf("function");
+
+    for (const tab of state.tabs.tabs.value) {
+      state.tabs.removeTab(tab.id);
+    }
+
+    expect(planOpener(state)).toBeUndefined();
+  });
+
+  it("comes back to their page from one of their reading plans", async () => {
+    const state = await signedInWithAda();
+    state.openFriendProfile(ADA);
+    await Promise.resolve();
+
+    await visitTheirPlan(state);
+
+    expect(state.friendProfileUserId.value).toBe(ADA);
+    expect(paneIds(state)).toContain(FRIEND_PROFILE_PANE_ID);
+    expect(paneIds(state)).not.toContain(READING_PLANS_PANE_ID);
   });
 });

@@ -1,7 +1,3 @@
-// @vitest-environment node
-//
-// The suite runs under jsdom globally (see vite.config.ts); this file needs the
-// real Node environment because it exercises server-side telemetry helpers.
 import { describe, expect, it, beforeEach, afterEach } from "vitest";
 import { SpanKind, SpanStatusCode } from "@opentelemetry/api";
 import { InMemorySpanExporter } from "@opentelemetry/sdk-trace-base";
@@ -342,10 +338,11 @@ describe("with telemetry enabled", () => {
     }
   });
 
-  it("counts cache hits and misses separately", async () => {
-    recordCacheLookup("pointer", true);
-    recordCacheLookup("pointer", true);
-    recordCacheLookup("pointer", false);
+  it("counts cache hits, stale answers and misses separately", async () => {
+    recordCacheLookup("pointer", "hit");
+    recordCacheLookup("pointer", "hit");
+    recordCacheLookup("pointer", "stale");
+    recordCacheLookup("pointer", "miss");
 
     await telemetry.forceFlush();
     const lookups = metricsExporter
@@ -361,6 +358,7 @@ describe("with telemetry enabled", () => {
       ])
     );
     expect(byResult["pointer:hit"]).toBe(2);
+    expect(byResult["pointer:stale"]).toBe(1);
     expect(byResult["pointer:miss"]).toBe(1);
   });
 

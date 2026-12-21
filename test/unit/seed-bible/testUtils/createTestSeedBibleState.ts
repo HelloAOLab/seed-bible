@@ -8,6 +8,8 @@ import {
   type WebResponseMap,
 } from "../managers/testUtils/mockBibleApiData";
 import type { OfflineTranslationStore } from "@packages/seed-bible/seed-bible/managers/OfflineTranslationStore";
+import type { BookmarksPayload } from "@packages/seed-bible/seed-bible/managers/BookmarksManager";
+import type { OfflineRecordStore } from "@packages/seed-bible/seed-bible/managers/OfflineRecordStore";
 import type { AppConfig } from "@packages/seed-bible/seed-bible/app/appConfig";
 import { SIDEBAR_COLLAPSED_STORAGE_KEY } from "@packages/seed-bible/seed-bible/managers/SidebarManager";
 import type { PlaylistPageSeed } from "@packages/seed-bible/seed-bible/managers/PlaylistManager";
@@ -41,6 +43,8 @@ export interface CreateTestSeedBibleStateOptions {
    * pass an in-memory store to exercise anything that depends on downloads.
    */
   offlineStore?: OfflineTranslationStore | null;
+  /** Where bookmarks are kept on the device; passed to `createSeedBibleState`. */
+  bookmarksStore?: OfflineRecordStore<BookmarksPayload>;
   /** Deployment config passed through to `createSeedBibleState`. */
   config?: AppConfig;
   /** Passed through to `createSeedBibleState`: start from the real window. */
@@ -352,6 +356,7 @@ export async function createTestSeedBibleState(
     await import("@packages/seed-bible/seed-bible/managers/SeedBibleStateManager");
   const state = createSeedBibleState({
     offlineStore: options.offlineStore,
+    bookmarksStore: options.bookmarksStore,
     config: options.config,
     measureViewport: options.measureViewport,
     initialPlaylistPageSeed: options.initialPlaylistPageSeed,

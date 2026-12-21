@@ -442,7 +442,7 @@ function formatUploadDateTime(ms: number, language: string): string {
 /**
  * Tiles for the images the user has uploaded (issue #1748), each of which can
  * be viewed at full size or deleted. "Your content" decides which photos to
- * pass: its first few, or all of them under the Images chip.
+ * pass: its first few, or all of them under the Images filter.
  */
 export function UserImagesGrid(props: {
   state: SeedBibleState;

@@ -1,4 +1,8 @@
-import { playlistItemLabel } from "@packages/seed-bible/seed-bible/components/playlistItemLabel";
+import i18next from "i18next";
+import {
+  compareLabel,
+  playlistItemLabel,
+} from "@packages/seed-bible/seed-bible/components/playlistItemLabel";
 import type {
   Playlist,
   VerseRef,
@@ -137,5 +141,61 @@ describe("playlistItemLabel", () => {
         resolveBookName
       )
     ).toBe("Compare JHN 1:1-5 to GEN 1");
+  });
+
+  it("names a compare step by the title its author gave it", () => {
+    const item: Playlist["items"][number] = {
+      type: "bible-verse",
+      ref: { bookId: "JHN", chapter: 1, verse: 1 },
+      noteTitle: "  In the beginning  ",
+      compare: { ref: { bookId: "GEN", chapter: 1, verse: 1 } },
+    };
+
+    expect(playlistItemLabel(item, t, resolveBookName)).toBe(
+      "In the beginning"
+    );
+    // Its passages are still there to be named beside the title.
+    expect(compareLabel(item, t, resolveBookName)).toBe(
+      "Compare JHN 1:1 to GEN 1:1"
+    );
+  });
+
+  it("names a compare step by its passages when its title is blank", () => {
+    expect(
+      playlistItemLabel(
+        {
+          type: "bible-verse",
+          ref: { bookId: "JHN", chapter: 1, verse: 1 },
+          noteTitle: "   ",
+          compare: { ref: { bookId: "GEN", chapter: 1, verse: 1 } },
+        },
+        t,
+        resolveBookName
+      )
+    ).toBe("Compare JHN 1:1 to GEN 1:1");
+  });
+
+  it("lists every passage of a compare step with more than two", async () => {
+    // A real i18next, since the list is joined by its list formatter.
+    const i18n = i18next.createInstance();
+    await i18n.init({
+      lng: "en",
+      resources: {},
+      interpolation: { escapeValue: false },
+    });
+    expect(
+      playlistItemLabel(
+        {
+          type: "bible-verse",
+          ref: { bookId: "GEN", chapter: 15, verse: 6 },
+          compare: {
+            ref: { bookId: "ROM", chapter: 4, verse: 3 },
+            more: [{ bookId: "JAS", chapter: 2, verse: 23 }],
+          },
+        },
+        i18n.t as unknown as typeof t,
+        resolveBookName
+      )
+    ).toBe("Compare GEN 15:6, ROM 4:3, and JAS 2:23");
   });
 });

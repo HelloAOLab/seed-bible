@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
@@ -24,12 +25,14 @@ function readInlineThemeScript(): string {
 }
 
 /** The server-rendered head as the script sees it: Light, whatever the device. */
-function installServerRenderedHead(): void {
+function installServerRenderedHead(
+  presets: Record<string, string> = THEME_PRESET_STYLE_TEXT
+): void {
   document.head.innerHTML = [
     `<meta name="theme-color" id="sb-theme-color" content="${LIGHT_THEME.variables.background}" />`,
     `<style id="sb-theme-styles">${THEME_PRESET_STYLE_TEXT.light}</style>`,
     `<script type="application/json" id="sb-theme-presets">${JSON.stringify(
-      THEME_PRESET_STYLE_TEXT
+      presets
     )}</script>`,
   ].join("");
 }
@@ -203,6 +206,54 @@ describe("index.html pre-hydration theme script", () => {
     localStorage.setItem("sb-profile-config-local", "{not json");
 
     expect(runInlineThemeScript).not.toThrow();
+    expect(paintedBackground()).toBe(LIGHT_THEME.variables.background);
+  });
+
+  it("falls back to the device scheme on a dark device when a saved theme is no longer in presets", () => {
+    installServerRenderedHead({
+      light: THEME_PRESET_STYLE_TEXT.light!,
+      dark: THEME_PRESET_STYLE_TEXT.dark!,
+    });
+    stubColorScheme(true);
+    localStorage.setItem(
+      "sb-profile-config-local",
+      JSON.stringify({ themeId: "christmas" })
+    );
+
+    runInlineThemeScript();
+
+    expect(document.getElementById("sb-theme-styles")?.textContent).toContain(
+      `--sb-background: ${DARK_THEME.variables.background};`
+    );
+    expect(paintedBackground()).toBe(DARK_THEME.variables.background);
+  });
+
+  it("falls back to the device scheme when a signed-in account's cached theme is no longer in presets", () => {
+    installServerRenderedHead({
+      light: THEME_PRESET_STYLE_TEXT.light!,
+      dark: THEME_PRESET_STYLE_TEXT.dark!,
+    });
+    stubColorScheme(true);
+    signInWithCachedProfile("user-1", { themeId: "christmas" });
+
+    runInlineThemeScript();
+
+    expect(paintedBackground()).toBe(DARK_THEME.variables.background);
+  });
+
+  it("keeps Light on a light device when a saved theme is no longer in presets", () => {
+    installServerRenderedHead({
+      light: THEME_PRESET_STYLE_TEXT.light!,
+      dark: THEME_PRESET_STYLE_TEXT.dark!,
+    });
+    stubColorScheme(false);
+    localStorage.setItem(
+      "sb-profile-config-local",
+      JSON.stringify({ themeId: "christmas" })
+    );
+
+    runInlineThemeScript();
+
     expect(paintedBackground()).toBe(LIGHT_THEME.variables.background);
   });
 });

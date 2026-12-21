@@ -26,16 +26,34 @@ import type {
 import { v4 as uuid } from "uuid";
 import type { I18nManager } from "../i18n/I18nManager";
 import type { AnnotationsManager } from "./AnnotationsManager";
+import {
+  canFollowParticipant,
+  DEFAULT_FOLLOW_MODE,
+  FOLLOW_DETACH_MS,
+  FOLLOW_SCROLL_IGNORE_MS,
+  followAfterUserScroll,
+  followAnchorForLeader,
+  followChain,
+  leaderVerseSpan,
+  loopMemberThatLetsGo,
+  parseFollowMode,
+  type FollowMode,
+  type LeaderReadingPosition,
+} from "./followReading";
 import type { DiscoverManager } from "./DiscoverManager";
 import type { SettingsManager } from "./SettingsManager";
 import { toShareableUrl } from "../app/publicLinks";
+import { trimmedOrNull } from "./Utils";
+import {
+  type ConnectionSessionUserVisual,
+  getUserAnimalVisual,
+  getConnectedUserVisualKey,
+} from "./UserVisual";
 import { createServerClock, type ServerClock } from "./ServerClock";
 
-export interface ConnectionSessionUserVisual {
-  defaultIcon: string;
-  color: string;
-  colorName: string;
-}
+// Re-export for callers that import these from SessionsManager.
+export type { ConnectionSessionUserVisual };
+export { getUserAnimalVisual, getConnectedUserVisualKey };
 
 export interface ConnectedSessionUser extends SessionConnectionInfo {
   /**
@@ -145,6 +163,18 @@ export type SessionStartPosition = Pick<
 >;
 export type VerseSelectionEffectVisibility = "hosts-only" | "everyone" | "none";
 
+export type { FollowMode, LeaderReadingPosition };
+
+/**
+ * Local decision to track one participant's reading position. Not shared:
+ * each reader chooses who they follow, and a pause is just this reader
+ * having scrolled away.
+ */
+export interface SessionFollow {
+  connectionId: string;
+  status: "active" | "paused";
+}
+
 /**
  * Whose viewing-area bars a shared session draws beside the chapter.
  *
@@ -236,6 +266,12 @@ export interface SessionOptions {
    */
   coHostUserIds: string[];
   verseSelectionEffectVisibility: VerseSelectionEffectVisibility;
+  /**
+   * Who can follow another participant's exact reading position, and whether
+   * joiners start out following the host. Chapter sync is separate and is
+   * still controlled by `allowedNavigators`.
+   */
+  followMode: FollowMode;
   /**
    * Whose viewing-area bars are drawn beside the chapter. See
    * `ViewingAreaVisibility`. Each person can still choose hosts only for
@@ -567,6 +603,18 @@ export interface ParticipantReadingPosition {
    * Absent when there's nothing else, and in entries from older clients.
    */
   areas?: Record<string, { first: number; last: number }>;
+  /**
+   * The connection this participant is following (active or paused), so
+   * others can refuse to follow them back. Absent when they follow no one,
+   * and in entries from older clients.
+   */
+  following?: string;
+  /**
+   * Set while that participant has broken off from the group (see
+   * `isAwayFromGroup`), even when they happen to be on the group's chapter.
+   * Absent in entries from older clients.
+   */
+  leftGroup?: true;
 }
 
 function parseAreas(
@@ -598,11 +646,16 @@ function parseParticipantReadingPosition(
   // A half-written range says nothing, so both ends have to be there and in
   // order before it is reported.
   const areas = parseAreas(record.areas);
-  const withAreas = areas ? { areas } : {};
+  const following = toStringOrNull(record.following);
+  const extras = {
+    ...(areas ? { areas } : {}),
+    ...(following ? { following } : {}),
+    ...(record.leftGroup === true ? { leftGroup: true as const } : {}),
+  };
   if (firstVerse === null || lastVerse === null || lastVerse < firstVerse) {
-    return { bookId, chapterNumber, ...withAreas };
+    return { bookId, chapterNumber, ...extras };
   }
-  return { bookId, chapterNumber, firstVerse, lastVerse, ...withAreas };
+  return { bookId, chapterNumber, firstVerse, lastVerse, ...extras };
 }
 
 /** The longest answer to a question step the session keeps, in characters. */
@@ -650,7 +703,7 @@ function parseQuestionAnswer(value: unknown): SessionQuestionAnswer | null {
   const visual = record.visual as Record<string, unknown> | undefined;
   const color = toStringOrNull(visual?.color);
   const defaultIcon = toStringOrNull(visual?.defaultIcon);
-  if (!stepKey || !authorId || !text?.trim() || !name || !color) return null;
+  if (!stepKey || !authorId || !text?.trim() || !color) return null;
   if (!defaultIcon) return null;
   const pictureUrl = toStringOrNull(record.pictureUrl);
   return {
@@ -659,7 +712,7 @@ function parseQuestionAnswer(value: unknown): SessionQuestionAnswer | null {
     text,
     updatedAtMs:
       typeof record.updatedAtMs === "number" ? record.updatedAtMs : 0,
-    name,
+    name: name ?? "",
     // Shown as an <img>, so only a web address is taken from a peer.
     pictureUrl:
       pictureUrl && /^https?:\/\//.test(pictureUrl) ? pictureUrl : null,
@@ -708,6 +761,7 @@ const DEFAULT_SESSION_OPTIONS: SessionOptions = {
   shareTranslation: false,
   coHostUserIds: [],
   verseSelectionEffectVisibility: "hosts-only",
+  followMode: DEFAULT_FOLLOW_MODE,
   viewingAreaVisibility: "auto",
 };
 
@@ -790,6 +844,7 @@ function getSessionOptionsFromMap(
         ? rawShareTranslation
         : DEFAULT_SESSION_OPTIONS.shareTranslation,
     coHostUserIds: toStringArrayOrNull(optionsMap.get("coHostUserIds")) ?? [],
+    followMode: parseFollowMode(optionsMap.get("followMode")),
   };
 }
 
@@ -822,7 +877,8 @@ function sessionOptionsMatch(
     left.viewingAreaVisibility === right.viewingAreaVisibility &&
     left.endedAt === right.endedAt &&
     left.shareTranslation === right.shareTranslation &&
-    stringArraysMatch(left.coHostUserIds, right.coHostUserIds)
+    stringArraysMatch(left.coHostUserIds, right.coHostUserIds) &&
+    left.followMode === right.followMode
   );
 }
 
@@ -939,94 +995,6 @@ function canLoadSessionData(sessionData: SessionData): sessionData is {
 }
 
 /**
- * Deterministic animal-icon + color assignment for a user.
- *
- * One function, one rule: a given user key always maps to the same
- * `(icon, color)` pair — everywhere on every client. No list context, no
- * walk-forward. Used for:
- *   - The sidebar self-avatar (bottom-right), when other people are present
- *   - The connected-users list inside a shared tab
- *   - The "Shared with you" toasts
- *
- * We lift the palette to 10 icons × 12 colors = 120 combos. Collision
- * probability for N users visible at the same time is `1 - Π(1 - i/120)`
- * for i ∈ [0..N-1] — ~4% for 3 users, ~8% for 5 users. In exchange we get
- * full cross-client and cross-surface consistency: the color you see on
- * the sidebar is the same color the tab shows is the same color every
- * other participant sees for you.
- *
- * NOTE: Make sure to keep icons updated in the translation files (e.g. `en.json`)
- */
-const USER_ANIMAL_ICONS = [
-  "forest", // tree
-  "park", // log
-  "eco", // leaf
-  "pets", // dog
-  "cruelty_free", // bunny-style
-  "local_cafe", // coffee
-  "local_florist", // flower
-  "grass", // grass
-  "potted_plant", // plant
-  "nature", // tree
-] as const;
-
-// NOTE: Make sure to keep colors updated in the translation files (e.g. `en.json`)
-const USER_PRESENCE_COLORS = [
-  ["#34D399", "emerald"], // emerald
-  ["#60A5FA", "blue"], // blue
-  ["#F472B6", "pink"], // pink
-  ["#FBBF24", "amber"], // amber
-  ["#A78BFA", "violet"], // violet
-  ["#F87171", "red"], // red
-  ["#10B981", "green"], // green
-  ["#F59E0B", "orange"], // orange
-  ["#06B6D4", "cyan"], // cyan
-  ["#EC4899", "rose"], // rose
-  ["#8B5CF6", "purple"], // purple
-  ["#14B8A6", "teal"], // teal
-] as const;
-
-function hashUserKey(key: string): number {
-  let h = 5381;
-  for (let i = 0; i < key.length; i++) {
-    h = ((h << 5) + h) ^ key.charCodeAt(i);
-  }
-  return h >>> 0;
-}
-
-/**
- * Pure-hash user visual. Same input → same output, forever. The icon and
- * color are derived independently from the hash so small changes to the
- * key (e.g. user id suffix) distribute across the whole palette.
- */
-export function getUserAnimalVisual(key: string): ConnectionSessionUserVisual {
-  const normalized = key && key.length > 0 ? key : "anonymous";
-  const hash = hashUserKey(normalized);
-  const iconIndex = hash % USER_ANIMAL_ICONS.length;
-  const colorIndex =
-    Math.floor(hash / USER_ANIMAL_ICONS.length) % USER_PRESENCE_COLORS.length;
-  const color = USER_PRESENCE_COLORS[colorIndex]!;
-  return {
-    defaultIcon: USER_ANIMAL_ICONS[iconIndex]!,
-    color: color[0],
-    colorName: color[1],
-  };
-}
-
-/**
- * Given a `ConnectedSessionUser`, returns the SAME key that the sidebar
- * self-avatar would use for this same person on their own client. This
- * guarantees visual consistency between "how I see myself in the sidebar"
- * and "how others see me in the connected users row".
- */
-export function getConnectedUserVisualKey(user: {
-  userId?: string | null;
-  connectionId?: string | null;
-}): string {
-  return user.userId ?? user.connectionId ?? "anonymous";
-}
-
-/**
  * Distinct people in a session. One person with the session open in two
  * tabs counts once. A signed-out guest has no user id, so each of their
  * connections still counts as its own person.
@@ -1080,19 +1048,28 @@ export interface BibleReadingSession {
   groupPosition: ReadonlySignal<SessionGroupPosition>;
 
   /**
-   * True when this reader isn't allowed to move the group and is on a
-   * different chapter from it — they navigated off on their own. Stays false
-   * while a move to the group's position is still loading, so it doesn't
-   * flicker on every chapter the hosts turn to.
+   * True when this reader isn't allowed to move the group and has broken off
+   * from it by turning to another chapter themselves. Once set it stays set —
+   * even if they wander back to the group's chapter, and while the hosts keep
+   * moving the group, which no longer carries them along (a shared
+   * translation still applies). It ends when they `rejoinGroup`, or when
+   * they're allowed to move the group, which first takes them back to it so
+   * they don't publish the chapter they broke off to. Stays false while a
+   * move to the group's position is still loading, so it doesn't flicker on
+   * every chapter the hosts turn to.
    */
   isAwayFromGroup: ReadonlySignal<boolean>;
 
-  /** Moves this reader back to the group's current position. */
+  /**
+   * Moves this reader back to the group's current position, and has them
+   * follow the hosts' moves again.
+   */
   rejoinGroup: () => Promise<void>;
 
   /**
    * The connectionIds of everyone, this reader included, who isn't allowed
-   * to move the group and is reading a different chapter from it. Someone
+   * to move the group and is reading a different chapter from it or has
+   * broken off from it (see `ParticipantReadingPosition.leftGroup`). Someone
    * still on a chapter the group only just left isn't counted while their
    * reader catches up (see `GROUP_MOVE_GRACE_MS`), and someone whose position
    * isn't known yet isn't guessed away.
@@ -1177,6 +1154,44 @@ export interface BibleReadingSession {
    * is null or empty every participant may decorate.
    */
   userCanDecorate: (sessionId: string) => boolean;
+
+  /**
+   * Who this reader is following, or null. `paused` means they scrolled
+   * away and can resume without picking the person again.
+   */
+  follow: ReadonlySignal<SessionFollow | null>;
+  /**
+   * The verse pinned to the top of this reader while following. Null until
+   * the leader has reported a verse range.
+   */
+  followAnchor: ReadonlySignal<number | null>;
+  /**
+   * Asks the reader to put `verse` at the top of the screen. A new `token`
+   * is a new request, including a request for a verse it already asked for
+   * (resume jumps back even when the number has not changed).
+   */
+  followScroll: ReadonlySignal<{ verse: number; token: number } | null>;
+  /** Whether this reader is allowed to follow `user` under the current mode. */
+  canFollowUser: (user: ConnectedSessionUser) => boolean;
+  /**
+   * Follow `connectionId`. Returns false when the mode, a missing
+   * participant, or following yourself rules it out.
+   */
+  followUser: (connectionId: string) => boolean;
+  stopFollowing: () => void;
+  /** Jump back to the person we scrolled away from and follow them again. */
+  resumeFollowing: () => void;
+  /**
+   * The reader calls this for a scroll the user made by hand. Moves the
+   * anchor inside the leader's verses, or detaches once the view stays
+   * outside them.
+   */
+  noteFollowScroll: () => void;
+  /**
+   * True while the user's finger, wheel, or keys are scrolling the reader,
+   * so a follow alignment does not drag the page out from under them.
+   */
+  setFollowScrollGesture: (active: boolean) => void;
 
   /**
    * The chapter audio the host last told the session to play, or null when
@@ -1299,7 +1314,9 @@ async function createBibleReadingSession(
   settingsManager?: SettingsManager,
   serverClock?: ServerClock
 ): Promise<BibleReadingSession> {
-  const document = await os.getSharedDocument(null, id, "session_data");
+  const document = await os.getSharedDocument(null, id, "session_data", {
+    timeoutMs: 10000,
+  });
   const stateMap =
     document.getMap<SessionData[keyof SessionData]>("reading_state");
 
@@ -1429,6 +1446,9 @@ async function createBibleReadingSession(
       if (optionsMap.get("coHostUserIds") === undefined) {
         optionsMap.set("coHostUserIds", defaultOptions.coHostUserIds);
       }
+      if (optionsMap.get("followMode") === undefined) {
+        optionsMap.set("followMode", defaultOptions.followMode);
+      }
       if (optionsMap.get("viewingAreaVisibility") === undefined) {
         optionsMap.set(
           "viewingAreaVisibility",
@@ -1449,6 +1469,10 @@ async function createBibleReadingSession(
   /** Non-null while `queueRemoteSync`'s drain loop is running. */
   let remoteSyncDrain: Promise<void> | null = null;
   const isRemoteSyncRunning = signal(false);
+  // Set once a follower turns to another chapter themselves, and cleared only
+  // by `rejoinGroup`, or once they're allowed to move the group and have been
+  // taken back to it. While set, the hosts' moves no longer carry them along.
+  const hasLeftGroup = signal(false);
   const groupPosition = signal<SessionGroupPosition>(
     getSessionDataFromMap(stateMap)
   );
@@ -1496,6 +1520,8 @@ async function createBibleReadingSession(
   let publishedBookId: string | null = null;
   let publishedChapter = 0;
   let publishedTabVisible = true;
+  let publishedFollowing: string | null = null;
+  let publishedLeftGroup = false;
   /**
    * Set while a change waiting to go out was (or followed) one that peers
    * should see promptly: a navigation, or the tab going into or out of the
@@ -1516,6 +1542,45 @@ async function createBibleReadingSession(
   let remoteClientsVersion = 0;
   let applyingRemoteDecorations = false;
   let applyingRemoteExtensions = false;
+
+  const followState = signal<SessionFollow | null>(null);
+  const followAnchor = signal<number | null>(null);
+  const followScroll = signal<{ verse: number; token: number } | null>(null);
+  const followRevision = signal(0);
+  let followScrollToken = 0;
+  let appliedPositionKey = "";
+  let appliedBookId = "";
+  let appliedChapter = 0;
+  /**
+   * A leader position whose chapter failed to load. Kept separate from
+   * `appliedPositionKey` so a later signal change does not look like the
+   * reader scrolled away, and so the same position is not requested again
+   * on every signal change. A new position from the leader, or follow
+   * starting over, clears it.
+   */
+  let failedPositionKey = "";
+  /**
+   * Chapter a follow navigation moved this reader to. Publishing that same
+   * chapter would drag the whole session along behind one person's follow,
+   * so local publish is suppressed while the reader is still there. Cleared
+   * when follow ends and when the reader leaves that chapter, so a later
+   * visit publishes normally.
+   */
+  let followLockedPosition: { bookId: string; chapterNumber: number } | null =
+    null;
+  /** True while a follow navigation is writing the local book and chapter. */
+  let applyingFollowNavigation = false;
+  let followSyncRunning = false;
+  let followSyncQueued = false;
+  /**
+   * Set when this reader picks someone or stops on purpose, so auto-follow
+   * does not immediately put them back on the host.
+   */
+  let suppressAutoFollow = false;
+  let seenFollowMode: FollowMode | null = null;
+  let userScrollActive = false;
+  let ignoreFollowScrollUntil = 0;
+  let followDetachTimer: ReturnType<typeof setTimeout> | null = null;
 
   const userCanNavigate = (sessionId: string): boolean => {
     // Hosts and co-hosts may always navigate, even when restricted.
@@ -1667,7 +1732,12 @@ async function createBibleReadingSession(
           }
         }
 
-        const visual = getUserAnimalVisual(client.connectionId);
+        // Key the visual off the stable user ID when known — this keeps the
+        // avatar and name consistent across reconnects and multiple tabs. Fall
+        // back to connectionId for anonymous guests who have no user ID.
+        const visual = getUserAnimalVisual(
+          effectiveUserId ?? client.connectionId
+        );
 
         return {
           isSelf: client.isSelf,
@@ -1722,7 +1792,7 @@ async function createBibleReadingSession(
         connectionId,
         userId: sharedEntry.userId,
         profile: sharedEntry.profile,
-        visual: getUserAnimalVisual(connectionId),
+        visual: getUserAnimalVisual(sharedEntry.userId ?? connectionId),
         isActive: false,
         joinedAtMs: sharedEntry.joinedAtMs,
       });
@@ -1860,8 +1930,42 @@ async function createBibleReadingSession(
   syncDecorationsFromSession();
 
   const mapSubscription = stateMap.changes.subscribe(() => {
+    // The "Group is on …" label, Rejoin, and the participants list all
+    // read this. It has to move while following too, or they keep offering
+    // the chapter the group has already left.
     refreshGroupPosition();
+
+    // The group's chapter must not pull the reader off the person they
+    // follow. When follow ends they stay where they are; Rejoin, now
+    // pointing at the current group chapter, is the way back. A local echo
+    // that arrives during the follow is dropped so the next real group
+    // move is not mistaken for our own write.
+    if (followState.peek()?.status === "active") {
+      lastLocallyWrittenState = null;
+      return;
+    }
+
     const nextSessionData = getSessionDataFromMap(stateMap);
+
+    // A navigator still flagged is being taken back to the group, so the
+    // hosts' moves keep coalescing into that load.
+    if (hasLeftGroup.peek() && !userCanNavigate(localSessionId.peek())) {
+      // Broken off: they keep their own chapter, but a translation the
+      // session shares is the group's, not where it is.
+      if (
+        options.peek().shareTranslation &&
+        nextSessionData.translationId &&
+        nextSessionData.translationId !== readingState.translationId.peek()
+      ) {
+        void queueRemoteSync({
+          translationId: nextSessionData.translationId,
+          bookId: readingState.bookId.peek(),
+          chapterNumber: readingState.chapterNumber.peek(),
+          scrollToVerse: null,
+        });
+      }
+      return;
+    }
 
     if (
       lastLocallyWrittenState &&
@@ -1944,15 +2048,21 @@ async function createBibleReadingSession(
             ),
           }
         : {};
+    const following = followState.value?.connectionId;
+    const extras = {
+      ...areas,
+      ...(following ? { following } : {}),
+      ...(hasLeftGroup.value ? { leftGroup: true as const } : {}),
+    };
     const next: ParticipantReadingPosition = range
       ? {
           bookId,
           chapterNumber,
           firstVerse: range.first,
           lastVerse: range.last,
-          ...areas,
+          ...extras,
         }
-      : { bookId, chapterNumber, ...areas };
+      : { bookId, chapterNumber, ...extras };
     const currentEntry = parseParticipantReadingPosition(
       readingPositionsMap.get(localConnectionId)
     );
@@ -1962,6 +2072,8 @@ async function createBibleReadingSession(
       currentEntry.chapterNumber === next.chapterNumber &&
       currentEntry.firstVerse === next.firstVerse &&
       currentEntry.lastVerse === next.lastVerse &&
+      currentEntry.following === next.following &&
+      currentEntry.leftGroup === next.leftGroup &&
       JSON.stringify(currentEntry.areas ?? {}) ===
         JSON.stringify(next.areas ?? {})
     ) {
@@ -1988,6 +2100,8 @@ async function createBibleReadingSession(
     const bookId = readingState.bookId.value;
     const chapterNumber = readingState.chapterNumber.value;
     const visible = tabVisible.value;
+    const following = followState.value?.connectionId ?? null;
+    const leftGroup = hasLeftGroup.value;
     void readingState.visibleVerseRange.value;
     void readingState.visibleAreas.value;
 
@@ -2001,7 +2115,9 @@ async function createBibleReadingSession(
     if (
       publishedBookId !== bookId ||
       publishedChapter !== chapterNumber ||
-      publishedTabVisible !== visible
+      publishedTabVisible !== visible ||
+      publishedFollowing !== following ||
+      publishedLeftGroup !== leftGroup
     ) {
       pendingIsPrompt = true;
     }
@@ -2015,6 +2131,8 @@ async function createBibleReadingSession(
         publishedBookId = readingState.bookId.peek();
         publishedChapter = readingState.chapterNumber.peek();
         publishedTabVisible = tabVisible.peek();
+        publishedFollowing = followState.peek()?.connectionId ?? null;
+        publishedLeftGroup = hasLeftGroup.peek();
         broadcastLocalPosition();
       },
       pendingIsPrompt ? PUBLISH_DEBOUNCE_MS : RANGE_PUBLISH_DEBOUNCE_MS
@@ -2138,7 +2256,10 @@ async function createBibleReadingSession(
       authorId,
       text: trimmed.slice(0, MAX_QUESTION_ANSWER_LENGTH),
       updatedAtMs: Date.now(),
-      name: self?.profile?.name ?? `User ${authorId.slice(0, 8)}`,
+      // Brand-new accounts may not have a name yet. Store an empty string
+      // rather than a fixed English fallback; each peer's display layer calls
+      // visualAnonymousLabel(answer.visual, t) to get a translated label.
+      name: trimmedOrNull(self?.profile?.name) ?? "",
       pictureUrl: self?.profile?.pictureUrl ?? null,
       visual,
     };
@@ -2217,8 +2338,17 @@ async function createBibleReadingSession(
     const rawNextSessionData = getSessionDataSnapshot(readingState);
     const shareTranslation = options.value.shareTranslation;
     const canNavigate = userCanNavigate(localSessionId.value);
+    // Someone just allowed to move the group is still on the chapter they
+    // broke off to until they've been taken back; publishing it would pull
+    // everyone there.
+    const leftGroup = hasLeftGroup.value;
 
-    if (applyingRemoteState || !canNavigate) {
+    if (
+      applyingRemoteState ||
+      applyingFollowNavigation ||
+      !canNavigate ||
+      leftGroup
+    ) {
       return null;
     }
 
@@ -2244,6 +2374,19 @@ async function createBibleReadingSession(
 
     if (sessionDataMatches(nextSessionData, currentSessionData)) {
       return null;
+    }
+
+    // The lock covers only the chapter follow moved us onto, and only while
+    // we are still on it. Leaving that chapter drops the lock, so coming
+    // back later publishes like any other navigation.
+    if (followLockedPosition) {
+      if (
+        nextSessionData.bookId === followLockedPosition.bookId &&
+        nextSessionData.chapterNumber === followLockedPosition.chapterNumber
+      ) {
+        return null;
+      }
+      followLockedPosition = null;
     }
 
     return nextSessionData;
@@ -2513,6 +2656,419 @@ async function createBibleReadingSession(
     });
   }
 
+  const userIsSelf = (user: ConnectedSessionUser): boolean =>
+    user.isSelf || user.connectionId === localConnectionId;
+
+  const targetIsHost = (user: ConnectedSessionUser): boolean =>
+    isSessionHost(options.peek(), user.userId) ||
+    isSessionHost(options.peek(), user.connectionId);
+
+  const followModeAllows = (user: ConnectedSessionUser): boolean =>
+    canFollowParticipant({
+      mode: options.peek().followMode,
+      isSelf: userIsSelf(user),
+      targetIsHost: targetIsHost(user),
+    });
+
+  // Who `connectionId` ends up following, through everyone's published follow.
+  const followChainOf = (connectionId: string): string[] => {
+    const positions = participantPositions.value;
+    return followChain(
+      connectionId,
+      (id) => positions.get(id)?.following ?? null
+    );
+  };
+
+  // Following someone whose own follow leads back here would have the two
+  // of them chasing each other.
+  const followsBackToSelf = (connectionId: string): boolean =>
+    followChainOf(connectionId).includes(localConnectionId);
+
+  const canFollowUser = (user: ConnectedSessionUser): boolean =>
+    followModeAllows(user) && !followsBackToSelf(user.connectionId);
+
+  const clearFollowDetachTimer = () => {
+    if (followDetachTimer !== null) {
+      clearTimeout(followDetachTimer);
+      followDetachTimer = null;
+    }
+  };
+
+  const clearFollow = () => {
+    clearFollowDetachTimer();
+    followLockedPosition = null;
+    failedPositionKey = "";
+    followAnchor.value = null;
+    appliedPositionKey = "";
+    appliedBookId = "";
+    appliedChapter = 0;
+    if (followState.peek() !== null) {
+      followState.value = null;
+    }
+  };
+
+  const beginFollow = (connectionId: string) => {
+    clearFollowDetachTimer();
+    // Clicking follow or resume is a decision to jump there now, even if a
+    // scroll gesture was still marked active.
+    userScrollActive = false;
+    failedPositionKey = "";
+    followAnchor.value = null;
+    appliedPositionKey = "";
+    appliedBookId = "";
+    appliedChapter = 0;
+    followState.value = { connectionId, status: "active" };
+  };
+
+  // Always asks, even when the reader's visible range already starts on this
+  // verse: that range counts the sliver of a verse sharing the top line, so it
+  // can claim a verse the screen doesn't actually start on. The alignment
+  // itself measures the page and does nothing when it's already in place.
+  const requestFollowScroll = (verse: number) => {
+    followScrollToken += 1;
+    ignoreFollowScrollUntil = Date.now() + FOLLOW_SCROLL_IGNORE_MS;
+    followScroll.value = { verse, token: followScrollToken };
+  };
+
+  const pauseFollow = () => {
+    const current = followState.peek();
+    if (!current || current.status !== "active") {
+      return;
+    }
+    clearFollowDetachTimer();
+    followState.value = { ...current, status: "paused" };
+  };
+
+  const readScrollDecision = () => {
+    const follow = followState.peek();
+    const leader = follow
+      ? (participantPositions.peek().get(follow.connectionId) ?? null)
+      : null;
+    return followAfterUserScroll({
+      anchorVerse: followAnchor.peek(),
+      leader,
+      localBookId: readingState.bookId.peek(),
+      localChapter: readingState.chapterNumber.peek(),
+      localRange: readingState.visibleVerseRange.peek(),
+    });
+  };
+
+  /**
+   * Moves the local reader onto the leader's chapter and verse.
+   *
+   * The move is not published. Follow is one reader's view of someone else,
+   * and publishing it would drag every participant to that chapter.
+   */
+  const applyLeaderOnce = async () => {
+    const follow = followState.peek();
+    if (!follow || follow.status !== "active") {
+      return;
+    }
+    const leader = participantPositions.peek().get(follow.connectionId);
+    if (!leader) {
+      return;
+    }
+
+    const positionKey = [
+      leader.bookId,
+      leader.chapterNumber,
+      leader.firstVerse ?? "",
+      leader.lastVerse ?? "",
+    ].join(":");
+    // This chapter already failed to load. Wait for a new position, or for
+    // follow to start over, instead of treating the miss as a hand scroll
+    // or requesting it again on every signal change.
+    if (failedPositionKey !== "" && positionKey === failedPositionKey) {
+      return;
+    }
+    const localBook = readingState.bookId.peek();
+    const localChapter = readingState.chapterNumber.peek();
+    const userMoved =
+      appliedPositionKey !== "" &&
+      appliedPositionKey === positionKey &&
+      (localBook !== leader.bookId || localChapter !== leader.chapterNumber);
+    if (userMoved && !applyingFollowNavigation) {
+      pauseFollow();
+      return;
+    }
+
+    // A scroll that has already left their verses is about to detach. Don't
+    // pull the page back while that decision is still settling, and don't
+    // fight a finger that's still down. A position we already applied on
+    // this chapter stays put too: hand scrolls own the anchor until the
+    // leader actually moves.
+    const alreadyApplied = appliedPositionKey === positionKey;
+    // They've scrolled outside and we're waiting to see if they stay there.
+    // Applying the leader now would yank them back before that settles.
+    if (followDetachTimer !== null) {
+      return;
+    }
+    if (userScrollActive && !alreadyApplied) {
+      return;
+    }
+    if (
+      alreadyApplied &&
+      localBook === leader.bookId &&
+      localChapter === leader.chapterNumber
+    ) {
+      return;
+    }
+
+    const span = leaderVerseSpan(leader);
+    const resetAnchor =
+      appliedBookId !== "" &&
+      (appliedBookId !== leader.bookId ||
+        appliedChapter !== leader.chapterNumber);
+    const anchor = followAnchorForLeader(
+      span,
+      followAnchor.peek(),
+      resetAnchor
+    );
+    if (anchor !== followAnchor.peek()) {
+      followAnchor.value = anchor;
+    }
+
+    const previousLock = followLockedPosition;
+    appliedPositionKey = positionKey;
+    appliedBookId = leader.bookId;
+    appliedChapter = leader.chapterNumber;
+    const sessionBook = toStringOrNull(stateMap.get("bookId"));
+    const sessionChapter = toPositiveIntOrNull(stateMap.get("chapterNumber"));
+    // Only a chapter the session itself is not already on needs locking.
+    // Locking the session's own chapter would swallow a real publish of it.
+    if (
+      sessionBook !== leader.bookId ||
+      sessionChapter !== leader.chapterNumber
+    ) {
+      followLockedPosition = {
+        bookId: leader.bookId,
+        chapterNumber: leader.chapterNumber,
+      };
+    } else {
+      followLockedPosition = null;
+    }
+
+    if (localBook !== leader.bookId || localChapter !== leader.chapterNumber) {
+      const translationId = readingState.translationId.peek();
+      if (!translationId) {
+        failedPositionKey = positionKey;
+        appliedPositionKey = "";
+        appliedBookId = "";
+        appliedChapter = 0;
+        followLockedPosition = previousLock;
+        return;
+      }
+      applyingFollowNavigation = true;
+      try {
+        await readingState.selectTranslationAndChapter(
+          translationId,
+          leader.bookId,
+          leader.chapterNumber,
+          { updateUrl: false }
+        );
+      } catch {
+        // Remember the position so it is not requested on every signal
+        // change, but do not leave it as the applied key. That key is what
+        // a later run uses to decide the reader scrolled away on purpose.
+        failedPositionKey = positionKey;
+        appliedPositionKey = "";
+        appliedBookId = "";
+        appliedChapter = 0;
+        followLockedPosition = previousLock;
+        return;
+      } finally {
+        applyingFollowNavigation = false;
+      }
+      const still = followState.peek();
+      if (
+        !still ||
+        still.status !== "active" ||
+        still.connectionId !== follow.connectionId
+      ) {
+        return;
+      }
+      const latest = participantPositions.peek().get(follow.connectionId);
+      if (
+        !latest ||
+        latest.bookId !== leader.bookId ||
+        latest.chapterNumber !== leader.chapterNumber
+      ) {
+        followSyncQueued = true;
+        return;
+      }
+    }
+
+    failedPositionKey = "";
+    if (anchor !== null && !userScrollActive) {
+      requestFollowScroll(anchor);
+    }
+  };
+
+  const runFollowSync = async () => {
+    if (followSyncRunning) {
+      followSyncQueued = true;
+      return;
+    }
+    followSyncRunning = true;
+    try {
+      do {
+        followSyncQueued = false;
+        await applyLeaderOnce();
+      } while (followSyncQueued);
+    } finally {
+      followSyncRunning = false;
+    }
+  };
+
+  const stopFollowEffect = effect(() => {
+    const mode = options.value.followMode;
+    const users = connectedUsers.value;
+    const follow = followState.value;
+    void participantPositions.value;
+    void readingState.bookId.value;
+    void readingState.chapterNumber.value;
+    void followRevision.value;
+
+    if (seenFollowMode !== mode) {
+      // Switching the policy on should catch people already in the session,
+      // including someone who had chosen not to follow under the old one.
+      if (mode === "auto-host" && seenFollowMode !== null) {
+        suppressAutoFollow = false;
+      }
+      seenFollowMode = mode;
+    }
+
+    if (mode === "off") {
+      if (follow) {
+        clearFollow();
+      }
+      return;
+    }
+
+    if (follow) {
+      const target = users.find(
+        (user) => user.connectionId === follow.connectionId
+      );
+      if (!target || !followModeAllows(target)) {
+        clearFollow();
+        return;
+      }
+      // Two people who started following each other before either saw the
+      // other's choice: exactly one of them, the same on both screens, lets go.
+      const chain = followChainOf(follow.connectionId);
+      const loopEnd = chain.indexOf(localConnectionId);
+      if (loopEnd !== -1) {
+        const loop = [
+          localConnectionId,
+          follow.connectionId,
+          ...chain.slice(0, loopEnd),
+        ];
+        if (loopMemberThatLetsGo(loop) === localConnectionId) {
+          suppressAutoFollow = true;
+          clearFollow();
+          return;
+        }
+      }
+      if (follow.status !== "active") {
+        return;
+      }
+      void runFollowSync();
+      return;
+    }
+
+    if (suppressAutoFollow || mode !== "auto-host") {
+      return;
+    }
+    const hostId = options.value.hostUserId;
+    if (!hostId) {
+      return;
+    }
+    const host = users.find(
+      (user) =>
+        !userIsSelf(user) &&
+        (user.userId === hostId || user.connectionId === hostId)
+    );
+    if (!host || followsBackToSelf(host.connectionId)) {
+      return;
+    }
+    beginFollow(host.connectionId);
+  });
+
+  const followUser = (connectionId: string): boolean => {
+    const user = connectedUsers
+      .peek()
+      .find((item) => item.connectionId === connectionId);
+    if (!user || !canFollowUser(user)) {
+      return false;
+    }
+    suppressAutoFollow = true;
+    beginFollow(connectionId);
+    return true;
+  };
+
+  const stopFollowing = () => {
+    suppressAutoFollow = true;
+    clearFollow();
+  };
+
+  const resumeFollowing = () => {
+    const current = followState.peek();
+    if (!current || current.status !== "paused") {
+      return;
+    }
+    const user = connectedUsers
+      .peek()
+      .find((item) => item.connectionId === current.connectionId);
+    if (!user || !canFollowUser(user)) {
+      clearFollow();
+      return;
+    }
+    beginFollow(current.connectionId);
+  };
+
+  const noteFollowScroll = () => {
+    const follow = followState.peek();
+    if (!follow || follow.status !== "active") {
+      return;
+    }
+    if (!userScrollActive && Date.now() < ignoreFollowScrollUntil) {
+      return;
+    }
+    const decision = readScrollDecision();
+    if (decision.action === "pause") {
+      if (followDetachTimer !== null) {
+        return;
+      }
+      followDetachTimer = setTimeout(() => {
+        followDetachTimer = null;
+        const still = followState.peek();
+        if (!still || still.status !== "active") {
+          return;
+        }
+        if (readScrollDecision().action === "pause") {
+          pauseFollow();
+        } else {
+          // They came back inside the leader's verses. Catch up to wherever
+          // the leader moved while we were waiting.
+          followRevision.value += 1;
+        }
+      }, FOLLOW_DETACH_MS);
+      return;
+    }
+    clearFollowDetachTimer();
+    if (decision.anchorVerse !== followAnchor.peek()) {
+      followAnchor.value = decision.anchorVerse;
+    }
+  };
+
+  const setFollowScrollGesture = (active: boolean) => {
+    const wasActive = userScrollActive;
+    userScrollActive = active;
+    if (wasActive && !active) {
+      followRevision.value += 1;
+    }
+  };
+
   const updateOptions = (newOptions: Partial<SessionOptions>) => {
     const currentOptions = getSessionOptionsFromMap(optionsMap);
     const nextOptions: SessionOptions = {
@@ -2552,6 +3108,10 @@ async function createBibleReadingSession(
         typeof newOptions.coHostUserIds === "undefined"
           ? currentOptions.coHostUserIds
           : newOptions.coHostUserIds,
+      followMode:
+        typeof newOptions.followMode === "undefined"
+          ? currentOptions.followMode
+          : newOptions.followMode,
     };
 
     if (sessionOptionsMatch(currentOptions, nextOptions)) {
@@ -2625,6 +3185,10 @@ async function createBibleReadingSession(
       ) {
         optionsMap.set("coHostUserIds", nextOptions.coHostUserIds);
       }
+
+      if (currentOptions.followMode !== nextOptions.followMode) {
+        optionsMap.set("followMode", nextOptions.followMode);
+      }
     });
 
     if (!sessionOptionsMatch(options.value, nextOptions)) {
@@ -2661,8 +3225,12 @@ async function createBibleReadingSession(
   };
 
   const dispose = () => {
+    stopFollowEffect();
+    clearFollowDetachTimer();
     // Publish where the reader ended up before tearing down, so closing a tab
-    // mid-skim doesn't leave peers on a chapter we already left.
+    // mid-skim doesn't leave peers on a chapter we already left. A chapter
+    // we only moved to because we were following stays locked and is not
+    // published.
     flushPendingPublish();
     mapSubscription.unsubscribe();
     optionsSubscription.unsubscribe();
@@ -2679,6 +3247,8 @@ async function createBibleReadingSession(
     questionAnswersSubscription.unsubscribe();
     comeBackRequestsSubscription.unsubscribe();
     stopSettlingComeBackRequests();
+    stopNoticingLeavingGroup();
+    stopRejoiningGroupForNavigators();
     stopResettingListenAlong();
     remoteClientsSubscription.unsubscribe();
     statusUpdatedSubscription.unsubscribe();
@@ -2726,11 +3296,32 @@ async function createBibleReadingSession(
     );
   });
 
+  // Only a chapter change the reader made counts as leaving: one made while a
+  // remote move is being applied is that move, and a move that failed to load
+  // leaves the chapter as it was. Either way the next host move still carries
+  // them along.
+  let lastChapterKey = `${readingState.bookId.peek()}:${readingState.chapterNumber.peek()}`;
+  const stopNoticingLeavingGroup = effect(() => {
+    const chapterKey = `${readingState.bookId.value}:${readingState.chapterNumber.value}`;
+    if (chapterKey === lastChapterKey) {
+      return;
+    }
+    lastChapterKey = chapterKey;
+    untracked(() => {
+      if (
+        !isRemoteSyncRunning.value &&
+        !userCanNavigate(localSessionId.value) &&
+        isOffGroupChapter.value
+      ) {
+        hasLeftGroup.value = true;
+      }
+    });
+  });
   const isAwayFromGroup = computed(
     () =>
       !userCanNavigate(localSessionId.value) &&
-      !isRemoteSyncRunning.value &&
-      isOffGroupChapter.value
+      (hasLeftGroup.value ||
+        (!isRemoteSyncRunning.value && isOffGroupChapter.value))
   );
 
   const participantsAwayFromGroup = computed(() => {
@@ -2754,6 +3345,10 @@ async function createBibleReadingSession(
         continue;
       }
       const position = participantPositions.value.get(user.connectionId);
+      if (position?.leftGroup) {
+        away.add(user.connectionId);
+        continue;
+      }
       if (
         !position ||
         (position.bookId === group.bookId &&
@@ -2821,6 +3416,7 @@ async function createBibleReadingSession(
     if (
       request &&
       request.id !== handledComeBackRequestId.peek() &&
+      !hasLeftGroup.value &&
       !isOffGroupChapter.value
     ) {
       handledComeBackRequestId.value = request.id;
@@ -2866,10 +3462,24 @@ async function createBibleReadingSession(
 
   // A plain `queueRemoteSync`, so a rejoin and a host's move arriving at the
   // same moment coalesce into one load toward the newest position.
-  const rejoinGroup = () => {
+  const rejoinGroup = () =>
+    batch(() => {
+      dismissComeBackRequest();
+      hasLeftGroup.value = false;
+      return queueRemoteSync(getSessionDataFromMap(stateMap));
+    });
+
+  // Takes someone who broke off back to the group once they may move it, and
+  // only then lets them publish (see `resolveSessionDataToPublish`).
+  const stopRejoiningGroupForNavigators = effect(() => {
+    if (!userCanNavigate(localSessionId.value) || !hasLeftGroup.peek()) {
+      return;
+    }
     dismissComeBackRequest();
-    return queueRemoteSync(getSessionDataFromMap(stateMap));
-  };
+    void queueRemoteSync(getSessionDataFromMap(stateMap)).finally(() => {
+      hasLeftGroup.value = false;
+    });
+  });
 
   const audioShareChoice = signal<SharedAudioShareChoice | null>(null);
   const isListeningAlong = signal(false);
@@ -3036,6 +3646,15 @@ async function createBibleReadingSession(
     localSessionId,
     userCanNavigate,
     userCanDecorate,
+    follow: followState,
+    followAnchor,
+    followScroll,
+    canFollowUser,
+    followUser,
+    stopFollowing,
+    resumeFollowing,
+    noteFollowScroll,
+    setFollowScrollGesture,
     sharedAudio,
     publishAudioPlayback,
     audioShareChoice,

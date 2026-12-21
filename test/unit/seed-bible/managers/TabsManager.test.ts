@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import {
   createTabs,
   formatVerseSelection,
@@ -241,6 +242,7 @@ function createMockSharedSession(
       shareTranslation: false,
       coHostUserIds: [],
       verseSelectionEffectVisibility: "hosts-only",
+      followMode: "everyone",
       viewingAreaVisibility: "auto",
     }),
     updateOptions: vi.fn(),
@@ -273,6 +275,15 @@ function createMockSharedSession(
     isHost: vi.fn().mockReturnValue(false),
     isSynced: signal(true),
     getDecorationOwner: () => undefined,
+    follow: signal(null),
+    followAnchor: signal(null),
+    followScroll: signal(null),
+    canFollowUser: () => false,
+    followUser: () => false,
+    stopFollowing: () => undefined,
+    resumeFollowing: () => undefined,
+    noteFollowScroll: () => undefined,
+    setFollowScrollGesture: () => undefined,
     sharedAudio: signal(null),
     publishAudioPlayback: vi.fn(() => false),
     audioShareChoice: signal(null),

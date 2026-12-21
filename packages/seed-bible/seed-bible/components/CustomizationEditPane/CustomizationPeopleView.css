@@ -60,6 +60,16 @@
   gap: 0.5rem;
 }
 
+.sb-cz-people-add-hint {
+  margin: 0;
+  font-size: var(--sb-font-size-13);
+  color: color-mix(in srgb, var(--sb-font-color), transparent 25%);
+}
+
+.sb-cz-people-add-hint[data-invalid] {
+  color: var(--sb-danger-color);
+}
+
 .sb-cz-people-add-row {
   display: flex;
   align-items: center;

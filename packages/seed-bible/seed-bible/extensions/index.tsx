@@ -24,6 +24,8 @@ import {
   type SandboxChatRequest,
   type SandboxDiscoverRequest,
   type SandboxDiscoverResult,
+  type SandboxDiscoverSearchRequest,
+  type SandboxDiscoverSearchResult,
   type SandboxErrorCode,
   type SandboxBook,
   type SandboxChapter,
@@ -88,8 +90,17 @@ export type {
   SandboxTranslation,
   SandboxChatMessage,
   SandboxChatRequest,
+  SandboxDiscoverFact,
+  SandboxDiscoverMetadata,
+  SandboxDiscoverMetadataKind,
+  SandboxDiscoverBook,
   SandboxDiscoverRequest,
   SandboxDiscoverResult,
+  SandboxDiscoverSearchRequest,
+  SandboxDiscoverSearchResult,
+  SandboxDiscoverVerse,
+  SandboxDiscoverVideo,
+  SandboxDiscoverWebsite,
   SandboxCasualOSPattern,
   SandboxFriend,
   SandboxHighlight,
@@ -591,9 +602,11 @@ export interface SandboxContext {
     /**
      * Adds a note (1–10,000 characters) on `verses`, or the whole chapter
      * without them, marked as this extension's. Blank lines become
-     * paragraphs. Needs `notes:write`.
+     * paragraphs. `translationId` says which translation's wording it is
+     * about; without it the note names none. Needs `notes:write`.
      */
     create: (note: {
+      translationId?: string;
       bookId: string;
       chapter: number;
       verses?: number[];
@@ -778,8 +791,21 @@ export interface SandboxContext {
         request: SandboxDiscoverRequest
       ) => SandboxDiscoverResult[] | Promise<SandboxDiscoverResult[]>;
       /**
-       * Called with a `content` result's `id` when the user picks it. Not a
-       * user interaction, so open a pane from it rather than a dialog.
+       * Returns results for what the reader typed into search, best match
+       * first, as data. Optional: without it the provider only shows in the
+       * Discover panel. Like `discover`, it must answer within 5 seconds with
+       * up to 50 results. It gets the reader's search text, so only use it
+       * to find results.
+       */
+      search?: (
+        request: SandboxDiscoverSearchRequest
+      ) =>
+        | SandboxDiscoverSearchResult[]
+        | Promise<SandboxDiscoverSearchResult[]>;
+      /**
+       * Called with a `content` or `metadata` result's `id` when the user
+       * picks it. Not a user interaction, so open a pane from it rather than
+       * a dialog. (`video` and `website` results open their link instead.)
        */
       onSelect?: (resultId: string) => void;
     }) => Promise<{ unregister: () => Promise<void> }>;
@@ -1051,6 +1077,14 @@ export function createSandboxClient(port: MessagePort, init: SandboxInit) {
         throw new Error(`No Discover provider '${request.providerId}'.`);
       }
       return provider.discover(request);
+    },
+    search: (payload) => {
+      const request = payload as SandboxDiscoverSearchRequest;
+      const provider = discoverProviders.get(request.providerId);
+      if (!provider?.search) {
+        throw new Error(`No search provider '${request.providerId}'.`);
+      }
+      return provider.search(request);
     },
     chat: (payload) => {
       const request = payload as SandboxChatRequest;
@@ -1393,6 +1427,7 @@ export function createSandboxClient(port: MessagePort, init: SandboxInit) {
           id: provider.id,
           title: provider.title,
           description: provider.description,
+          search: provider.search !== undefined,
         }).catch((err: unknown) => {
           discoverProviders.delete(provider.id);
           throw err;
