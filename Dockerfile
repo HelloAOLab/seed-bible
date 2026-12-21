@@ -23,12 +23,13 @@ RUN cd /temp/prod && pnpm install --frozen-lockfile --production --ignore-script
 # Pinned: SSR builds run in worker threads (server/buildWorker.ts), and Bun's
 # worker support is still marked experimental, so upgrade deliberately and
 # re-check that a terminated worker releases its memory.
-FROM oven/bun:1.4.3 AS prerelease
+FROM oven/bun:1.4.3 AS runtime
 WORKDIR /usr/src/app
-COPY --from=install /temp/dev/node_modules /temp/build/node_modules
+
+FROM runtime AS prerelease
 COPY ./server /temp/build/server
-# The one app file the server shares (the branded app icons' names and URLs).
-COPY ./packages/seed-bible/seed-bible/app/brandingIcons.ts /temp/build/packages/seed-bible/seed-bible/app/brandingIcons.ts
+# Bundle the shared registry schema, permissions, listings and branding modules.
+COPY ./packages/seed-bible/seed-bible /temp/build/packages/seed-bible/seed-bible
 COPY package.json .
 
 # [optional] tests & build
@@ -38,10 +39,11 @@ ENV NODE_ENV=production
 # thread started from it (see server/buildWorker.ts).
 # sharp (app icons made from brandings' logos) loads a native library, so it
 # stays in node_modules rather than being bundled.
-RUN bun build --target=bun --external sharp --outdir=server/dist /temp/build/server/index.ts /temp/build/server/ssrWorker.ts
+RUN --mount=type=bind,from=install,source=/temp/dev/node_modules,target=/temp/build/node_modules \
+    bun build --target=bun --external sharp --outdir=server/dist /temp/build/server/index.ts /temp/build/server/ssrWorker.ts
 
 # copy production dependencies and source code into final image
-FROM prerelease AS release
+FROM runtime AS release
 ENV NODE_ENV=production
 
 COPY --from=install /temp/prod/node_modules node_modules

@@ -180,7 +180,6 @@ export function createRegistryInstaller({
       runRegistryInstall(id, expectedReleaseId),
     restore: (id: string, pin: RegistryPin) =>
       runRegistryInstall(id, undefined, pin),
-    runningReleaseId: (id: string) => runningReleases.get(id),
     isRunning: (id: string) => runningReleases.has(id),
     canActivate,
     protectsSource: (id: string) => installing.has(id) || sources.hasPin(id),

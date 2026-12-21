@@ -10,6 +10,7 @@ import {
   parseRegistrySource,
   registrySource,
 } from "@packages/seed-bible/seed-bible/managers/extensionSources";
+import { extensionReviewAddress } from "@packages/seed-bible/seed-bible/managers/ExtensionReviewsManager";
 import { sourced, useSandboxHarness } from "./sandboxHarness";
 
 vi.mock(
@@ -278,6 +279,34 @@ describe("registry installations", () => {
     manager.unloadExtension(id);
     await vi.waitFor(() => expect(manager.getRegistryCatalog()).toEqual([]));
     expect(sources()[id]).toBeUndefined();
+  });
+
+  it("keeps verification on the installed digest while stopped and offline", async () => {
+    const { manager, listing, readRegistry } = await setup();
+    expect(await manager.installRegistryExtension(id)).toBe(true);
+    const checkReview = (current: typeof manager) => {
+      const entry = current.getExtensions().find((x) => x.id === id);
+      expect(entry).toMatchObject({
+        installed: true,
+        registryReleaseId: listing.releaseId,
+      });
+      expect(extensionReviewAddress(id, entry?.registryReleaseId)).toBe(
+        "registry/" + listing.releaseId + "/" + id
+      );
+    };
+    await manager.reconcileInstalledExtensions([]);
+    checkReview(manager);
+    h.reload(id);
+    readRegistry.mockRejectedValue(new Error("offline"));
+    const restored = h.createManager({
+      registry: createExtensionRegistry(baseUrl),
+    });
+    await restored.loadSavedExtensions();
+    checkReview(restored);
+    restored.unloadExtension(id);
+    await vi.waitFor(() =>
+      expect(restored.getExtensions().find((x) => x.id === id)).toBeUndefined()
+    );
   });
 
   it("restores the saved release on reload and reconciliation after unlisting", async () => {

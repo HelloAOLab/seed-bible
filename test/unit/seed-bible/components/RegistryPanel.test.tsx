@@ -112,7 +112,9 @@ it("opens the local admin panel as the reviewer", async () => {
 it("keeps failed submissions editable, displays proxy errors inline and resets on success", async () => {
   const { state, request } = fixture();
   await act(async () => render(<RegistryPanel state={state} />, screen));
-  await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
+  await vi.waitFor(() =>
+    expect(screen.textContent).toContain("registry-no-submissions-yet")
+  );
   const form = screen.querySelector("form")!;
   const reset = vi.spyOn(form, "reset");
   const files = [
