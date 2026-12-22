@@ -488,8 +488,8 @@ export type SampleClaimed = z.infer<typeof sampleClaimedSchema>;
 /** Longest note a showcase may carry. */
 export const MAX_SHOWCASE_NOTE_LENGTH = 600;
 
-/** Longest greeting a showcase's letter may open with. */
-export const MAX_SHOWCASE_GREETING_LENGTH = 100;
+/** Longest heading a showcase's note may have. */
+export const MAX_SHOWCASE_NOTE_HEADING_LENGTH = 100;
 
 /** Longest title the showcase's contact may have. */
 export const MAX_SHOWCASE_CONTACT_TITLE_LENGTH = 100;
@@ -555,7 +555,11 @@ export const showcaseFieldsSchema = z.object({
    * How the page's letter opens: "Dear Groundwork team,". With one, the page
    * begins as a letter from the contact; without, with its usual headline.
    */
-  greeting: z.string().max(MAX_SHOWCASE_GREETING_LENGTH).nullable().optional(),
+  noteHeading: z
+    .string()
+    .max(MAX_SHOWCASE_NOTE_HEADING_LENGTH)
+    .nullable()
+    .optional(),
   note: z.string().max(MAX_SHOWCASE_NOTE_LENGTH).nullable().optional(),
   contact: showcaseContactSchema.nullable().optional(),
   passage: showcasePassageSchema.nullable().optional(),
@@ -582,7 +586,7 @@ export const showcaseSchema = z.object({
   studioId: z.string(),
   brandingId: z.string(),
   preparedFor: z.string(),
-  greeting: z.string().nullable().default(null),
+  noteHeading: z.string().nullable().default(null),
   note: z.string().nullable(),
   contact: showcaseContactSchema.nullable(),
   passage: showcasePassageSchema.nullable(),

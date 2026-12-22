@@ -203,28 +203,28 @@ describe("updateBrandingShowcase", () => {
     ).toEqual(updated);
   });
 
-  it("greets the ministry with a letter until the greeting is removed", async () => {
+  it("opens with a letter until the note heading is removed", async () => {
     const sample = await createSample();
     const brandingId = sample.id;
     const created = await call("createBrandingShowcase", {
       brandingId,
-      greeting: "Dear Grace team,",
+      noteHeading: "Dear Grace team,",
       note: "We made you a Bible.",
     });
-    expect(created.greeting).toBe("Dear Grace team,");
+    expect(created.noteHeading).toBe("Dear Grace team,");
 
     const renoted = await call("updateBrandingShowcase", {
       brandingId,
       note: "We made you your own Bible.",
     });
-    expect(renoted.greeting).toBe("Dear Grace team,");
+    expect(renoted.noteHeading).toBe("Dear Grace team,");
 
     const removed = await call("updateBrandingShowcase", {
       brandingId,
-      greeting: null,
+      noteHeading: null,
     });
     expect(removed).toMatchObject({
-      greeting: null,
+      noteHeading: null,
       note: "We made you your own Bible.",
     });
   });

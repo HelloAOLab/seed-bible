@@ -184,11 +184,11 @@ export function ShowcasePage({
 
   return (
     <div className="sb-showcase">
-      {data?.greeting ? (
+      {data?.noteHeading ? (
         <ShowcaseLetter
           state={state}
           showcase={showcase}
-          greeting={data.greeting}
+          noteHeading={data.noteHeading}
           eyebrow={eyebrow}
           name={name}
           logoUrl={logoUrl}
@@ -217,7 +217,7 @@ export function ShowcasePage({
         </div>
       ) : (
         <>
-          {data?.note && !data.greeting && (
+          {data?.note && !data.noteHeading && (
             <figure className="sb-showcase-note">
               <blockquote>{data.note}</blockquote>
               {data.contact && (
@@ -337,13 +337,13 @@ function showcaseLead(t: ReturnType<typeof useI18n>["t"]): string {
 }
 
 /**
- * The first screen of a showcase with a greeting: a letter from the contact,
+ * The first screen of a showcase with a note heading: a letter from the contact,
  * with a way down to the preview, which starts below the fold.
  */
 function ShowcaseLetter({
   state,
   showcase,
-  greeting,
+  noteHeading,
   eyebrow,
   name,
   logoUrl,
@@ -351,7 +351,7 @@ function ShowcaseLetter({
 }: {
   state: SeedBibleState;
   showcase: ShowcaseManager;
-  greeting: string;
+  noteHeading: string;
   eyebrow: string | null;
   name: string;
   logoUrl: string | null;
@@ -370,7 +370,7 @@ function ShowcaseLetter({
       </ShowcaseHeader>
       <section className="sb-showcase-letter-body">
         {eyebrow && <p className="sb-showcase-letter-eyebrow">{eyebrow}</p>}
-        <h1 className="sb-showcase-letter-greeting">{greeting}</h1>
+        <h1 className="sb-showcase-letter-heading">{noteHeading}</h1>
         <div className="sb-showcase-letter-text">{note || showcaseLead(t)}</div>
         {contact && (
           <div className="sb-showcase-note-signature">

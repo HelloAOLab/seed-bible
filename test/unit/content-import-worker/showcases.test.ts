@@ -282,13 +282,13 @@ describe("showcase pages", () => {
     expect(await seen()).toEqual(cleared);
   });
 
-  it("keeps the greeting its letter opens with until it's cleared", async () => {
+  it("keeps the note heading its letter opens with until it's cleared", async () => {
     const { worker, craigKey } = await registered();
     const { token } = (
-      await create(worker, craigKey, { greeting: " Dear Grace team, " })
+      await create(worker, craigKey, { noteHeading: " Dear Grace team, " })
     ).body;
     const seen = async () =>
-      (await call(worker, "GET", `/showcases/${token}`)).body.greeting;
+      (await call(worker, "GET", `/showcases/${token}`)).body.noteHeading;
     const change = (body: Record<string, unknown>) =>
       call(worker, "PATCH", `/samples/${STUDIO}/showcase`, {
         key: craigKey,
@@ -296,11 +296,11 @@ describe("showcase pages", () => {
       });
 
     expect(await seen()).toBe("Dear Grace team,");
-    expect((await change({ greeting: "x".repeat(101) })).status).toBe(400);
+    expect((await change({ noteHeading: "x".repeat(101) })).status).toBe(400);
     await change({ note: "A new note." });
     expect(await seen()).toBe("Dear Grace team,");
 
-    await change({ greeting: null });
+    await change({ noteHeading: null });
     expect(await seen()).toBeNull();
   });
 

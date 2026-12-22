@@ -359,7 +359,7 @@ describe("a showcase page's title and description", () => {
     );
   const read = (overrides: Partial<Showcase> = {}): Showcase => ({
     token: "tok",
-    greeting: null,
+    noteHeading: null,
     studioId: "studio",
     brandingId: "customization_grace",
     preparedFor: "Grace Fellowship",

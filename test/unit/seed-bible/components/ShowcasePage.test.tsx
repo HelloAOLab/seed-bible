@@ -296,9 +296,9 @@ describe("ShowcasePage", () => {
     ).not.toContain("Executive Director");
   });
 
-  describe("with a greeting", () => {
+  describe("with a note heading", () => {
     const letter = (overrides: Record<string, unknown> = {}) =>
-      showcaseBody({ greeting: "Dear Grace team,", ...overrides });
+      showcaseBody({ noteHeading: "Dear Grace team,", ...overrides });
     const variant = (id: string, baseTheme: string) => ({
       id,
       name: id,

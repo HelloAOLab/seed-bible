@@ -154,7 +154,7 @@
   font-weight: 600;
 }
 
-.sb-showcase-letter-greeting {
+.sb-showcase-letter-heading {
   margin: 0 0 2rem;
   font-family: var(--sb-book-title-font-family);
   font-size: clamp(var(--sb-font-size-24), 7.7vw, 3rem);
