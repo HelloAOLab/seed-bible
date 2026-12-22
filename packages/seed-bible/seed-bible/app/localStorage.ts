@@ -222,7 +222,11 @@ export const safeLocalStorage = {
       }
       return true;
     } catch (err) {
-      console.warn(`Could not save "${key}" in browser storage:`, err);
+      // PostHog can record the console, so this names the key the same way.
+      console.warn(
+        `Could not save "${reportableName(key)}" in browser storage:`,
+        err
+      );
       if (isQuotaError(err)) {
         reportFullStorage(store, key, value, err);
       }

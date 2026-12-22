@@ -90,6 +90,8 @@ describe("safeLocalStorage", () => {
 
     expect(localStorage.getItem("sb-profile-cache-user-123")).toBe("old");
     expect(warn).toHaveBeenCalled();
+    // The console can end up in PostHog too.
+    expect(JSON.stringify(warn.mock.calls)).not.toContain("user-123");
     expect(captureException).toHaveBeenCalledTimes(1);
     const [error, details] = captureException.mock.calls[0]!;
     expect(error).toMatchObject({ name: "QuotaExceededError" });

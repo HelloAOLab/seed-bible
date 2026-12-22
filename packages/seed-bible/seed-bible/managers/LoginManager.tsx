@@ -1124,9 +1124,12 @@ export function createLoginManager({
         // Storage still holds the key we last owned, and its connection key.
         return;
       }
-      if (connection) {
-        safeLocalStorage.setItem("connectionKey", connection);
-      } else {
+      // A connection key that didn't save must not leave the last session's one
+      // behind, or the next page load would pair it with this session.
+      if (
+        !connection ||
+        !safeLocalStorage.setItem("connectionKey", connection)
+      ) {
         safeLocalStorage.removeItem("connectionKey");
       }
       ownedStoredSessionKey = key;

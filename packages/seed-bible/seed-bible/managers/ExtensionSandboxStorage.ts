@@ -198,13 +198,19 @@ function writeLocal(
   extensionId: string,
   owner: string | null,
   copy: LocalCopy
-) {
-  safeLocalStorage.setItem(localKey(extensionId, owner), JSON.stringify(copy));
+): boolean {
+  return safeLocalStorage.setItem(
+    localKey(extensionId, owner),
+    JSON.stringify(copy)
+  );
 }
 
 export interface SandboxStorage {
   get: (key: string) => SandboxJsonValue | null;
-  /** Throws a `limit_exceeded` `SandboxBrokerError` past the size limit. */
+  /**
+   * Throws a `limit_exceeded` `SandboxBrokerError` past the size limit, or
+   * when the device can't save it and there's no account to keep it instead.
+   */
   set: (key: string, value: SandboxJsonValue) => void;
   remove: (key: string) => void;
   keys: () => string[];
@@ -346,7 +352,14 @@ export function createSandboxStorage(
         `Storage is limited to ${MAX_SANDBOX_STORAGE_BYTES} bytes per extension.`
       );
     }
-    save({ store, dirty: true });
+    const next: LocalCopy = { store, dirty: true };
+    if (!writeLocal(extensionId, owner, next) && !(records && owner)) {
+      throw new SandboxBrokerError(
+        "limit_exceeded",
+        "Couldn't save on this device: the browser's storage is full or blocked."
+      );
+    }
+    copy = next;
     // A push reads and merges the account's copy before writing, so it's
     // safe even before the first sync has finished.
     schedulePush();

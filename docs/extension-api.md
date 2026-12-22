@@ -361,6 +361,7 @@ storage: {
 
 - Keys are 1–200 characters. Values are any JSON value. `get` resolves `null` for a key that isn't set.
 - Everything together must fit in **256 KB** (as JSON). A `set` that would go over rejects with `limit_exceeded`.
+- While the user is signed out, `set` and `remove` also reject with `limit_exceeded` if the browser can't save (its storage is full or blocked), and the stored value stays as it was.
 - **Signed in:** it syncs to a private record in the user's account, so it follows them to their other devices. If two devices write the same key, the later write wins.
 - **Signed out:** it stays on this device.
 - It's deleted everywhere when the user uninstalls your extension.

@@ -48,23 +48,41 @@ export function isWebKit(ssrRenderedAsWebKit: boolean): boolean {
     : isWebKitUserAgent(navigator.userAgent);
 }
 
+/** Null on the server, and where the browser blocks site data (reading the global throws there). */
+function sessionStore(): Storage | null {
+  try {
+    return typeof sessionStorage === "undefined" ? null : sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * SSR-safe `sessionStorage`: on the server, reads return null and writes are
- * no-ops. Used for state that should reset when the tab closes, e.g. a prompt
- * that may only appear once per session. `localStorage` has its own module,
- * `localStorage.ts`.
+ * `sessionStorage` that never throws: where it is missing (the server),
+ * blocked or full, reads return null and writes do nothing. Used for state
+ * that should reset when the tab closes, e.g. a prompt that may only appear
+ * once per session. `localStorage` has its own module, `localStorage.ts`.
  */
 export const safeSessionStorage = {
   getItem(key: string): string | null {
-    return typeof sessionStorage !== "undefined"
-      ? sessionStorage.getItem(key)
-      : null;
+    try {
+      return sessionStore()?.getItem(key) ?? null;
+    } catch {
+      return null;
+    }
   },
   setItem(key: string, value: string): void {
-    if (typeof sessionStorage !== "undefined")
-      sessionStorage.setItem(key, value);
+    try {
+      sessionStore()?.setItem(key, value);
+    } catch {
+      // Not remembered for the rest of the session.
+    }
   },
   removeItem(key: string): void {
-    if (typeof sessionStorage !== "undefined") sessionStorage.removeItem(key);
+    try {
+      sessionStore()?.removeItem(key);
+    } catch {
+      // Blocked storage holds nothing to remove.
+    }
   },
 };
