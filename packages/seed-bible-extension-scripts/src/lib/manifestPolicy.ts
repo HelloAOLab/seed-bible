@@ -26,6 +26,7 @@ export const KNOWN_PERMISSIONS = [
   "audio:playback",
   "clipboard:write",
   "embed:casualos",
+  "embed:external",
   "device:microphone",
   "device:camera",
 ] as const;
@@ -42,6 +43,28 @@ export const OPTIONAL_ONLY_PERMISSIONS: readonly string[] = [
   "device:microphone",
   "device:camera",
 ];
+
+// The standalone CLI ships without the Seed Bible runtime. Keep its check
+// aligned with extensions/embedOrigins.ts via manifestPolicy.test.ts.
+function isEmbedOrigin(value: unknown): boolean {
+  if (typeof value !== "string") return false;
+  const host = /^https:\/\/([a-z0-9.-]+)(?::[1-9]\d{0,4})?\/?$/i.exec(
+    value
+  )?.[1];
+  if (!host || host.length > 253 || !host.includes(".") || /\.\d+$/.test(host))
+    return false;
+  if (
+    !host
+      .split(".")
+      .every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label))
+  )
+    return false;
+  try {
+    return new URL(value).hostname === host.toLowerCase();
+  } catch {
+    return false;
+  }
+}
 
 /**
  * What would stop Seed Bible installing this manifest's permissions, as
@@ -68,6 +91,23 @@ export function checkManifestPermissions(meta: ExtensionProjectMeta): string[] {
         `"${permission}" can only be asked for when it's needed: move it from "permissions" to "optionalPermissions", and call sb.permissions.request("${permission}") from the feature that uses it.`
       );
     }
+  }
+  if (meta.optionalPermissions?.includes("embed:external")) {
+    problems.push(
+      '"embed:external" must be declared under "permissions", not "optionalPermissions".'
+    );
+  }
+  const origins = meta.embedOrigins === undefined ? [] : meta.embedOrigins;
+  const required = meta.permissions?.includes("embed:external") ?? false;
+  if (
+    !Array.isArray(origins) ||
+    origins.length > 20 ||
+    (required ? origins.length === 0 : origins.length > 0) ||
+    !origins.every(isEmbedOrigin)
+  ) {
+    problems.push(
+      'Declare 1–20 exact HTTPS origins in "embedOrigins" only when requiring "embed:external", e.g. ["https://maps.example.org"].'
+    );
   }
   return problems;
 }
@@ -117,6 +157,7 @@ export const SDK_PERMISSIONS: Readonly<Record<string, string>> = {
   "audio.stop": "audio:playback",
   "audio.playback": "audio:playback",
   "clipboard.writeText": "clipboard:write",
+  "embeds.open": "embed:external",
   "portals.open": "embed:casualos",
   "devices.recordAudio": "device:microphone",
   "devices.takePhoto": "device:camera",
@@ -187,9 +228,12 @@ export function checkPermissionUses(
       continue;
     }
     reported.add(use.permission);
-    const field = OPTIONAL_ONLY_PERMISSIONS.includes(use.permission)
-      ? '"optionalPermissions"'
-      : '"permissions" (or "optionalPermissions", and ask for it with sb.permissions.request)';
+    const field =
+      use.permission === "embed:external"
+        ? '"permissions" and declare the website origins under "embedOrigins"'
+        : OPTIONAL_ONLY_PERMISSIONS.includes(use.permission)
+          ? '"optionalPermissions"'
+          : '"permissions" (or "optionalPermissions", and ask for it with sb.permissions.request)';
     errors.push(
       `${use.at} uses sb.${use.api}, which needs "${use.permission}". Add it to ${field} in extension.json, or Seed Bible will refuse it.`
     );

@@ -1,4 +1,5 @@
 import * as z from "zod/v4";
+import { parseEmbedOrigins } from "../extensions/embedOrigins";
 import {
   isSandboxPermission,
   SANDBOX_PERMISSION_INFO,
@@ -24,6 +25,8 @@ export interface SandboxManifest {
   optionalPermissions: SandboxPermission[];
   /** Normalized hosts (`api.example.com`, `example.com:8443`). */
   network: string[];
+  /** Exact HTTPS origins for host-managed panes, independent of network access. */
+  embedOrigins: string[];
   integrity: string;
 }
 
@@ -45,6 +48,7 @@ export function parseSandboxManifest(meta: {
   permissions?: unknown;
   optionalPermissions?: unknown;
   network?: unknown;
+  embedOrigins?: unknown;
   integrity?: unknown;
   dependencies?: unknown;
 }): SandboxManifestResult {
@@ -96,6 +100,20 @@ export function parseSandboxManifest(meta: {
     };
   }
 
+  const optional = [...new Set(optionalPermissions as SandboxPermission[])];
+  const embedOrigins = parseEmbedOrigins(
+    meta.embedOrigins,
+    required.includes("embed:external"),
+    optional.includes("embed:external")
+  );
+  if (!embedOrigins) {
+    return {
+      ok: false,
+      error:
+        'Use "embed:external" as a required permission with 1–20 exact HTTPS origins in "embedOrigins".',
+    };
+  }
+
   const network = meta.network ?? [];
   if (!Array.isArray(network)) {
     return { ok: false, error: '"network" must be an array of hosts.' };
@@ -116,9 +134,8 @@ export function parseSandboxManifest(meta: {
       version: meta.version ?? null,
       permissions: required,
       // One listed in both is required: the stricter reading.
-      optionalPermissions: [
-        ...new Set(optionalPermissions as SandboxPermission[]),
-      ].filter((p) => !required.includes(p)),
+      optionalPermissions: optional.filter((p) => !required.includes(p)),
+      embedOrigins,
       network: [
         ...new Set((network as string[]).map((h) => normalizeSensitiveHost(h))),
       ],
@@ -185,6 +202,9 @@ export function splitSourcedExtensionId(
 export interface ExtensionGrant {
   permissions: SandboxPermission[];
   network: string[];
+  embedOrigins: string[];
+  /** Subset of approved sites the reader chose to load without another click. */
+  autoLoadOrigins: string[];
   version: string | null;
   source: string;
   grantedAtMs: number;
@@ -204,6 +224,9 @@ const grantSchema = z.object({
     .array(z.string())
     .transform((list) => list.filter(isSandboxPermission)),
   network: z.array(z.string()),
+  // A grant saved before external embeds existed covers no origins.
+  embedOrigins: z.array(z.string()).default([]),
+  autoLoadOrigins: z.array(z.string()).default([]),
   version: z.string().nullable(),
   source: z.string(),
   grantedAtMs: z.number(),
@@ -256,7 +279,7 @@ export function activeGrant(
 }
 
 /**
- * What `manifest` asks for that `grant` doesn't already allow. Both empty
+ * What `manifest` asks for that `grant` doesn't already allow. All empty
  * means the extension can load without asking. A grant from a different
  * source covers nothing.
  */
@@ -264,21 +287,30 @@ export function missingFromGrant(
   grant: ExtensionGrant | null,
   manifest: SandboxManifest,
   source: string
-): { permissions: SandboxPermission[]; network: string[] } {
+): Pick<SandboxManifest, "permissions" | "network" | "embedOrigins"> {
   if (!grant || grant.source !== source) {
-    return { permissions: manifest.permissions, network: manifest.network };
+    return {
+      permissions: manifest.permissions,
+      network: manifest.network,
+      embedOrigins: manifest.embedOrigins,
+    };
   }
   return {
     permissions: manifest.permissions.filter(
       (p) => !grant.permissions.includes(p)
     ),
     network: manifest.network.filter((h) => !grant.network.includes(h)),
+    embedOrigins: manifest.embedOrigins.filter(
+      (origin) => !grant.embedOrigins.includes(origin)
+    ),
   };
 }
 
 /** What the consent dialog shows. */
 export interface SandboxConsentRequest {
   extensionId: string;
+  /** The candidate release asking for consent, which may differ from the installed one. */
+  registryReleaseId?: string;
   title: string;
   description: string;
   /** The host the bundle is served from. */
@@ -297,13 +329,21 @@ export interface SandboxConsentRequest {
   /** What it needs: everything required at install, or what it's asking for now. */
   permissions: SandboxPermission[];
   network: string[];
+  embedOrigins?: string[];
   /** What an earlier grant didn't cover; the same as the above for "install" and "request". */
   newPermissions: SandboxPermission[];
   newNetwork: string[];
+  newEmbedOrigins?: string[];
+  /** Pass the reader's opt-ins for the new sites only when accepting. */
+  onAutoLoadChange?: (origins: string[]) => void;
   /** What it may ask for later, shown at install so it isn't a surprise. */
   optionalPermissions: SandboxPermission[];
   /** For a "request": what it already has, so the dialog can say what it still can't do. */
-  alreadyAllowed?: { permissions: SandboxPermission[]; network: string[] };
+  alreadyAllowed?: {
+    permissions: SandboxPermission[];
+    network: string[];
+    embedOrigins?: string[];
+  };
 }
 
 /** Who uploaded an extension to Seed Bible's storage. */

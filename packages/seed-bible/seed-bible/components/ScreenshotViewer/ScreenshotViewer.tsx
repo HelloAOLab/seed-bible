@@ -125,6 +125,7 @@ export function ScreenshotViewer({
       </div>
       <img
         className="sb-screenshot-viewer-image"
+        referrerPolicy="no-referrer"
         src={screenshot.src}
         alt={screenshot.accessibleName}
         onError={() => onImageError?.(screenshot.src)}

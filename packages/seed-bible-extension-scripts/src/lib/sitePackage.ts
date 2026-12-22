@@ -146,7 +146,6 @@ function installPage(
   :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
   body { max-width: 36rem; margin: 3rem auto; padding: 0 1rem; line-height: 1.5; }
   a.install { display: inline-block; padding: 0.75rem 1.25rem; border-radius: 0.5rem; background: #e07b4c; color: #fff; text-decoration: none; font-weight: 600; }
-  code { word-break: break-all; }
   .note { opacity: 0.75; font-size: 0.9rem; }
   .icon { width: 4rem; height: 4rem; border-radius: 1rem; object-fit: cover; }
 </style>
@@ -155,8 +154,7 @@ function installPage(
 ${iconUrl ? `<img class="icon" src="${escapeHtml(iconUrl)}" alt="">\n` : ""}<h1>${title}</h1>
 <p>${description}</p>
 <p><a class="install" id="install" href="#">Install in Seed Bible</a></p>
-<p class="note">Seed Bible shows what it will be able to do and asks before installing anything. You can also paste this link into Settings &gt; Extensions &gt; "Add extensions from a link":</p>
-<p><code id="link"></code></p>
+<p class="note">This is a direct install from the publisher. Seed Bible shows the requested permissions and asks for your approval before installing.</p>
 <script>
   const config = ${config};
   const setUrl = new URL(config.setFile, location.href).href;
@@ -164,7 +162,6 @@ ${iconUrl ? `<img class="icon" src="${escapeHtml(iconUrl)}" alt="">\n` : ""}<h1>
   install.searchParams.set("extensionSet", setUrl);
   install.searchParams.set("autoinstall-" + config.id, "true");
   document.getElementById("install").href = install.href;
-  document.getElementById("link").textContent = setUrl;
 </script>
 </body>
 </html>

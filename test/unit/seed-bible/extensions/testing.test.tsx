@@ -70,6 +70,104 @@ describe("createTestHost", () => {
     expect(granted.opened).toEqual([{ bookId: "JHN", chapter: 3 }]);
   });
 
+  it("requires both the embed permission and an approved origin, then returns a closable pane", async () => {
+    let sb!: SandboxContext;
+    const extension = defineExtension({ main: (s) => void (sb = s) });
+    const embedOrigins = ["https://maps.example.org/"];
+    const options = {
+      url: "https://maps.example.org/places?q=Jordan",
+      title: "Map",
+      size: { width: 760, height: 620 },
+    };
+    await expect(
+      start(extension, { optional: ["embed:external"], embedOrigins })
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    const denied = await start(extension);
+    await denied.ready;
+    await expect(sb.embeds.open(options)).rejects.toMatchObject({
+      code: "permission_denied",
+    });
+    const host = await start(extension, {
+      granted: ["embed:external"],
+      embedOrigins,
+    });
+    await host.ready;
+    await expect(
+      sb.embeds.open({ ...options, url: "https://maps.example.org:9000/" })
+    ).rejects.toMatchObject({ code: "permission_denied" });
+    await expect(
+      sb.embeds.open({ ...options, url: "http://maps.example.org/" })
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    for (const title of [
+      "",
+      "x".repeat(121),
+      { key: "", defaultValue: "Map" },
+    ]) {
+      await expect(sb.embeds.open({ ...options, title })).rejects.toMatchObject(
+        {
+          code: "invalid_request",
+        }
+      );
+    }
+    for (const size of [
+      { width: 119, height: 80 },
+      { width: 120, height: 79 },
+      { width: 4001, height: 80 },
+      { width: 120, height: 4001 },
+      { width: NaN, height: 80 },
+    ]) {
+      await expect(sb.embeds.open({ ...options, size })).rejects.toMatchObject({
+        code: "invalid_request",
+      });
+    }
+    expect(host.panes.size).toBe(0);
+    const pane = await sb.embeds.open(options);
+    expect(host.panes.get(pane.paneId)).toMatchObject({ options, view: null });
+    const closed = vi.fn();
+    pane.onClose(closed);
+    await pane.close();
+    expect(host.panes.size).toBe(0);
+    expect(closed).toHaveBeenCalledOnce();
+  });
+
+  it("keeps generated IDs distinct from named panes and shares the five-pane limit", async () => {
+    let sb!: SandboxContext;
+    const host = await start(defineExtension({ main: (s) => void (sb = s) }), {
+      granted: ["embed:external", "embed:casualos"],
+      embedOrigins: ["https://maps.example.org"],
+    });
+    await host.ready;
+    const view = {
+      id: "pane-1",
+      title: "Index",
+      view: "index",
+      placement: "side",
+    } as const;
+    const site = { url: "https://maps.example.org/map", title: "Map" };
+    const named = await sb.panes.open(view);
+    const embed = await sb.embeds.open({
+      ...site,
+      size: { width: 120, height: 80 },
+    });
+    expect(embed.paneId).not.toBe(named.paneId);
+    await sb.portals.open({
+      title: "Grid",
+      portalType: "grid",
+      placement: "side",
+    });
+    await sb.embeds.open(site);
+    await sb.embeds.open(site);
+    expect(host.panes.size).toBe(5);
+    await expect(sb.embeds.open(site)).rejects.toMatchObject({
+      code: "limit_exceeded",
+    });
+    expect((await sb.panes.open(view)).paneId).toBe(named.paneId);
+    await embed.close();
+    expect(host.panes.get(named.paneId)?.view).toBe("index");
+    await sb.embeds.open(site);
+    expect(host.panes.size).toBe(5);
+  });
+
   it("grants an optional permission when asked, unless told the user says no", async () => {
     const asks = async (allowRequests: boolean) => {
       let sb!: SandboxContext;

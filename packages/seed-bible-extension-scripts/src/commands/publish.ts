@@ -42,6 +42,7 @@ export interface ExtensionSetManifest {
       permissions?: string[];
       optionalPermissions?: string[];
       network?: string[];
+      embedOrigins?: string[];
       /** The bundle's hash, so Seed Bible runs exactly the uploaded code. */
       integrity?: string;
       /** A link to the extension's icon. */
@@ -110,15 +111,17 @@ export async function runPublish(
   console.log(`
 [publish] Published '${info.extensionId}'${info.meta.version ? ` ${info.meta.version}` : ""}.
 
+Share this direct install link. Seed Bible asks for permission before running
+the extension. Direct installs follow updates from this publisher.
+
+  https://seedbible.org/?extensionSet=${encodeURIComponent(setUrl)}&autoinstall-${encodeURIComponent(info.extensionId)}=true
+
+For store review, run npm run package and upload the compiled files through
+Extensions → My submissions in Seed Bible. Direct publication stays separate.
+
+Published extension set
+
   ${setUrl}
-
-This link stays the same each time you publish, so people who installed from
-it get each new version the next time they open Seed Bible.
-
-To install it, paste that link into Seed Bible's Settings > Extensions >
-"Add extensions from a link", or share a link that offers to install it:
-
-  https://seedbible.org/?extensionSet=${encodeURIComponent(setUrl)}&autoinstall-${info.extensionId}=true
 
 Signed in to Seed Bible with the same account, you'll also find it under
 Your content > Extensions, where you can share it or unpublish it.

@@ -59,6 +59,8 @@ describe("publishing an extension set", () => {
         meta: {
           id: "verse-art",
           icon: "icon.svg",
+          permissions: ["embed:external"],
+          embedOrigins: ["https://maps.example.org"],
           translations: { en: { title: "Verse Art", description: "" } },
           integrity: "sha384-AAAA",
         },
@@ -84,6 +86,7 @@ describe("publishing an extension set", () => {
     );
 
     const [extension] = published.extensions;
+    expect(extension!.meta.embedOrigins).toEqual(["https://maps.example.org"]);
     expect(extension!.meta.icon).not.toBe(extension!.url);
     expect(server.files.get(extension!.meta.icon!)).toEqual({
       mimeType: "image/svg+xml",
