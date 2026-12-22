@@ -69,8 +69,10 @@ import {
   createSharedPageLoader,
   loadSharedPageAuthorName,
   type SharedPage,
+  type SharedPageAuthor,
   type SharedPageSeed,
 } from "./SharedPageLoader";
+import type { LoadedCustomizationLookup } from "./customizationLookup";
 import {
   carryOverLinkPreview,
   createLinkPreviewLoader,
@@ -135,9 +137,18 @@ export type SimplePlaylist = Pick<
   /**
    * Who made it, when someone did: a saved playlist, or the reading plan a
    * day's queue came from. Absent for a queue no one authored, such as an
-   * AI-generated playlist played before it's saved.
+   * AI-generated playlist played before it's saved. `customizationLocator`
+   * when it's from a Custom Branding's content library, which it's then
+   * credited to.
    */
-  Partial<Pick<Playlist, "authorUserId">>;
+  Partial<Pick<Playlist, "authorUserId" | "customizationLocator">> & {
+    /**
+     * The record holding what a queue that isn't a playlist record was made
+     * from (a reading plan's day), so it's credited like that record. Not
+     * `recordName`, which would have play history offer to resume it.
+     */
+    sourceRecordName?: string;
+  };
 
 /** A shared `/{lang}/playlist/...` page's playlist and its author. */
 export type PlaylistPage = SharedPage<Playlist>;
@@ -1503,6 +1514,11 @@ export function createPlaylistManager(
       /** The book to start in, when it isn't the one being read. */
       bookId?: string
     ) => void;
+    /**
+     * The Custom Branding the app already has, so crediting a library's
+     * playlist to it doesn't read it again.
+     */
+    findLoadedCustomization?: LoadedCustomizationLookup;
   } = {}
 ) {
   const initialPlaybackRequest = playbackRequestFromUrl(
@@ -4200,52 +4216,82 @@ export function createPlaylistManager(
     navigation,
     kind: "playlist",
     schema: PlaylistSchema,
-    authorUserId: (playlist) => playlist.authorUserId,
+    author: (playlist) => playlist,
     initialSeed: initialPlaylistPageSeed,
+    findLoadedCustomization: options.findLoadedCustomization,
   });
   const playlistPage = playlistPageLoader.page;
 
   /**
-   * Author names already looked up, by user id, so playback doesn't re-read
-   * a profile every time it starts. A lookup that found no name isn't kept,
-   * so a later playback can try again.
+   * Author names already looked up, so playback doesn't re-read a profile
+   * every time it starts. Keyed by everything the name depends on: a
+   * library's playlist falls back to its own author's name when its branding
+   * has none, so two authors in one library mustn't share an entry. A lookup
+   * that found no name isn't kept, so a later playback can try again.
    */
   const authorNameCache = new Map<string, Promise<string | null>>();
-  const getAuthorName = (userId: string): Promise<string | null> => {
-    const cached = authorNameCache.get(userId);
+  const getAuthorName = (author: SharedPageAuthor): Promise<string | null> => {
+    const key = JSON.stringify([
+      author.authorUserId,
+      author.recordName,
+      author.customizationLocator ?? null,
+    ]);
+    const cached = authorNameCache.get(key);
     if (cached) {
       return cached;
     }
-    const lookup = loadSharedPageAuthorName(os, userId).then((name) => {
+    const lookup = loadSharedPageAuthorName(
+      os,
+      author,
+      options.findLoadedCustomization
+    ).then((name) => {
       if (!name) {
-        authorNameCache.delete(userId);
+        authorNameCache.delete(key);
       }
       return name;
     });
-    authorNameCache.set(userId, lookup);
+    authorNameCache.set(key, lookup);
     return lookup;
   };
 
   /**
-   * The display name of whoever made the playlist (or reading plan) that's
-   * playing, for the player. Null while it loads, and for queues no one
-   * authored or whose author has no name.
+   * The name the playlist (or reading plan) that's playing is credited to,
+   * for the player: its Custom Branding's, or else its author's. Null while
+   * it loads, and for queues no one authored or whose author has no name.
    */
   const playingAuthorName = signal<string | null>(null);
   effect(() => {
-    const userId = playing.value?.playlists.value[0]?.authorUserId;
+    const first = playing.value?.playlists.value[0];
+    const userId = first?.authorUserId;
     playingAuthorName.value = null;
-    if (!userId) {
+    if (!first || !userId) {
       return;
     }
+    const recordName = isRecordedPlaylist(first)
+      ? first.recordName
+      : first.sourceRecordName;
+    // Without the record it's in, a branding can't be checked to own it, so
+    // it's credited to its author.
+    const author: SharedPageAuthor = recordName
+      ? {
+          authorUserId: userId,
+          recordName,
+          customizationLocator: first.customizationLocator,
+        }
+      : { authorUserId: userId, recordName: userId };
     // Started from a playlist page, the name is already loaded.
     const page = playlistPage.peek();
-    if (page?.item.authorUserId === userId && page.authorName) {
+    if (
+      page?.item.authorUserId === author.authorUserId &&
+      page.item.recordName === author.recordName &&
+      page.item.customizationLocator === author.customizationLocator &&
+      page.authorName
+    ) {
       playingAuthorName.value = page.authorName;
       return;
     }
     let current = true;
-    void getAuthorName(userId).then((name) => {
+    void getAuthorName(author).then((name) => {
       if (current) {
         playingAuthorName.value = name;
       }

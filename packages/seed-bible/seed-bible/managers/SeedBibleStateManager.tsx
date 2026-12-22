@@ -232,6 +232,7 @@ import {
   signal,
   untracked,
   type ReadonlySignal,
+  type Signal,
 } from "@preact/signals";
 import {
   createReadingHistoryManager,
@@ -912,6 +913,11 @@ export interface SeedBibleState {
   ) => void;
   /** The content import worker, which also hands samples over. Null when the build has none. */
   contentImportService: ContentImportService | null;
+  /**
+   * Whether the dialog for claiming the active sample branding is open. Today's
+   * sample card opens it, and so does arriving at a sample's claim link.
+   */
+  sampleClaimOpen: Signal<boolean>;
   /** The welcome kit after claiming a sample, and the editor's Getting started screen. */
   gettingStarted: GettingStartedManager;
   /**
@@ -1038,6 +1044,7 @@ import {
   ADD_FRIEND_PARAM,
   PERSON_PARAM,
 } from "../components/FriendsPane/friendLinks";
+import { safeLocalStorage } from "../app/localStorage";
 
 /**
  * Creates and wires the full Seed Bible application state graph.
@@ -1253,6 +1260,7 @@ export function createSeedBibleState(
     typeof contentImportUrl === "string" && contentImportUrl
       ? createContentImportClient(contentImportUrl)
       : null;
+  const sampleClaimOpen = signal(false);
   const gettingStarted = createGettingStartedManager(
     contentImportService,
     os.sessionKey
@@ -1470,11 +1478,7 @@ export function createSeedBibleState(
   });
 
   if (!import.meta.env.SSR) {
-    scheduleWholeContentMarkersBackfill(
-      os,
-      login.userId,
-      () => window.localStorage
-    );
+    scheduleWholeContentMarkersBackfill(os, login.userId, safeLocalStorage);
   }
   const sessions = createSessionsManager(
     os,
@@ -2002,6 +2006,7 @@ export function createSeedBibleState(
     language: i18n.language,
     initialReadingPlanPageSeed: options.initialReadingPlanPageSeed,
     friendReads,
+    findLoadedCustomization: customizations.findLoadedCustomization,
   });
   const gallery = createUserGalleryManager(os, login);
   const publishedExtensions = createPublishedExtensionsManager({
@@ -2101,6 +2106,7 @@ export function createSeedBibleState(
     options.initialPlaylistPageSeed,
     {
       friendReads,
+      findLoadedCustomization: customizations.findLoadedCustomization,
       pickChapter: (onPick, bookId) => {
         const slot = tabsLayout.slots
           .peek()
@@ -4949,6 +4955,7 @@ export function createSeedBibleState(
     customizationEditorBack,
     openCustomizationEditor,
     contentImportService,
+    sampleClaimOpen,
     gettingStarted,
     showcase,
     showCustomizationEditorSection,
@@ -5233,6 +5240,11 @@ export function createSeedBibleState(
     onOpenBookSelector: openTodayBookSelector,
     onTakeTour: () => tutorial.acceptPrompt(),
     onClose: () => today.close(),
+    onClaimSample: contentImportService
+      ? () => {
+          sampleClaimOpen.value = true;
+        }
+      : undefined,
     church: todayChurchSources,
   };
   // A function declaration so the `state` object above can refer to it.

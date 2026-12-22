@@ -86,6 +86,8 @@ The app deploys as a **web app, not a pattern**: `pnpm build` makes client + SSR
 
 **CasualOS access**: All CasualOS access goes through the `CasualOSManager` factory (`managers/OsManager.tsx`) — the SDK clients, not injected runtime globals (`os`/`thisBot`/`configBot` exist only inside `ao.bot` portal iframes).
 
+**Local storage**: Never use `localStorage` directly (lint blocks it in `packages/`, `standalone/` and `patterns/`); use `safeLocalStorage` from `app/localStorage.ts`, which never throws. Every key, or key prefix, must be listed in that file: when storage is full, any key not listed there is deleted to make room. `index.html`'s inline scripts can't import it, so they may only read listed keys; `indexHtmlStorage.test.ts` checks that.
+
 **Translations**: When adding or updating any translation key, **only update en.json** in `packages/seed-bible/seed-bible/i18n/`, don't update other translation files, leave those for the professionals.
 
 **TypeScript**: Strict mode is on (`strict`, `noImplicitAny`, `strictNullChecks`). No `any` unless unavoidable.

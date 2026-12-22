@@ -10,6 +10,7 @@ import type {
 import { TimeProvider } from "./TimeContext";
 import { Welcome } from "./Welcome";
 import { BrandLogo } from "../BrandAbout/BrandLogo";
+import { SampleNotice } from "../SampleClaim/SampleNotice";
 import { Header } from "./Header";
 import { ResumeReadingSection } from "./ResumeReadingSection";
 import { BookmarksSection, type BookmarkStripItem } from "./BookmarksSection";
@@ -74,6 +75,11 @@ export interface TodayScreenProps {
   onTakeTour: () => void;
   /** Closes Today, back to the reader. Without it there's no close button. */
   onClose?: () => void;
+  /**
+   * Opens the dialog for claiming the active branding when it's a sample.
+   * Without it, Today shows no sample card.
+   */
+  onClaimSample?: () => void;
   /** What the active branding's own sections read and open. */
   church: TodayChurchSources;
 }
@@ -136,6 +142,11 @@ function TodayContainer(props: TodayScreenProps) {
       >
         {showWelcome ? (
           <div className="sb-today-welcome-stack">
+            {/* After mounting, like the church sections below: the server
+                render can't be sure which branding is active yet. */}
+            {mounted.value && (
+              <TodaySampleNotice props={props} variant="compact" />
+            )}
             <Welcome
               today={props.today}
               login={props.login}
@@ -174,9 +185,24 @@ function TodayContent(props: TodayScreenProps) {
   return (
     <div className="sb-today-content">
       <Header login={props.login} onClose={props.onClose} logo={logo} />
+      <TodaySampleNotice props={props} variant="full" />
       <TodayLayoutSections props={props} />
     </div>
   );
+}
+
+function TodaySampleNotice(props: {
+  props: TodayScreenProps;
+  variant: "compact" | "full";
+}) {
+  const onClaim = props.props.onClaimSample;
+  return onClaim ? (
+    <SampleNotice
+      customization={props.props.customization.value}
+      variant={props.variant}
+      onClaim={onClaim}
+    />
+  ) : null;
 }
 
 /**

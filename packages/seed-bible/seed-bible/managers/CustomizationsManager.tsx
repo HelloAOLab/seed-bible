@@ -1,4 +1,3 @@
-import * as z from "zod/v4";
 import { v4 as uuid } from "uuid";
 import {
   batch,
@@ -11,6 +10,10 @@ import {
 import type { CasualOSManager, StudioMember, StudioRole } from "./OsManager";
 import type { LoginManager } from "./LoginManager";
 import { isMinimalEmbedUrl } from "./EmbedMode";
+import {
+  findCustomizationByLocator,
+  type LoadedCustomizationLookup,
+} from "./customizationLookup";
 import type { NavigationManager } from "./NavigationManager";
 import type { CustomizationVariantSelectionsManager } from "./CustomizationVariantSelectionsManager";
 import type { CustomizationExtensionPreferencesManager } from "./CustomizationExtensionPreferencesManager";
@@ -159,13 +162,6 @@ export const POSTHOG_CUSTOMIZATION_PROPERTY = "customization_id";
  */
 export const MOVED_CUSTOMIZATION_MARKER =
   "publicRead:seedBibleCustomizationMoved";
-
-const movedCustomizationSchema = z.object({
-  movedTo: z.object({
-    recordName: z.string().min(1),
-    id: z.string().min(1),
-  }),
-});
 
 /** Where a customization was found, so its edits are saved back there. */
 function customizationRecordName(
@@ -540,6 +536,12 @@ export interface CustomizationsManager {
   load: () => Promise<void>;
   /** Loads a customization by its `{recordName}.{id}` locator into `linkedCustomization`. */
   loadByLocator: (locator: string) => Promise<void>;
+  /**
+   * `linkedCustomization` when `locator` names it, by the address its link
+   * asked for or the one it was found at, waiting for it if it's still
+   * loading. Null when it's a different customization, or none is linked.
+   */
+  findLoadedCustomization: LoadedCustomizationLookup;
   /** Creates a new customization with one variant based on the viewer's current preset (no overrides of its own yet). */
   create: () => Promise<SeedBibleCustomization>;
   /** Seeds `editingCustomization` from the persisted record with this id. No-ops if not found. */
@@ -902,66 +904,48 @@ export function createCustomizationsManager(
    */
   let linkedCustomizationRequestedLocator: string | null = null;
 
-  const loadByLocator = async (locator: string): Promise<void> => {
-    const found = await findByLocator(locator, true);
-    if (found) {
-      linkedCustomization.value = found.customization;
-      linkedCustomizationLocator.value = found.locator;
-      linkedCustomizationRequestedLocator = locator;
-    }
-  };
-
-  const findByLocator = async (
-    locator: string,
-    followMoves: boolean
-  ): Promise<{
-    customization: SeedBibleCustomization;
+  /** The `linkedCustomization` load still running, so others can wait on it. */
+  let linkedLoadInFlight: {
     locator: string;
-  } | null> => {
-    // `id` is always `customization_<uuid>` (no dots); split on the LAST dot
-    // so a recordName that happens to contain one still parses correctly.
-    const dotIndex = locator.lastIndexOf(".");
-    if (dotIndex <= 0 || dotIndex === locator.length - 1) {
-      console.warn("Invalid customization locator:", locator);
-      return null;
-    }
-    const recordName = locator.slice(0, dotIndex);
-    const id = locator.slice(dotIndex + 1);
+    promise: Promise<SeedBibleCustomization | null>;
+  } | null = null;
 
+  const loadByLocator = async (locator: string): Promise<void> => {
+    const promise = findByLocator(locator, true).then((found) => {
+      if (found) {
+        linkedCustomization.value = found.customization;
+        linkedCustomizationLocator.value = found.locator;
+        linkedCustomizationRequestedLocator = locator;
+      }
+      return found?.customization ?? null;
+    });
+    linkedLoadInFlight = { locator, promise };
     try {
-      const result = await os.getData(recordName, id);
-      if (!result.success || !result.data) {
-        console.warn("Customization not found for locator:", locator);
-        return null;
+      await promise;
+    } finally {
+      if (linkedLoadInFlight?.promise === promise) {
+        linkedLoadInFlight = null;
       }
-      const customization = parseCustomization(result.data);
-      if (customization) {
-        return { customization, locator };
-      }
-      // A customization moved into a studio leaves a note at its old
-      // address, so links shared before the move still open it. Only one
-      // hop is followed, so two notes pointing at each other can't loop.
-      const moved = movedCustomizationSchema.safeParse(result.data);
-      if (moved.success && followMoves) {
-        return findByLocator(
-          buildCustomizationLocator(
-            moved.data.movedTo.recordName,
-            moved.data.movedTo.id
-          ),
-          false
-        );
-      }
-      console.warn("Invalid customization record for locator:", locator);
-      return null;
-    } catch (error) {
-      console.error(
-        "Failed to load customization from locator:",
-        locator,
-        error
-      );
-      return null;
     }
   };
+
+  const findLoadedCustomization: LoadedCustomizationLookup = (locator) => {
+    if (linkedLoadInFlight?.locator === locator) {
+      return linkedLoadInFlight.promise;
+    }
+    const linked = linkedCustomization.peek();
+    if (
+      linked &&
+      (locator === linkedCustomizationLocator.peek() ||
+        locator === linkedCustomizationRequestedLocator)
+    ) {
+      return Promise.resolve(linked);
+    }
+    return null;
+  };
+
+  const findByLocator = (locator: string, followMoves: boolean) =>
+    findCustomizationByLocator(os, locator, followMoves);
 
   /** The branding the page opened with; set once it's known. */
   let initialLocator: string | null = null;
@@ -3402,6 +3386,7 @@ export function createCustomizationsManager(
     editingVariantId,
     load,
     loadByLocator,
+    findLoadedCustomization,
     create,
     startEditing,
     stopEditing,
