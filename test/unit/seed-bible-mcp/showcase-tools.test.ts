@@ -351,7 +351,7 @@ describe("contact's title and signature", () => {
   ]);
   const base64 = Buffer.from(PNG).toString("base64");
 
-  it("uploads the signature into the sample's record, and removes each with null", async () => {
+  it("uploads the signature to the user's own files, and removes each with null", async () => {
     const sample = await createSample();
 
     const created = await call("createBrandingShowcase", {
@@ -364,7 +364,7 @@ describe("contact's title and signature", () => {
 
     const { signatureUrl } = created.contact;
     expect(created.contact.title).toBe("Executive Director at AO Lab");
-    expect(signatureUrl).toContain(`/${sample.studioId}/`);
+    expect(signatureUrl).toContain(`/${USER}/`);
     expect(records.files.get(signatureUrl)!.type).toBe("image/png");
 
     const renamed = await call("updateBrandingShowcase", {

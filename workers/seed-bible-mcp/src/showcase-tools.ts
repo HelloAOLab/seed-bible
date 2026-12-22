@@ -28,7 +28,7 @@ import {
   shareLink,
   type LocatedCustomization,
 } from "./branding";
-import { fail, type BrandingService } from "./branding-service";
+import { fail, unwrap, type BrandingService } from "./branding-service";
 import { loadImage } from "./images";
 import type { RecordsClient } from "./seed-bible-records";
 import { runStructured } from "./branding-tools";
@@ -184,7 +184,9 @@ async function contactProfileName(
 
 /**
  * Uploads the signature image `source` names (an http(s) URL, or base64
- * data) into the sample's record, as a logo is, and returns its address.
+ * data) and returns its address. It's the user's own rather than the
+ * sample's, so it goes in their files, not in the studio the ministry
+ * takes over when it claims the sample.
  */
 async function uploadSignature(
   context: ShowcaseContext,
@@ -199,11 +201,14 @@ async function uploadSignature(
       fetchImpl: context.fetchImpl,
     }
   );
-  return context.service.uploadFile(
-    context.located,
-    image.bytes,
-    image.mimeType
-  );
+  const { client, userId } = context.service;
+  return unwrap(
+    // Public, since the ministry sees it signed out.
+    await client.uploadFile(userId, image.bytes, image.mimeType, [
+      "publicRead",
+    ]),
+    "upload the signature"
+  ).url;
 }
 
 /** A featured playlist's page, opened in the sample's branding. */
@@ -331,7 +336,7 @@ const showcaseInput = {
     .nullable()
     .optional()
     .describe(
-      "An image of the contact’s signature, shown above their name where the note is signed: a public https URL, or the image as base64 (a data: URL works too). It’s uploaded to Seed Bible. Dark ink on a transparent background, cropped close to the ink; the page draws it light on dark themes. PNG, WebP, GIF or SVG, up to 5 MB. Only one the user gave you for this. null removes it."
+      "An image of the contact’s signature, shown above their name where the note is signed: a public https URL, or the image as base64 (a data: URL works too). It’s uploaded to the user’s own files, not the sample’s. Dark ink on a transparent background, cropped close to the ink; the page draws it light on dark themes. PNG, WebP, GIF or SVG, up to 5 MB. Only one the user gave you for this. null removes it."
     ),
   passage: z
     .string()
