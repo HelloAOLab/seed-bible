@@ -191,6 +191,7 @@ import {
 } from "../managers/CustomContentManager";
 import {
   createShowcaseManager,
+  namesABible,
   isShowcaseBrandingGone,
   showcaseCustomizationLocator,
   showcaseMeta,
@@ -3007,19 +3008,34 @@ export function createSeedBibleState(
     i18n.t("app-meta-description", { defaultValue: APP_META_DESCRIPTION });
 
   /**
-   * `text` with the brand's name in place of "Seed Bible". Some languages
-   * translate the app's name inside the sentence, in forms that can't be
-   * swapped out reliably; under a brand those get the description that names
-   * no app, rather than one naming Seed Bible.
+   * `text` as a brand says it. A Custom Branding gets its own sentence from
+   * `forCustomization`, worded for whether its name already ends in "Bible".
+   * Languages without that sentence yet get `text` with the name swapped in,
+   * rather than English. Some of them translate "Seed Bible" inside `text`, in
+   * forms that can't be swapped out reliably; those get the description that
+   * names no app.
    */
-  const brandDescription = (text: string): string => {
-    const customizationName = customizations.activeCustomization.value?.name;
-    if (!customizationName && !branding?.appName) {
+  const brandDescription = (
+    text: string,
+    forCustomization: (
+      endsInBible: boolean,
+      options: { name: string; fallbackLng: false; defaultValue: string }
+    ) => string
+  ): string => {
+    const name = customizations.activeCustomization.value?.name;
+    if (!name && !branding?.appName) {
       return text;
     }
-    return /Seed Bible/i.test(text)
-      ? getBrandedAppText(text, i18n.t, branding, customizationName)
+    const swapped = /Seed Bible/i.test(text)
+      ? getBrandedAppText(text, i18n.t, branding, name)
       : genericDescription();
+    return name
+      ? forCustomization(namesABible(name), {
+          name,
+          fallbackLng: false,
+          defaultValue: swapped,
+        })
+      : swapped;
   };
 
   const description = computed(() => {
@@ -3053,7 +3069,11 @@ export function createSeedBibleState(
           t("about-meta-description", {
             defaultValue:
               "Seed Bible is a free Bible app with dozens of translations, reading plans, notes, highlights, and study tools.",
-          })
+          }),
+          (endsInBible, options) =>
+            endsInBible
+              ? t("about-meta-description-named-bible", options)
+              : t("about-meta-description-ministry", options)
         ),
         META_DESCRIPTION_MAX_GRAPHEMES
       );
@@ -3063,15 +3083,28 @@ export function createSeedBibleState(
     if (page) {
       return truncateForMeta(
         page.description?.trim() ||
-          brandDescription(
-            page.kind === "playlist"
-              ? t("playlist-page-meta-description", {
+          (page.kind === "playlist"
+            ? brandDescription(
+                t("playlist-page-meta-description", {
                   defaultValue: "A Bible reading playlist on Seed Bible.",
-                })
-              : t("reading-plan-page-meta-description", {
+                }),
+                (endsInBible, options) =>
+                  endsInBible
+                    ? t("playlist-page-meta-description-named-bible", options)
+                    : t("playlist-page-meta-description-ministry", options)
+              )
+            : brandDescription(
+                t("reading-plan-page-meta-description", {
                   defaultValue: "A Bible reading plan on Seed Bible.",
-                })
-          ),
+                }),
+                (endsInBible, options) =>
+                  endsInBible
+                    ? t(
+                        "reading-plan-page-meta-description-named-bible",
+                        options
+                      )
+                    : t("reading-plan-page-meta-description-ministry", options)
+              )),
         META_DESCRIPTION_MAX_GRAPHEMES
       );
     }
@@ -3096,7 +3129,19 @@ export function createSeedBibleState(
             chapterNumber: chapter.chapter.number,
             defaultValue:
               "Read {{bookName}} {{chapterNumber}} in the Seed Bible",
-          })
+          }),
+          (endsInBible, options) =>
+            endsInBible
+              ? t("seed-bible-description-named-bible", {
+                  ...options,
+                  bookName: chapter.book.name,
+                  chapterNumber: chapter.chapter.number,
+                })
+              : t("seed-bible-description-ministry", {
+                  ...options,
+                  bookName: chapter.book.name,
+                  chapterNumber: chapter.chapter.number,
+                })
         ),
         META_DESCRIPTION_MAX_GRAPHEMES
       );

@@ -1656,7 +1656,7 @@ describe("render() server-rendered meta tags", () => {
 
           for (const description of readDescriptions(html)) {
             expect(description).toMatch(
-              /^Grace Fellowship is a free Bible app/
+              /^The Grace Fellowship Bible is a free Bible app/
             );
             expect(description).not.toContain("Seed Bible");
           }
@@ -1674,7 +1674,39 @@ describe("render() server-rendered meta tags", () => {
         );
 
         for (const description of readDescriptions(html)) {
-          expect(description).toBe("Read Genesis 1 in the Grace Fellowship");
+          expect(description).toBe(
+            "Read Genesis 1 in the Grace Fellowship Bible"
+          );
+        }
+      });
+
+      it("doesn't add a second Bible to a name that ends in one", async () => {
+        mockFetchWithCustomizationResponse(
+          brandingResponse({ name: "Grace Study Bible" })
+        );
+
+        const html = await renderPage(
+          "/en/today?useFreeBibleAPI=true&customization=owner.customization_shared"
+        );
+
+        for (const description of readDescriptions(html)) {
+          expect(description).toMatch(
+            /^The Grace Study Bible is a free Bible app/
+          );
+        }
+      });
+
+      it("stays in the page's language when the branded sentence isn't translated yet", async () => {
+        mockFetchWithCustomizationResponse(brandingResponse());
+
+        const html = await renderPage(
+          "/es/today?useFreeBibleAPI=true&customization=owner.customization_shared"
+        );
+
+        for (const description of readDescriptions(html)) {
+          expect(description).toMatch(
+            /^Grace Fellowship es una aplicación bíblica gratuita/
+          );
         }
       });
 
@@ -2391,7 +2423,7 @@ describe("render() server-rendered meta tags", () => {
       );
 
       expect(html).toContain(
-        '<meta property="og:description" content="A Bible reading playlist on Grace Fellowship."'
+        '<meta property="og:description" content="A Bible reading playlist on the Grace Fellowship Bible."'
       );
     });
 
