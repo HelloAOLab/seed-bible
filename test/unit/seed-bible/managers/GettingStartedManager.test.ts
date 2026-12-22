@@ -11,6 +11,7 @@ function showcase(contact: unknown) {
     studioId: STUDIO,
     brandingId: "customization_grace",
     preparedFor: "Grace Fellowship",
+    greeting: null,
     note: null,
     contact,
     passage: null,

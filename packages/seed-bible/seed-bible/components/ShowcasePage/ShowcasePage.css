@@ -118,6 +118,89 @@
   --sb-profile-avatar-font-size: var(--sb-font-size-18);
 }
 
+/* The first screen, when the page opens with a letter. */
+.sb-showcase-letter {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+
+.sb-showcase-letter .sb-showcase-header {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+}
+
+.sb-showcase-scheme {
+  margin-inline-start: auto;
+}
+
+.sb-showcase-letter-body {
+  --sb-showcase-letter-text-size: var(--sb-font-size-20);
+
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 39rem;
+  margin: 0 auto;
+  padding: clamp(1.5rem, 8vh, 6rem) 1.5rem 2rem;
+  font-size: var(--sb-showcase-letter-text-size);
+  text-align: start;
+}
+
+.sb-showcase-letter-eyebrow {
+  margin: 0 0 1.5rem;
+  color: var(--sb-primary-color);
+  font-size: var(--sb-font-size-18);
+  font-weight: 600;
+}
+
+.sb-showcase-letter-greeting {
+  margin: 0 0 2rem;
+  font-family: var(--sb-book-title-font-family);
+  font-size: clamp(var(--sb-font-size-24), 7.7vw, 3rem);
+  font-weight: 600;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.sb-showcase-letter-text {
+  line-height: 1.4;
+  white-space: pre-line;
+}
+
+.sb-showcase-letter .sb-showcase-note-signature {
+  margin-top: 2rem;
+  padding-inline: 0;
+}
+
+.sb-showcase-letter .sb-showcase-note-ink {
+  height: 3.75rem;
+}
+
+.sb-showcase-letter .sb-showcase-note-title {
+  font-size: var(--sb-font-size-18);
+}
+
+/* Sticks to the bottom of the screen while a letter taller than it is read,
+   so there's always a sign of the preview below. */
+.sb-showcase-letter-more {
+  position: sticky;
+  bottom: max(1.25rem, env(safe-area-inset-bottom));
+  align-self: center;
+  margin: auto 0 1.25rem;
+}
+
+.sb-showcase-letter-more.sb-button {
+  background: var(--sb-reader-background);
+  box-shadow: var(--sb-shadow-raised);
+}
+
+@media (min-width: 601px) {
+  .sb-showcase-letter-body {
+    --sb-showcase-letter-text-size: var(--sb-font-size-24);
+  }
+}
+
 .sb-showcase-section {
   max-width: 64rem;
 }

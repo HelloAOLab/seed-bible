@@ -5,6 +5,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import * as z from "zod/v4";
 import {
   MAX_SHOWCASE_CONTACT_TITLE_LENGTH,
+  MAX_SHOWCASE_GREETING_LENGTH,
   MAX_SHOWCASE_NOTE_LENGTH,
   type Showcase,
   type ShowcaseFields,
@@ -237,6 +238,7 @@ const showcaseOutputSchema = {
     ),
   brandingId: z.string(),
   preparedFor: z.string(),
+  greeting: z.string().nullable(),
   note: z.string().nullable(),
   contact: z
     .object({
@@ -266,6 +268,7 @@ function describeShowcase(located: LocatedCustomization, showcase: Showcase) {
     showcaseLink: showcaseLink(showcase.token),
     brandingId: located.customization.id,
     preparedFor: showcase.preparedFor,
+    greeting: showcase.greeting,
     note: showcase.note,
     contact: showcase.contact,
     passage: showcase.passage?.label ?? null,
@@ -285,6 +288,16 @@ const showcaseInput = {
     .min(1)
     .describe(
       'The sample’s id (from listCustomBrandings), e.g. "customization_…". Its exact name also works.'
+    ),
+  greeting: z
+    .string()
+    .trim()
+    .min(1)
+    .max(MAX_SHOWCASE_GREETING_LENGTH)
+    .nullable()
+    .optional()
+    .describe(
+      `How the note greets the ministry, e.g. "Dear Groundwork team," (at most ${MAX_SHOWCASE_GREETING_LENGTH} characters). With one, the page opens as a letter: the greeting, the note and the contact’s signature fill the first screen, in place of the usual headline, so don’t repeat the greeting in the note. null goes back to the headline.`
     ),
   note: z
     .string()
@@ -359,6 +372,7 @@ const showcaseInput = {
 };
 
 type ShowcaseInput = {
+  greeting?: string | null;
   note?: string | null;
   contactName?: string | null;
   contactEmail?: string | null;
@@ -393,6 +407,9 @@ async function fieldsFrom(
   const { located } = context;
   const { client } = context.service;
   const fields: ShowcaseFields = {};
+  if (input.greeting !== undefined) {
+    fields.greeting = input.greeting;
+  }
   if (input.note !== undefined) {
     fields.note = input.note;
   }
@@ -528,7 +545,7 @@ export function registerShowcaseTools(
     "updateBrandingShowcase",
     {
       description:
-        "Change a sample’s showcase page: its note, contact, passage or featured playlist. Only the fields you pass change; null removes one. Its link stays the same. Pass only brandingId to get the page’s link and what it shows.",
+        "Change a sample’s showcase page: its greeting, note, contact, passage or featured playlist. Only the fields you pass change; null removes one. Its link stays the same. Pass only brandingId to get the page’s link and what it shows.",
       inputSchema: showcaseInput,
       outputSchema: showcaseOutputSchema,
       annotations: { idempotentHint: true },
@@ -539,6 +556,7 @@ export function registerShowcaseTools(
           input.brandingId
         );
         const changes: ShowcaseInput = {
+          greeting: input.greeting,
           note: input.note,
           contactName: input.contactName,
           contactEmail: input.contactEmail,

@@ -1666,6 +1666,7 @@ describe("render() server-rendered meta tags", () => {
       studioId: "owner",
       brandingId: "customization_shared",
       preparedFor: "Grace Fellowship Church",
+      greeting: null,
       note: "Pastor Dan, we built this from your sermons on John.",
       contact: {
         name: "Craig",

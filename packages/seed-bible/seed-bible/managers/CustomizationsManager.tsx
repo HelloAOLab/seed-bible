@@ -85,7 +85,7 @@ function getSchemeDefaultVariantId(
     : customization[DEFAULT_ROLE_FIELD_MAP[role]];
 }
 
-function resolveDefaultVariant(
+export function resolveDefaultVariant(
   customization: SeedBibleCustomization,
   schemeThemeId: string
 ): CustomizationThemeVariant | undefined {
