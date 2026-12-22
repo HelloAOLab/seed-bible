@@ -71,7 +71,12 @@ import {
   type SharedPage,
   type SharedPageSeed,
 } from "./SharedPageLoader";
-import { carryOverLinkPreview, createLinkPreviewLoader } from "./linkPreview";
+import {
+  carryOverLinkPreview,
+  createLinkPreviewLoader,
+  withLinkPreview,
+} from "./linkPreview";
+import { startPlaylistStepVideo } from "./playlistStepVideo";
 import { toShareableUrl } from "../app/publicLinks";
 import { isContentLibraryRecord, playlistMarker } from "./customContent/schema";
 import { contentStoreFor } from "./customContent/osStore";
@@ -103,17 +108,16 @@ function clonePlaylist(playlist: Playlist): Playlist {
 
 /**
  * Fields the unsaved-changes prompt cares about: name, description, cover, items.
- * Link previews are left out — they are fetched, not edited, so one filling in
- * after the editor opens isn't a change the author needs to be asked about.
+ * Link and video previews are left out — they are fetched, not edited, so one
+ * filling in after the editor opens isn't a change the author needs to be
+ * asked about.
  */
 function playlistEditorState(playlist: Playlist): string {
   return JSON.stringify({
     title: playlist.title ?? null,
     description: playlist.description ?? null,
     heroImageUrl: playlist.heroImageUrl ?? null,
-    items: playlist.items.map((item) =>
-      item.type === "link" ? { ...item, preview: undefined } : item
-    ),
+    items: playlist.items.map((item) => withLinkPreview(item, undefined)),
   });
 }
 
@@ -630,7 +634,7 @@ export function expandCrossChapterItem(
     return [item];
   }
 
-  const { ref, translationId, note, noteTitle } = item;
+  const { ref, translationId, note, noteTitle, video } = item;
   const endChapter = ref.endChapter;
   if (
     endChapter == null ||
@@ -647,10 +651,11 @@ export function expandCrossChapterItem(
       items.push({
         type: "bible-verse",
         translationId,
-        // The note is about the whole passage, so it shows once, where the
-        // passage starts, rather than again on every chapter of it.
+        // The note and video are about the whole passage, so they show once,
+        // where the passage starts, rather than again on every chapter of it.
         ...(note != null ? { note } : {}),
         ...(noteTitle != null ? { noteTitle } : {}),
+        ...(video != null ? { video } : {}),
         ref:
           ref.verse != null
             ? {
@@ -3967,6 +3972,13 @@ export function createPlaylistManager(
         }
       });
 
+      const disposeStepVideo = startPlaylistStepVideo({
+        discover,
+        currentItem: playingState.currentItem,
+        currentIndex: playingState.currentIndex,
+        tabId: () => findTab()?.id ?? null,
+      });
+
       // Reports a `playlist_finished` event the first time *this client's
       // own* forward navigation reaches the last item in the queue. Hooked
       // onto `next()` itself rather than a reactive effect on `currentIndex`,
@@ -4165,6 +4177,7 @@ export function createPlaylistManager(
           disposeOut();
           disposeIn();
           disposeStepUrl();
+          disposeStepVideo();
           playingState.dispose();
           // Its Done stops this playback; with the playback gone some other
           // way (stopped, or by a session peer) it would stop the wrong one.

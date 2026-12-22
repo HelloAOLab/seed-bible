@@ -2605,6 +2605,82 @@ describe("createPlaylistManager", () => {
       });
     });
 
+    describe("of a scripture step's video", () => {
+      const VIDEO_URL = "https://www.youtube.com/watch?v=abc123";
+      const scripture = {
+        type: "bible-verse" as const,
+        ref: { bookId: "GEN", chapter: 1 },
+      };
+
+      it("fetches the video's preview and saves it with the step", async () => {
+        getLinkPreviewMock.mockResolvedValue(
+          previewResponse({ title: "Creation", meta: { author_name: "BP" } })
+        );
+        const manager = await startEditing();
+
+        manager.addEditingPlaylistItem({
+          ...scripture,
+          video: { url: VIDEO_URL },
+        });
+        await flush();
+
+        expect(getLinkPreviewMock).toHaveBeenCalledWith({
+          url: VIDEO_URL,
+          locale: "en",
+        });
+        expect(manager.editingPlaylist.value!.items[0]).toMatchObject({
+          video: {
+            url: VIDEO_URL,
+            preview: { title: "Creation", author: "BP" },
+          },
+        });
+
+        await manager.saveEditingPlaylist();
+        expect(savedItems()[0]).toMatchObject({
+          video: { url: VIDEO_URL, preview: { title: "Creation" } },
+        });
+      });
+
+      it("keeps the video's preview when the step's note is edited", async () => {
+        getLinkPreviewMock.mockResolvedValue(previewResponse());
+        const manager = await startEditing();
+        manager.addEditingPlaylistItem({
+          ...scripture,
+          video: { url: VIDEO_URL },
+        });
+        await flush();
+        getLinkPreviewMock.mockClear();
+
+        manager.updateEditingPlaylistItem(0, {
+          ...scripture,
+          note: "<p>Light</p>",
+          video: { url: VIDEO_URL },
+        });
+
+        expect(manager.editingPlaylist.value!.items[0]).toMatchObject({
+          note: "<p>Light</p>",
+          video: { preview: { title: "The Bible Project" } },
+        });
+        await flush();
+        expect(getLinkPreviewMock).not.toHaveBeenCalled();
+      });
+
+      it("doesn't count the video's preview filling in as an unsaved change", async () => {
+        getLinkPreviewMock.mockResolvedValue(previewResponse());
+        const manager = makeManager("user-1");
+        await flush();
+        manager.editPlaylist(
+          makePlaylist({ items: [{ ...scripture, video: { url: VIDEO_URL } }] })
+        );
+        await flush();
+
+        expect(manager.editingPlaylist.value!.items[0]).toMatchObject({
+          video: { preview: { title: "The Bible Project" } },
+        });
+        expect(manager.isEditingPlaylistDirty()).toBe(false);
+      });
+    });
+
     it("drops an image URL that isn't http(s)", async () => {
       getLinkPreviewMock.mockResolvedValue(
         previewResponse({ imageUrl: "javascript:alert(1)" })
@@ -7450,6 +7526,27 @@ describe("createPlayingState", () => {
         [undefined, undefined],
         [undefined, undefined],
       ]);
+    });
+
+    it("keeps a scripture step's video on the passage's first chapter only", () => {
+      const video = { url: "https://www.youtube.com/watch?v=abc123" };
+      const state = createPlayingState([
+        makePlaylist({
+          items: [
+            {
+              type: "bible-verse",
+              ref: { bookId: "JHN", chapter: 1, verse: 14, endChapter: 3 },
+              video,
+            },
+          ],
+        }),
+      ]);
+
+      expect(
+        state.queue.value.map((item) =>
+          item.type === "bible-verse" ? item.video : null
+        )
+      ).toEqual([video, undefined, undefined]);
     });
 
     it("does not expand when endChapter equals chapter", () => {

@@ -1398,6 +1398,24 @@
   }
 }
 
+/* The sheet's rows (the note, then the video). Only the open one gives way
+   when the sheet runs out of height, so its body scrolls and the other row's
+   header stays in sight. */
+.sb-pe-step-row {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.sb-pe-step-row--open {
+  flex-shrink: 1;
+  min-height: 0;
+}
+
+.sb-pe-step-row + .sb-pe-step-row {
+  border-top: 1px solid var(--sb-divider-color);
+}
+
 .sb-pe-note-sheet-body {
   display: flex;
   flex-direction: column;

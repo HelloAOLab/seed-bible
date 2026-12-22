@@ -54,6 +54,16 @@ export const BibleVersePlaylistItem = z.object({
   /** Optional plain-text heading for the note, shown above it. */
   noteTitle: z.string().optional(),
   /**
+   * A video shown with the passage while it plays, in the reader's inline
+   * player. Its preview is fetched when it's saved, as a link item's is.
+   */
+  video: z
+    .object({
+      url: z.url(),
+      preview: LinkPreviewSchema.optional(),
+    })
+    .optional(),
+  /**
    * Makes this a compare step: `ref` is the first passage and this holds the
    * second, then any after it in `more`. Stored on a scripture item so a
    * reader that doesn't know compare steps still shows the first passage with

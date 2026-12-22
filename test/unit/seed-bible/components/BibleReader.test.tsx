@@ -4191,6 +4191,34 @@ describe("BibleReader", () => {
     expect(section()).toBeNull();
   });
 
+  it("shows a playing playlist step's video in a partner site's embed, but not Discover's", () => {
+    const { discover } = renderReaderWithFeaturedContent({
+      compact: false,
+      embed: "minimal",
+      featured: () => [],
+    });
+    const player = () => container.querySelector(".sb-inline-video");
+    const video = {
+      id: "video-1",
+      title: "Creation",
+      url: "https://www.youtube.com/watch?v=abc123",
+    };
+
+    act(() => discover.playInline(video));
+    expect(player()).toBeNull();
+
+    act(() =>
+      discover.playInline(
+        { ...video, id: "video-2", fromPlaylist: true },
+        { tabId: "tab-1", paused: true }
+      )
+    );
+    expect(player()?.textContent).toContain("Creation");
+    // Paused: the player waits for a press.
+    const src = new URL(player()!.querySelector("iframe")!.src);
+    expect(src.searchParams.get("autoplay")).not.toBe("1");
+  });
+
   it("shows featured content in a showcase page's frame, and plays its videos there", () => {
     const { section, item } = renderReaderWithFeaturedContent({
       compact: false,
