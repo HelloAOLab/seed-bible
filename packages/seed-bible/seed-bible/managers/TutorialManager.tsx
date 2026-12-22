@@ -13,6 +13,7 @@ import {
   getProfileConfigValue,
   saveProfileConfigValue,
 } from "../managers/ProfileConfigSync";
+import { safeLocalStorage, type LocalStorageKey } from "../app/localStorage";
 
 type SidebarManager = ReturnType<typeof createSidebar>;
 
@@ -367,25 +368,17 @@ export function mirrorTutorialToUrl(
   });
 }
 
-function readFlag(key: string): boolean {
-  try {
-    return window.localStorage.getItem(key) === "true";
-  } catch {
-    return false;
-  }
+function readFlag(key: LocalStorageKey): boolean {
+  return safeLocalStorage.getItem(key) === "true";
 }
 
-function writeFlag(key: string): void {
-  try {
-    window.localStorage.setItem(key, "true");
-  } catch {
-    // Best-effort; the profile record is the durable source of truth.
-  }
+function writeFlag(key: LocalStorageKey): void {
+  safeLocalStorage.setItem(key, "true");
 }
 
-function readFeaturesFlag(key: string): Record<string, boolean> {
+function readFeaturesFlag(key: LocalStorageKey): Record<string, boolean> {
   try {
-    const raw = window.localStorage.getItem(key);
+    const raw = safeLocalStorage.getItem(key);
     if (!raw) return {};
     const parsed = JSON.parse(raw);
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
@@ -397,12 +390,11 @@ function readFeaturesFlag(key: string): Record<string, boolean> {
   return {};
 }
 
-function writeFeaturesFlag(key: string, value: Record<string, boolean>): void {
-  try {
-    window.localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // Best-effort; profile record is the durable source of truth.
-  }
+function writeFeaturesFlag(
+  key: LocalStorageKey,
+  value: Record<string, boolean>
+): void {
+  safeLocalStorage.setItem(key, JSON.stringify(value));
 }
 
 /** Which tour is currently running — controls what `finish()` records. */

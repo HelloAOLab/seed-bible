@@ -14,6 +14,7 @@ import { SYSTEM_THEME_ID } from "./ThemeManager";
 import type { ViewingAreaPreference } from "./SessionsManager";
 import { parseNumber } from "./Utils";
 import { CUSTOMIZATION_FONT_PRESETS } from "./CustomizationsManager";
+import { safeLocalStorage } from "../app/localStorage";
 
 export type BookOrientation = "traditional" | "tanakh";
 export type UISize = "S" | "M" | "L" | "XL";
@@ -1202,14 +1203,10 @@ export function createSettings(
     ) {
       return;
     }
-    try {
-      localStorage.setItem(
-        READER_SETTINGS_MIRROR_KEY,
-        JSON.stringify(snapshot)
-      );
-    } catch {
-      // Storage blocked or full: the next visit just paints the defaults.
-    }
+    safeLocalStorage.setItem(
+      READER_SETTINGS_MIRROR_KEY,
+      JSON.stringify(snapshot)
+    );
   });
 
   // Keep the OS wake-lock in sync with the persisted setting. Survives

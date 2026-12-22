@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   isWebKit,
   isWebKitUserAgent,
+  safeSessionStorage,
 } from "@packages/seed-bible/seed-bible/app/ssrEnv";
 
 const SAFARI_UA =
@@ -58,5 +59,30 @@ describe("isWebKit", () => {
 
     vi.stubGlobal("navigator", { userAgent: CHROME_DESKTOP_UA });
     expect(isWebKit(true)).toBe(false);
+  });
+});
+
+describe("safeSessionStorage", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    sessionStorage.clear();
+  });
+
+  it("remembers values for the session", () => {
+    safeSessionStorage.setItem("prompt", "true");
+    expect(safeSessionStorage.getItem("prompt")).toBe("true");
+    safeSessionStorage.removeItem("prompt");
+    expect(safeSessionStorage.getItem("prompt")).toBeNull();
+  });
+
+  it("carries on where the browser blocks site data", () => {
+    // Chrome throws on reading the global itself.
+    vi.spyOn(window, "sessionStorage", "get").mockImplementation(() => {
+      throw new DOMException("Access is denied.", "SecurityError");
+    });
+
+    expect(safeSessionStorage.getItem("prompt")).toBeNull();
+    expect(() => safeSessionStorage.setItem("prompt", "true")).not.toThrow();
+    expect(() => safeSessionStorage.removeItem("prompt")).not.toThrow();
   });
 });

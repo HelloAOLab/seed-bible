@@ -102,6 +102,7 @@ import {
   type ContentReference,
   CONTENT_RECORD_PREFIX,
 } from "./customContent/schema";
+import { safeLocalStorage } from "../app/localStorage";
 
 export { ContentLibraryError };
 
@@ -506,7 +507,9 @@ const FEED_OWNER_STORAGE_PREFIX = "seed-bible:content-feed-libraries:";
 
 function readFeedLibraries(userId: string): Set<string> {
   try {
-    const stored = localStorage.getItem(FEED_OWNER_STORAGE_PREFIX + userId);
+    const stored = safeLocalStorage.getItem(
+      `${FEED_OWNER_STORAGE_PREFIX}${userId}`
+    );
     const parsed: unknown = stored ? JSON.parse(stored) : [];
     return new Set(
       Array.isArray(parsed)
@@ -519,17 +522,13 @@ function readFeedLibraries(userId: string): Set<string> {
 }
 
 function writeFeedLibraries(userId: string, records: Set<string>): void {
-  try {
-    if (records.size === 0) {
-      localStorage.removeItem(FEED_OWNER_STORAGE_PREFIX + userId);
-    } else {
-      localStorage.setItem(
-        FEED_OWNER_STORAGE_PREFIX + userId,
-        JSON.stringify([...records])
-      );
-    }
-  } catch {
-    // Best effort: without it, the key is handed over when the editor opens.
+  if (records.size === 0) {
+    safeLocalStorage.removeItem(`${FEED_OWNER_STORAGE_PREFIX}${userId}`);
+  } else {
+    safeLocalStorage.setItem(
+      `${FEED_OWNER_STORAGE_PREFIX}${userId}`,
+      JSON.stringify([...records])
+    );
   }
 }
 const DEFAULT_IMPORT_POLL_MS = 3000;

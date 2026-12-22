@@ -49,6 +49,7 @@ import {
   type OfflineTranslationStore,
   type StoredChapterEntry,
 } from "./OfflineTranslationStore";
+import { safeLocalStorage, type LocalStorageKey } from "../app/localStorage";
 
 /** Translation ID -> when the offline download prompt was shown, in epoch ms. */
 const PROMPT_SHOWN_KEY = "sb-offline-prompt-shown";
@@ -82,9 +83,9 @@ const BYTES_PER_VERSE_ESTIMATE = 240;
 const MAX_TRACKED_TIMESTAMPS = 5;
 
 /** Reads a translation-ID -> timestamp map from local storage. */
-function readTimestamps(key: string): Record<string, number> {
+function readTimestamps(key: LocalStorageKey): Record<string, number> {
   try {
-    const raw = window.localStorage.getItem(key);
+    const raw = safeLocalStorage.getItem(key);
     if (!raw) {
       return {};
     }
@@ -105,19 +106,14 @@ function readTimestamps(key: string): Record<string, number> {
  * Writes a translation-ID -> timestamp map to local storage, keeping only the
  * {@link MAX_TRACKED_TIMESTAMPS} newest entries. Best-effort.
  */
-function writeTimestamps(key: string, value: Record<string, number>): void {
-  try {
-    const trimmed = Object.entries(value)
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, MAX_TRACKED_TIMESTAMPS);
-    window.localStorage.setItem(
-      key,
-      JSON.stringify(Object.fromEntries(trimmed))
-    );
-  } catch {
-    // Storage can be full or blocked; losing the record only means the user
-    // may be offered the download again on a later visit.
-  }
+function writeTimestamps(
+  key: LocalStorageKey,
+  value: Record<string, number>
+): void {
+  const trimmed = Object.entries(value)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, MAX_TRACKED_TIMESTAMPS);
+  safeLocalStorage.setItem(key, JSON.stringify(Object.fromEntries(trimmed)));
 }
 
 /** Renders a byte count as a short, human-readable size like "7.1 MB". */
