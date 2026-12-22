@@ -392,6 +392,39 @@ describe("contact's title and signature", () => {
     expect(untitled.contact).toMatchObject({ name: "Craig B.", title: null });
   });
 
+  it("doesn't sign for someone else when the contact becomes another account", async () => {
+    records.put(USER, "profile", { name: "Craig" }, ["publicRead"]);
+    records.put("user_alice", "profile", { name: "Alice" }, ["publicRead"]);
+    const sample = await createSample();
+    const created = await call("createBrandingShowcase", {
+      brandingId: sample.id,
+      contactName: "Craig",
+      contactEmail: "craig@aolab.example",
+      contactTitle: "Executive Director",
+      contactSignature: base64,
+    });
+
+    // Adding the account of someone who had none doesn't change who they are.
+    const linked = await call("updateBrandingShowcase", {
+      brandingId: sample.id,
+      contactUserId: USER,
+    });
+    expect(linked.contact).toEqual({ ...created.contact, userId: USER });
+
+    const replaced = await call("updateBrandingShowcase", {
+      brandingId: sample.id,
+      contactUserId: "user_alice",
+      contactTitle: "Outreach Lead",
+    });
+    expect(replaced.contact).toEqual({
+      name: "Alice",
+      email: null,
+      userId: "user_alice",
+      title: "Outreach Lead",
+      signatureUrl: null,
+    });
+  });
+
   it("downloads a signature given by its address", async () => {
     await client.close();
     await connect(true, async (input, init) =>

@@ -7,7 +7,7 @@ import {
   type Signal,
 } from "@preact/signals";
 import type { ComponentChildren } from "preact";
-import { useEffect, useMemo } from "preact/hooks";
+import { useEffect, useMemo, useRef } from "preact/hooks";
 import { useAppConfig } from "../../app/appConfig";
 import { useI18n } from "../../i18n/I18nManager";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
@@ -23,6 +23,10 @@ import {
   type ShowcaseManager,
 } from "../../managers/ShowcaseManager";
 import type { ShowcasePassage } from "../../managers/customContent/importApi";
+import {
+  getContrastRatio,
+  toHexColor,
+} from "../../managers/customizationModel";
 import { getReadingPlanLocator } from "../../managers/ReadingPlansManager";
 import { createShowcaseTodayDemo } from "../../managers/ShowcaseTodayDemo";
 import { TodayPane } from "../TodayPane/TodayPane";
@@ -207,10 +211,9 @@ export function ShowcasePage({
               {data.contact && (
                 <figcaption className="sb-showcase-note-signature">
                   {data.contact.signatureUrl && (
-                    <img
-                      className="sb-showcase-note-ink"
-                      src={data.contact.signatureUrl}
-                      alt=""
+                    <ShowcaseSignature
+                      state={state}
+                      url={data.contact.signatureUrl}
                     />
                   )}
                   <div className="sb-showcase-note-signer">
@@ -332,6 +335,59 @@ export function ShowcasePage({
         </>
       )}
     </div>
+  );
+}
+
+/**
+ * The contact's signature, which is dark ink on a transparent background:
+ * turned light when the page behind it is dark. Left out if it doesn't load.
+ */
+function ShowcaseSignature({
+  state,
+  url,
+}: {
+  state: SeedBibleState;
+  url: string;
+}) {
+  const image = useRef<HTMLImageElement>(null);
+  const failedUrl = useSignal<string | null>(null);
+  useEffect(() => {
+    // One the server drew may have failed before this could hear of it.
+    // Loading it again reports the failure, and is harmless if it's fine.
+    const img = image.current;
+    if (img?.complete && img.naturalWidth === 0) {
+      img.src = url;
+    }
+  }, [url]);
+  if (failedUrl.value === url) {
+    return null;
+  }
+
+  // A branding can put a dark background on the light base theme, so the
+  // color itself is measured.
+  const theme =
+    state.customizations.activeResolvedTheme.value ??
+    state.theme.currentTheme.value;
+  const background = toHexColor(theme.variables.background);
+  const isDark =
+    background &&
+    getContrastRatio(background, "#ffffff") >
+      getContrastRatio(background, "#000000");
+  return (
+    <img
+      ref={image}
+      className="sb-showcase-note-ink"
+      src={url}
+      alt=""
+      style={
+        background
+          ? { "--sb-showcase-ink-invert": isDark ? "1" : "0" }
+          : undefined
+      }
+      onError={() => {
+        failedUrl.value = url;
+      }}
+    />
   );
 }
 

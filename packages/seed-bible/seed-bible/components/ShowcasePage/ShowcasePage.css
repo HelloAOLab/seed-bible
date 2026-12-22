@@ -86,16 +86,20 @@
   text-align: start;
 }
 
-/* Dark ink on a transparent background, so a dark theme turns it light.
-   Losing its color first keeps blue ink from turning orange. */
+/* Dark ink on a transparent background, so a dark page turns it light.
+   Losing its color first keeps blue ink from turning orange. The page sets
+   the variable from its background, or leaves it to the base theme when that
+   can't be measured. */
 .sb-showcase-note-ink {
   display: block;
   height: 3rem;
   max-width: 100%;
   margin-bottom: 0.5rem;
   object-fit: contain;
-  filter: grayscale(var(--sb-toolbar-icon-invert))
-    invert(var(--sb-toolbar-icon-invert));
+  filter: grayscale(
+      var(--sb-showcase-ink-invert, var(--sb-toolbar-icon-invert))
+    )
+    invert(var(--sb-showcase-ink-invert, var(--sb-toolbar-icon-invert)));
 }
 
 .sb-showcase-note-signer {
@@ -114,6 +118,7 @@
 }
 
 .sb-showcase-note-avatar {
+  flex-shrink: 0;
   --sb-profile-avatar-size: 3rem;
   --sb-profile-avatar-font-size: var(--sb-font-size-18);
 }

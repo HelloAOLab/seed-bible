@@ -301,7 +301,7 @@ const showcaseInput = {
     .nullable()
     .optional()
     .describe(
-      "Who the ministry can ask questions: the user’s name, as the note is signed. null removes the contact."
+      "Who the ministry can ask questions: the user’s name, as the note is signed. Changing only the name keeps the contact’s email, picture, title and signature, so when it’s a different person, pass theirs too, or null to remove each. null removes the contact."
     ),
   contactEmail: z
     .email()
@@ -318,7 +318,7 @@ const showcaseInput = {
     .nullable()
     .optional()
     .describe(
-      "The contact’s Seed Bible user ID, so the page shows their profile picture (or their initials) beside the note, as it is when someone visits. Usually the user’s own, from getSeedBibleAccount. Without contactName, the note is signed with their profile’s name. null removes the picture."
+      "The contact’s Seed Bible user ID, so the page shows their profile picture (or their initials) beside the note, as it is when someone visits. Usually the user’s own, from getSeedBibleAccount. Without contactName, the note is signed with their profile’s name. Changing it to a different account starts the contact over: the previous person’s name, email, title and signature come off unless you pass new ones. null removes the picture."
     ),
   contactTitle: z
     .string()
@@ -336,7 +336,7 @@ const showcaseInput = {
     .nullable()
     .optional()
     .describe(
-      "An image of the contact’s signature, shown above their name where the note is signed: a public https URL, or the image as base64 (a data: URL works too). It’s uploaded to the user’s own files, not the sample’s. Dark ink on a transparent background, cropped close to the ink; the page draws it light on dark themes. PNG, WebP, GIF or SVG, up to 5 MB. Only one the user gave you for this. null removes it."
+      "An image of the contact’s signature, shown above their name where the note is signed: a public https URL, or the image as base64 (a data: URL works too). It’s uploaded to the user’s own files, not the sample’s. Dark ink on a transparent background, cropped close to the ink; the page draws it light on dark themes. PNG, WebP, GIF or SVG, up to 5 MB. Only one the user gave you for this. null takes it off the page; the image stays in the user’s files."
     ),
   passage: z
     .string()
@@ -399,28 +399,35 @@ async function fieldsFrom(
   if (input.contactName === null) {
     fields.contact = null;
   } else if (changesContact(input)) {
+    // Another account is another person, who mustn't be given the previous
+    // one's signature, or their name, title or email.
+    const isSomeoneElse =
+      !!input.contactUserId &&
+      !!current?.contact?.userId &&
+      input.contactUserId !== current.contact.userId;
+    const kept = isSomeoneElse ? null : current?.contact;
     const email =
       input.contactEmail === undefined
-        ? (current?.contact?.email ?? null)
+        ? (kept?.email ?? null)
         : input.contactEmail;
     const userId =
       input.contactUserId === undefined
-        ? (current?.contact?.userId ?? null)
+        ? (kept?.userId ?? null)
         : input.contactUserId;
     const profileName = input.contactUserId
       ? await contactProfileName(client, input.contactUserId)
       : null;
     const name =
       input.contactName === undefined
-        ? (current?.contact?.name ?? profileName)
+        ? (kept?.name ?? profileName)
         : input.contactName;
     const title =
       input.contactTitle === undefined
-        ? (current?.contact?.title ?? null)
+        ? (kept?.title ?? null)
         : input.contactTitle;
     const signatureUrl =
       input.contactSignature === undefined
-        ? (current?.contact?.signatureUrl ?? null)
+        ? (kept?.signatureUrl ?? null)
         : null;
     if (!name && (email || userId || title || input.contactSignature)) {
       throw new BrandingEditError(
@@ -528,7 +535,7 @@ export function registerShowcaseTools(
     "updateBrandingShowcase",
     {
       description:
-        "Change a sample’s showcase page: its note, contact, passage or featured playlist. Only the fields you pass change; null removes one. Its link stays the same. Pass only brandingId to get the page’s link and what it shows.",
+        "Change a sample’s showcase page: its note, contact, passage or featured playlist. Only the fields you pass change, except that a different contactUserId replaces the whole contact; null removes one. Its link stays the same. Pass only brandingId to get the page’s link and what it shows.",
       inputSchema: showcaseInput,
       outputSchema: showcaseOutputSchema,
       annotations: { idempotentHint: true },
