@@ -398,6 +398,28 @@ describe("Session participants — inside the desktop session tab", () => {
     );
   });
 
+  it("says when the chapter someone is reading couldn't be opened", async () => {
+    isTabParticipantsListExpanded.value = true;
+    const { session } = createSession({
+      localIsHost: true,
+      positions: awayPositions,
+    });
+    vi.mocked(session.goToParticipant).mockResolvedValue("failed");
+    const state = createState();
+    act(() =>
+      render(
+        <TabSessionParticipants state={state} session={session} />,
+        container
+      )
+    );
+
+    await act(async () => button("Go to Priya at Psalm 23")!.click());
+
+    expect(state.app.toast).toHaveBeenCalledWith(
+      "Couldn't open the chapter Priya is reading."
+    );
+  });
+
   it("offers session settings to hosts only", () => {
     isTabParticipantsListExpanded.value = true;
     const host = createSession({ localIsHost: true, positions: {} });

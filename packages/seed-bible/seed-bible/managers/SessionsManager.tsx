@@ -178,6 +178,19 @@ export type GoToParticipantResult =
   | "failed"
   | "cancelled";
 
+interface ChapterRef {
+  bookId: string | null;
+  chapterNumber: number | null;
+}
+
+function isSameChapter(left: ChapterRef | null, right: ChapterRef): boolean {
+  return (
+    left !== null &&
+    left.bookId === right.bookId &&
+    left.chapterNumber === right.chapterNumber
+  );
+}
+
 /** A verse to bring to the top of the reader, once its chapter is showing. */
 export interface FollowScrollRequest {
   verse: number;
@@ -1208,8 +1221,10 @@ export interface BibleReadingSession {
    * every follow mode. The rest of the group isn't moved, even by a host.
    * Ends a follow of anyone else; for the person already followed, it catches
    * up with them and keeps following. Does nothing for this reader, or for
-   * someone whose position isn't known. A jump that doesn't arrive leaves the
-   * reader, and any follow, as they were.
+   * someone whose position isn't known. A jump that doesn't arrive keeps any
+   * follow. If it got as far as their chapter but the text couldn't be
+   * downloaded, an active follow takes the reader back to its person;
+   * otherwise they stay there, with the reader's own error and Reload.
    */
   goToParticipant: (connectionId: string) => Promise<GoToParticipantResult>;
   /**
@@ -1597,20 +1612,19 @@ async function createBibleReadingSession(
    */
   let failedPositionKey = "";
   /**
-   * Chapter a follow navigation moved this reader to. Publishing that same
-   * chapter would drag the whole session along behind one person's follow,
-   * so local publish is suppressed while the reader is still there. Cleared
-   * when follow ends and when the reader leaves that chapter, so a later
-   * visit publishes normally.
+   * The chapter this reader is on when a follow or a jump put them there and
+   * the group is elsewhere. Publishing it would drag the whole session along
+   * behind one person, so it isn't published. Owned by
+   * `stopTrackingPrivateChapter`, which drops it as soon as the reader is on
+   * any other chapter, whatever moved them, so a later visit publishes
+   * normally. Ending a follow drops it too.
    */
-  let followLockedPosition: { bookId: string; chapterNumber: number } | null =
-    null;
+  let privateChapter: ChapterRef | null = null;
   /**
-   * How many follow navigations, or jumps to a participant, are writing the
-   * local book and chapter. A count, since a second can start before the first
-   * has finished.
+   * Where the follows and jumps still loading are headed. A set, since a
+   * second can start before the first has finished.
    */
-  let followNavigationsRunning = 0;
+  const privateNavigations = new Set<ChapterRef>();
   let followSyncRunning = false;
   let followSyncQueued = false;
   /**
@@ -2392,7 +2406,7 @@ async function createBibleReadingSession(
 
     if (
       applyingRemoteState ||
-      followNavigationsRunning > 0 ||
+      privateNavigations.size > 0 ||
       !canNavigate ||
       leftGroup
     ) {
@@ -2419,20 +2433,8 @@ async function createBibleReadingSession(
       return null;
     }
 
-    // The lock covers only the chapter follow moved us onto, and only while
-    // we are still on it. Leaving that chapter drops the lock, so coming
-    // back later publishes like any other navigation. Checked before the
-    // match below, so leaving for the group's own chapter counts too.
     if (
-      followLockedPosition &&
-      (nextSessionData.bookId !== followLockedPosition.bookId ||
-        nextSessionData.chapterNumber !== followLockedPosition.chapterNumber)
-    ) {
-      followLockedPosition = null;
-    }
-
-    if (
-      followLockedPosition ||
+      isSameChapter(privateChapter, nextSessionData) ||
       sessionDataMatches(nextSessionData, currentSessionData)
     ) {
       return null;
@@ -2440,6 +2442,34 @@ async function createBibleReadingSession(
 
     return nextSessionData;
   };
+
+  /** Keeps the chapter on screen from being published, unless it's the group's. */
+  const markChapterPrivate = () => {
+    const here = {
+      bookId: readingState.bookId.peek(),
+      chapterNumber: readingState.chapterNumber.peek(),
+    };
+    privateChapter = isSameChapter(here, getSessionDataFromMap(stateMap))
+      ? null
+      : here;
+  };
+
+  let trackedChapterKey = `${readingState.bookId.peek()}:${readingState.chapterNumber.peek()}`;
+  const stopTrackingPrivateChapter = effect(() => {
+    const here = {
+      bookId: readingState.bookId.value,
+      chapterNumber: readingState.chapterNumber.value,
+    };
+    const key = `${here.bookId}:${here.chapterNumber}`;
+    if (key === trackedChapterKey) {
+      return;
+    }
+    trackedChapterKey = key;
+    privateChapter = null;
+    if ([...privateNavigations].some((target) => isSameChapter(target, here))) {
+      markChapterPrivate();
+    }
+  });
 
   const publishLocalSessionData = () => {
     const nextSessionData = resolveSessionDataToPublish();
@@ -2745,7 +2775,7 @@ async function createBibleReadingSession(
 
   const clearFollow = () => {
     clearFollowDetachTimer();
-    followLockedPosition = null;
+    privateChapter = null;
     failedPositionKey = "";
     followAnchor.value = null;
     appliedPositionKey = "";
@@ -2844,7 +2874,7 @@ async function createBibleReadingSession(
       appliedPositionKey !== "" &&
       appliedPositionKey === positionKey &&
       (localBook !== leader.bookId || localChapter !== leader.chapterNumber);
-    if (userMoved && followNavigationsRunning === 0) {
+    if (userMoved && privateNavigations.size === 0) {
       pauseFollow();
       return;
     }
@@ -2885,24 +2915,11 @@ async function createBibleReadingSession(
       followAnchor.value = anchor;
     }
 
-    const previousLock = followLockedPosition;
     appliedPositionKey = positionKey;
     appliedBookId = leader.bookId;
     appliedChapter = leader.chapterNumber;
-    const sessionBook = toStringOrNull(stateMap.get("bookId"));
-    const sessionChapter = toPositiveIntOrNull(stateMap.get("chapterNumber"));
-    // Only a chapter the session itself is not already on needs locking.
-    // Locking the session's own chapter would swallow a real publish of it.
-    if (
-      sessionBook !== leader.bookId ||
-      sessionChapter !== leader.chapterNumber
-    ) {
-      followLockedPosition = {
-        bookId: leader.bookId,
-        chapterNumber: leader.chapterNumber,
-      };
-    } else {
-      followLockedPosition = null;
+    if (localBook === leader.bookId && localChapter === leader.chapterNumber) {
+      markChapterPrivate();
     }
 
     if (localBook !== leader.bookId || localChapter !== leader.chapterNumber) {
@@ -2912,10 +2929,9 @@ async function createBibleReadingSession(
         appliedPositionKey = "";
         appliedBookId = "";
         appliedChapter = 0;
-        followLockedPosition = previousLock;
         return;
       }
-      followNavigationsRunning += 1;
+      privateNavigations.add(leader);
       try {
         await readingState.selectTranslationAndChapter(
           translationId,
@@ -2931,10 +2947,9 @@ async function createBibleReadingSession(
         appliedPositionKey = "";
         appliedBookId = "";
         appliedChapter = 0;
-        followLockedPosition = previousLock;
         return;
       } finally {
-        followNavigationsRunning -= 1;
+        privateNavigations.delete(leader);
       }
       const still = followState.peek();
       if (
@@ -3098,31 +3113,42 @@ async function createBibleReadingSession(
     if (!target || connectionId === localConnectionId) {
       return "cancelled";
     }
-    if (followState.peek()?.connectionId === connectionId) {
-      chooseFollow(connectionId);
-      return "arrived";
-    }
-
     const { bookId, chapterNumber } = target;
     const isAt = (book: string | null, chapter: number) =>
       readingState.bookId.peek() === book &&
       readingState.chapterNumber.peek() === chapter;
+    // The reader moves to a chapter before downloading it, and a failed
+    // download leaves it there, so the position alone doesn't mean it's shown.
+    const isShowingTarget = () => {
+      const shown = readingState.chapterData.peek();
+      return (
+        isAt(bookId, chapterNumber) &&
+        shown?.translation.id === readingState.translationId.peek() &&
+        shown.book.id === bookId &&
+        shown.chapter.number === chapterNumber
+      );
+    };
+    const isFollowed = () => followState.peek()?.connectionId === connectionId;
     const jump = ++participantJumpVersion;
     const followChoice = followChoiceVersion;
     const isNewest = () => jump === participantJumpVersion;
 
-    // Until the jump lands, the follow and what may be published stay as they
-    // are, so one that fails has nothing to put back.
-    const land = (lock: typeof followLockedPosition) =>
+    // Only once the chapter is showing, so a jump that fails keeps the follow.
+    const endOtherFollow = () => {
+      if (isFollowed()) {
+        return;
+      }
       batch(() => {
+        const keptPrivate = privateChapter;
         suppressAutoFollow = true;
         clearFollow();
-        followLockedPosition = lock;
+        privateChapter = keptPrivate;
       });
+    };
 
-    if (isAt(bookId, chapterNumber)) {
+    if (isShowingTarget()) {
       isJumpPending = false;
-      land(followLockedPosition);
+      endOtherFollow();
     } else {
       // A page the reader has just turned still goes to the group.
       flushPendingPublish();
@@ -3140,7 +3166,8 @@ async function createBibleReadingSession(
           return "unavailable";
         }
 
-        followNavigationsRunning += 1;
+        const hadLeftGroup = hasLeftGroup.peek();
+        privateNavigations.add(target);
         try {
           await readingState.selectTranslationAndChapter(
             translationId,
@@ -3148,19 +3175,24 @@ async function createBibleReadingSession(
             chapterNumber
           );
         } finally {
-          // Even a jump overtaken by a newer one has put the reader on a
-          // chapter that isn't the group's, in case the newer one fails.
-          landed =
-            isAt(bookId, chapterNumber) && followChoice === followChoiceVersion;
-          if (landed) {
-            const group = getSessionDataFromMap(stateMap);
-            land(
-              group.bookId === bookId && group.chapterNumber === chapterNumber
-                ? null
-                : { bookId, chapterNumber }
-            );
+          privateNavigations.delete(target);
+          if (
+            isAt(bookId, chapterNumber) &&
+            followChoice === followChoiceVersion
+          ) {
+            landed = isShowingTarget();
+            if (landed) {
+              endOtherFollow();
+            } else if (
+              followState.peek()?.status === "active" &&
+              !isFollowed()
+            ) {
+              // The follow takes the reader back to its person, rather than
+              // seeing this as walking away from them or from the group.
+              appliedPositionKey = "";
+              hasLeftGroup.value = hadLeftGroup;
+            }
           }
-          followNavigationsRunning -= 1;
           // A chapter the reader opened meanwhile was held back until now, and
           // nothing else would look at it again.
           if (resolveSessionDataToPublish()) {
@@ -3168,7 +3200,8 @@ async function createBibleReadingSession(
           }
         }
         if (!landed) {
-          return isNewest() && isAt(startBook, startChapter)
+          return isNewest() &&
+            (isAt(startBook, startChapter) || isAt(bookId, chapterNumber))
             ? "failed"
             : "cancelled";
         }
@@ -3186,6 +3219,11 @@ async function createBibleReadingSession(
       if (!isNewest()) {
         return "cancelled";
       }
+    }
+
+    if (isFollowed()) {
+      chooseFollow(connectionId);
+      return "arrived";
     }
 
     // They may have scrolled on while the chapter was loading.
@@ -3434,6 +3472,7 @@ async function createBibleReadingSession(
     remoteClientsSubscription.unsubscribe();
     statusUpdatedSubscription.unsubscribe();
     stopSync();
+    stopTrackingPrivateChapter();
     stopDecorationSync();
     stopExtensionSync?.();
     stopBroadcastLocalIdentity();

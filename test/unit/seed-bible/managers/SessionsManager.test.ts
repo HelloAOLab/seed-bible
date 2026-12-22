@@ -3909,18 +3909,62 @@ describe("SessionsManager", () => {
         expect(mockMap.set).not.toHaveBeenCalled();
       });
 
-      it("stays put when their chapter can't be opened", async () => {
-        const session = await joinWithReaderAt(revelation);
-        const before = session.readingState.bookId.value;
-        // The real reader reports a failed load in `error`, without throwing.
+      /**
+       * Makes the next chapter load fail as the real reader's does: it moves
+       * to the chapter, then reports the failed download in `error` without
+       * throwing, with the old chapter's text still in `chapterData`.
+       */
+      function failNextLoad(session: BibleReadingSession) {
         (
           session.readingState.selectTranslationAndChapter as Mock
-        ).mockResolvedValueOnce(undefined);
+        ).mockImplementationOnce(
+          async (_translation: string, bookId: string, chapter: number) => {
+            open(session, bookId, chapter);
+            await Promise.resolve();
+            session.readingState.error.value = "Failed to fetch";
+          }
+        );
+      }
 
+      it("reports a chapter that can't be downloaded, without moving the group there", async () => {
+        const session = await joinWithReaderAt(revelation);
+        failNextLoad(session);
+
+        expect(await session.goToParticipant("conn-1")).toBe("failed");
+
+        expect(session.followScroll.value).toBeNull();
+        await flushPublishDebounce();
+        expect(mockMap.set).not.toHaveBeenCalled();
+      });
+
+      it("tries the download again when the same person is pressed again", async () => {
+        const session = await joinWithReaderAt(revelation);
+        failNextLoad(session);
         await session.goToParticipant("conn-1");
 
-        expect(session.readingState.bookId.value).toBe(before);
-        expect(session.followScroll.value).toBeNull();
+        expect(await session.goToParticipant("conn-1")).toBe("arrived");
+
+        expect(session.followScroll.value?.verse).toBe(4);
+        await flushPublishDebounce();
+        expect(mockMap.set).not.toHaveBeenCalled();
+      });
+
+      it("goes back to the person being followed when the download fails", async () => {
+        const session = await joinWithReaderAt(revelation);
+        await addReaderAt(session, "conn-2", exodus);
+        session.followUser("conn-2");
+        await waitFor(() => session.followScroll.value?.verse === 2);
+        failNextLoad(session);
+
+        expect(await session.goToParticipant("conn-1")).toBe("failed");
+
+        await waitFor(() => session.readingState.bookId.value === "EXO");
+        expect(session.follow.value).toEqual({
+          connectionId: "conn-2",
+          status: "active",
+        });
+        await flushPublishDebounce();
+        expect(mockMap.set).not.toHaveBeenCalled();
       });
 
       it("lets a host take the group to a chapter they once jumped to", async () => {
@@ -3934,6 +3978,105 @@ describe("SessionsManager", () => {
         await flushPublishDebounce();
 
         expect(mockMap.set).toHaveBeenCalledWith("bookId", "REV");
+      });
+
+      it("lets a host take the group to a jumped-to chapter after a co-host moved them off it", async () => {
+        const session = await joinWithReaderAt(revelation);
+        await session.goToParticipant("conn-1");
+        // The host's own translation, as in a session they started.
+        mockMap.set("translationId", "BSB");
+        mockMap.set("bookId", "EXO");
+        mockMap.set("chapterNumber", 3);
+        mockMap.emitChange();
+        await waitFor(() => session.readingState.bookId.value === "EXO");
+        await flushPublishDebounce();
+        mockMap.set.mockClear();
+
+        open(session, "REV", 22);
+        await flushPublishDebounce();
+
+        expect(mockMap.set).toHaveBeenCalledWith("bookId", "REV");
+      });
+
+      it("downloads the chapter when only another translation's text is showing", async () => {
+        const session = await joinWithReaderAt(revelation);
+        await session.goToParticipant("conn-1");
+        // A translation switch whose text failed to download.
+        session.readingState.translationId.value = "NIV";
+        session.readingState.error.value = "Failed to fetch";
+        const select = session.readingState.selectTranslationAndChapter as Mock;
+        select.mockClear();
+
+        expect(await session.goToParticipant("conn-1")).toBe("arrived");
+
+        expect(select).toHaveBeenCalledWith("NIV", "REV", 22);
+      });
+
+      it("keeps a jump private when the reader then follows someone whose place isn't known", async () => {
+        const session = await joinWithReaderAt(revelation);
+        await connect(session, "conn-2", "user-2");
+        const release = holdNextLoad(session);
+        const jump = session.goToParticipant("conn-1");
+        await waitFor(() => session.readingState.bookId.value === "REV");
+
+        expect(session.followUser("conn-2")).toBe(true);
+        release();
+        await jump;
+        await flushPublishDebounce();
+
+        expect(session.follow.value?.connectionId).toBe("conn-2");
+        expect(mockMap.set).not.toHaveBeenCalled();
+      });
+
+      it("doesn't leave a participant marked away when a failed jump takes them back", async () => {
+        const session = await joinWithReaderAt(revelation);
+        await addReaderAt(session, "conn-2", exodus);
+        mockOptionsMap.setEmitOnSet(true);
+        session.updateOptions({
+          allowedNavigators: ["conn-2"],
+          hostUserId: "conn-2",
+        });
+        mockMap.set("bookId", "EXO");
+        mockMap.set("chapterNumber", 3);
+        mockMap.emitChange();
+        await waitFor(() => session.readingState.bookId.value === "EXO");
+        session.followUser("conn-2");
+        await waitFor(() => session.followScroll.value?.verse === 2);
+        expect(session.isAwayFromGroup.value).toBe(false);
+        failNextLoad(session);
+
+        expect(await session.goToParticipant("conn-1")).toBe("failed");
+        await waitFor(() => session.readingState.bookId.value === "EXO");
+
+        expect(session.isAwayFromGroup.value).toBe(false);
+      });
+
+      it("reports a chapter that can't be opened for the person already followed", async () => {
+        const session = await joinWithReaderAt(revelation);
+        session.followUser("conn-1");
+        await waitFor(() => session.followScroll.value?.verse === 4);
+        open(session, "GEN", 1);
+        await waitFor(() => session.follow.value?.status === "paused");
+
+        publishPosition("conn-1", {
+          ...revelation,
+          bookId: "MAL",
+          chapterNumber: 4,
+        });
+        expect(await session.goToParticipant("conn-1")).toBe("unavailable");
+        expect(session.readingState.bookId.value).toBe("GEN");
+
+        publishPosition("conn-1", { ...revelation, chapterNumber: 21 });
+        failNextLoad(session);
+        expect(await session.goToParticipant("conn-1")).toBe("failed");
+
+        // Pressing again downloads it, and picks the follow back up.
+        expect(await session.goToParticipant("conn-1")).toBe("arrived");
+        expect(session.follow.value).toEqual({
+          connectionId: "conn-1",
+          status: "active",
+        });
+        expect(session.followScroll.value?.verse).toBe(4);
       });
 
       it("still takes the group to a chapter opened while a jump is loading", async () => {
