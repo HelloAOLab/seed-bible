@@ -345,6 +345,52 @@ describe("contact's picture", () => {
   });
 });
 
+describe("greeting", () => {
+  it("opens the page as a letter, until it's removed with null", async () => {
+    const sample = await createSample();
+
+    const created = await call("createBrandingShowcase", {
+      brandingId: sample.id,
+      greeting: "Dear Example team,",
+      note: "We made this for you.",
+    });
+    expect(created.greeting).toBe("Dear Example team,");
+
+    const renoted = await call("updateBrandingShowcase", {
+      brandingId: sample.id,
+      note: "A new note.",
+    });
+    expect(renoted.greeting).toBe("Dear Example team,");
+
+    const changed = await call("updateBrandingShowcase", {
+      brandingId: sample.id,
+      greeting: "Dear friends,",
+    });
+    expect(changed).toMatchObject({
+      greeting: "Dear friends,",
+      note: "A new note.",
+    });
+
+    const removed = await call("updateBrandingShowcase", {
+      brandingId: sample.id,
+      greeting: null,
+    });
+    expect(removed).toMatchObject({ greeting: null, note: "A new note." });
+  });
+
+  it("refuses one that's too long or blank", async () => {
+    const sample = await createSample();
+    for (const greeting of ["x".repeat(101), "   "]) {
+      const result = await call("createBrandingShowcase", {
+        brandingId: sample.id,
+        greeting,
+      });
+      expect(result.error).toBeTruthy();
+    }
+    expect(importer.showcases.size).toBe(0);
+  });
+});
+
 describe("contact's title and signature", () => {
   const PNG = Uint8Array.from([
     0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3,

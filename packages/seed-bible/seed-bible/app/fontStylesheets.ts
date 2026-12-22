@@ -20,6 +20,13 @@ export const STATIC_FONT_STYLESHEETS = [
 ] as const;
 
 /**
+ * Hanken Grotesk, for a sample's showcase page that opens with a letter. Only
+ * that page links it, so it isn't in `STATIC_FONT_STYLESHEETS`.
+ */
+export const SHOWCASE_LETTER_FONT_STYLESHEET =
+  "https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;600;700&display=swap";
+
+/**
  * The stylesheet for font families a customization names that aren't in
  * the presets, or null when there are none. The names are already limited to
  * safe characters (see `CustomizationsManager.buildCustomFontValue`).

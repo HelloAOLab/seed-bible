@@ -231,6 +231,37 @@ export function getContrastRatio(hexA: string, hexB: string): number {
  */
 export const MIN_READABLE_CONTRAST_RATIO = 4.5;
 
+/** The hex color `amount` (0-1) of the way from `from` to `to`. */
+export function mixColors(from: string, to: string, amount: number): string {
+  const a = hexToRgb(from);
+  const b = hexToRgb(to);
+  return rgbToHex([
+    a[0] + (b[0] - a[0]) * amount,
+    a[1] + (b[1] - a[1]) * amount,
+    a[2] + (b[2] - a[2]) * amount,
+  ]);
+}
+
+/**
+ * The hex `color` as text on `background`, moved toward the theme's own
+ * `text` color only as far as it takes to reach
+ * {@link MIN_READABLE_CONTRAST_RATIO}. A theme's accent is often picked for
+ * buttons, and is too pale to read as words.
+ */
+export function getReadableTextColor(
+  color: string,
+  text: string,
+  background: string
+): string {
+  for (let step = 0; step < 10; step++) {
+    const mixed = mixColors(color, text, step / 10);
+    if (getContrastRatio(mixed, background) >= MIN_READABLE_CONTRAST_RATIO) {
+      return mixed;
+    }
+  }
+  return text;
+}
+
 // Darkest-last reds for light backgrounds, then lightest-last for dark ones,
 // so the first readable pick is the most saturated red that still reads.
 const WORDS_OF_JESUS_RED_CANDIDATES = [

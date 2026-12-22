@@ -28,6 +28,7 @@ import { createShowcaseTodayDemo } from "../../managers/ShowcaseTodayDemo";
 import { TodayPane } from "../TodayPane/TodayPane";
 import { BrandLogo } from "../BrandAbout/BrandLogo";
 import { ShowcaseDesktopPreview } from "./ShowcaseDesktopPreview";
+import { ShowcaseLetter, ShowcaseThemeSwitch } from "./ShowcaseLetter";
 import { Button } from "../Button/Button";
 import { Dialog } from "../Dialog/Dialog";
 import { MaterialIcon } from "../icons";
@@ -168,29 +169,48 @@ export function ShowcasePage({
     initialDevice: (state.app.isMobile.value ? "phone" : "desktop") as Device,
   };
 
-  return (
-    <div className="sb-showcase">
-      <ShowcaseHeader name={name} logoUrl={logoUrl} />
+  const letter =
+    data?.greeting && data.note
+      ? { greeting: data.greeting, note: data.note, contact: data.contact }
+      : null;
 
-      <section className="sb-showcase-hero">
-        {ministry && (
-          <p className="sb-showcase-eyebrow">
-            {t("showcase-eyebrow", {
-              ministry,
-              defaultValue: "A private preview for {{ministry}}",
+  return (
+    <div
+      className={letter ? "sb-showcase sb-showcase-with-letter" : "sb-showcase"}
+    >
+      <ShowcaseHeader name={name} logoUrl={logoUrl}>
+        {letter && (
+          <ShowcaseThemeSwitch customizations={state.customizations} />
+        )}
+      </ShowcaseHeader>
+
+      {letter ? (
+        <ShowcaseLetter
+          {...letter}
+          ministry={ministry}
+          theme={state.customizations.activeResolvedTheme.value}
+        />
+      ) : (
+        <section className="sb-showcase-hero">
+          {ministry && (
+            <p className="sb-showcase-eyebrow">
+              {t("showcase-eyebrow", {
+                ministry,
+                defaultValue: "A private preview for {{ministry}}",
+              })}
+            </p>
+          )}
+          {name && (
+            <h1 className="sb-showcase-title">{showcaseTitle(t, name)}</h1>
+          )}
+          <p className="sb-showcase-lead">
+            {t("showcase-lead", {
+              defaultValue:
+                "We set up Seed Bible with your name, your colors and your teaching beside the text. Take a look around, and make it yours if you'd like it.",
             })}
           </p>
-        )}
-        {name && (
-          <h1 className="sb-showcase-title">{showcaseTitle(t, name)}</h1>
-        )}
-        <p className="sb-showcase-lead">
-          {t("showcase-lead", {
-            defaultValue:
-              "We set up Seed Bible with your name, your colors and your teaching beside the text. Take a look around, and make it yours if you'd like it.",
-          })}
-        </p>
-      </section>
+        </section>
+      )}
 
       {status === "loading" || !locator ? (
         <div className="sb-showcase-loading">
@@ -201,7 +221,7 @@ export function ShowcasePage({
         </div>
       ) : (
         <>
-          {data?.note && (
+          {data?.note && !letter && (
             <figure className="sb-showcase-note">
               <blockquote>{data.note}</blockquote>
               {data.contact && (
@@ -827,9 +847,11 @@ function ShowcaseInsights() {
 function ShowcaseHeader({
   name,
   logoUrl,
+  children,
 }: {
   name: string;
   logoUrl: string | null;
+  children?: ComponentChildren;
 }) {
   return (
     <header className="sb-showcase-header">
@@ -838,6 +860,7 @@ function ShowcaseHeader({
         <img className="sb-showcase-logo" src={logoUrl} alt="" />
       )}
       <span className="sb-showcase-name">{name}</span>
+      {children}
     </header>
   );
 }

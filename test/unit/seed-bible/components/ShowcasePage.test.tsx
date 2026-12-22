@@ -5,6 +5,15 @@ import { ShowcasePage } from "@packages/seed-bible/seed-bible/components/Showcas
 import { createContentImportClient } from "@packages/seed-bible/seed-bible/managers/customContent/importClient";
 import type { SeedBibleCustomization } from "@packages/seed-bible/seed-bible/managers/customizationModel";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
+import {
+  DARK_THEME,
+  LIGHT_THEME,
+  type BibleTheme,
+} from "@packages/seed-bible/seed-bible/managers/ThemeManager";
+import {
+  getContrastRatio,
+  type CustomizationThemeVariant,
+} from "@packages/seed-bible/seed-bible/managers/customizationModel";
 import { createShowcaseManager } from "@packages/seed-bible/seed-bible/managers/ShowcaseManager";
 import type { TodayLayout } from "@packages/seed-bible/seed-bible/managers/todayLayout";
 import { todayScreenPropsStub, todayStub } from "../testUtils/todayStubs";
@@ -116,6 +125,8 @@ function createState(
     customization?: SeedBibleCustomization | null;
     /** The records the page can read, by `{recordName}/{address}`. */
     records?: Record<string, unknown>;
+    /** The branding's theme on screen. */
+    theme?: BibleTheme;
   } = {}
 ) {
   const records = options.records ?? {};
@@ -166,10 +177,22 @@ function createState(
       translationBooks: signal(new Map()),
     }),
   });
+  const activeVariant = signal<CustomizationThemeVariant | null>(
+    activeCustomization.value?.variants[0] ?? null
+  );
   const state = {
     customizations: {
       activeCustomization,
       activeLogoUrl,
+      activeVariant,
+      activeResolvedTheme: signal(options.theme ?? LIGHT_THEME),
+      canFollowSystemScheme: signal(
+        (activeCustomization.value?.variants.length ?? 0) > 1
+      ),
+      selectActiveVariant: async (id: string) => {
+        activeVariant.value =
+          activeCustomization.value?.variants.find((v) => v.id === id) ?? null;
+      },
       initialCustomizationLoadSettled: signal(true),
     },
     getTodayScreenProps: () => todayScreen,
@@ -298,6 +321,167 @@ describe("ShowcasePage", () => {
     const signature = container.querySelector(".sb-showcase-note figcaption")!;
     expect(signature.querySelector("img")).toBeNull();
     expect(signature.textContent).toBe("CACraig Anders");
+  });
+
+  describe("opening with a letter", () => {
+    const contact = {
+      name: "Your Name",
+      email: null,
+      userId: "user_you",
+      title: "Your title, AO Lab",
+      signatureUrl: "https://cdn.test/signature.png",
+    };
+    const letterBody = (overrides: Record<string, unknown> = {}) =>
+      showcaseBody({
+        preparedFor: "Example Ministries",
+        greeting: "Dear Example team,",
+        note: "First paragraph.\n\nSecond paragraph,\non two lines.",
+        contact,
+        ...overrides,
+      });
+    const themed = (id: "light" | "dark"): CustomizationThemeVariant => ({
+      id: `v-${id}`,
+      name: id,
+      baseTheme: id,
+      themes: {},
+      highlightColors: {},
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const letter = () => container.querySelector(".sb-showcase-letter")!;
+    const lines = () =>
+      [...letter().querySelectorAll("p, h1, img")].map(
+        (el) => el.getAttribute("alt") ?? el.textContent
+      );
+
+    it("puts the greeting, note and signature in place of the introduction and the note card", async () => {
+      await show(
+        createState(() => Response.json(letterBody()), {
+          records: {
+            "user_you/profile": { pictureUrl: "https://cdn.test/you.jpg" },
+          },
+        })
+      );
+
+      expect(lines()).toEqual([
+        "A private preview for Example Ministries",
+        "Dear Example team,",
+        "First paragraph.",
+        "Second paragraph,\non two lines.",
+        "Signature of Your Name",
+        "Your Name",
+        "Your title, AO Lab",
+      ]);
+      expect(container.textContent).not.toContain("Meet the");
+      expect(container.textContent).not.toContain("We set up Seed Bible");
+      expect(container.querySelector(".sb-showcase-note")).toBeNull();
+      expect(container.innerHTML).not.toContain("https://cdn.test/you.jpg");
+      // The previews and the ways to claim it still follow.
+      expect(frames().length).toBeGreaterThan(0);
+      expect(link("Make it yours")).toBeDefined();
+    });
+
+    it("leaves out a signature, title or contact it doesn't have", async () => {
+      const signedBy = async (next: unknown) => {
+        act(() => render(null, container));
+        await show(
+          createState(() => Response.json(letterBody({ contact: next })))
+        );
+        return lines().slice(4);
+      };
+
+      expect(await signedBy({ ...contact, signatureUrl: null })).toEqual([
+        "Your Name",
+        "Your title, AO Lab",
+      ]);
+      expect(await signedBy({ ...contact, title: null })).toEqual([
+        "Signature of Your Name",
+        "Your Name",
+      ]);
+      expect(await signedBy(null)).toEqual([]);
+    });
+
+    it("keeps the usual page without both a greeting and a note", async () => {
+      for (const missing of [
+        { greeting: undefined },
+        { greeting: null },
+        { note: null },
+      ]) {
+        act(() => render(null, container));
+        await show(
+          createState(() => Response.json(letterBody(missing)), {
+            customization: sampleBranding({
+              variants: [themed("light"), themed("dark")],
+              defaultLightVariantId: "v-light",
+              defaultDarkVariantId: "v-dark",
+            }),
+          })
+        );
+        expect(letter()).toBeNull();
+        expect(container.querySelector("h1")?.textContent).toContain(
+          "Meet the"
+        );
+        expect(
+          container.querySelector(".sb-showcase-header button")
+        ).toBeNull();
+        expect(container.innerHTML).not.toContain("Hanken");
+      }
+    });
+
+    it("switches between the sample's light and dark themes", async () => {
+      const ctx = createState(() => Response.json(letterBody()), {
+        customization: sampleBranding({
+          variants: [themed("light"), themed("dark")],
+          defaultLightVariantId: "v-light",
+          defaultDarkVariantId: "v-dark",
+        }),
+      });
+      await show(ctx);
+      const theme = () => ctx.state.customizations.activeVariant.value?.id;
+      const press = async (label: string) =>
+        act(async () => {
+          container
+            .querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!
+            .click();
+        });
+
+      await press("Switch to dark theme");
+      expect(theme()).toBe("v-dark");
+      await press("Switch to light theme");
+      expect(theme()).toBe("v-light");
+    });
+
+    it("has no switch for a sample with one theme", async () => {
+      await show(
+        createState(() => Response.json(letterBody()), {
+          customization: sampleBranding({ variants: [themed("light")] }),
+        })
+      );
+      expect(container.querySelector(".sb-showcase-header button")).toBeNull();
+    });
+
+    it("keeps its softer text readable on the sample's background", async () => {
+      for (const theme of [
+        LIGHT_THEME, // its orange reads at under 3:1 as text
+        DARK_THEME,
+        {
+          ...LIGHT_THEME,
+          variables: { ...LIGHT_THEME.variables, primaryColor: "#ffff00" },
+        },
+      ]) {
+        act(() => render(null, container));
+        await show(createState(() => Response.json(letterBody()), { theme }));
+        const style = (letter() as HTMLElement).style;
+        for (const name of ["accent", "muted"]) {
+          expect(
+            getContrastRatio(
+              style.getPropertyValue(`--sb-showcase-letter-${name}`),
+              theme.variables.background
+            )
+          ).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    });
   });
 
   it("doesn't say Bible twice for a branding named as one", async () => {

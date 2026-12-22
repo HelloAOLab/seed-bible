@@ -362,6 +362,7 @@ describe("a showcase page's title and description", () => {
     studioId: "studio",
     brandingId: "customization_grace",
     preparedFor: "Grace Fellowship",
+    greeting: null,
     note: "A private note.",
     contact: null,
     passage: null,

@@ -5,6 +5,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import * as z from "zod/v4";
 import {
   MAX_SHOWCASE_CONTACT_TITLE_LENGTH,
+  MAX_SHOWCASE_GREETING_LENGTH,
   MAX_SHOWCASE_NOTE_LENGTH,
   type Showcase,
   type ShowcaseFields,
@@ -237,6 +238,10 @@ const showcaseOutputSchema = {
     ),
   brandingId: z.string(),
   preparedFor: z.string(),
+  greeting: z
+    .string()
+    .nullable()
+    .describe("With a note too, the page opens as a letter."),
   note: z.string().nullable(),
   contact: z
     .object({
@@ -266,6 +271,7 @@ function describeShowcase(located: LocatedCustomization, showcase: Showcase) {
     showcaseLink: showcaseLink(showcase.token),
     brandingId: located.customization.id,
     preparedFor: showcase.preparedFor,
+    greeting: showcase.greeting,
     note: showcase.note,
     contact: showcase.contact,
     passage: showcase.passage?.label ?? null,
@@ -286,13 +292,23 @@ const showcaseInput = {
     .describe(
       'The sample’s id (from listCustomBrandings), e.g. "customization_…". Its exact name also works.'
     ),
+  greeting: z
+    .string()
+    .trim()
+    .min(1)
+    .max(MAX_SHOWCASE_GREETING_LENGTH)
+    .nullable()
+    .optional()
+    .describe(
+      `Who the note is written to, as a letter opens: "Dear Grace Fellowship team," (at most ${MAX_SHOWCASE_GREETING_LENGTH} characters). With a note too, the page opens as a letter: this greeting, the note, then the contact’s signature, name and title, with no profile picture. Without it, the page opens with its usual headline and the note in a card. null removes it.`
+    ),
   note: z
     .string()
     .max(MAX_SHOWCASE_NOTE_LENGTH)
     .nullable()
     .optional()
     .describe(
-      `A short personal note to the ministry, shown near the top of the page (at most ${MAX_SHOWCASE_NOTE_LENGTH} characters). Written by the user, or drafted with them; never sent without their say. null removes it.`
+      `A short personal note to the ministry, shown near the top of the page (at most ${MAX_SHOWCASE_NOTE_LENGTH} characters). Separate paragraphs with a blank line. Written by the user, or drafted with them; never sent without their say. null removes it.`
     ),
   contactName: z
     .string()
@@ -359,6 +375,7 @@ const showcaseInput = {
 };
 
 type ShowcaseInput = {
+  greeting?: string | null;
   note?: string | null;
   contactName?: string | null;
   contactEmail?: string | null;
@@ -393,6 +410,9 @@ async function fieldsFrom(
   const { located } = context;
   const { client } = context.service;
   const fields: ShowcaseFields = {};
+  if (input.greeting !== undefined) {
+    fields.greeting = input.greeting;
+  }
   if (input.note !== undefined) {
     fields.note = input.note;
   }
@@ -528,7 +548,7 @@ export function registerShowcaseTools(
     "updateBrandingShowcase",
     {
       description:
-        "Change a sample’s showcase page: its note, contact, passage or featured playlist. Only the fields you pass change; null removes one. Its link stays the same. Pass only brandingId to get the page’s link and what it shows.",
+        "Change a sample’s showcase page: its greeting, note, contact, passage or featured playlist. Only the fields you pass change; null removes one. Its link stays the same. Pass only brandingId to get the page’s link and what it shows.",
       inputSchema: showcaseInput,
       outputSchema: showcaseOutputSchema,
       annotations: { idempotentHint: true },
@@ -539,6 +559,7 @@ export function registerShowcaseTools(
           input.brandingId
         );
         const changes: ShowcaseInput = {
+          greeting: input.greeting,
           note: input.note,
           contactName: input.contactName,
           contactEmail: input.contactEmail,

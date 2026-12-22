@@ -249,6 +249,29 @@ describe("showcase pages", () => {
     });
   });
 
+  it("keeps the greeting until it's cleared, and refuses one that's too long", async () => {
+    const { worker, craigKey } = await registered();
+    const { token } = (
+      await create(worker, craigKey, { greeting: " Dear Example team, " })
+    ).body;
+    const greeting = async () =>
+      (await call(worker, "GET", `/showcases/${token}`)).body.greeting;
+    const change = (body: Record<string, unknown>) =>
+      call(worker, "PATCH", `/samples/${STUDIO}/showcase`, {
+        key: craigKey,
+        body,
+      });
+
+    expect(await greeting()).toBe("Dear Example team,");
+
+    expect((await change({ greeting: "x".repeat(101) })).status).toBe(400);
+    expect((await change({ note: "Another note." })).status).toBe(200);
+    expect(await greeting()).toBe("Dear Example team,");
+
+    expect((await change({ greeting: null })).status).toBe(200);
+    expect(await greeting()).toBeNull();
+  });
+
   it("keeps the contact's title and signature until they're cleared", async () => {
     const { worker, craigKey } = await registered();
     const contact = {
