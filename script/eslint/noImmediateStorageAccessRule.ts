@@ -8,7 +8,13 @@ const createRule = ESLintUtils.RuleCreator(
 type MessageIds = "immediateStorageAccess";
 type Options = [];
 
-type StorageApiName = "localStorage" | "indexedDB";
+const STORAGE_API_NAMES = [
+  "localStorage",
+  "safeLocalStorage",
+  "indexedDB",
+] as const;
+
+type StorageApiName = (typeof STORAGE_API_NAMES)[number];
 
 function getIdentifierStorageApiName(
   node: TSESTree.Node
@@ -16,9 +22,7 @@ function getIdentifierStorageApiName(
   if (node.type !== "Identifier") {
     return null;
   }
-  return node.name === "localStorage" || node.name === "indexedDB"
-    ? node.name
-    : null;
+  return STORAGE_API_NAMES.find((name) => name === node.name) ?? null;
 }
 
 /**

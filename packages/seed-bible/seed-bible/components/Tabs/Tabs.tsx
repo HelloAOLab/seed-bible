@@ -53,7 +53,7 @@ import {
   getUserAnimalVisual,
   getSessionUrl,
 } from "../../managers/SessionsManager";
-import { safeLocalStorage } from "../../app/ssrEnv";
+import { safeLocalStorage } from "../../app/localStorage";
 import { useI18n } from "../../i18n/I18nManager";
 import {
   handleGridKeyNav,

@@ -1044,6 +1044,7 @@ import {
   ADD_FRIEND_PARAM,
   PERSON_PARAM,
 } from "../components/FriendsPane/friendLinks";
+import { safeLocalStorage } from "../app/localStorage";
 
 /**
  * Creates and wires the full Seed Bible application state graph.
@@ -1477,11 +1478,7 @@ export function createSeedBibleState(
   });
 
   if (!import.meta.env.SSR) {
-    scheduleWholeContentMarkersBackfill(
-      os,
-      login.userId,
-      () => window.localStorage
-    );
+    scheduleWholeContentMarkersBackfill(os, login.userId, safeLocalStorage);
   }
   const sessions = createSessionsManager(
     os,

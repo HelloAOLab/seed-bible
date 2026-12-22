@@ -5,7 +5,7 @@ import { orderBy, union } from "es-toolkit";
 import type { SeedBibleState } from "../managers/SeedBibleStateManager";
 import type { LoginManager } from "../managers/LoginManager";
 import { addTranslations, i18n } from "../i18n/I18nManager";
-import { safeLocalStorage } from "../app/ssrEnv";
+import { safeLocalStorage } from "../app/localStorage";
 import { isExtensionSet } from "./extensionSetShape";
 import {
   createSandboxStorage,
@@ -1034,14 +1034,10 @@ export function createExtensionManager(
 
   /** Writes the given set of installed extension IDs to local storage. */
   const writePersistedExtensionIds = (ids: Set<string>) => {
-    try {
-      safeLocalStorage.setItem(
-        INSTALLED_EXTENSIONS_STORAGE_KEY,
-        JSON.stringify([...ids])
-      );
-    } catch (err) {
-      console.error("Failed to persist installed extensions:", err);
-    }
+    safeLocalStorage.setItem(
+      INSTALLED_EXTENSIONS_STORAGE_KEY,
+      JSON.stringify([...ids])
+    );
   };
 
   /**
@@ -1074,14 +1070,10 @@ export function createExtensionManager(
 
   /** Writes the given installed-extensions sync metadata to local storage. */
   const writePersistedExtensionsMeta = (meta: InstalledExtensionsMeta) => {
-    try {
-      safeLocalStorage.setItem(
-        INSTALLED_EXTENSIONS_META_STORAGE_KEY,
-        JSON.stringify(meta)
-      );
-    } catch (err) {
-      console.error("Failed to persist installed-extensions metadata:", err);
-    }
+    safeLocalStorage.setItem(
+      INSTALLED_EXTENSIONS_META_STORAGE_KEY,
+      JSON.stringify(meta)
+    );
   };
 
   const INSTALLED_EXTENSIONS_META_CONFIG_KEY = "installedExtensionsMeta";
@@ -1179,14 +1171,10 @@ export function createExtensionManager(
 
   /** Writes the given "autoinstall handled" ID set to local storage. */
   const writePersistedHandledExtensionIds = (ids: Set<string>) => {
-    try {
-      safeLocalStorage.setItem(
-        AUTOINSTALL_HANDLED_STORAGE_KEY,
-        JSON.stringify([...ids])
-      );
-    } catch (err) {
-      console.error("Failed to persist handled extensions:", err);
-    }
+    safeLocalStorage.setItem(
+      AUTOINSTALL_HANDLED_STORAGE_KEY,
+      JSON.stringify([...ids])
+    );
   };
 
   /**
@@ -1261,14 +1249,10 @@ export function createExtensionManager(
   };
 
   const writeExtensionSources = (sources: Record<string, string>) => {
-    try {
-      safeLocalStorage.setItem(
-        EXTENSION_SOURCES_STORAGE_KEY,
-        JSON.stringify(sources)
-      );
-    } catch (err) {
-      console.error("Failed to persist extension sources:", err);
-    }
+    safeLocalStorage.setItem(
+      EXTENSION_SOURCES_STORAGE_KEY,
+      JSON.stringify(sources)
+    );
     if (login.userId.peek()) {
       saveProfileConfigValue(login, EXTENSION_SOURCES_CONFIG_KEY, sources);
     }
@@ -1568,14 +1552,10 @@ export function createExtensionManager(
     entry: ExtensionGrants[string]
   ) => {
     const grants = { ...(await readExtensionGrants()), [id]: entry };
-    try {
-      safeLocalStorage.setItem(
-        EXTENSION_GRANTS_STORAGE_KEY,
-        JSON.stringify(grants)
-      );
-    } catch (err) {
-      console.error("Failed to persist extension grants:", err);
-    }
+    safeLocalStorage.setItem(
+      EXTENSION_GRANTS_STORAGE_KEY,
+      JSON.stringify(grants)
+    );
     await saveProfileConfigValue(login, EXTENSION_GRANTS_CONFIG_KEY, grants);
   };
 
