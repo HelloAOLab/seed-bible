@@ -384,6 +384,7 @@ function ShowcaseLetter({
       {hasMoreBelow && (
         <Button
           className="sb-showcase-letter-more"
+          variant="ghost"
           shape="pill"
           size="lg"
           icon="arrow_downward"

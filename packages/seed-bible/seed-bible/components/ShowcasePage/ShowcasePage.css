@@ -190,9 +190,26 @@
   margin: auto 0 1.25rem;
 }
 
+/* No outline, only quiet text. The page's own color behind it, fading out at
+   the edges, keeps it readable over the letter while it's stuck there. */
 .sb-showcase-letter-more.sb-button {
-  background: var(--sb-reader-background);
-  box-shadow: var(--sb-shadow-raised);
+  --sb-button-color: color-mix(
+    in srgb,
+    var(--sb-font-color) 70%,
+    var(--sb-background)
+  );
+
+  background: var(--sb-background);
+  box-shadow: 0 0 0.5rem var(--sb-background);
+}
+
+@media (hover: hover) {
+  /* Outweighs the ghost button's own hover fill, which would draw a pill. */
+  .sb-showcase-letter .sb-showcase-letter-more.sb-button:hover {
+    --sb-button-color: var(--sb-font-color);
+
+    background: var(--sb-background);
+  }
 }
 
 @media (min-width: 601px) {
