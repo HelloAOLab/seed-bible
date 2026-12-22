@@ -323,7 +323,8 @@ describe("DiscoverPopup", () => {
       act(() => state.annotations.editAnnotation(note));
 
       expect(state.discover.view.value).toBe("create_annotation");
-      expect(popup()).toBeNull();
+      // The popup checks on the next frame.
+      await waitFor(() => popup() === null);
     });
 
     it("opens notes only in the popup from a tab that isn't playing, and brings the player back with its tab", async () => {
@@ -363,7 +364,8 @@ describe("DiscoverPopup", () => {
       );
 
       expect(state.discover.inlineVideo.value).not.toBeNull();
-      expect(popup()).toBeNull();
+      // The popup checks on the next frame.
+      await waitFor(() => popup() === null);
     });
 
     it("doesn't offer to show the panel beside the text while a playlist plays, since it's never there", async () => {
