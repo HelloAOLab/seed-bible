@@ -8,6 +8,7 @@ import {
 } from "@packages/seed-bible/seed-bible/extensions/testing";
 import type {
   SandboxBook,
+  SandboxJsonValue,
   SandboxTranslation,
 } from "@packages/seed-bible/seed-bible/extensions";
 import {
@@ -18,6 +19,7 @@ import {
 import { readProjectSources } from "@packages/seed-bible-extension-scripts/src/lib/sandboxedProject";
 import { isSandboxedExtensionDir } from "../../../script/lib/vite-plugin-extensions";
 import extension from "@packages/sermon-series-extension/src/main";
+import { emptyDraft } from "@packages/sermon-series-extension/src/series";
 
 const root = path.resolve("packages/sermon-series-extension");
 const manifest = JSON.parse(
@@ -453,6 +455,60 @@ describe("sermon series extension", () => {
       expect((field(pane, "Save to") as HTMLSelectElement).value).toBe("new")
     );
     expect(field(pane, "Series title")).toBeTruthy();
+  });
+
+  it("keeps the playlist a draft was for when the playlists can't be loaded", async () => {
+    let fail = true;
+    await start({
+      granted: [...manifest.permissions, "playlists:write"],
+      playlists: [lent()],
+      answers: {
+        "playlists.list": () => {
+          if (fail) {
+            throw new Error("Network down");
+          }
+          return [lent()];
+        },
+      },
+    });
+    host.storage.set("draft", {
+      ...emptyDraft(),
+      target: "playlist-lent",
+    } as unknown as SandboxJsonValue);
+    const pane = await openBuilder();
+    await vi.waitFor(() =>
+      expect(pane.textContent).toContain(en("playlists-failed"))
+    );
+    expect(button(pane, en("add-to-playlist"))).toBeTruthy();
+
+    fail = false;
+    await press(pane, en("try-again"));
+
+    await vi.waitFor(() =>
+      expect((field(pane, "Save to") as HTMLSelectElement).value).toBe(
+        "playlist-lent"
+      )
+    );
+    expect(pane.textContent).not.toContain(en("playlists-failed"));
+  });
+
+  it("names a playlist that has no title", async () => {
+    await start({
+      granted: [...manifest.permissions, "playlists:write"],
+      playlists: [{ ...lent(), title: null }],
+    });
+    const pane = await openBuilder();
+    await vi.waitFor(() =>
+      expect(pane.textContent).toContain(en("untitled-playlist"))
+    );
+    await fill(pane, { "Save to": "playlist-lent" });
+    await fill(week(pane, 0), { Book: "JHN", Chapter: "3" });
+
+    await press(pane, en("add-to-playlist"));
+
+    await vi.waitFor(() =>
+      expect(pane.textContent).toContain("Added 1 step to “Untitled playlist”.")
+    );
   });
 
   it("starts a new series after saving one", async () => {

@@ -59,6 +59,9 @@ describe("weekProblems", () => {
       "link",
     ]);
     expect(weekProblems(week({ link: "example.org" }))).toEqual(["link"]);
+    expect(
+      weekProblems(week({ link: "https://seedbible.org:x@example.org/" }))
+    ).toEqual(["link"]);
   });
 });
 

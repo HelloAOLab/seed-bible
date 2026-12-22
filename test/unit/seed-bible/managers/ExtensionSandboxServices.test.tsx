@@ -448,13 +448,24 @@ describe("sandboxed extension services", () => {
      */
     async function useRealPlaylists(existing: Playlist[] = [ruth()]) {
       const stored = new Map(existing.map((p) => [p.id, structuredClone(p)]));
-      const server = { refuseWrites: false };
+      const server = {
+        refuseWrites: false,
+        refuseLists: false,
+        /** Listings answer once this resolves. */
+        listing: Promise.resolve(),
+        /** Reads of one playlist answer once this resolves. */
+        reading: Promise.resolve(),
+      };
       const os = CasualOSManager();
       vi.spyOn(os, "listDataByMarker").mockImplementation((async (
         recordName: string,
         marker: string,
         lastAddress?: string
       ) => {
+        await server.listing;
+        if (server.refuseLists) {
+          return { success: false, errorCode: "server_error" };
+        }
         const items =
           marker === "publicRead:playlists" && !lastAddress
             ? [...stored.values()]
@@ -462,6 +473,15 @@ describe("sandboxed extension services", () => {
                 .map((p) => ({ address: p.id, data: structuredClone(p) }))
             : [];
         return { success: true, items, totalCount: items.length };
+      }) as never);
+      vi.spyOn(os, "getData").mockImplementation((async (
+        _recordName: string,
+        address: string
+      ) => {
+        await server.reading;
+        return stored.has(address)
+          ? { success: true, data: structuredClone(stored.get(address)) }
+          : { success: false, errorCode: "data_not_found" };
       }) as never);
       // Play history, which the manager also loads for the user.
       vi.spyOn(os, "listAllDataByMarker").mockResolvedValue({
@@ -774,10 +794,22 @@ describe("sandboxed extension services", () => {
     it("refuses a link that isn't https: and a passage that ends before it starts", async () => {
       const { stored } = await useRealPlaylists();
       const sb = await installWriter("ext.bad-items");
+      // As if just clicked, so it's the steps that are refused, not the asking.
+      h.setUserActivation(true);
+      h.focusedFrame = h.frames[0]!;
 
       for (const items of [
         [{ type: "link" as const, url: "javascript:alert(1)" }],
         [{ type: "link" as const, url: "http://example.com/" }],
+        [{ type: "link" as const, url: "not a link" }],
+        // Reads as a seedbible.org link, but goes to evil.example.
+        [
+          {
+            type: "link" as const,
+            url: "https://seedbible.org:login@evil.example/give",
+          },
+        ],
+        [{ type: "link" as const, url: "https://seedbible.org@evil.example/" }],
         [
           {
             type: "passage" as const,
@@ -795,7 +827,134 @@ describe("sandboxed extension services", () => {
           await codeOf(sb.playlists.addItems("playlist_ruth", items))
         ).toBe("invalid_request");
       }
+      expect(h.host.modals.modals.value).toEqual([]);
       expect(stored.get("playlist_ruth")!.items).toHaveLength(1);
+    });
+
+    it("adds to the playlist as it's saved now, keeping changes from another device", async () => {
+      const { stored } = await useRealPlaylists();
+      const sb = await installWriter("ext.other-device");
+      stored.set(
+        "playlist_ruth",
+        ruth({
+          title: "Ruth and Boaz",
+          items: [
+            { type: "bible-verse", ref: { bookId: "RUT", chapter: 1 } },
+            { type: "html", html: "<p>From my phone</p>" },
+          ],
+          updatedAtMs: 2,
+        })
+      );
+
+      const updated = await sb.playlists.addItems("playlist_ruth", [
+        { type: "note", text: "From the extension" },
+      ]);
+
+      expect(updated).toMatchObject({ title: "Ruth and Boaz", itemCount: 3 });
+      expect(stored.get("playlist_ruth")!.items).toEqual([
+        { type: "bible-verse", ref: { bookId: "RUT", chapter: 1 } },
+        { type: "html", html: "<p>From my phone</p>" },
+        { type: "html", html: "<p>From the extension</p>" },
+      ]);
+    });
+
+    it("keeps the steps of two extensions adding at the same time", async () => {
+      const { stored, server } = await useRealPlaylists();
+      let finishReading = () => {};
+      server.reading = new Promise((resolve) => (finishReading = resolve));
+      const first = await installWriter("ext.at-once-1");
+      const second = await installWriter("ext.at-once-2");
+
+      const added = Promise.all([
+        first.playlists.addItems("playlist_ruth", [
+          { type: "note", text: "One" },
+        ]),
+        second.playlists.addItems("playlist_ruth", [
+          { type: "note", text: "Two" },
+        ]),
+      ]);
+      // Answered in order, so by now the app has taken both calls.
+      await Promise.all([first.app.toast("One"), second.app.toast("Two")]);
+      finishReading();
+      await added;
+
+      // Either can go first.
+      const { items } = stored.get("playlist_ruth")!;
+      expect(items).toHaveLength(3);
+      expect(items).toContainEqual({ type: "html", html: "<p>One</p>" });
+      expect(items).toContainEqual({ type: "html", html: "<p>Two</p>" });
+    });
+
+    it("saves a later version even when another device's clock is ahead", async () => {
+      const ahead = Date.now() + 3_600_000;
+      const { stored } = await useRealPlaylists([ruth({ updatedAtMs: ahead })]);
+      const sb = await installWriter("ext.clock");
+
+      await sb.playlists.addItems("playlist_ruth", [
+        { type: "note", text: "x" },
+      ]);
+
+      expect(stored.get("playlist_ruth")!.updatedAtMs).toBeGreaterThan(ahead);
+    });
+
+    it("doesn't bring back a playlist deleted on another device", async () => {
+      const { stored } = await useRealPlaylists();
+      const sb = await installWriter("ext.deleted-elsewhere");
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      stored.clear();
+
+      expect(
+        await codeOf(
+          sb.playlists.addItems("playlist_ruth", [{ type: "note", text: "x" }])
+        )
+      ).toBe("unavailable");
+      expect(stored.size).toBe(0);
+    });
+
+    it("waits for the user's playlists to load rather than saying there are none", async () => {
+      h.host.userId.value = null;
+      const { server } = await useRealPlaylists();
+      let finishListing = () => {};
+      server.listing = new Promise((resolve) => (finishListing = resolve));
+      const { sb } = await install({
+        id: "ext.early",
+        permissions: ["playlists:read"],
+      });
+
+      h.host.userId.value = "user-1";
+      const calls = Promise.all([
+        sb.playlists.list(),
+        sb.playlists.get("playlist_ruth"),
+      ]);
+      // Answered in order, so by now the app has taken both calls.
+      await sb.app.toast("Loading");
+      finishListing();
+      const [listed, read] = await calls;
+
+      expect(listed.map((p) => p.id)).toEqual(["playlist_ruth"]);
+      expect(read.id).toBe("playlist_ruth");
+    });
+
+    it("says when the user's playlists can't be loaded, and tries again next time", async () => {
+      h.host.userId.value = null;
+      const { server } = await useRealPlaylists();
+      const { sb } = await install({
+        id: "ext.offline",
+        permissions: ["playlists:read"],
+      });
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      server.refuseLists = true;
+      h.host.userId.value = "user-1";
+
+      expect(await codeOf(sb.playlists.list())).toBe("unavailable");
+      expect(await codeOf(sb.playlists.get("playlist_ruth"))).toBe(
+        "unavailable"
+      );
+
+      server.refuseLists = false;
+      expect((await sb.playlists.list()).map((p) => p.id)).toEqual([
+        "playlist_ruth",
+      ]);
     });
 
     it("won't add to a playlist the user has open in the editor", async () => {

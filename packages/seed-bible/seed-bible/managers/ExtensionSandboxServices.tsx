@@ -112,6 +112,8 @@ export interface SandboxServicesContext {
   playlists: Pick<
     PlaylistManager,
     | "userPlaylists"
+    | "whenUserPlaylistsLoaded"
+    | "loadPlaylist"
     | "editingPlaylist"
     | "saveOwnPlaylist"
     | "getPlaylistShareUrl"
@@ -238,6 +240,14 @@ const playlistPassageSchema = referenceSchema.refine(
       "A passage can't end before it starts, and `endVerse` needs a `verse`.",
   }
 );
+/** False for `https://name:password@host/`, which can pass for another site. */
+const hasNoCredentials = (url: string): boolean => {
+  if (!URL.canParse(url)) {
+    return true; // Refused as not being a link at all.
+  }
+  const { username, password } = new URL(url);
+  return !username && !password;
+};
 const newPlaylistItemsSchema = z
   .array(
     z.discriminatedUnion("type", [
@@ -255,7 +265,12 @@ const newPlaylistItemsSchema = z
       }),
       z.object({
         type: z.literal("link"),
-        url: z.url({ protocol: /^https$/ }).max(2000),
+        url: z
+          .url({ protocol: /^https$/ })
+          .max(2000)
+          .refine(hasNoCredentials, {
+            message: "A link can't include a username or password.",
+          }),
         title: z.string().max(MAX_PLAYLIST_TITLE_LENGTH).optional(),
       }),
     ])
@@ -574,6 +589,9 @@ export const SANDBOX_SERVICE_SPECS: Partial<
 
 const NOTE_TAG_PREFIX = "extension:";
 
+/** The last playlist write asked for, by any extension, per playlist manager. */
+const lastPlaylistWrite = new WeakMap<object, Promise<unknown>>();
+
 function annotationVerses(annotation: Annotation): number[] | null {
   if (annotation.verseNumbers?.length) {
     return [...annotation.verseNumbers];
@@ -704,7 +722,6 @@ export function createSandboxServices(
   let openModalId: string | null = null;
   let openCaptureId: string | null = null;
   let openPlaylistLinksId: string | null = null;
-  let playlistWrites: Promise<unknown> = Promise.resolve();
   let removeSettingsPanel: (() => void) | null = null;
 
   const audio = createSandboxAudio(context);
@@ -832,8 +849,21 @@ export function createSandboxServices(
       context.playlists.getPlaylistShareUrl(playlist)
     );
 
-  /** One of the signed-in user's own playlists, as it is now. */
-  const findOwnPlaylist = (id: string): Playlist => {
+  /**
+   * Waits for the user's playlists to load, so one that hasn't arrived yet
+   * isn't taken for one that doesn't exist.
+   */
+  const requirePlaylistsLoaded = async () => {
+    if (!(await context.playlists.whenUserPlaylistsLoaded())) {
+      throw new SandboxBrokerError(
+        "unavailable",
+        "The user's playlists couldn't be loaded."
+      );
+    }
+  };
+
+  /** One of the signed-in user's own playlists, as this app last had it. */
+  const findOwnPlaylist = async (id: string): Promise<Playlist> => {
     const userId = context.login.userId.peek();
     if (!userId) {
       throw new SandboxBrokerError(
@@ -841,6 +871,7 @@ export function createSandboxServices(
         "The user isn't signed in, so they have no playlists here."
       );
     }
+    await requirePlaylistsLoaded();
     const playlist = context.playlists.userPlaylists
       .peek()
       .find((p) => p.id === id && p.recordName === userId);
@@ -925,13 +956,15 @@ export function createSandboxServices(
   };
 
   /**
-   * Saves playlists one write at a time, so two calls adding to the same
-   * playlist can't each save over the other's steps.
+   * Saves playlists one write at a time, across every extension, so two calls
+   * adding to the same playlist can't each save over the other's steps.
    */
   const writePlaylist = (
     write: () => Promise<Playlist>
   ): Promise<SandboxPlaylistSummary> => {
-    const run = playlistWrites.then(async () => {
+    const previous =
+      lastPlaylistWrite.get(context.playlists) ?? Promise.resolve();
+    const run = previous.then(async () => {
       try {
         return playlistSummary(await write());
       } catch (err) {
@@ -948,7 +981,10 @@ export function createSandboxServices(
         );
       }
     });
-    playlistWrites = run.catch(() => {});
+    lastPlaylistWrite.set(
+      context.playlists,
+      run.catch(() => {})
+    );
     return run;
   };
 
@@ -1277,18 +1313,21 @@ export function createSandboxServices(
       return null;
     },
 
-    "playlists.list": () => {
+    "playlists.list": async () => {
       const userId = context.login.userId.peek();
-      return userId
-        ? context.playlists.userPlaylists
-            .peek()
-            .filter((playlist) => playlist.recordName === userId)
-            .map(playlistSummary)
-        : [];
+      if (!userId) {
+        return [];
+      }
+      await requirePlaylistsLoaded();
+      return context.playlists.userPlaylists
+        .peek()
+        .filter((playlist) => playlist.recordName === userId)
+        .map(playlistSummary);
     },
 
-    "playlists.get": (params) => {
-      const playlist = findOwnPlaylist((params as Params<"playlists.get">).id);
+    "playlists.get": async (params) => {
+      const { id } = params as Params<"playlists.get">;
+      const playlist = await findOwnPlaylist(id);
       return toSandboxPlaylist(
         playlist,
         context.playlists.getPlaylistShareUrl(playlist)
@@ -1327,21 +1366,25 @@ export function createSandboxServices(
 
     "playlists.addItems": async (params) => {
       const { id, items } = params as Params<"playlists.addItems">;
-      const before = findOwnPlaylist(id);
+      const before = await findOwnPlaylist(id);
       requireNotBeingEdited(before);
       requireRoomFor(before, items.length);
       if (!(await confirmPlaylistLinks(before.title, items))) {
         return null;
       }
       return writePlaylist(async () => {
-        // Read again: it can have changed while the user was being asked.
-        const current = findOwnPlaylist(id);
+        // Read from the server: the whole playlist is saved, so adding to an
+        // old copy would undo changes made since, here or on another device.
+        const { recordName } = await findOwnPlaylist(id);
+        const current = await context.playlists.loadPlaylist(recordName, id);
         requireNotBeingEdited(current);
         requireRoomFor(current, items.length);
         return context.playlists.saveOwnPlaylist({
           ...current,
           items: [...current.items, ...items.map(fromSandboxPlaylistItem)],
-          updatedAtMs: Date.now(),
+          // Always later than the version it replaces, even one saved by a
+          // device whose clock is ahead: the app keeps the latest.
+          updatedAtMs: Math.max(Date.now(), current.updatedAtMs + 1),
         });
       });
     },

@@ -159,7 +159,9 @@ export function SeriesBuilder({ sb }: { sb: SandboxContext }) {
   const { t } = useI18n("sermon-series");
   const draft = useSignal<SeriesDraft | null>(null);
   const books = useSignal<SandboxBook[]>([]);
+  /** Null until they've loaded: an empty list means the user has none. */
   const playlists = useSignal<SandboxPlaylistSummary[] | null>(null);
+  const playlistsFailed = useSignal(false);
   const showProblems = useSignal(false);
   const status = useSignal<Status>({ kind: "idle" });
 
@@ -182,8 +184,9 @@ export function SeriesBuilder({ sb }: { sb: SandboxContext }) {
   const loadPlaylists = async () => {
     try {
       playlists.value = await sb.playlists.list();
+      playlistsFailed.value = false;
     } catch {
-      playlists.value = [];
+      playlistsFailed.value = true;
     }
   };
 
@@ -310,7 +313,7 @@ export function SeriesBuilder({ sb }: { sb: SandboxContext }) {
         <p className="sermon-series-saved" role="status">
           {t(saved.added ? "saved-added" : "saved-new", {
             count: saved.count,
-            title: saved.playlist.title,
+            title: saved.playlist.title || t("untitled-playlist"),
           })}
         </p>
         <div className="sermon-series-actions">
@@ -345,10 +348,24 @@ export function SeriesBuilder({ sb }: { sb: SandboxContext }) {
         <option value={NEW_SERIES}>{t("save-to-new")}</option>
         {(playlists.value ?? []).map((playlist) => (
           <option key={playlist.id} value={playlist.id}>
-            {playlist.title}
+            {playlist.title || t("untitled-playlist")}
           </option>
         ))}
       </SelectField>
+      {playlistsFailed.value && (
+        <div className="sermon-series-actions">
+          <p className="sermon-series-error" role="alert">
+            {t("playlists-failed")}
+          </p>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => void loadPlaylists()}
+          >
+            {t("try-again")}
+          </Button>
+        </div>
+      )}
       {!addingToExisting && (
         <>
           <TextField

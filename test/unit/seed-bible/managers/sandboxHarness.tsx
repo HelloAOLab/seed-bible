@@ -533,6 +533,16 @@ function createHost() {
     },
     playlists: {
       userPlaylists: playlists,
+      whenUserPlaylistsLoaded: async () => true,
+      loadPlaylist: async (recordName: string, id: string) => {
+        const playlist = playlists.value.find(
+          (p) => p.recordName === recordName && p.id === id
+        );
+        if (!playlist) {
+          throw new Error("Failed to load playlist: data_not_found");
+        }
+        return playlist;
+      },
       editingPlaylist: signal<Playlist | null>(null),
       saveOwnPlaylist: async (playlist: Playlist) => {
         playlists.value = [

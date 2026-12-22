@@ -6161,6 +6161,135 @@ describe("createPlaylistManager", () => {
     });
   });
 
+  describe("saving a playlist from outside the editor", () => {
+    const added = { type: "html" as const, html: "<p>Added</p>" };
+
+    it("saves it where playlists are listed from, and lists it", async () => {
+      recordDataMock.mockResolvedValue({ success: true });
+      const manager = makeManager("user-1");
+      await flush();
+      const playlist = makePlaylist({ items: [added] });
+
+      await manager.saveOwnPlaylist(playlist);
+
+      expect(recordDataMock).toHaveBeenCalledWith(
+        "user-1",
+        "playlist-1",
+        playlist,
+        { marker: MARKER }
+      );
+      expect(manager.userPlaylists.value).toEqual([playlist]);
+    });
+
+    it("refuses someone else's playlist, or any when signed out", async () => {
+      const manager = makeManager("user-1");
+      await flush();
+
+      await expect(
+        manager.saveOwnPlaylist(makePlaylist({ recordName: "user-2" }))
+      ).rejects.toThrow();
+      userId.value = null;
+      await expect(manager.saveOwnPlaylist(makePlaylist())).rejects.toThrow();
+
+      expect(recordDataMock).not.toHaveBeenCalled();
+      expect(manager.userPlaylists.value).toEqual([]);
+    });
+
+    it("throws, and lists nothing, when the server refuses it", async () => {
+      recordDataMock.mockResolvedValue({
+        success: false,
+        errorCode: "not_authorized",
+      });
+      const manager = makeManager("user-1");
+      await flush();
+
+      await expect(manager.saveOwnPlaylist(makePlaylist())).rejects.toThrow(
+        "not_authorized"
+      );
+      expect(manager.userPlaylists.value).toEqual([]);
+    });
+
+    it("puts back the listed version when saving a change fails", async () => {
+      const listed = makePlaylist();
+      listDataByMarkerMock.mockResolvedValue({
+        success: true,
+        items: [{ data: listed }],
+      });
+      recordDataMock.mockRejectedValue(new Error("offline"));
+      const manager = makeManager("user-1");
+      await flush();
+
+      await expect(
+        manager.saveOwnPlaylist(
+          makePlaylist({ items: [added], updatedAtMs: START_MS + 1 })
+        )
+      ).rejects.toThrow("offline");
+
+      expect(manager.userPlaylists.value).toEqual([listed]);
+    });
+
+    it("is what an editor opened while it's still saving starts from", async () => {
+      let finishSaving = (_result: { success: true }) => {};
+      recordDataMock.mockReturnValue(
+        new Promise((resolve) => (finishSaving = resolve))
+      );
+      const manager = makeManager("user-1");
+      await flush();
+
+      const saving = manager.saveOwnPlaylist(
+        makePlaylist({ items: [added], updatedAtMs: START_MS + 1 })
+      );
+      manager.editPlaylist(makePlaylist());
+      finishSaving({ success: true });
+      await saving;
+
+      expect(manager.editingPlaylist.value?.items).toEqual([added]);
+    });
+
+    it("shows on the playlist's page if that's open", async () => {
+      getDataMock.mockResolvedValue({ success: true, data: makePlaylist() });
+      recordDataMock.mockResolvedValue({ success: true });
+      window.history.replaceState(
+        null,
+        "",
+        "/en/playlist/user-1.playlist-1/my-playlist"
+      );
+      const manager = makeManager("user-1", undefined, window.location.href);
+      await vi.waitFor(() =>
+        expect(manager.playlistPage.value?.item.items).toEqual([])
+      );
+
+      await manager.saveOwnPlaylist(
+        makePlaylist({ items: [added], updatedAtMs: START_MS + 1 })
+      );
+
+      expect(manager.playlistPage.value?.item.items).toEqual([added]);
+    });
+
+    it("is what editing starts from, even on a page that loaded it before", async () => {
+      recordDataMock.mockResolvedValue({ success: true });
+      const loadedBefore = makePlaylist();
+      listDataByMarkerMock.mockResolvedValue({
+        success: true,
+        items: [{ data: loadedBefore }],
+      });
+      const manager = makeManager("user-1");
+      await flush();
+      await manager.saveOwnPlaylist(
+        makePlaylist({ items: [added], updatedAtMs: START_MS + 1 })
+      );
+
+      manager.editPlaylist(loadedBefore);
+      manager.updateEditingPlaylistMetadata({ title: "Renamed" });
+      await manager.saveEditingPlaylist();
+
+      expect(recordDataMock.mock.lastCall?.[2]).toMatchObject({
+        title: "Renamed",
+        items: [added],
+      });
+    });
+  });
+
   describe("the playlist page's Back", () => {
     it("goes back to where in the app the page was opened from", async () => {
       window.history.replaceState(null, "", "/en/AAB/exodus/2?content=open");
@@ -6370,6 +6499,32 @@ describe("createPlaylistManager", () => {
 
       window.history.forward();
       await vi.waitFor(() => expect(manager.editorStepIndex.value).toBe(2));
+    });
+
+    it("doesn't go forward to a draft of a playlist saved from elsewhere since", async () => {
+      listDataByMarkerMock.mockResolvedValue({
+        success: true,
+        items: [{ data: makePlaylist({ items: STEPS }) }],
+      });
+      recordDataMock.mockResolvedValue({ success: true });
+      const manager = makeManager("user-1");
+      await flush();
+      manager.editPlaylist(manager.userPlaylists.value[0]!);
+      manager.updateEditingPlaylistMetadata({ title: "Stale edit" });
+      window.history.back();
+      await vi.waitFor(() => expect(manager.editingPlaylist.value).toBeNull());
+
+      const added = { type: "html" as const, html: "<p>Added</p>" };
+      await manager.saveOwnPlaylist(
+        makePlaylist({ items: [...STEPS, added], updatedAtMs: START_MS + 1 })
+      );
+      window.history.forward();
+
+      await vi.waitFor(() =>
+        expect(manager.editingPlaylist.value?.items).toEqual([...STEPS, added])
+      );
+      expect(manager.editingPlaylist.value?.title).toBe("My Playlist");
+      expect(manager.isEditingPlaylistDirty()).toBe(false);
     });
 
     it("doesn't add a history entry when steps move around the open one", async () => {

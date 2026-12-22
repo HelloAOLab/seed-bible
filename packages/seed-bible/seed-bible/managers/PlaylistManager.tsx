@@ -2073,13 +2073,24 @@ export function createPlaylistManager(
       throw new Error("Only the signed-in user's own playlists can be saved.");
     }
     const parsed = PlaylistSchema.parse(playlist);
-    const result = await os.recordData(parsed.recordName, parsed.id, parsed, {
-      marker: playlistMarker(parsed),
-    });
-    if (!result.success) {
-      throw new Error(`Failed to save playlist: ${result.errorCode}`);
-    }
+    const before = userPlaylists.peek().find((p) => p.id === parsed.id);
+    // Listed before it's saved, so an editor opened meanwhile starts from this
+    // version rather than from one that would undo it.
     rememberOwnPlaylist(parsed);
+    try {
+      const result = await os.recordData(parsed.recordName, parsed.id, parsed, {
+        marker: playlistMarker(parsed),
+      });
+      if (!result.success) {
+        throw new Error(`Failed to save playlist: ${result.errorCode}`);
+      }
+    } catch (err) {
+      userPlaylists.value = userPlaylists.value.flatMap((p) =>
+        p !== parsed ? [p] : before ? [before] : []
+      );
+      throw err;
+    }
+    playlistPageLoader.update(getPlaylistLocator(parsed), parsed);
     return parsed;
   };
 
@@ -2655,6 +2666,21 @@ export function createPlaylistManager(
   };
 
   /**
+   * `playlist`, or the listed copy of it when that was saved later. A screen
+   * can hold the copy it loaded long after the playlist was saved from
+   * elsewhere (an extension, say), and editing that copy would undo the save.
+   */
+  const latestSaved = (playlist: Playlist): Playlist =>
+    userPlaylists
+      .peek()
+      .find(
+        (p) =>
+          p.id === playlist.id &&
+          p.recordName === playlist.recordName &&
+          p.updatedAtMs > playlist.updatedAtMs
+      ) ?? playlist;
+
+  /**
    * The draft kept for `playlist`, when it was made to the playlist as it's
    * saved now; a draft made to an older version is forgotten instead.
    */
@@ -2672,7 +2698,8 @@ export function createPlaylistManager(
    * Opens a saved playlist in the editor, carrying on from the draft kept for
    * it, if any: as a reload or Back/Forward does, the user being mid-edit.
    */
-  const restorePlaylistForEditing = (playlist: Playlist): void => {
+  const restorePlaylistForEditing = (copy: Playlist): void => {
+    const playlist = latestSaved(copy);
     const kept = currentDraftFor(playlist);
     if (kept) {
       // Whether a library's playlist is published is decided by how it's
@@ -2707,9 +2734,10 @@ export function createPlaylistManager(
    * asks first whether to continue from them (see `editorDraftChoice`).
    */
   const editPlaylist = (
-    playlist: Playlist,
+    copy: Playlist,
     options?: PlaylistEditorOptions
   ): void => {
+    const playlist = latestSaved(copy);
     const kept = currentDraftFor(playlist);
     if (kept) {
       editorDraftChoice.value = {
@@ -3921,18 +3949,50 @@ export function createPlaylistManager(
     openPlaylistPage(playlist);
   };
 
-  const syncPlaylists = async () => {
-    if (!login.userId.value) {
+  /** The read filling `userPlaylists`, or the one that did; null if it failed. */
+  let playlistsSync: { userId: string; loaded: Promise<boolean> } | null = null;
+
+  const syncPlaylists = (userId: string | null): void => {
+    if (!userId) {
+      playlistsSync = null;
       userPlaylists.value = [];
       return;
     }
 
-    try {
-      const playlists = await listPlaylists(login.userId.value);
-      userPlaylists.value = playlists;
-    } catch (error) {
-      console.error("Failed to sync playlists:", error);
+    const load = async (): Promise<boolean> => {
+      try {
+        const playlists = await listPlaylists(userId);
+        if (login.userId.peek() === userId) {
+          userPlaylists.value = playlists;
+        }
+        return true;
+      } catch (error) {
+        console.error("Failed to sync playlists:", error);
+        if (playlistsSync === sync) {
+          playlistsSync = null;
+        }
+        return false;
+      }
+    };
+    const sync = { userId, loaded: load() };
+    playlistsSync = sync;
+  };
+
+  /**
+   * Waits until `userPlaylists` holds the signed-in user's playlists, so an
+   * empty list means they have none. Reads them again if that failed before.
+   * False if they couldn't be read, or the user isn't signed in.
+   */
+  const whenUserPlaylistsLoaded = async (): Promise<boolean> => {
+    const userId = login.userId.peek();
+    if (!userId) {
+      return false;
     }
+    if (playlistsSync?.userId !== userId) {
+      syncPlaylists(userId);
+    }
+    const loaded = await playlistsSync!.loaded;
+    return loaded && login.userId.peek() === userId;
   };
 
   /**
@@ -3984,7 +4044,7 @@ export function createPlaylistManager(
   };
 
   effect(() => {
-    void syncPlaylists();
+    syncPlaylists(login.userId.value);
   });
 
   effect(() => {
@@ -4819,13 +4879,14 @@ export function createPlaylistManager(
     const left = leftDraft;
     if (left && getPlaylistLocator(left.draft) === route.locator) {
       leftDraft = null;
-      openDraft(
-        left.draft,
-        left.baseline ?? clonePlaylist(left.draft),
-        left.saved
-      );
-      showEditorRoute(route);
-      return;
+      const baseline = left.baseline ?? clonePlaylist(left.draft);
+      // Saved from elsewhere since the user left it, the draft is out of date
+      // (as in `currentDraftFor`), and saving it would undo that.
+      if (latestSaved(baseline) === baseline) {
+        openDraft(left.draft, baseline, left.saved);
+        showEditorRoute(route);
+        return;
+      }
     }
     // A playlist never saved has nothing to load, but may have a draft kept.
     // (A saved one's is restored once it's known to be current.)
@@ -5139,6 +5200,7 @@ export function createPlaylistManager(
     hasReadUserPlaylists,
     loadPlaylist,
     userPlaylists,
+    whenUserPlaylistsLoaded,
     userPlaylistHistory,
     availablePlaylists,
     view,

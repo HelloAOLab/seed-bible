@@ -68,6 +68,11 @@ export interface SharedPageLoader<T> {
    * once the URL is on that page; the author's name is looked up meanwhile.
    */
   show: (locator: string, item: T) => void;
+  /**
+   * Swaps in `item` where the page already holds an earlier version of it,
+   * on screen or for the visitor to go back to. Does nothing otherwise.
+   */
+  update: (locator: string, item: T) => void;
 }
 
 interface Schema<T> {
@@ -294,10 +299,19 @@ export function createSharedPageLoader<T>(options: {
     result.value = { locator, item, authorName: null };
     void loadSharedPageAuthorName(os, authorUserId(item)).then((authorName) => {
       const current = result.peek();
-      if (authorName && current?.locator === locator && current.item === item) {
+      // Not `current.item === item`: `update` may have swapped in a later
+      // version meanwhile, which has the same author.
+      if (authorName && current?.locator === locator && current.item) {
         result.value = { ...current, authorName };
       }
     });
+  };
+
+  const update = (locator: string, item: T): void => {
+    const current = result.peek();
+    if (current?.locator === locator && current.item) {
+      result.value = { ...current, item };
+    }
   };
 
   const getSeed = (): SharedPageSeed<T> | null => {
@@ -317,5 +331,6 @@ export function createSharedPageLoader<T>(options: {
     initialLoadPromise,
     getSeed,
     show,
+    update,
   };
 }

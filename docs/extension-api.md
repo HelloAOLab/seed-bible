@@ -586,11 +586,11 @@ playlists: {
 ```
 
 - **Only the user's own playlists.** Playlists in a Custom Branding's content library, and friends' playlists, aren't listed and can't be read or changed here.
-- **`list()`**: each playlist without its steps, as `{ id, title, description, itemCount, shareUrl, createdAt, updatedAt }`. `shareUrl` is the playlist's page, the link the user shares it by. Resolves `[]` when signed out.
+- **`list()`**: each playlist without its steps, as `{ id, title, description, itemCount, shareUrl, createdAt, updatedAt }`. `shareUrl` is the playlist's page, the link the user shares it by. Resolves `[]` when signed out. If the playlists are still loading, it waits for them, and rejects with `unavailable` if they can't be loaded, so an empty list always means there are none to show.
 - **`get(id)`**: the same, plus `items`, its steps in order (see [`SandboxPlaylistItem`](#4-shared-types)). Notes come back as plain text. Rejects with `not_found` for an id that isn't one of the user's playlists.
 - **`create(playlist)`**: makes a playlist with a title (1–200 characters) and up to 200 steps, saved straight away in the user's account.
 - **`addItems(id, items)`**: adds 1–200 steps to the end of a playlist. Rejects with `unavailable` while the user has that playlist open in the editor, since saving there would drop what you added; try again later. A playlist can have at most 1,000 steps (`limit_exceeded`).
-- **Steps** (`SandboxNewPlaylistItem`) are a `passage` (a chapter, verse or range, with an optional translation and a note), a `note` (text between passages, such as a question to think about), or a `link` (an `https:` web page or video). Text is plain: blank lines become paragraphs, as for notes.
+- **Steps** (`SandboxNewPlaylistItem`) are a `passage` (a chapter, verse or range, with an optional translation and a note), a `note` (text between passages, such as a question to think about), or a `link` (an `https:` web page or video, without a username or password in its address). Text is plain: blank lines become paragraphs, as for notes.
 - **Links are shown to the user first.** If `items` has any links, Seed Bible lists each one, with its full address, and asks the user before saving anything. If they say no, the call resolves `null` and nothing is saved. Because this opens a dialog, it only works right after the user interacts with your extension (`invalid_request` otherwise). Steps without links need no confirmation, and can be written from your main code at any time.
 - `get`, `create` and `addItems` reject with `unavailable` when the user is signed out, or when the playlist couldn't be saved.
 

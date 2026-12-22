@@ -77,9 +77,11 @@ function wholeNumber(text: string): number | null {
   return value >= 1 && value <= 200 ? value : null;
 }
 
-function isHttpsUrl(text: string): boolean {
+/** Whether `sb.playlists` takes the link: `https:`, with no name or password. */
+function isAllowedLink(text: string): boolean {
   try {
-    return new URL(text.trim()).protocol === "https:";
+    const { protocol, username, password } = new URL(text.trim());
+    return protocol === "https:" && !username && !password;
   } catch {
     return false;
   }
@@ -102,7 +104,7 @@ export function weekProblems(week: WeekDraft): WeekProblem[] {
   ) {
     problems.push("verses");
   }
-  if (week.link.trim() && !isHttpsUrl(week.link)) {
+  if (week.link.trim() && !isAllowedLink(week.link)) {
     problems.push("link");
   }
   return problems;
