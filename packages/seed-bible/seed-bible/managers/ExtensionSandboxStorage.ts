@@ -1,6 +1,6 @@
 import * as z from "zod/v4";
 import { effect } from "@preact/signals";
-import { safeLocalStorage } from "../app/ssrEnv";
+import { safeLocalStorage, type LocalStorageKey } from "../app/localStorage";
 import type { LoginManager } from "./LoginManager";
 import type { CasualOSManager } from "./OsManager";
 import type { SandboxJsonValue } from "../extensions/protocol";
@@ -147,7 +147,10 @@ export const sandboxStorageAddress = (extensionId: string) =>
  * device; signed in, it's the account. They never mix, so one person's
  * extension data can't end up in someone else's account on a shared device.
  */
-const localKey = (extensionId: string, owner: string | null) =>
+const localKey = (
+  extensionId: string,
+  owner: string | null
+): LocalStorageKey =>
   owner
     ? `sb-sandbox-storage:${extensionId}:${owner}`
     : `sb-sandbox-storage:${extensionId}`;

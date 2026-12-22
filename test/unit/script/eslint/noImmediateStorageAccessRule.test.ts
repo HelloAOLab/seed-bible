@@ -80,6 +80,15 @@ ruleTester.run("no-immediate-storage-access", rule, {
   ],
   invalid: [
     {
+      name: "a read through safeLocalStorage in a factory body",
+      code: `
+        function createTheme() {
+          const raw = safeLocalStorage.getItem("theme");
+        }
+      `,
+      errors: [{ messageId: "immediateStorageAccess" }],
+    },
+    {
       name: "localStorage read directly in a create*-named factory body (the real LoginManager shape)",
       code: `
         function createLoginManager() {

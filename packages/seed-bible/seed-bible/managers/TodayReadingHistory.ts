@@ -1,5 +1,6 @@
 import { signal, effect, type ReadonlySignal } from "@preact/signals";
 import type { ReadingEvent } from "./ReadingHistoryManager";
+import { safeLocalStorage } from "../app/localStorage";
 
 /** An inclusive window of unix seconds. */
 export type Timespan = { from: number; to: number };
@@ -118,26 +119,14 @@ const HISTORY_KNOWN_KEY_PREFIX = "sb-today-history-";
 type KnownHistory = "ready" | "empty";
 
 function readKnownHistory(userId: string): KnownHistory | null {
-  if (typeof localStorage === "undefined") {
-    return null;
-  }
-  try {
-    const value = localStorage.getItem(HISTORY_KNOWN_KEY_PREFIX + userId);
-    return value === "ready" || value === "empty" ? value : null;
-  } catch {
-    return null;
-  }
+  const value = safeLocalStorage.getItem(
+    `${HISTORY_KNOWN_KEY_PREFIX}${userId}`
+  );
+  return value === "ready" || value === "empty" ? value : null;
 }
 
 function writeKnownHistory(userId: string, known: KnownHistory): void {
-  if (typeof localStorage === "undefined") {
-    return;
-  }
-  try {
-    localStorage.setItem(HISTORY_KNOWN_KEY_PREFIX + userId, known);
-  } catch {
-    // Best-effort. The fetch result still drives this visit.
-  }
+  safeLocalStorage.setItem(`${HISTORY_KNOWN_KEY_PREFIX}${userId}`, known);
 }
 
 /**

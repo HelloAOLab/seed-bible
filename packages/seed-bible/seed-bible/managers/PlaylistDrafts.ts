@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { PlaylistSchema } from "./PlaylistManager";
+import { safeLocalStorage } from "../app/localStorage";
 
 /**
  * Unsaved playlist edits, kept in this browser's localStorage so a refresh
@@ -28,18 +29,15 @@ export type StoredPlaylistDraft = z.infer<
 
 /** The draft kept for `locator`, or null when there's none (or it's unreadable). */
 export function readPlaylistDraft(locator: string): StoredPlaylistDraft | null {
-  if (typeof window === "undefined") {
-    return null;
-  }
   try {
-    const raw = window.localStorage.getItem(DRAFT_KEY_PREFIX + locator);
+    const raw = safeLocalStorage.getItem(`${DRAFT_KEY_PREFIX}${locator}`);
     if (!raw) {
       return null;
     }
     const parsed = storedPlaylistDraftSchema().safeParse(JSON.parse(raw));
     return parsed.success ? parsed.data : null;
   } catch {
-    // Unavailable storage or a malformed entry: as if there were none.
+    // A malformed entry: as if there were none.
     return null;
   }
 }
@@ -49,27 +47,13 @@ export function writePlaylistDraft(
   locator: string,
   draft: StoredPlaylistDraft
 ): void {
-  if (typeof window === "undefined") {
-    return;
-  }
-  try {
-    window.localStorage.setItem(
-      DRAFT_KEY_PREFIX + locator,
-      JSON.stringify(draft)
-    );
-  } catch {
-    // Losing it only means losing unsaved edits on a refresh, as before.
-  }
+  safeLocalStorage.setItem(
+    `${DRAFT_KEY_PREFIX}${locator}`,
+    JSON.stringify(draft)
+  );
 }
 
 /** Forgets the draft kept for `locator`, if any. */
 export function clearPlaylistDraft(locator: string): void {
-  if (typeof window === "undefined") {
-    return;
-  }
-  try {
-    window.localStorage.removeItem(DRAFT_KEY_PREFIX + locator);
-  } catch {
-    // Nothing to do: an unreadable entry is ignored on read anyway.
-  }
+  safeLocalStorage.removeItem(`${DRAFT_KEY_PREFIX}${locator}`);
 }

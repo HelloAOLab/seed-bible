@@ -16,6 +16,7 @@ import type {
   LoginRequestResult,
   LoginRequestSuccess,
 } from "@casual-simulation/aux-records/AuthController";
+import { safeLocalStorage } from "../app/localStorage";
 
 /**
  * Why a session ended without the user asking it to.
@@ -282,11 +283,10 @@ export const MAX_LOCAL_CONFIG_JSON_LENGTH = 50_000;
 export const MAX_LOCAL_CONFIG_KEYS = 100;
 
 function readCachedProfile(userId: string): UserProfile | null {
-  if (typeof localStorage === "undefined") {
-    return null;
-  }
   try {
-    const raw = localStorage.getItem(PROFILE_CACHE_KEY_PREFIX + userId);
+    const raw = safeLocalStorage.getItem(
+      `${PROFILE_CACHE_KEY_PREFIX}${userId}`
+    );
     if (!raw) {
       return null;
     }
@@ -299,17 +299,10 @@ function readCachedProfile(userId: string): UserProfile | null {
 }
 
 function writeCachedProfile(userId: string, profile: UserProfile): void {
-  if (typeof localStorage === "undefined") {
-    return;
-  }
-  try {
-    localStorage.setItem(
-      PROFILE_CACHE_KEY_PREFIX + userId,
-      JSON.stringify(profile)
-    );
-  } catch {
-    // Best-effort; the profile record on the server is the durable source of truth.
-  }
+  safeLocalStorage.setItem(
+    `${PROFILE_CACHE_KEY_PREFIX}${userId}`,
+    JSON.stringify(profile)
+  );
 }
 
 /**
@@ -326,33 +319,12 @@ function writeCachedProfile(userId: string, profile: UserProfile): void {
  * profile load rewrites.
  */
 function clearCachedProfiles(): void {
-  if (typeof localStorage === "undefined") {
-    return;
-  }
-  try {
-    // Collect first, then remove — removing while walking by index shifts the
-    // remaining entries and would skip some of them.
-    const keys: string[] = [];
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i);
-      if (key?.startsWith(PROFILE_CACHE_KEY_PREFIX)) {
-        keys.push(key);
-      }
-    }
-    for (const key of keys) {
-      localStorage.removeItem(key);
-    }
-  } catch {
-    // Best-effort; storage may be unavailable (private mode, blocked).
-  }
+  safeLocalStorage.removeAllWithPrefix(PROFILE_CACHE_KEY_PREFIX);
 }
 
 function readLocalConfig(): Record<string, unknown> {
-  if (typeof localStorage === "undefined") {
-    return {};
-  }
   try {
-    const raw = localStorage.getItem(LOCAL_CONFIG_STORAGE_KEY);
+    const raw = safeLocalStorage.getItem(LOCAL_CONFIG_STORAGE_KEY);
     if (!raw) {
       return {};
     }
@@ -378,14 +350,7 @@ function readLocalConfig(): Record<string, unknown> {
 }
 
 function writeLocalConfig(config: Record<string, unknown>): void {
-  if (typeof localStorage === "undefined") {
-    return;
-  }
-  try {
-    localStorage.setItem(LOCAL_CONFIG_STORAGE_KEY, JSON.stringify(config));
-  } catch {
-    // Best-effort; this is a device-local convenience cache.
-  }
+  safeLocalStorage.setItem(LOCAL_CONFIG_STORAGE_KEY, JSON.stringify(config));
 }
 
 /** How long before a session expires it gets refreshed. */
@@ -412,9 +377,7 @@ function withSessionRefreshLock<T>(task: () => Promise<T>): Promise<T> {
 }
 
 function readStoredSessionKey(): string | null {
-  return typeof localStorage === "undefined"
-    ? null
-    : localStorage.getItem("sessionKey");
+  return safeLocalStorage.getItem("sessionKey");
 }
 
 /**
@@ -600,7 +563,7 @@ export function createLoginManager({
         userInfo.value = null;
       }
       sessionKey.value = newKey;
-      connectionKey.value = localStorage.getItem("connectionKey");
+      connectionKey.value = safeLocalStorage.getItem("connectionKey");
     });
     client.sessionKey = newKey;
 
@@ -639,35 +602,33 @@ export function createLoginManager({
   // synchronous restoration and would delay a returning user's background
   // session refresh/login — tracked as follow-up work rather than fixed here.
   /* eslint-disable seed-bible-hydration/no-immediate-storage-access */
-  if (typeof localStorage !== "undefined") {
-    const storedSessionKey = localStorage.getItem("sessionKey");
-    const storedConnectionKey = localStorage.getItem("connectionKey");
+  const storedSessionKey = safeLocalStorage.getItem("sessionKey");
+  const storedConnectionKey = safeLocalStorage.getItem("connectionKey");
 
-    if (storedSessionKey) {
-      sessionKey.value = storedSessionKey;
-      client.sessionKey = storedSessionKey;
-    }
+  if (storedSessionKey) {
+    sessionKey.value = storedSessionKey;
+    client.sessionKey = storedSessionKey;
+  }
 
-    if (storedConnectionKey) {
-      connectionKey.value = storedConnectionKey;
-    }
+  if (storedConnectionKey) {
+    connectionKey.value = storedConnectionKey;
+  }
 
-    // Validate only after both keys are restored, so discarding a bad session key takes
-    // the connection key with it. Checking earlier would clear a connection key that the
-    // block above then puts straight back.
-    ownedStoredSessionKey = storedSessionKey;
-    if (storedSessionKey && !parsedSessionKey.value) {
-      // The stored key isn't parseable, so there's no expiry to schedule against and
-      // nothing useful we could do with it. Reading `.expireTimeMs` off the null
-      // parse used to throw here, and nothing catches it — this runs inside
-      // `createSeedBibleState`, which `app/init.tsx` calls bare — so one bad
-      // character in localStorage meant a blank page with no way to sign out of it.
-      // Discarding the key lets the app start normally, signed out.
-      console.warn(
-        "[LoginManager] Discarding an unparseable stored session key."
-      );
-      forceSignOut("signed_out", { kind: "unparseable_session_key" });
-    }
+  // Validate only after both keys are restored, so discarding a bad session key takes
+  // the connection key with it. Checking earlier would clear a connection key that the
+  // block above then puts straight back.
+  ownedStoredSessionKey = storedSessionKey;
+  if (storedSessionKey && !parsedSessionKey.value) {
+    // The stored key isn't parseable, so there's no expiry to schedule against and
+    // nothing useful we could do with it. Reading `.expireTimeMs` off the null
+    // parse used to throw here, and nothing catches it — this runs inside
+    // `createSeedBibleState`, which `app/init.tsx` calls bare — so one bad
+    // character in localStorage meant a blank page with no way to sign out of it.
+    // Discarding the key lets the app start normally, signed out.
+    console.warn(
+      "[LoginManager] Discarding an unparseable stored session key."
+    );
+    forceSignOut("signed_out", { kind: "unparseable_session_key" });
   }
   /* eslint-enable seed-bible-hydration/no-immediate-storage-access */
 
@@ -1156,26 +1117,25 @@ export function createLoginManager({
   }
 
   effect(() => {
-    if (typeof localStorage === "undefined") {
-      return;
-    }
-
     const key = sessionKey.value;
     const connection = connectionKey.value;
     if (key) {
-      localStorage.setItem("sessionKey", key);
+      if (!safeLocalStorage.setItem("sessionKey", key)) {
+        // Storage still holds the key we last owned, and its connection key.
+        return;
+      }
       if (connection) {
-        localStorage.setItem("connectionKey", connection);
+        safeLocalStorage.setItem("connectionKey", connection);
       } else {
-        localStorage.removeItem("connectionKey");
+        safeLocalStorage.removeItem("connectionKey");
       }
       ownedStoredSessionKey = key;
       return;
     }
 
     if (isSigningOut || readStoredSessionKey() === ownedStoredSessionKey) {
-      localStorage.removeItem("sessionKey");
-      localStorage.removeItem("connectionKey");
+      safeLocalStorage.removeItem("sessionKey");
+      safeLocalStorage.removeItem("connectionKey");
     }
     ownedStoredSessionKey = null;
   });
@@ -1185,7 +1145,7 @@ export function createLoginManager({
   effect(() => {
     const expireTimeMs = parsedSessionKey.value?.expireTimeMs;
     clearTimeout(refreshTimer);
-    if (expireTimeMs === undefined || typeof localStorage === "undefined") {
+    if (expireTimeMs === undefined || typeof window === "undefined") {
       return;
     }
     scheduleRefresh(expireTimeMs);
@@ -1194,9 +1154,9 @@ export function createLoginManager({
   // Keeps this tab in step with the others. `storage` fires in every *other* tab
   // when one writes, so a key changing here means another tab refreshed, signed in
   // or signed out.
-  if (typeof window !== "undefined" && typeof localStorage !== "undefined") {
+  if (typeof window !== "undefined") {
     window.addEventListener("storage", (event) => {
-      if (event.storageArea !== localStorage) {
+      if (!safeLocalStorage.isSourceOf(event)) {
         return;
       }
       // A null key means the whole of storage was cleared.
@@ -1213,7 +1173,7 @@ export function createLoginManager({
         // The two keys are written one after the other, so the connection key can
         // arrive in an event of its own.
         if (stored) {
-          connectionKey.value = localStorage.getItem("connectionKey");
+          connectionKey.value = safeLocalStorage.getItem("connectionKey");
         }
         return;
       }

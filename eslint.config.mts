@@ -40,6 +40,12 @@ const i18nJsonPlugin = {
   },
 } as unknown as Record<string, unknown>;
 
+const LOCAL_STORAGE_RESTRICTION = {
+  name: "localStorage",
+  message:
+    "Use safeLocalStorage from app/localStorage.ts, and add the key there, so a full or blocked localStorage can't break the app.",
+};
+
 export default defineConfig([
   globalIgnores([
     "**/node_modules/**",
@@ -239,6 +245,21 @@ export default defineConfig([
     },
     rules: {
       "seed-bible-hydration/no-immediate-storage-access": "error",
+    },
+  },
+  {
+    files: ["packages/**/*.{ts,tsx}"],
+    ignores: ["packages/seed-bible/seed-bible/app/localStorage.ts"],
+    rules: {
+      "no-restricted-globals": ["error", LOCAL_STORAGE_RESTRICTION],
+      "no-restricted-properties": [
+        "error",
+        ...["window", "globalThis", "self"].map((object) => ({
+          object,
+          property: LOCAL_STORAGE_RESTRICTION.name,
+          message: LOCAL_STORAGE_RESTRICTION.message,
+        })),
+      ],
     },
   },
   {

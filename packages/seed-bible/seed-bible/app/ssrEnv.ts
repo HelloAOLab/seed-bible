@@ -49,28 +49,10 @@ export function isWebKit(ssrRenderedAsWebKit: boolean): boolean {
 }
 
 /**
- * SSR-safe `localStorage`. On the server (and in any environment where
- * `localStorage` is unavailable) reads return null and writes are no-ops, so
- * persistence logic can run unconditionally during render.
- */
-export const safeLocalStorage = {
-  getItem(key: string): string | null {
-    return typeof localStorage !== "undefined"
-      ? localStorage.getItem(key)
-      : null;
-  },
-  setItem(key: string, value: string): void {
-    if (typeof localStorage !== "undefined") localStorage.setItem(key, value);
-  },
-  removeItem(key: string): void {
-    if (typeof localStorage !== "undefined") localStorage.removeItem(key);
-  },
-};
-
-/**
- * SSR-safe `sessionStorage`, with the same read-null/write-no-op contract as
- * `safeLocalStorage`. Used for state that should reset when the tab closes —
- * e.g. a prompt that may only appear once per session.
+ * SSR-safe `sessionStorage`: on the server, reads return null and writes are
+ * no-ops. Used for state that should reset when the tab closes, e.g. a prompt
+ * that may only appear once per session. `localStorage` has its own module,
+ * `localStorage.ts`.
  */
 export const safeSessionStorage = {
   getItem(key: string): string | null {
