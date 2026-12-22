@@ -1696,6 +1696,20 @@ describe("render() server-rendered meta tags", () => {
         }
       });
 
+      it('says "The" once for a name that starts with it', async () => {
+        mockFetchWithCustomizationResponse(
+          brandingResponse({ name: "The Chapel" })
+        );
+
+        const html = await renderPage(
+          "/en/today?useFreeBibleAPI=true&customization=owner.customization_shared"
+        );
+
+        for (const description of readDescriptions(html)) {
+          expect(description).toMatch(/^The Chapel Bible is a free Bible app/);
+        }
+      });
+
       it("stays in the page's language when the branded sentence isn't translated yet", async () => {
         mockFetchWithCustomizationResponse(brandingResponse());
 

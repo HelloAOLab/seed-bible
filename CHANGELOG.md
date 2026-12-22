@@ -9,6 +9,7 @@
 ### 🐛 Fixed
 
 - Link previews for a Custom Branding describe it by its own name instead of Seed Bible's.
+- The tutorial invitation no longer says "the" twice for a Custom Branding whose name starts with "The".
 
 ### 🗑️ Removed
 

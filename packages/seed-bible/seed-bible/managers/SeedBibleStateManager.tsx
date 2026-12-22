@@ -191,6 +191,7 @@ import {
 } from "../managers/CustomContentManager";
 import {
   createShowcaseManager,
+  nameAfterThe,
   namesABible,
   isShowcaseBrandingGone,
   showcaseCustomizationLocator,
@@ -3031,7 +3032,7 @@ export function createSeedBibleState(
       : genericDescription();
     return name
       ? forCustomization(namesABible(name), {
-          name,
+          name: nameAfterThe(name),
           fallbackLng: false,
           defaultValue: swapped,
         })
