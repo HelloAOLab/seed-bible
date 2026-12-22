@@ -145,6 +145,8 @@ function createMockTab(
         vi.fn().mockResolvedValue(undefined),
       decorateVerses: overrides.decorateVerses ?? vi.fn(() => "decoration-1"),
       discoverContentPanelInline: signal(true),
+      isShared: signal(false),
+      isExtensionEnabled: () => false,
       discoveredCrossReferences: signal(
         overrides.discoveredCrossReferences ?? []
       ),

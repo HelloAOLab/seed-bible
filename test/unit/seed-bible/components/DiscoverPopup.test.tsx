@@ -3,6 +3,7 @@ import { act } from "preact/test-utils";
 import { DiscoverPopup } from "@packages/seed-bible/seed-bible/components/Discover/DiscoverPopup";
 import { DiscoverContentPanel } from "@packages/seed-bible/seed-bible/components/Discover/DiscoverContentPanel";
 import { DISCOVER_PANE_ID } from "@packages/seed-bible/seed-bible/components/Discover/DiscoverPane";
+import { openDiscoverNotes } from "@packages/seed-bible/seed-bible/managers/compactDiscoverPanel";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import { createTestSeedBibleState } from "../testUtils/createTestSeedBibleState";
 import {
@@ -275,6 +276,43 @@ describe("DiscoverPopup", () => {
       expect(discoverPaneOpen(state)).toBe(false);
       expect(state.discover.view.value).toBeNull();
       expect(state.discover.scrollToAnnotation.value).toEqual(target);
+    });
+
+    it("opens a clicked note over a playing playlist, leaving the player open and playing", async () => {
+      const state = await desktopState();
+      await act(async () => {
+        state.playlists.startPlaying(playlist, 0, {
+          history: false,
+          openItem: true,
+        });
+      });
+
+      act(() => openDiscoverNotes(state));
+
+      expect(popup()).not.toBeNull();
+      expect(discoverPaneOpen(state)).toBe(true);
+      expect(state.discover.view.value).toBe("play_playlist");
+      expect(state.playlists.playing.value).not.toBeNull();
+    });
+
+    it("doesn't offer to show the panel beside the text while a playlist plays, since it's never there", async () => {
+      const state = await desktopState();
+      const besideButton = () =>
+        popup()!.querySelector(
+          'button[aria-label="Show Discover beside the text"]'
+        );
+      act(() => {
+        state.app.selectedTab.value!.readingState.discoverContentPanelInline.value = false;
+        state.app.toggleDiscoverSearch();
+      });
+      expect(besideButton()).not.toBeNull();
+
+      await act(async () => {
+        state.playlists.startPlaying(playlist, 0, { history: false });
+      });
+      act(() => state.sidebar.openSearchPanel());
+
+      expect(besideButton()).toBeNull();
     });
 
     it("opens the popup from a link copied from a phone with Discover open", async () => {

@@ -50,6 +50,10 @@ import type {
 } from "../../managers/HighlightsManager";
 import type { BibleSelectorState } from "../../managers/BibleSelectorManager";
 import { CURRENT_PLAYLIST_TOOL_ID } from "../../managers/BibleToolsManager";
+import {
+  hasCompactDiscoverPanel,
+  openDiscoverNotes,
+} from "../../managers/compactDiscoverPanel";
 import type { TabSlot } from "../../managers/TabsLayoutManager";
 import type { VerseSelectionEffects } from "../../managers/SettingsManager";
 import { getReadableWordsOfJesusColor } from "../../managers/CustomizationsManager";
@@ -3749,7 +3753,8 @@ export function BibleReader(props: BibleReaderProps) {
   // expands/scrolls to the note in the mobile verse toolbar. On desktop,
   // where that toolbar isn't used, it leaves the verse selection alone and
   // just forces the compact discover panel beside the scripture text and
-  // scrolls/highlights the note there.
+  // scrolls/highlights the note there, or opens Discover on the note when
+  // that panel isn't shown.
   /**
    * A tap on a verse's note marker in `target`: the tab's own passage, or in
    * a compare step the one shown beside it.
@@ -3786,7 +3791,7 @@ export function BibleReader(props: BibleReaderProps) {
       return;
     }
 
-    if (state.settings.settings.value.discoveredContent.showContent) {
+    if (hasCompactDiscoverPanel(state, currentSlot.tab)) {
       // Inline panel: no view change, so no note is at risk.
       readingState.discoverContentPanelInline.value = true;
       state.discover.scrollToAnnotation.value = {
@@ -3800,13 +3805,20 @@ export function BibleReader(props: BibleReaderProps) {
     // Switching Discover to the notes list unmounts the annotation editor.
     // Ask before discarding typed text; once clear, open/scroll as usual.
     state.annotations.runAfterLeavingAnnotationEditor(() => {
-      state.discover.view.value = "discover";
+      // Discover shows the selected tab, and the marker's click never reaches
+      // the split view's side to select it.
+      const tab = currentSlot.tab;
+      if (tab && state.tabs.selectedTabId.peek() !== tab.id) {
+        state.app.selectSlot(currentSlot.id);
+      }
+      openDiscoverNotes(state);
       // AnnotationsSection's shared effect reacts to this target —
       // scrolling to and highlighting the note's group.
       state.discover.scrollToAnnotation.value = {
         bookId: verse.bookId,
         chapterNumber: verse.chapterNumber,
         verseNumber,
+        tabId: tab?.id,
       };
     });
   };
@@ -4223,9 +4235,9 @@ export function BibleReader(props: BibleReaderProps) {
       ? playingStep
       : null;
   const compareReadingStates = playbackHere?.compareReadingStates.value ?? [];
-  // Passages side by side leave no room for Discover beside them, so it goes
-  // below. Decided by the step rather than `comparePage` so the panel doesn't
-  // jump while the other passages are still loading.
+  // Passages side by side leave no room for anything beside them, so the side
+  // column goes below. Decided by the step rather than `comparePage` so it
+  // doesn't jump while the other passages are still loading.
   const compareStepShown = !!compareStep && !playbackHere?.awayFromStep.value;
   const comparePage =
     compareStep &&
@@ -4694,16 +4706,10 @@ export function BibleReader(props: BibleReaderProps) {
   // const extraContent = discoverPanel ? (
   //   <div className="sb-bible-reader-discover-panel">{discoverPanel}</div>
   // ) : null;
-  // Discover follows the passage being read, so a playlist step that fills
-  // the reader with something else (a note, question, video or link) leaves
-  // it out. A phone has no room beside the text, and below it the panel is
-  // out of sight, so there Discover is only the full-screen pane.
   const extraContent =
     state &&
-    !isCompactReader &&
-    !stepPage &&
     !state.app.isDiscoverOpen.value &&
-    state.settings.settings.value.discoveredContent.showContent ? (
+    hasCompactDiscoverPanel(state, currentSlot.tab) ? (
       <DiscoverContentPanel
         variant="compact"
         tab={currentSlot.tab}

@@ -7,6 +7,7 @@ import { useI18n } from "../../i18n/I18nManager";
 import type { ReaderTab } from "../../managers/TabsManager";
 import { getDiscoverPanelContent } from "../../managers/BibleReadingManager";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
+import { allowsCompactDiscoverPanel } from "../../managers/compactDiscoverPanel";
 import {
   CrossReferencesSection,
   StudyNotesSection,
@@ -355,8 +356,10 @@ function SharedSessionHint(props: { onDismiss: () => void }) {
  *
  * - `compact`: rendered by BibleReader once per visible tab, beside the
  *   scripture text or below it, while the "Show discovered content" setting
- *   is on; its X turns the setting off. Hides itself when there's no tab;
- *   for a chapter with nothing to show it's just the header and search box.
+ *   is on; its X turns the setting off. Left out in a shared session and
+ *   while a playlist plays (see `hasCompactDiscoverPanel`). Hides itself when
+ *   there's no tab; for a chapter with nothing to show it's just the header
+ *   and search box.
  *   Search results open in its own tab, and its "+ Create" button creates an
  *   annotation.
  * - `full`: the Discover side pane's main view (see DiscoverPane). The pane is
@@ -373,7 +376,7 @@ function SharedSessionHint(props: { onDismiss: () => void }) {
  *   panel it has a close button, always renders, and closes when a search
  *   result is opened. While the compact panel is hidden (or sits below the
  *   text), a button beside the close button puts it back beside the text and
- *   closes the popup.
+ *   closes the popup, except where that panel is never shown.
  */
 export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
   const { state, variant } = props;
@@ -409,6 +412,7 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
   };
   const showBesideTextButton =
     variant === "popup" &&
+    allowsCompactDiscoverPanel(props.tab) &&
     (!state.settings.settings.value.discoveredContent.showContent ||
       tab?.readingState.discoverContentPanelInline.value === false);
 
