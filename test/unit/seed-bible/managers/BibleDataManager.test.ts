@@ -457,6 +457,40 @@ describe("createBibleDataManager", () => {
       saves.mockRestore();
     });
 
+    it("still loads the catalog, including on a retry, when browser storage is full", async () => {
+      setWebResponses({
+        [makeEndpointUrl(
+          EXAMPLE_API_ENDPOINT,
+          "api/available_translations.json"
+        )]: createResponse(translations),
+      });
+      const saves = vi
+        .spyOn(Storage.prototype, "setItem")
+        .mockImplementation(() => {
+          throw new DOMException("Storage is full", "QuotaExceededError");
+        });
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      try {
+        const manager = createManager();
+
+        for (let attempt = 0; attempt < 2; attempt++) {
+          expect((await manager.getTranslations()).map((t) => t.id)).toEqual([
+            "AAB",
+            "NIV",
+          ]);
+        }
+        expect(manager.availableTranslations.value.map((t) => t.id)).toEqual([
+          "AAB",
+          "NIV",
+        ]);
+        expect(manager.catalogStatus.value).toBe("loaded");
+      } finally {
+        saves.mockRestore();
+        warn.mockRestore();
+      }
+    });
+
     it("falls back to the previous visit's catalog when the fetch fails", async () => {
       localStorage.setItem(
         "availableTranslations",

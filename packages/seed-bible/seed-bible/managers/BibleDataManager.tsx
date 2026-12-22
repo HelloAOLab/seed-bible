@@ -1530,6 +1530,17 @@ export function createBibleDataManager(
     }
   };
 
+  // An error thrown by the effects below surfaces from whichever signal write
+  // triggered them, so a full `localStorage` would otherwise fail the Bible
+  // load itself. These are only caches; losing one costs a refetch.
+  const saveToCache = (key: string, value: unknown) => {
+    try {
+      safeLocalStorage.setItem(key, JSON.stringify(value));
+    } catch (err) {
+      console.warn(`Could not cache "${key}" in browser storage:`, err);
+    }
+  };
+
   effect(() => {
     // Gated on `catalogLoaded`, not just a non-empty list — an ordinary
     // chapter load merges in only the one translation it's reading (see
@@ -1537,18 +1548,15 @@ export function createBibleDataManager(
     // here would silently overwrite a previously-cached *complete* catalog
     // with an incomplete one.
     if (catalogLoaded.value && availableTranslations.value.length > 0) {
-      safeLocalStorage.setItem(
-        "availableTranslations",
-        JSON.stringify(availableTranslations.value)
-      );
+      saveToCache("availableTranslations", availableTranslations.value);
     }
   });
 
   effect(() => {
     if (translationEndpoints.value.size > 0) {
-      safeLocalStorage.setItem(
+      saveToCache(
         "endpoints",
-        JSON.stringify(Array.from(translationEndpoints.value.entries()))
+        Array.from(translationEndpoints.value.entries())
       );
     }
   });
