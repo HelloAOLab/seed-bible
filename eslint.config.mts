@@ -40,11 +40,12 @@ const i18nJsonPlugin = {
   },
 } as unknown as Record<string, unknown>;
 
-const LOCAL_STORAGE_RESTRICTION = {
-  name: "localStorage",
-  message:
-    "Use safeLocalStorage from app/localStorage.ts, and add the key there, so a full or blocked localStorage can't break the app.",
-};
+const noLocalStorage = (message: string) => ({
+  "no-restricted-globals": ["error", { name: "localStorage", message }],
+  // With no `object`, this catches it on anything: `window`, an alias of it,
+  // an iframe's window.
+  "no-restricted-properties": ["error", { property: "localStorage", message }],
+});
 
 export default defineConfig([
   globalIgnores([
@@ -57,6 +58,10 @@ export default defineConfig([
     "babel.config.cjs",
     // Templates rendered into scaffolded projects, not authored source.
     "packages/create-seed-bible-extension/templates/**",
+    // Type declarations for the CasualOS runtime, not authored source.
+    "patterns/pattern-typings/**",
+    // Has comments, which the JSON lint can't parse.
+    "standalone/tsconfig.sw.json",
   ]),
   {
     files: ["**/*.{js,mjs,cjs,ts,tsx,jsx}"],
@@ -248,19 +253,17 @@ export default defineConfig([
     },
   },
   {
-    files: ["packages/**/*.{ts,tsx}"],
+    files: ["{packages,standalone}/**/*.{js,mjs,cjs,ts,tsx,jsx}"],
     ignores: ["packages/seed-bible/seed-bible/app/localStorage.ts"],
-    rules: {
-      "no-restricted-globals": ["error", LOCAL_STORAGE_RESTRICTION],
-      "no-restricted-properties": [
-        "error",
-        ...["window", "globalThis", "self"].map((object) => ({
-          object,
-          property: LOCAL_STORAGE_RESTRICTION.name,
-          message: LOCAL_STORAGE_RESTRICTION.message,
-        })),
-      ],
-    },
+    rules: noLocalStorage(
+      "Use safeLocalStorage from app/localStorage.ts, and add the key there, so a full or blocked localStorage can't break the app."
+    ),
+  },
+  {
+    files: ["patterns/**/*.{js,mjs,cjs,ts,tsx,jsx}"],
+    rules: noLocalStorage(
+      "Patterns run on another origin, where the app's safeLocalStorage can't look after what they save. Keep it in CasualOS instead."
+    ),
   },
   {
     files: ["test/**/*.{js,mjs,cjs,ts,tsx,jsx,css}"],

@@ -94,7 +94,8 @@ export type LocalStorageKey =
 
 const knownKeys: ReadonlySet<string> = new Set(KEYS);
 
-function isKnownKey(key: string): boolean {
+/** Whether `key` is safe from the clear-out when storage is full. */
+export function isKnownKey(key: string): boolean {
   return (
     knownKeys.has(key) ||
     KEY_PREFIXES.some((prefix) => key.startsWith(prefix)) ||
