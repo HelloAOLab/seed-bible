@@ -8,6 +8,8 @@
 
 ### 🐛 Fixed
 
+- Link previews for a Custom Branding describe it by its own name instead of Seed Bible's.
+
 ### 🗑️ Removed
 
 ## v1.24.0 — 2026-12-21

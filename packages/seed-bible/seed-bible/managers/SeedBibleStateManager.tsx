@@ -3002,6 +3002,26 @@ export function createSeedBibleState(
     return `${isRtl ? RTLE_CHAR : ""}${getTitle()}`;
   });
 
+  /** What the app says about itself, without naming it. */
+  const genericDescription = () =>
+    i18n.t("app-meta-description", { defaultValue: APP_META_DESCRIPTION });
+
+  /**
+   * `text` with the brand's name in place of "Seed Bible". Some languages
+   * translate the app's name inside the sentence, in forms that can't be
+   * swapped out reliably; under a brand those get the description that names
+   * no app, rather than one naming Seed Bible.
+   */
+  const brandDescription = (text: string): string => {
+    const customizationName = customizations.activeCustomization.value?.name;
+    if (!customizationName && !branding?.appName) {
+      return text;
+    }
+    return /Seed Bible/i.test(text)
+      ? getBrandedAppText(text, i18n.t, branding, customizationName)
+      : genericDescription();
+  };
+
   const description = computed(() => {
     void i18n.language.value;
     const { t } = i18n;
@@ -3029,10 +3049,12 @@ export function createSeedBibleState(
 
     if (isAboutPage.value || isTodayPage.value) {
       return truncateForMeta(
-        t("about-meta-description", {
-          defaultValue:
-            "Seed Bible is a free Bible app with dozens of translations, reading plans, notes, highlights, and study tools.",
-        }),
+        brandDescription(
+          t("about-meta-description", {
+            defaultValue:
+              "Seed Bible is a free Bible app with dozens of translations, reading plans, notes, highlights, and study tools.",
+          })
+        ),
         META_DESCRIPTION_MAX_GRAPHEMES
       );
     }
@@ -3041,13 +3063,15 @@ export function createSeedBibleState(
     if (page) {
       return truncateForMeta(
         page.description?.trim() ||
-          (page.kind === "playlist"
-            ? t("playlist-page-meta-description", {
-                defaultValue: "A Bible reading playlist on Seed Bible.",
-              })
-            : t("reading-plan-page-meta-description", {
-                defaultValue: "A Bible reading plan on Seed Bible.",
-              })),
+          brandDescription(
+            page.kind === "playlist"
+              ? t("playlist-page-meta-description", {
+                  defaultValue: "A Bible reading playlist on Seed Bible.",
+                })
+              : t("reading-plan-page-meta-description", {
+                  defaultValue: "A Bible reading plan on Seed Bible.",
+                })
+          ),
         META_DESCRIPTION_MAX_GRAPHEMES
       );
     }
@@ -3057,7 +3081,7 @@ export function createSeedBibleState(
       // Truncated like every other branch: this key is translatable, and a
       // translation is free to be longer than the English default.
       return truncateForMeta(
-        t("app-meta-description", { defaultValue: APP_META_DESCRIPTION }),
+        genericDescription(),
         META_DESCRIPTION_MAX_GRAPHEMES
       );
     }
@@ -3066,11 +3090,14 @@ export function createSeedBibleState(
     // or a reference so long it leaves no room for any.
     const referenceOnly = () =>
       truncateForMeta(
-        t("seed-bible-description", {
-          bookName: chapter.book.name,
-          chapterNumber: chapter.chapter.number,
-          defaultValue: "Read {{bookName}} {{chapterNumber}} in the Seed Bible",
-        }),
+        brandDescription(
+          t("seed-bible-description", {
+            bookName: chapter.book.name,
+            chapterNumber: chapter.chapter.number,
+            defaultValue:
+              "Read {{bookName}} {{chapterNumber}} in the Seed Bible",
+          })
+        ),
         META_DESCRIPTION_MAX_GRAPHEMES
       );
 

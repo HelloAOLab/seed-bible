@@ -1550,7 +1550,10 @@ describe("render() server-rendered meta tags", () => {
     // that first render attempt is what actually exercises the suspend.
     function mockFetchWithCustomizationResponse(
       customizationResponse: unknown,
-      extraResponses: Record<string, () => Response> = {}
+      extraResponses: Record<
+        string,
+        () => Response | ReturnType<typeof createResponse>
+      > = {}
     ) {
       const responses = createDefaultManagerResponseMap();
       globalThis.fetch = (async (input: string | URL) => {
@@ -1625,6 +1628,70 @@ describe("render() server-rendered meta tags", () => {
         },
       };
     }
+
+    describe("link preview description", () => {
+      function readDescriptions(html: string): (string | undefined)[] {
+        return [
+          /<meta name="description" content="([^"]*)"/,
+          /<meta property="og:description" content="([^"]*)"/,
+          /<meta name="twitter:description" content="([^"]*)"/,
+        ].map((pattern) => pattern.exec(html)?.[1]);
+      }
+
+      // jsdom's window starts at "/", and the app syncs its address from the
+      // window while the branding loads. Real SSR has no window to sync from.
+      function renderPage(path: string): Promise<string> {
+        jsdom.reconfigure({ url: `http://ssr.local${path}` });
+        return renderHtml(path);
+      }
+
+      it.each(["today", "about"])(
+        "names the branding instead of Seed Bible on the %s page",
+        async (page) => {
+          mockFetchWithCustomizationResponse(brandingResponse());
+
+          const html = await renderPage(
+            `/en/${page}?useFreeBibleAPI=true&customization=owner.customization_shared`
+          );
+
+          for (const description of readDescriptions(html)) {
+            expect(description).toMatch(
+              /^Grace Fellowship is a free Bible app/
+            );
+            expect(description).not.toContain("Seed Bible");
+          }
+        }
+      );
+
+      it("names the branding when the chapter has no text to quote", async () => {
+        mockFetchWithCustomizationResponse(brandingResponse(), {
+          [makeUrl("/api/AAB/GEN/1.json")]: () =>
+            createResponse(makeChapter(aabBooks, "GEN", 1, [])),
+        });
+
+        const html = await renderPage(
+          "/en/AAB/genesis/1?useFreeBibleAPI=true&customization=owner.customization_shared"
+        );
+
+        for (const description of readDescriptions(html)) {
+          expect(description).toBe("Read Genesis 1 in the Grace Fellowship");
+        }
+      });
+
+      it("names no app in a language that translates Seed Bible's name", async () => {
+        mockFetchWithCustomizationResponse(brandingResponse());
+
+        const html = await renderPage(
+          "/hi/today?useFreeBibleAPI=true&customization=owner.customization_shared"
+        );
+
+        for (const description of readDescriptions(html)) {
+          expect(description).toBe(
+            "बाइबल को ऑनलाइन पढ़ें, खोजें और अध्ययन करें। कई भाषाओं में निःशुल्क अनुवाद, हाइलाइट्स, नोट्स, बुकमार्क और पठन योजनाएँ उपलब्ध हैं।"
+          );
+        }
+      });
+    });
 
     it("keeps a sample branding's page out of search results and sends no referrer", async () => {
       mockFetchWithCustomizationResponse(
@@ -2295,6 +2362,37 @@ describe("render() server-rendered meta tags", () => {
       expect(notFound).toBeUndefined();
       expect(html).toMatch(/<title>[^<]*Exodus 2/);
       expect(html).not.toContain("sb-playlist-page-modal");
+    });
+
+    it("names the active branding when the playlist has no description", async () => {
+      mockRecords({
+        "owner/playlist_shared": { ...PLAYLIST, description: "" },
+        "studio/customization_shared": {
+          id: "customization_shared",
+          name: "Grace Fellowship",
+          variants: [
+            {
+              id: "variant_shared",
+              name: "Shared variant",
+              themes: {},
+              createdAt: 1,
+              updatedAt: 1,
+            },
+          ],
+          defaultVariantId: "variant_shared",
+          logoUrl: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      });
+
+      const { html } = await renderResult(
+        `${PAGE_PATH}&customization=studio.customization_shared`
+      );
+
+      expect(html).toContain(
+        '<meta property="og:description" content="A Bible reading playlist on Grace Fellowship."'
+      );
     });
 
     it("opens a link whose title slug is out of date, pointing the canonical URL at the current title", async () => {
