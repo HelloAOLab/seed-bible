@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import {
   createLaunchStates,
   MAX_LAUNCH_STATE_LENGTH,
