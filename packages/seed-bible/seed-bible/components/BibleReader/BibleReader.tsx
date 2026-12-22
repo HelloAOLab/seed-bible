@@ -93,6 +93,7 @@ import { VerseReferenceText } from "../../app/verseReferenceLink";
 import { flingSafeTapHandlers } from "../../app/flingSafeTap";
 import { DiscoverContentPanel } from "../Discover/DiscoverContentPanel";
 import { InlineVideoPanel } from "../Discover/InlineVideoPanel";
+import { FeaturedContent } from "../FeaturedContent/FeaturedContent";
 import { usePublishSlotHeight } from "./usePublishSlotHeight";
 import { useWidthAtLeast } from "./useWidthAtLeast";
 import {
@@ -135,6 +136,7 @@ import {
 import { Dialog } from "../Dialog/Dialog";
 import { BottomSheet } from "../BottomSheet/BottomSheet";
 import { Button } from "../Button/Button";
+import { BrandLogo } from "../BrandAbout/BrandLogo";
 import { IconButton } from "../IconButton/IconButton";
 
 interface ReaderChapterActionProps {
@@ -294,7 +296,7 @@ interface ChapterNotesButtonProps {
  * Shows the note count for the chapter currently in view; hidden entirely
  * when the chapter has no annotations. Opens the full-screen Discover pane
  * scrolled to (and highlighting) the earliest annotated verse's group — see
- * `AnnotationsSection`'s `scrollToVerse` consumer — or just opens it when
+ * `AnnotationsSection`'s `scrollToAnnotation` consumer — or just opens it when
  * none of the chapter's annotations target a specific verse.
  */
 function ChapterNotesButton(props: ChapterNotesButtonProps) {
@@ -350,7 +352,7 @@ function ChapterNotesButton(props: ChapterNotesButtonProps) {
           // the notes list (and scroll) once the editor is clear.
           state.annotations.runAfterLeavingAnnotationEditor(() => {
             state.discover.view.value = "discover";
-            state.discover.scrollToVerse.value = {
+            state.discover.scrollToAnnotation.value = {
               bookId,
               chapterNumber,
               verseNumber: firstAnnotatedVerse,
@@ -3594,7 +3596,17 @@ export function BibleReader(props: BibleReaderProps) {
   const prefersReducedMotionValue = prefersReducedMotion.value || undefined;
 
   const isMinimalEmbed = state?.app.isMinimalEmbed?.value ?? false;
+  // A showcase page's frame is an embed too, but it's there to show the
+  // ministry their library: its featured content, and the videos it plays.
+  const showsLibrary =
+    !isMinimalEmbed || (state?.app.isShowcaseEmbed?.value ?? false);
   const mobileHeaderHidden = !isMinimalEmbed && !!mobileChrome?.isScrolled;
+  const embedCustomization = state?.customizations?.activeCustomization.value;
+  const embedLogoUrl = state?.customizations?.activeLogoUrl.value;
+  const embedBrand =
+    embedCustomization && embedLogoUrl
+      ? { customization: embedCustomization, logoUrl: embedLogoUrl }
+      : null;
   const isCompactReader =
     state?.app.isCompactReader?.value ?? state?.app.isMobile.value ?? false;
   // Without app state there's no server render to hydrate onto.
@@ -3777,7 +3789,7 @@ export function BibleReader(props: BibleReaderProps) {
     if (state.settings.settings.value.discoveredContent.showContent) {
       // Inline panel: no view change, so no note is at risk.
       readingState.discoverContentPanelInline.value = true;
-      state.discover.scrollToVerse.value = {
+      state.discover.scrollToAnnotation.value = {
         bookId: verse.bookId,
         chapterNumber: verse.chapterNumber,
         verseNumber,
@@ -3791,7 +3803,7 @@ export function BibleReader(props: BibleReaderProps) {
       state.discover.view.value = "discover";
       // AnnotationsSection's shared effect reacts to this target —
       // scrolling to and highlighting the note's group.
-      state.discover.scrollToVerse.value = {
+      state.discover.scrollToAnnotation.value = {
         bookId: verse.bookId,
         chapterNumber: verse.chapterNumber,
         verseNumber,
@@ -4458,6 +4470,7 @@ export function BibleReader(props: BibleReaderProps) {
         playbackHere ? (
           <ReturnToStepButton playing={playbackHere} />
         ) : null}
+        {isCompactReader && renderFeatured("compact")}
         {isCompactReader &&
           renderMobileChapterTitle(
             currentBookName.value ?? bookId.value ?? "",
@@ -4705,7 +4718,7 @@ export function BibleReader(props: BibleReaderProps) {
   // paused; see inlineVideoAutoPause). The selected tab's reader has it only
   // when nothing recorded where it started.
   const playingInlineVideo =
-    state && !isMinimalEmbed ? state.discover.inlineVideo.value : null;
+    state && showsLibrary ? state.discover.inlineVideo.value : null;
   const inlineVideoHere = (() => {
     if (!state || !playingInlineVideo || currentSlot.tab == null) return false;
     const ownerTabId = state.discover.inlineVideoTabId.value;
@@ -4714,6 +4727,32 @@ export function BibleReader(props: BibleReaderProps) {
       : state.tabs.selectedTabId.value === currentSlot.tab.id;
   })();
   const inlineVideo = inlineVideoHere ? playingInlineVideo : null;
+  // A playing step's own page isn't a chapter, so nothing is featured on it.
+  // While a video plays in this reader the featured content steps aside, so
+  // the player and the text have the reader's attention.
+  //
+  // On desktop it's drawn twice and CSS shows one (BibleReader.inline.css):
+  // beside the scripture above the compact Discover panel when that sits
+  // beside it, and otherwise above the chapter heading. Whether it sits
+  // beside depends on the window's width as well as the reader's, which only
+  // CSS knows in time for the first paint.
+  const featuredResults = readingState.featuredContent.value;
+  const showFeatured =
+    !!state &&
+    showsLibrary &&
+    !stepPage &&
+    !comparePage &&
+    !inlineVideo &&
+    featuredResults.length > 0;
+  const renderFeatured = (placement: "compact" | "top" | "side") =>
+    state && showFeatured ? (
+      <FeaturedContent
+        results={featuredResults}
+        from={state.customizations.activeCustomization.value?.name}
+        className={`sb-featured-content--${placement}`}
+      />
+    ) : null;
+
   const inlineVideoPanel =
     state && inlineVideo ? (
       <InlineVideoPanel
@@ -4803,6 +4842,14 @@ export function BibleReader(props: BibleReaderProps) {
                   defaultValue: "Back to the playlist",
                 })}
                 onClick={() => (state.playlists.view.value = "play_playlist")}
+              />
+            ) : null}
+            {isMinimalEmbed && embedBrand ? (
+              <BrandLogo
+                customization={embedBrand.customization}
+                logoUrl={embedBrand.logoUrl}
+                isMobile={state.app.isMobile.value}
+                className="sb-bible-reader-mobile-header-brand"
               />
             ) : null}
             {!isMinimalEmbed && (
@@ -5027,6 +5074,7 @@ export function BibleReader(props: BibleReaderProps) {
         </Fragment>
       ) : (
         <Fragment key="desktop">
+          {renderFeatured("top")}
           <div className="sb-bible-reader-header">
             <div className="sb-bible-reader-heading">
               {stepPage || comparePageTitle ? (
@@ -5130,6 +5178,7 @@ export function BibleReader(props: BibleReaderProps) {
               Discover panel lays out exactly as a direct child. It's always
               rendered so opening a video doesn't remount (and reset) it. */}
             <div className="sb-bible-reader-side-column">
+              {renderFeatured("side")}
               {inlineVideoPanel ? (
                 <div ref={inlineVideoSlotRef} className="sb-inline-video-slot">
                   {inlineVideoPanel}

@@ -50,10 +50,16 @@ import { pipeline, Readable } from "node:stream";
 import { pipeline as streamPipeline } from "node:stream/promises";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { createGzip } from "node:zlib";
-import { createStore, type ArtifactStore, type BranchPointer } from "./store";
+import {
+  BuildNotFoundError,
+  createStore,
+  type ArtifactStore,
+  type BranchPointer,
+} from "./store";
 import { BuildCache } from "./buildCache";
 import { startBuildWorker, type RenderFn } from "./buildWorker";
 import Bowser from "bowser";
+import escapeHtml from "escape-html";
 import { PointerCache } from "./pointerCache";
 import { parseAcceptLanguages } from "./lang.js";
 import { appLinksConfigFromEnv, appLinksFileFor } from "./appLinks";
@@ -329,6 +335,15 @@ function serverTimingHeader(req: IncomingMessage): string | undefined {
     entries.push(`render;dur=${timing.renderMs.toFixed(1)}`);
   }
   return entries.length > 0 ? entries.join(", ") : undefined;
+}
+
+/** The extra headers a rendered page asks for, if any. */
+function pageHeaders(
+  result: Awaited<ReturnType<RenderFn>>
+): Record<string, string> {
+  return typeof result === "object" && "headers" in result && result.headers
+    ? result.headers
+    : {};
 }
 
 /**
@@ -655,6 +670,7 @@ export async function renderAndRespond(
   // The HTML is per-build and cheap to regenerate; let the CDN cache it
   // briefly but always revalidate so a pointer flip is picked up fast.
   sendHtml(req, res, notFound ? 404 : 200, html, {
+    ...pageHeaders(result),
     "cache-control": "public, max-age=0, must-revalidate",
   });
 }
@@ -1064,7 +1080,7 @@ async function dispatch(
         req,
         res,
         404,
-        `<!doctype html><meta charset=utf-8><h1>404</h1><p>No deployment for branch <code>${route.branch}</code>.</p>`
+        `<!doctype html><meta charset=utf-8><h1>404</h1><p>No deployment for branch <code>${escapeHtml(route.branch)}</code>.</p>`
       );
       return;
     }
@@ -1177,6 +1193,16 @@ async function dispatch(
       "cache-control": "public, max-age=0, must-revalidate",
     });
   } catch (err) {
+    if (err instanceof BuildNotFoundError && route.patternVersion) {
+      const branchHref = `/b/${encodeURIComponent(route.branch)}`;
+      sendHtml(
+        req,
+        res,
+        404,
+        `<!doctype html><meta charset=utf-8><h1>404</h1><p>No build <code>${escapeHtml(route.patternVersion)}</code> for branch <code>${escapeHtml(route.branch)}</code>.</p><p><a href="${escapeHtml(branchHref)}">Open the latest build</a></p>`
+      );
+      return;
+    }
     console.error(`Render failed for ${route.branch} (${url}):`, err);
     // Swallowed here so the client still gets a page; record it on the span so
     // it is not swallowed from the trace too.
@@ -1405,7 +1431,7 @@ async function startDevServer(): Promise<void> {
       const html = typeof result === "string" ? result : result.html;
 
       // 5. Send the rendered HTML back.
-      sendHtml(req, res, notFound ? 404 : 200, html);
+      sendHtml(req, res, notFound ? 404 : 200, html, pageHeaders(result));
     } catch (e) {
       if (e instanceof Error) {
         // Let Vite fix the stack trace so it maps back to the actual source.

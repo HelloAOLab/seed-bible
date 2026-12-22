@@ -23,6 +23,13 @@ import {
 } from "@preact/signals";
 import type { JSX } from "preact";
 import { range, sortBy } from "es-toolkit";
+import {
+  firstChapterOf,
+  lastChapterOf,
+  resolveChapterInBook,
+} from "./bookChapters";
+
+export { resolveChapterInBook };
 import type {
   ChapterHighlight,
   ChapterHighlights,
@@ -524,10 +531,20 @@ export interface BibleReadingState {
   discoveredCrossReferences: ReadonlySignal<
     DiscoverTypedProviderResults<DiscoverCrossReferenceResultWithBookData>[]
   >;
-  /** Streaming discovered content for the current chapter, grouped by provider. */
+  /**
+   * Streaming discovered content for the current chapter, grouped by
+   * provider. Featured content is left out: it's in `featuredContent`.
+   */
   discoveredContent: ReadonlySignal<
     DiscoverTypedProviderResults<DiscoverContentResultWithBookData>[]
   >;
+  /**
+   * The current chapter's featured content (see
+   * {@link DiscoverContentResult.featured}), which the reader shows above the
+   * chapter heading. Hidden when discovered content is, as in a shared
+   * session that hasn't turned it on.
+   */
+  featuredContent: ReadonlySignal<readonly DiscoverContentResultWithBookData[]>;
   /** Streaming discovered study notes for the current chapter, grouped by provider. */
   discoveredStudyNotes: ReadonlySignal<
     DiscoverTypedProviderResults<DiscoverStudyNoteResultWithBookData>[]
@@ -889,55 +906,6 @@ export function positionsEqual(
     a.bookId === b.bookId &&
     a.chapterNumber === b.chapterNumber
   );
-}
-
-/**
- * The book's first chapter number, which is not always 1. Defaults defensively,
- * matching how the existing navigation code has always read this field.
- */
-function firstChapterOf(book: TranslationBook): number {
-  return book.firstChapterNumber ?? 1;
-}
-
-/**
- * The book's last chapter number, derived from `firstChapterNumber` plus
- * `numberOfChapters` rather than read from `lastChapterNumber`.
- *
- * Both fields describe the same thing, but the app has always clamped using the
- * arithmetic form, so deriving it keeps `resolveChapterInBook` and
- * `nextPosition` in agreement even if a catalog reports the two inconsistently.
- * `lastChapterNumber` is only used as a fallback when the chapter count is
- * missing or nonsensical.
- */
-function lastChapterOf(book: TranslationBook): number {
-  const first = firstChapterOf(book);
-  const count = book.numberOfChapters;
-  if (Number.isFinite(count) && count > 0) {
-    return first + count - 1;
-  }
-  const last = book.lastChapterNumber;
-  return Number.isFinite(last) && last >= first ? last : first;
-}
-
-/**
- * Resolves a requested chapter number against a book: the request is honoured
- * when it falls inside the book, and otherwise falls back to the book's first
- * chapter.
- *
- * Note this is a fallback rather than a true clamp — asking for chapter 99999
- * of Genesis lands on Genesis 1, not Genesis 50. That is the app's existing
- * behaviour, previously duplicated in `selectTranslationAndChapter` and
- * `loadInitialData`; this is the single home for it.
- */
-export function resolveChapterInBook(
-  book: TranslationBook,
-  chapterNumber: number
-): number {
-  const first = firstChapterOf(book);
-  const last = lastChapterOf(book);
-  return chapterNumber >= first && chapterNumber <= last
-    ? chapterNumber
-    : first;
 }
 
 /**
@@ -2988,11 +2956,22 @@ export function createBibleReadingState(
         providerId: providerResults.providerId,
         results: providerResults.results.filter(
           (entry): entry is DiscoverContentResultWithBookData =>
-            entry.type === "content"
+            entry.type === "content" && !entry.featured
         ),
       }))
       .filter((providerResults) => providerResults.results.length > 0);
   });
+
+  const featuredContent = computed<
+    readonly DiscoverContentResultWithBookData[]
+  >(() =>
+    discoveredResultsForDisplay.value.flatMap((providerResults) =>
+      providerResults.results.filter(
+        (entry): entry is DiscoverContentResultWithBookData =>
+          entry.type === "content" && entry.featured === true
+      )
+    )
+  );
 
   const discoveredStudyNotes = computed<
     DiscoverTypedProviderResults<DiscoverStudyNoteResultWithBookData>[]
@@ -3484,6 +3463,7 @@ export function createBibleReadingState(
     getAdjacentChapter,
     discoveredCrossReferences,
     discoveredContent,
+    featuredContent,
     discoveredStudyNotes,
     isDiscovering: computed(() => isDiscovering.value),
     showDiscoveryLoader: computed(() => showDiscoveryLoader.value),

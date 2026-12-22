@@ -175,6 +175,25 @@ describe("BookmarksSection", () => {
 
       expect(chipTexts()).toEqual(["XYZ 3"]);
     });
+    it("keeps the bookId, without an unhandled error, when the translation books fail to load", async () => {
+      const unhandled: unknown[] = [];
+      const onUnhandled = (reason: unknown) => unhandled.push(reason);
+      process.on("unhandledRejection", onUnhandled);
+      try {
+        getTranslationBooks = vi.fn(async () => {
+          throw new Error("offline");
+        });
+        setup();
+
+        await flush();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+
+        expect(chipTexts()).toEqual(["GEN 3"]);
+        expect(unhandled).toEqual([]);
+      } finally {
+        process.off("unhandledRejection", onUnhandled);
+      }
+    });
   });
 
   describe("opening a bookmark", () => {

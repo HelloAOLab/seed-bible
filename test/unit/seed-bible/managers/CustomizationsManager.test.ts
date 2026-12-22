@@ -13,6 +13,9 @@ import {
   MOVED_CUSTOMIZATION_MARKER,
   NEW_CUSTOMIZATION_EXTENSION_SETTINGS,
   getContrastRatio,
+  findContrastIssues,
+  findUnmeasuredContrastPairs,
+  toHexColor,
   getExtensionAvailability,
   getFontPresetsForField,
   getReadableWordsOfJesusColor,
@@ -144,6 +147,7 @@ describe("CustomizationsManager", () => {
       requestLoginByEmail: vi
         .fn()
         .mockResolvedValue({ success: true, requestId: "req-1" }),
+      adoptSession: vi.fn().mockResolvedValue(null),
       submitLoginCode: vi.fn().mockResolvedValue({
         success: true,
         userInfo: { id: "user-1", email: "test@example.com" },
@@ -191,7 +195,8 @@ describe("CustomizationsManager", () => {
     nav: NavigationManager = navigation,
     initialCustomizationSeed?: InitialCustomizationSeed,
     revalidateInitialCustomizationSeed?: boolean,
-    customDomainCustomization?: string
+    customDomainCustomization?: string,
+    showcaseLocator?: string | Promise<string | null>
   ) {
     const customDomain = customDomainCustomization
       ? {
@@ -220,7 +225,8 @@ describe("CustomizationsManager", () => {
       extensionPreferences,
       initialCustomizationSeed,
       revalidateInitialCustomizationSeed,
-      customDomain
+      customDomain,
+      showcaseLocator
     );
     return { theme, variantSelections, extensionPreferences, manager };
   }
@@ -743,6 +749,51 @@ describe("CustomizationsManager", () => {
     expect(r2).toBeLessThanOrEqual(255);
     expect(g2).toBeLessThanOrEqual(255);
     expect(b2).toBeLessThanOrEqual(255);
+  });
+
+  it("findContrastIssues() measures colors written as names, rgb() and hsl(), and lists the ones it can't measure", () => {
+    const theme = {
+      ...LIGHT_THEME,
+      variables: {
+        ...LIGHT_THEME.variables,
+        primaryColor: "yellow",
+        primaryFontColor: "white",
+        dangerColor: "rgb(255, 255, 0)",
+        dangerFontColor: "hsl(0deg 0% 100%)",
+        secondaryColor: "rgba(250, 221, 209, 0.5)",
+      },
+    };
+    const issues = findContrastIssues(theme, LIGHT_THEME);
+    expect(issues.map((i) => i.label)).toEqual(
+      expect.arrayContaining([
+        "Primary text on primary",
+        "Danger text on danger",
+      ])
+    );
+    expect(
+      issues.find((i) => i.label === "Primary text on primary")
+    ).toMatchObject({ foregroundColor: "#ffffff", backgroundColor: "#ffff00" });
+    // A see-through color takes part of its look from what's behind it.
+    expect(findUnmeasuredContrastPairs(theme, LIGHT_THEME)).toEqual(
+      expect.arrayContaining(["Secondary text on secondary"])
+    );
+    expect(toHexColor("rgba(0, 0, 0, 0.5)")).toBeNull();
+    expect(toHexColor("transparent")).toBeNull();
+    expect(toHexColor("RebeccaPurple")).toBe("#663399");
+  });
+
+  it("findContrastIssues() with a base leaves out pairs that are all the base's own colors", () => {
+    // The stock Light theme's orange falls short itself, so without a base
+    // its pairs are flagged.
+    expect(findContrastIssues(LIGHT_THEME).length).toBeGreaterThan(0);
+    expect(findContrastIssues(LIGHT_THEME, LIGHT_THEME)).toEqual([]);
+    const changed = {
+      ...LIGHT_THEME,
+      variables: { ...LIGHT_THEME.variables, secondaryColor: "#f0c0a8" },
+    };
+    expect(
+      findContrastIssues(changed, LIGHT_THEME).map((i) => i.label)
+    ).toContain("Primary on secondary (selected tabs)");
   });
 
   it("getContrastRatio() returns 21:1 for black on white and 1:1 for identical colors", () => {
@@ -1777,21 +1828,102 @@ describe("CustomizationsManager", () => {
     ).toBeUndefined();
   });
 
-  it("setEditingVariantColor() re-derives secondary and tertiary from a new primary color while they're still following it", async () => {
+  it("setEditingVariantColor() re-derives secondary and tertiary from a new primary color while they're still following it, as shades text reads on", async () => {
     const { manager } = createManager();
     const created = await manager.create();
     const variantId = created.variants[0]!.id;
     manager.startEditing(created.id);
 
     manager.setEditingVariantColor(variantId, "primaryColor", "#123456");
-
-    const updated = manager.editingCustomization.value?.variants[0];
-    expect(updated?.themes.secondaryColor).toBe(
+    const first = manager.editingCustomization.value?.variants[0]?.themes;
+    // The old fixed shade put dark text on a mid blue.
+    expect(first?.secondaryColor).not.toBe(
       lightenColor("#123456", SECONDARY_LIGHTEN_AMOUNT)
     );
-    expect(updated?.themes.tertiaryColor).toBe(
+    expect(
+      getContrastRatio("#123456", first!.secondaryColor!)
+    ).toBeGreaterThanOrEqual(MIN_READABLE_CONTRAST_RATIO);
+    expect(
+      getContrastRatio(
+        LIGHT_THEME.variables.secondaryFontColor,
+        first!.secondaryColor!
+      )
+    ).toBeGreaterThanOrEqual(MIN_READABLE_CONTRAST_RATIO);
+
+    manager.setEditingVariantColor(variantId, "primaryColor", "#7c3aed");
+    const second = manager.editingCustomization.value?.variants[0]?.themes;
+    expect(second?.secondaryColor).not.toBe(first?.secondaryColor);
+    expect(second?.tertiaryColor).not.toBe(first?.tertiaryColor);
+    expect(
+      getContrastRatio("#7c3aed", second!.secondaryColor!)
+    ).toBeGreaterThanOrEqual(MIN_READABLE_CONTRAST_RATIO);
+  });
+
+  it("setEditingVariantColor() still re-derives shades saved by the older fixed lightening", async () => {
+    const { manager } = createManager();
+    const created = await manager.create();
+    const variantId = created.variants[0]!.id;
+    manager.startEditing(created.id);
+    manager.setEditingVariantColor(
+      variantId,
+      "secondaryColor",
+      lightenColor("#123456", SECONDARY_LIGHTEN_AMOUNT)
+    );
+    manager.setEditingVariantColor(
+      variantId,
+      "tertiaryColor",
       lightenColor("#123456", TERTIARY_LIGHTEN_AMOUNT)
     );
+    manager.setEditingVariantColor(variantId, "primaryColor", "#123456");
+    manager.setEditingVariantColor(variantId, "primaryColor", "#7c3aed");
+
+    const themes = manager.editingCustomization.value?.variants[0]?.themes;
+    expect(
+      getContrastRatio("#7c3aed", themes!.secondaryColor!)
+    ).toBeGreaterThanOrEqual(MIN_READABLE_CONTRAST_RATIO);
+  });
+
+  it("setEditingVariantColor() keeps secondary and tertiary following the primary color after the text color changes", async () => {
+    const { manager } = createManager();
+    const created = await manager.create();
+    const variantId = created.variants[0]!.id;
+    manager.startEditing(created.id);
+
+    manager.setEditingVariantColor(variantId, "primaryColor", "#123456");
+    const blue = manager.editingCustomization.value!.variants[0]!.themes;
+    manager.setEditingVariantColor(variantId, "fontColor", "#555555");
+    manager.setEditingVariantColor(variantId, "primaryColor", "#6b21a8");
+
+    const purple = manager.editingCustomization.value!.variants[0]!.themes;
+    expect(purple.fontColor).toBe("#555555");
+    expect(purple.secondaryColor).not.toBe(blue.secondaryColor);
+    expect(purple.tertiaryColor).not.toBe(blue.tertiaryColor);
+    expect(
+      getContrastRatio("#555555", purple.secondaryColor!)
+    ).toBeGreaterThanOrEqual(MIN_READABLE_CONTRAST_RATIO);
+  });
+
+  it("applyPresetToEditingVariant() moves the colors following the primary color to the new base", async () => {
+    const { manager, theme } = createManager();
+    const darkPreset = theme.themes.value.find((t) => t.id === "dark")!;
+    const created = await manager.create();
+    const variantId = created.variants[0]!.id;
+    manager.startEditing(created.id);
+    manager.setEditingVariantColor(variantId, "primaryColor", "#60a5fa");
+    const light = manager.editingCustomization.value!.variants[0]!.themes;
+
+    manager.applyPresetToEditingVariant(variantId, "dark");
+
+    const dark = manager.editingCustomization.value!.variants[0]!.themes;
+    expect(dark.primaryColor).toBe("#60a5fa");
+    expect(dark.secondaryColor).not.toBe(light.secondaryColor);
+    // The dark base's light text reads on the new, darker secondary.
+    expect(
+      getContrastRatio(
+        darkPreset.variables.secondaryFontColor,
+        dark.secondaryColor!
+      )
+    ).toBeGreaterThanOrEqual(MIN_READABLE_CONTRAST_RATIO);
   });
 
   it("setEditingVariantColor() leaves a manually-picked secondary/tertiary alone when the primary changes", async () => {
@@ -1805,9 +1937,8 @@ describe("CustomizationsManager", () => {
 
     const updated = manager.editingCustomization.value?.variants[0];
     expect(updated?.themes.secondaryColor).toBe("#abcdef");
-    expect(updated?.themes.tertiaryColor).toBe(
-      lightenColor("#123456", TERTIARY_LIGHTEN_AMOUNT)
-    );
+    expect(updated?.themes.tertiaryColor).toBeDefined();
+    expect(updated?.themes.tertiaryColor).not.toBe("#abcdef");
   });
 
   it("setEditingVariantColor() on one variant never touches a sibling variant's colors", async () => {
@@ -2034,7 +2165,7 @@ describe("CustomizationsManager", () => {
     expect(manager.activeThemeOverrides.value.primaryColor).toBe("#111111");
     expect(manager.activeThemeOverrides.value.fontColor).toBe("#222222");
     expect(manager.activeThemeOverrides.value.secondaryColor).toBe(
-      lightenColor("#111111", SECONDARY_LIGHTEN_AMOUNT)
+      manager.editingCustomization.value?.variants[0]?.themes.secondaryColor
     );
   });
 
@@ -2805,6 +2936,35 @@ describe("CustomizationsManager", () => {
         light: DEFAULT_LOGO,
         dark: DARK_LOGO,
       });
+    });
+
+    it("activeSchemeLogoBackdrops gives what each theme's sidebar puts behind its logo", async () => {
+      const { manager, lightId, darkId } = await editLightAndDark();
+      expect(manager.activeSchemeLogoBackdrops.value).toEqual({
+        // The light preset's sidebar is see-through over its page.
+        light: [
+          LIGHT_THEME.variables.background,
+          LIGHT_THEME.variables.sidebarBackground,
+        ],
+        dark: [
+          DARK_THEME.variables.background,
+          DARK_THEME.variables.sidebarBackground,
+        ],
+      });
+
+      manager.setEditingVariantColor(lightId, "background", "#fdf6e3");
+      manager.setEditingVariantColor(darkId, "sidebarBackground", "#202830");
+
+      expect(manager.activeSchemeLogoBackdrops.value).toEqual({
+        light: ["#fdf6e3", LIGHT_THEME.variables.sidebarBackground],
+        dark: [DARK_THEME.variables.background, "#202830"],
+      });
+    });
+
+    it("activeSchemeLogoBackdrops is null with no customization active", () => {
+      const { manager } = createManager();
+
+      expect(manager.activeSchemeLogoBackdrops.value).toBeNull();
     });
   });
 
@@ -3721,6 +3881,123 @@ describe("CustomizationsManager", () => {
     expect(manager.activeCustomization.value?.extensionSettings).toEqual({});
   });
 
+  describe("findLoadedCustomization", () => {
+    const sharedRecord = {
+      id: "customization_shared",
+      name: "Grace Church",
+      variants: [
+        {
+          id: "variant_shared",
+          name: "Shared variant",
+          themes: {},
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+      defaultVariantId: "variant_shared",
+      logoUrl: null,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    const linkedNavigation = (locator: string) =>
+      createNavigationManager({
+        initialHref: `http://localhost/?customization=${locator}`,
+      });
+
+    it("hands back the linked branding without reading it again", async () => {
+      getDataMock.mockResolvedValue({ success: true, data: sharedRecord });
+      const { manager } = createManager(
+        linkedNavigation("other-user.customization_shared")
+      );
+      await manager.initialCustomizationLoadPromise;
+      getDataMock.mockClear();
+
+      const found = await manager.findLoadedCustomization(
+        "other-user.customization_shared"
+      );
+
+      expect(found?.name).toBe("Grace Church");
+      expect(getDataMock).not.toHaveBeenCalled();
+    });
+
+    it("waits for the linked branding while it's still loading instead of reading it twice", async () => {
+      let answer: (value: unknown) => void = () => {};
+      getDataMock.mockImplementation((recordName: string, address: string) =>
+        recordName === "other-user" && address === "customization_shared"
+          ? new Promise((resolve) => (answer = resolve))
+          : Promise.resolve({ success: false, errorCode: "data_not_found" })
+      );
+      const { manager } = createManager(
+        linkedNavigation("other-user.customization_shared")
+      );
+
+      const pending = manager.findLoadedCustomization(
+        "other-user.customization_shared"
+      );
+      expect(pending).not.toBeNull();
+      answer({ success: true, data: sharedRecord });
+
+      expect((await pending)?.name).toBe("Grace Church");
+      expect(
+        getDataMock.mock.calls.filter(
+          ([recordName, address]) =>
+            recordName === "other-user" && address === "customization_shared"
+        )
+      ).toHaveLength(1);
+    });
+
+    it("knows a branding that moved into a studio by both its old and new address", async () => {
+      getDataMock.mockImplementation(async (recordName: string) =>
+        recordName === "owner-1"
+          ? {
+              success: true,
+              data: {
+                movedTo: { recordName: "studio-1", id: "customization_shared" },
+              },
+            }
+          : {
+              success: true,
+              data: { ...sharedRecord, studioId: "studio-1" },
+            }
+      );
+      const { manager } = createManager(
+        linkedNavigation("owner-1.customization_shared")
+      );
+      await manager.initialCustomizationLoadPromise;
+      getDataMock.mockClear();
+
+      expect(
+        (await manager.findLoadedCustomization("owner-1.customization_shared"))
+          ?.name
+      ).toBe("Grace Church");
+      expect(
+        (await manager.findLoadedCustomization("studio-1.customization_shared"))
+          ?.name
+      ).toBe("Grace Church");
+      expect(getDataMock).not.toHaveBeenCalled();
+    });
+
+    it("leaves any other branding for the caller to read", async () => {
+      getDataMock.mockResolvedValue({ success: true, data: sharedRecord });
+      const { manager } = createManager(
+        linkedNavigation("other-user.customization_shared")
+      );
+      await manager.initialCustomizationLoadPromise;
+
+      expect(
+        manager.findLoadedCustomization("someone-else.customization_other")
+      ).toBeNull();
+    });
+
+    it("has nothing to hand back when no branding is linked", () => {
+      const { manager } = createManager();
+
+      expect(
+        manager.findLoadedCustomization("other-user.customization_shared")
+      ).toBeNull();
+    });
+  });
+
   describe("PostHog customization tracking", () => {
     const sharedRecord = {
       id: "customization_shared",
@@ -4014,6 +4291,99 @@ describe("CustomizationsManager", () => {
       vi.clearAllTimers();
       vi.useRealTimers();
     }
+  });
+
+  describe("a showcase page's branding, which its record names", () => {
+    const showcasePage = () =>
+      createNavigationManager({
+        initialHref: "http://localhost/en/showcase/tok_123",
+      });
+
+    it("loads once the showcase is read", async () => {
+      getDataMock.mockResolvedValue({
+        success: true,
+        data: {
+          id: "customization_grace",
+          name: "Grace Fellowship",
+          variants: [
+            {
+              id: "variant_grace",
+              name: "Light",
+              themes: {},
+              createdAt: 1,
+              updatedAt: 1,
+            },
+          ],
+          defaultVariantId: "variant_grace",
+          logoUrl: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      });
+      let readShowcase!: (locator: string | null) => void;
+      const { manager } = createManager(
+        showcasePage(),
+        undefined,
+        undefined,
+        undefined,
+        new Promise((resolve) => (readShowcase = resolve))
+      );
+      expect(manager.initialCustomizationLoadSettled.value).toBe(false);
+
+      readShowcase("studio-grace.customization_grace");
+      await manager.initialCustomizationLoadPromise;
+
+      expect(getDataMock).toHaveBeenCalledWith(
+        "studio-grace",
+        "customization_grace"
+      );
+      expect(manager.linkedCustomization.value?.id).toBe("customization_grace");
+    });
+
+    it("settles with none when there's no showcase", async () => {
+      const { manager } = createManager(
+        showcasePage(),
+        undefined,
+        undefined,
+        undefined,
+        Promise.resolve(null)
+      );
+      await manager.initialCustomizationLoadPromise;
+
+      expect(manager.initialCustomizationLoadSettled.value).toBe(true);
+      expect(manager.linkedCustomization.value).toBeNull();
+    });
+
+    // The branding can't be read before the showcase names it, but a slow
+    // showcase mustn't stretch the server's wait to two timeouts.
+    it("SSR: reading the showcase and then the branding fits in one timeout", async () => {
+      vi.useFakeTimers();
+      getDataMock.mockReturnValue(new Promise(() => {}));
+      try {
+        import.meta.env.SSR = true;
+        const { manager } = createManager(
+          showcasePage(),
+          undefined,
+          undefined,
+          undefined,
+          new Promise((resolve) =>
+            setTimeout(() => resolve("studio-grace.customization_grace"), 4000)
+          )
+        );
+
+        await vi.advanceTimersByTimeAsync(4000);
+        expect(getDataMock).toHaveBeenCalled();
+        expect(manager.initialCustomizationLoadSettled.value).toBe(false);
+
+        await vi.advanceTimersByTimeAsync(1000);
+
+        expect(manager.initialCustomizationLoadSettled.value).toBe(true);
+      } finally {
+        delete import.meta.env.SSR;
+        vi.clearAllTimers();
+        vi.useRealTimers();
+      }
+    });
   });
 
   it("client-side: initialCustomizationLoadSettled does not time out on a hung getData()", async () => {

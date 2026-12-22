@@ -516,7 +516,12 @@ function createState(options: StateOptions = {}) {
       deletePlaylist: vi.fn(async () => {}),
     },
     modals: { openModal, closeModal },
-    app: { toast, isMinimalEmbed: signal(false), siteName: signal("") },
+    app: {
+      toast,
+      isMinimalEmbed: signal(false),
+      isMobile: signal(false),
+      siteName: signal(""),
+    },
     annotations: {
       deleteAnnotationAndRefresh,
       loadVisibleAnnotationsForChapter: vi.fn(
@@ -1593,7 +1598,9 @@ describe("YourContentPane", () => {
 
       await act(async () => {
         Array.from(sheet.querySelectorAll<HTMLButtonElement>("button"))
-          .find((button) => button.textContent?.includes("Share a link"))!
+          .find((button) =>
+            button.textContent?.includes("Copy extension link")
+          )!
           .click();
       });
 
@@ -2661,10 +2668,9 @@ describe("YourContentPane", () => {
     expect(container.querySelector(".sb-hero-thumb--empty")).toBeNull();
   });
 
-  it("opens the passage an annotation is about", () => {
-    const { state } = createState({
-      annotations: [annotation("a", "<p>note</p>", 5)],
-    });
+  it("opens an annotation in Discover, not only its passage", () => {
+    const note = annotation("a", "<p>note</p>", 5);
+    const { state } = createState({ annotations: [note] });
     renderPane(state);
 
     act(() => {
@@ -2673,11 +2679,8 @@ describe("YourContentPane", () => {
       ).click();
     });
 
-    expect(onOpenPassage).toHaveBeenCalledWith({
-      bookId: "GEN",
-      chapter: 1,
-      verse: 5,
-    });
+    expect(onOpenAnnotationThread).toHaveBeenCalledWith(note);
+    expect(onOpenPassage).not.toHaveBeenCalled();
   });
 
   describe("a note's translation", () => {
@@ -2704,7 +2707,7 @@ describe("YourContentPane", () => {
       ).toBe("VDV");
     });
 
-    it("opens the passage in the note's translation", () => {
+    it("opens the note with its translation, so the passage opens in it", () => {
       const { state } = createState({
         annotations: [kjvNote()],
         translations: [translation("arb_vdv", "VDV")],
@@ -2717,12 +2720,10 @@ describe("YourContentPane", () => {
         ).click();
       });
 
-      expect(onOpenPassage).toHaveBeenCalledWith({
-        bookId: "GEN",
-        chapter: 1,
-        verse: 5,
-        translationId: "arb_vdv",
-      });
+      expect(onOpenAnnotationThread).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "a", translationId: "arb_vdv" })
+      );
+      expect(onOpenPassage).not.toHaveBeenCalled();
     });
 
     it("quotes an older note that names no translation in the default one, untagged", () => {
@@ -2795,7 +2796,7 @@ describe("YourContentPane", () => {
 
     const parent = annotation("parent", "<p>The note</p>", 5);
 
-    it("opens a reply under the note it answers, instead of only its passage", async () => {
+    it("opens a reply in Discover, like a note", async () => {
       const target = reply("ana-id");
       const { state, openModal } = createState({
         annotations: [target],

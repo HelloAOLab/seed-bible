@@ -1,0 +1,697 @@
+/* Scrolls by itself: the app's root is a fixed, non-scrolling viewport.
+   Positioned so absolutely placed descendants (like .sb-visually-hidden
+   labels) are placed inside this scroller; otherwise they're placed against
+   the page and stretch it, giving the document a second scrollbar. */
+.sb-showcase {
+  position: relative;
+  box-sizing: border-box;
+  height: 100dvh;
+  width: 100%;
+  overflow-y: auto;
+  background: var(--sb-background);
+  color: var(--sb-font-color);
+  font-family: var(--sb-font-family);
+  line-height: 1.5;
+}
+
+.sb-showcase-header {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  max-width: 64rem;
+  margin: 0 auto;
+  padding: 1.25rem 1.5rem;
+  font-weight: 600;
+}
+
+/* Round, like the logo in the app's sidebar (`BrandLogo`). */
+.sb-showcase-logo {
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: var(--sb-radius-full);
+  object-fit: cover;
+}
+
+.sb-showcase-hero,
+.sb-showcase-section,
+.sb-showcase-note,
+.sb-showcase-footer,
+.sb-showcase-loading {
+  max-width: 48rem;
+  margin: 0 auto;
+  padding: 2.5rem 1.5rem;
+  text-align: center;
+}
+
+.sb-showcase-eyebrow {
+  margin: 0 0 0.75rem;
+  color: var(--sb-primary-color);
+  font-size: var(--sb-font-size-14);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.sb-showcase-title {
+  margin: 0 0 1rem;
+  font-size: clamp(var(--sb-font-size-24), 6vw, 3rem);
+  line-height: 1.15;
+}
+
+.sb-showcase-lead {
+  margin: 0 auto;
+  max-width: 36rem;
+  font-size: var(--sb-font-size-18);
+}
+
+.sb-showcase-note {
+  padding-top: 0;
+}
+
+.sb-showcase-note blockquote {
+  margin: 0;
+  padding: 1.5rem;
+  border-radius: var(--sb-radius-xl);
+  background: var(--sb-reader-background);
+  box-shadow: var(--sb-shadow-raised);
+  font-size: var(--sb-font-size-18);
+  text-align: start;
+  white-space: pre-line;
+}
+
+.sb-showcase-note-signature {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+}
+
+.sb-showcase-note-avatar {
+  --sb-profile-avatar-size: 3rem;
+  --sb-profile-avatar-font-size: var(--sb-font-size-18);
+}
+
+.sb-showcase-note figcaption {
+  margin-top: 0.75rem;
+  font-weight: 600;
+}
+
+.sb-showcase-section {
+  max-width: 64rem;
+}
+
+.sb-showcase-section h2 {
+  margin: 0 0 0.5rem;
+  font-size: var(--sb-font-size-24);
+}
+
+.sb-showcase-section p {
+  margin: 0 auto 1.5rem;
+  max-width: 36rem;
+}
+
+/* The band spans the page, but its padding keeps the content in the same
+   64rem column as the other sections. */
+.sb-showcase-section-dark {
+  max-width: none;
+  padding-inline: max(1.5rem, calc((100% - 64rem) / 2));
+  background: var(--sb-primary-color);
+  color: var(--sb-primary-font-color);
+}
+
+.sb-showcase-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: 1.25rem;
+  text-align: start;
+}
+
+.sb-showcase-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.625rem;
+  padding: 1.5rem;
+  border: 1px solid var(--sb-divider-color);
+  border-radius: var(--sb-radius-2xl);
+  background: var(--sb-reader-background);
+}
+
+.sb-showcase-card-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 3rem;
+  height: 3rem;
+  border-radius: var(--sb-radius-lg);
+  background: color-mix(in srgb, var(--sb-primary-color) 14%, transparent);
+  color: var(--sb-primary-color);
+}
+
+.sb-showcase-card-label {
+  font-size: var(--sb-font-size-13);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  opacity: 0.75;
+}
+
+.sb-showcase-section .sb-showcase-card h3 {
+  margin: 0;
+  font-size: var(--sb-font-size-20);
+  line-height: 1.3;
+}
+
+.sb-showcase-section .sb-showcase-card p {
+  margin: 0;
+  max-width: none;
+}
+
+.sb-showcase-series {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+  margin-top: 2.5rem;
+}
+
+.sb-showcase-section .sb-showcase-series-intro {
+  margin: 0;
+  font-weight: 600;
+}
+
+/* The text wraps under the cover when there's no room beside it. */
+.sb-showcase-series-card {
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1.25rem;
+  width: 100%;
+  max-width: 36rem;
+  padding: 1.25rem;
+  border: 1px solid var(--sb-divider-color);
+  border-radius: var(--sb-radius-2xl);
+  background: var(--sb-reader-background);
+  color: inherit;
+  text-align: start;
+  text-decoration: none;
+}
+
+.sb-showcase-series-card:hover {
+  box-shadow: var(--sb-shadow-raised);
+}
+
+.sb-showcase-series-card:focus-visible {
+  outline: 2px solid var(--sb-primary-color);
+  outline-offset: 2px;
+}
+
+/* Playlist covers are 4:3. */
+.sb-showcase-series-art {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 7rem;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--sb-radius-lg);
+  background: color-mix(in srgb, var(--sb-primary-color) 14%, transparent);
+  color: var(--sb-primary-color);
+  object-fit: cover;
+}
+
+.sb-showcase-series-text {
+  flex: 1 1 12rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
+.sb-showcase-series-text strong {
+  font-size: var(--sb-font-size-18);
+  overflow-wrap: anywhere;
+}
+
+.sb-showcase-series-description {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  opacity: 0.8;
+}
+
+.sb-showcase-series-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--sb-primary-color);
+  font-weight: 600;
+}
+
+.sb-showcase-insights {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  max-width: 52rem;
+  margin: 0 auto 1.5rem;
+  padding: 1.5rem;
+  border-radius: var(--sb-radius-2xl);
+  background: var(--sb-reader-background);
+  box-shadow: var(--sb-shadow-popover);
+  text-align: start;
+}
+
+.sb-showcase-measures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sb-showcase-measures li {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 1rem;
+  border-radius: var(--sb-radius-xl);
+  background: color-mix(in srgb, var(--sb-primary-color) 6%, transparent);
+}
+
+.sb-showcase-measures strong {
+  font-size: var(--sb-font-size-18);
+}
+
+.sb-showcase-chart {
+  --sb-showcase-chart-top: 1.75rem;
+  --sb-showcase-chart-bars: 9.25rem;
+  display: flex;
+  align-items: flex-end;
+  gap: 0.625rem;
+  padding-top: var(--sb-showcase-chart-top);
+  height: var(--sb-showcase-chart-bars);
+  border-bottom: 1px solid var(--sb-divider-color);
+}
+
+.sb-showcase-bar {
+  position: relative;
+  flex: 1 1 0;
+  border-radius: var(--sb-radius-sm) var(--sb-radius-sm) 0 0;
+  background: color-mix(in srgb, var(--sb-primary-color) 25%, transparent);
+}
+
+.sb-showcase-bar-series {
+  background: var(--sb-primary-color);
+}
+
+/* Reaches from the bar's top to the top of the chart, so the label sits
+   above every bar, however narrow the bars get. */
+.sb-showcase-bar span {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  height: calc(
+    var(--sb-showcase-chart-top) + var(--sb-showcase-chart-bars) *
+      (1 - var(--sb-showcase-bar-height))
+  );
+  padding-left: 0.375rem;
+  border-left: 2px solid var(--sb-primary-color);
+  line-height: 1;
+  color: var(--sb-primary-color);
+  font-size: var(--sb-font-size-12);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.sb-showcase-insights figcaption {
+  font-size: var(--sb-font-size-14);
+  opacity: 0.8;
+}
+
+.sb-showcase-frames {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.25rem;
+}
+
+/* Colors come from `currentColor` so the switch reads on the page background
+   and on the primary-colored band alike. */
+.sb-showcase-device {
+  display: inline-flex;
+  max-width: 100%;
+  gap: 0.25rem;
+  padding: 0.3125rem;
+  border-radius: var(--sb-radius-full);
+  background: color-mix(in srgb, currentColor, transparent 90%);
+}
+
+.sb-showcase-device-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 1.125rem;
+  border: none;
+  border-radius: var(--sb-radius-full);
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: var(--sb-font-size-15);
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+  opacity: 0.75;
+  transition:
+    background-color var(--sb-duration-fast) ease,
+    opacity var(--sb-duration-fast) ease;
+}
+
+.sb-showcase-device-option .material-symbols-outlined {
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- icon size, not a text size */
+  font-size: 1.25rem;
+}
+
+@media (hover: hover) {
+  .sb-showcase-device-option:not([aria-pressed="true"]):hover {
+    opacity: 1;
+  }
+}
+
+.sb-showcase-device-option:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.sb-showcase-device-option[aria-pressed="true"] {
+  background: var(--sb-background);
+  color: var(--sb-primary-color);
+  box-shadow: var(--sb-shadow-raised);
+  opacity: 1;
+}
+
+.sb-showcase-window {
+  box-sizing: border-box;
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--sb-divider-color);
+  border-radius: var(--sb-radius-lg);
+  background: var(--sb-reader-background);
+  box-shadow: var(--sb-shadow-popover);
+}
+
+/* The Today screen scrolls inside its frame, as it does in the app. */
+.sb-showcase-today {
+  overflow: hidden;
+  background: var(--sb-background);
+  text-align: start;
+}
+
+/* No reader toolbar floats over Today here, so its end needn't clear one. */
+.sb-showcase-today .sb-today-container {
+  padding-bottom: 2rem;
+}
+
+.sb-showcase-phone .sb-showcase-today {
+  height: 38rem;
+  border-radius: var(--sb-radius-2xl);
+}
+
+/* On a computer, Today sits in the app beside its folded sidebar. */
+.sb-showcase-window .sb-showcase-today-device {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  height: 40rem;
+  max-height: 75dvh;
+  background:
+    linear-gradient(var(--sb-sidebar-background), var(--sb-sidebar-background)),
+    var(--sb-background);
+}
+
+.sb-showcase-window .sb-showcase-today {
+  margin: 0.5rem 0.5rem 0.5rem 0;
+  border: 1px solid var(--sb-divider-color);
+  border-radius: var(--sb-radius-lg);
+  background: var(--sb-reader-background);
+}
+
+.sb-showcase-sidebar {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  width: 4rem;
+  padding: 0.75rem 0;
+  color: var(--sb-font-color);
+}
+
+.sb-showcase-sidebar-icon {
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- icon size, as in the app's sidebar */
+  font-size: 1.5rem;
+  opacity: 0.7;
+}
+
+.sb-showcase-sidebar-logo {
+  display: inline-flex;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  overflow: hidden;
+  border: none;
+  border-radius: var(--sb-radius-full);
+  background: none;
+}
+
+.sb-showcase-sidebar-logo > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.sb-showcase-sidebar-tab {
+  box-sizing: border-box;
+  width: 3.25rem;
+  padding: 0.75rem 0;
+  border-radius: var(--sb-radius-md);
+  background: var(--sb-selected-tab-background);
+  color: var(--sb-selected-tab-font-color);
+  font-size: var(--sb-font-size-12);
+  font-weight: 700;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.sb-showcase-sidebar-end {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-top: auto;
+}
+
+.sb-showcase-window-bar {
+  display: flex;
+  gap: 0.375rem;
+  padding: 0.625rem 0.875rem;
+  border-bottom: 1px solid var(--sb-divider-color);
+}
+
+.sb-showcase-window-bar span {
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: var(--sb-radius-full);
+  background: var(--sb-divider-color);
+}
+
+.sb-showcase-window .sb-showcase-frame {
+  aspect-ratio: 16 / 10;
+}
+
+/* A computer's screen is always drawn at a computer's width: 64rem (1024px)
+   inside the window's border, where the app starts putting things beside
+   the text. ShowcaseDesktopPreview shrinks it to fit the page and sets the
+   box's height. */
+.sb-showcase-preview {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  width: 100%;
+}
+
+.sb-showcase-preview-desktop .sb-showcase-preview-stage {
+  flex: none;
+  width: calc(64rem + 2px);
+}
+
+.sb-showcase-preview-shrunk .sb-showcase-preview-stage {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}
+
+.sb-showcase-preview-picture .sb-showcase-preview-stage {
+  user-select: none;
+}
+
+/* Enlarged over the page: the same screen, zoomed and moved by hand. */
+.sb-showcase-preview-open {
+  position: fixed;
+  inset: 0;
+  z-index: var(--sb-layer-modal);
+  overflow: hidden;
+  overscroll-behavior: contain;
+  touch-action: none;
+  background: var(--sb-background);
+  color: var(--sb-font-color);
+}
+
+.sb-showcase-preview-controls {
+  position: absolute;
+  top: 0;
+  inset-inline: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.75rem;
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+  pointer-events: none;
+}
+
+.sb-showcase-preview-controls > * {
+  pointer-events: auto;
+}
+
+.sb-showcase-preview-hint,
+.sb-showcase-preview-controls .sb-close-button {
+  background: color-mix(in srgb, var(--sb-reader-background), transparent 10%);
+  box-shadow: var(--sb-shadow-raised);
+}
+
+.sb-showcase-preview-hint {
+  padding: 0.375rem 0.875rem;
+  border-radius: var(--sb-radius-full);
+  font-size: var(--sb-font-size-13);
+}
+
+.sb-showcase-preview-enlarge {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 0 0.75rem;
+  border: none;
+  border-radius: var(--sb-radius-lg);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: zoom-in;
+}
+
+.sb-showcase-preview-enlarge:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.sb-showcase-preview-enlarge-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.375rem 0.875rem;
+  border-radius: var(--sb-radius-full);
+  background: var(--sb-reader-background);
+  color: var(--sb-font-color);
+  font-size: var(--sb-font-size-14);
+  font-weight: 600;
+  box-shadow: var(--sb-shadow-popover);
+}
+
+.sb-showcase-preview-enlarge-chip .material-symbols-outlined {
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- icon size, not a text size */
+  font-size: 1.25rem;
+}
+
+.sb-showcase-phone {
+  box-sizing: border-box;
+  width: 19.5rem;
+  max-width: 100%;
+  padding: 0.75rem;
+  border-radius: 2.5rem;
+  background: var(--sb-font-color);
+  box-shadow: var(--sb-shadow-popover);
+}
+
+.sb-showcase-phone .sb-showcase-frame {
+  height: 38rem;
+  border-radius: var(--sb-radius-2xl);
+}
+
+.sb-showcase-frame {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: var(--sb-reader-background);
+}
+
+.sb-showcase-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.sb-showcase-fine-print {
+  font-size: var(--sb-font-size-14);
+}
+
+.sb-showcase-frames + .sb-showcase-fine-print {
+  margin-top: 1.5rem;
+}
+
+.sb-showcase-footer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  padding-bottom: 4rem;
+  border-top: 1px solid var(--sb-divider-color);
+}
+
+.sb-showcase-footer p {
+  margin: 0;
+}
+
+.sb-showcase-footer a {
+  color: var(--sb-link-color);
+}
+
+.sb-showcase-loading {
+  display: flex;
+  justify-content: center;
+}
+
+.sb-showcase-message {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  padding: 1.5rem;
+  text-align: center;
+}
+
+.sb-showcase-dialog-text {
+  margin: 0;
+}
+
+.sb-showcase-dialog-error {
+  margin: 0.75rem 0 0;
+  color: var(--sb-danger-color);
+}

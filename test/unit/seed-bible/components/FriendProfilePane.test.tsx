@@ -242,6 +242,7 @@ async function createPage(options: Options = {}) {
     app: {
       toast: vi.fn(),
       isMinimalEmbed: signal(false),
+      isMobile: signal(false),
       siteName: signal("Seed Bible"),
     },
     bibleData,
@@ -307,6 +308,7 @@ async function createPage(options: Options = {}) {
     friends,
     modals,
     onOpenPassage,
+    onOpenAnnotationThread,
     onOpenReadingPlan,
   };
 }
@@ -391,21 +393,21 @@ describe("FriendProfilePane", () => {
     expect(text(container)).not.toContain("In the beginning");
   });
 
-  it("opens a note's verse in the reader, with no way to edit or delete it", async () => {
-    const { container, onOpenPassage } = await createPage({
-      notes: [note("n1", "JHN", 3, "God so loved")],
-    });
+  it("opens a note in its thread, not the reader, with no way to edit or delete it", async () => {
+    const { container, onOpenPassage, onOpenAnnotationThread } =
+      await createPage({
+        notes: [note("n1", "JHN", 3, "God so loved")],
+      });
     await vi.waitFor(() => expect(text(container)).toContain("God so loved"));
 
     expect(container.querySelector(".sb-content-kebab")).toBeNull();
     act(() => {
       container.querySelector<HTMLButtonElement>(".sb-content-quote")!.click();
     });
-    expect(onOpenPassage).toHaveBeenCalledWith({
-      bookId: "JHN",
-      chapter: 3,
-      verse: 1,
-    });
+    expect(onOpenAnnotationThread).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "n1" })
+    );
+    expect(onOpenPassage).not.toHaveBeenCalled();
   });
 
   it("says so when a friend has shared nothing", async () => {
@@ -937,7 +939,7 @@ describe("the menu in the corner of their card", () => {
     act(() => menuItem("Share profile")!.click());
     const sheet = renderModal(state, `share-person-${ADA}`);
     const shareLink = [...sheet.querySelectorAll("button")].find((b) =>
-      b.textContent?.includes("Share a link")
+      b.textContent?.includes("Copy profile link")
     );
     await act(async () => shareLink!.click());
 

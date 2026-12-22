@@ -1,4 +1,3 @@
-import * as z from "zod/v4";
 import { v4 as uuid } from "uuid";
 import {
   batch,
@@ -11,6 +10,10 @@ import {
 import type { CasualOSManager, StudioMember, StudioRole } from "./OsManager";
 import type { LoginManager } from "./LoginManager";
 import { isMinimalEmbedUrl } from "./EmbedMode";
+import {
+  findCustomizationByLocator,
+  type LoadedCustomizationLookup,
+} from "./customizationLookup";
 import type { NavigationManager } from "./NavigationManager";
 import type { CustomizationVariantSelectionsManager } from "./CustomizationVariantSelectionsManager";
 import type { CustomizationExtensionPreferencesManager } from "./CustomizationExtensionPreferencesManager";
@@ -40,9 +43,7 @@ import {
 import type { AppConfig } from "../app/appConfig";
 import {
   CUSTOMIZATION_MARKER,
-  lightenColor,
-  SECONDARY_LIGHTEN_AMOUNT,
-  TERTIARY_LIGHTEN_AMOUNT,
+  followPrimaryColor,
   type ExtensionAvailability,
   type DefaultExtensionAvailability,
   NEW_CUSTOMIZATION_EXTENSION_SETTINGS,
@@ -161,13 +162,6 @@ export const POSTHOG_CUSTOMIZATION_PROPERTY = "customization_id";
  */
 export const MOVED_CUSTOMIZATION_MARKER =
   "publicRead:seedBibleCustomizationMoved";
-
-const movedCustomizationSchema = z.object({
-  movedTo: z.object({
-    recordName: z.string().min(1),
-    id: z.string().min(1),
-  }),
-});
 
 /** Where a customization was found, so its edits are saved back there. */
 function customizationRecordName(
@@ -458,6 +452,15 @@ export interface CustomizationsManager {
     light: string | null;
     dark: string | null;
   } | null>;
+  /**
+   * What the sidebar's logo sits on in each of those themes, bottom layer
+   * first: the theme's page background, then its sidebar's color over it.
+   * The favicon puts the logo on the same. Null when nothing is active.
+   */
+  activeSchemeLogoBackdrops: ReadonlySignal<{
+    light: string[];
+    dark: string[];
+  } | null>;
   /** Resolves a variant's `baseTheme` id to the actual preset, falling back to the viewer's current preset if the id is unrecognized (e.g. a preset was removed). */
   resolveVariantBaseTheme: (variant: CustomizationThemeVariant) => BibleTheme;
   /**
@@ -533,6 +536,12 @@ export interface CustomizationsManager {
   load: () => Promise<void>;
   /** Loads a customization by its `{recordName}.{id}` locator into `linkedCustomization`. */
   loadByLocator: (locator: string) => Promise<void>;
+  /**
+   * `linkedCustomization` when `locator` names it, by the address its link
+   * asked for or the one it was found at, waiting for it if it's still
+   * loading. Null when it's a different customization, or none is linked.
+   */
+  findLoadedCustomization: LoadedCustomizationLookup;
   /** Creates a new customization with one variant based on the viewer's current preset (no overrides of its own yet). */
   create: () => Promise<SeedBibleCustomization>;
   /** Seeds `editingCustomization` from the persisted record with this id. No-ops if not found. */
@@ -822,7 +831,13 @@ export function createCustomizationsManager(
    * Set on a Custom Branding's own domain. Its branding takes the place of
    * the `?customization=` link, so the branding can't be swapped from the URL.
    */
-  customDomain: AppConfig["customDomain"] | null = null
+  customDomain: AppConfig["customDomain"] | null = null,
+  /**
+   * The branding a showcase page names, in place of the `?customization=`
+   * link: a showcase's address names only the showcase, and its record names
+   * the branding, so this may only be known once the record is read.
+   */
+  showcaseLocator: string | null | Promise<string | null> = null
 ): CustomizationsManager {
   const customizations = signal<SeedBibleCustomization[]>([]);
   const isLoading = signal(false);
@@ -889,70 +904,51 @@ export function createCustomizationsManager(
    */
   let linkedCustomizationRequestedLocator: string | null = null;
 
-  const loadByLocator = async (locator: string): Promise<void> => {
-    const found = await findByLocator(locator, true);
-    if (found) {
-      linkedCustomization.value = found.customization;
-      linkedCustomizationLocator.value = found.locator;
-      linkedCustomizationRequestedLocator = locator;
-    }
-  };
-
-  const findByLocator = async (
-    locator: string,
-    followMoves: boolean
-  ): Promise<{
-    customization: SeedBibleCustomization;
+  /** The `linkedCustomization` load still running, so others can wait on it. */
+  let linkedLoadInFlight: {
     locator: string;
-  } | null> => {
-    // `id` is always `customization_<uuid>` (no dots); split on the LAST dot
-    // so a recordName that happens to contain one still parses correctly.
-    const dotIndex = locator.lastIndexOf(".");
-    if (dotIndex <= 0 || dotIndex === locator.length - 1) {
-      console.warn("Invalid customization locator:", locator);
-      return null;
-    }
-    const recordName = locator.slice(0, dotIndex);
-    const id = locator.slice(dotIndex + 1);
+    promise: Promise<SeedBibleCustomization | null>;
+  } | null = null;
 
+  const loadByLocator = async (locator: string): Promise<void> => {
+    const promise = findByLocator(locator, true).then((found) => {
+      if (found) {
+        linkedCustomization.value = found.customization;
+        linkedCustomizationLocator.value = found.locator;
+        linkedCustomizationRequestedLocator = locator;
+      }
+      return found?.customization ?? null;
+    });
+    linkedLoadInFlight = { locator, promise };
     try {
-      const result = await os.getData(recordName, id);
-      if (!result.success || !result.data) {
-        console.warn("Customization not found for locator:", locator);
-        return null;
+      await promise;
+    } finally {
+      if (linkedLoadInFlight?.promise === promise) {
+        linkedLoadInFlight = null;
       }
-      const customization = parseCustomization(result.data);
-      if (customization) {
-        return { customization, locator };
-      }
-      // A customization moved into a studio leaves a note at its old
-      // address, so links shared before the move still open it. Only one
-      // hop is followed, so two notes pointing at each other can't loop.
-      const moved = movedCustomizationSchema.safeParse(result.data);
-      if (moved.success && followMoves) {
-        return findByLocator(
-          buildCustomizationLocator(
-            moved.data.movedTo.recordName,
-            moved.data.movedTo.id
-          ),
-          false
-        );
-      }
-      console.warn("Invalid customization record for locator:", locator);
-      return null;
-    } catch (error) {
-      console.error(
-        "Failed to load customization from locator:",
-        locator,
-        error
-      );
-      return null;
     }
   };
 
-  const initialLocator =
-    customDomain?.customization ??
-    navigation.initialUrl.searchParams.get("customization");
+  const findLoadedCustomization: LoadedCustomizationLookup = (locator) => {
+    if (linkedLoadInFlight?.locator === locator) {
+      return linkedLoadInFlight.promise;
+    }
+    const linked = linkedCustomization.peek();
+    if (
+      linked &&
+      (locator === linkedCustomizationLocator.peek() ||
+        locator === linkedCustomizationRequestedLocator)
+    ) {
+      return Promise.resolve(linked);
+    }
+    return null;
+  };
+
+  const findByLocator = (locator: string, followMoves: boolean) =>
+    findCustomizationByLocator(os, locator, followMoves);
+
+  /** The branding the page opened with; set once it's known. */
+  let initialLocator: string | null = null;
 
   let initialCustomizationLoadTimer: ReturnType<typeof setTimeout> | null =
     null;
@@ -992,9 +988,37 @@ export function createCustomizationsManager(
     return parseCustomization(customization);
   }
 
-  if (initialLocator) {
+  // During SSR the render blocks on `initialCustomizationLoadPromise`, so
+  // an `os.getData()` that never answers would hold the request open
+  // indefinitely — `loadByLocator` itself always resolves (its try/catch
+  // covers every other failure mode), so this timeout is purely a
+  // backstop for that one case. Not armed on the client: the promise is
+  // only thrown (to suspend) during SSR (see
+  // `ExternalResourceDependencies` in `app/main.tsx`), so on the client
+  // it's never awaited and a slow load simply applies the customization
+  // late, exactly as it did before this feature existed. Armed once: a
+  // showcase's branding is waited on from before its record is read, so
+  // reading the showcase and then the branding fits in one timeout.
+  const SSR_INITIAL_CUSTOMIZATION_TIMEOUT_MS = 5000;
+  let ssrInitialLoadTimeoutArmed = false;
+  const armSsrInitialLoadTimeout = (waitingFor: string) => {
+    if (!import.meta.env.SSR || ssrInitialLoadTimeoutArmed) {
+      return;
+    }
+    ssrInitialLoadTimeoutArmed = true;
+    initialCustomizationLoadTimer = setTimeout(() => {
+      console.warn(
+        "Timed out waiting for initial customization load:",
+        waitingFor
+      );
+      settleInitialCustomizationLoad();
+    }, SSR_INITIAL_CUSTOMIZATION_TIMEOUT_MS);
+  };
+
+  const startInitialLoad = (locator: string) => {
+    initialLocator = locator;
     const seedForLocator =
-      initialCustomizationSeed?.locator === initialLocator
+      initialCustomizationSeed?.locator === locator
         ? initialCustomizationSeed
         : null;
 
@@ -1024,46 +1048,45 @@ export function createCustomizationsManager(
               validatedSeedCustomization.studioId,
               validatedSeedCustomization.id
             )
-          : initialLocator;
-        linkedCustomizationRequestedLocator = initialLocator;
+          : locator;
+        linkedCustomizationRequestedLocator = locator;
       }
       initialCustomizationLoadCompleted = true;
       settleInitialCustomizationLoad();
       if (revalidateInitialCustomizationSeed) {
-        void loadLinkedCustomization(initialLocator);
+        void loadLinkedCustomization(locator);
       }
     } else {
       if (seedForLocator) {
         console.warn(
           "Ignoring an initialCustomizationSeed that failed validation; fetching instead:",
-          initialLocator
+          locator
         );
       }
-      void loadLinkedCustomization(initialLocator).then(() => {
+      void loadLinkedCustomization(locator).then(() => {
         initialCustomizationLoadCompleted = true;
         settleInitialCustomizationLoad();
       });
 
-      // During SSR the render blocks on `initialCustomizationLoadPromise`, so
-      // an `os.getData()` that never answers would hold the request open
-      // indefinitely — `loadByLocator` itself always resolves (its try/catch
-      // covers every other failure mode), so this timeout is purely a
-      // backstop for that one case. Not armed on the client: the promise is
-      // only thrown (to suspend) during SSR (see
-      // `ExternalResourceDependencies` in `app/main.tsx`), so on the client
-      // it's never awaited and a slow load simply applies the customization
-      // late, exactly as it did before this feature existed.
-      const SSR_INITIAL_CUSTOMIZATION_TIMEOUT_MS = 5000;
-      if (import.meta.env.SSR) {
-        initialCustomizationLoadTimer = setTimeout(() => {
-          console.warn(
-            "Timed out waiting for initial customization load:",
-            initialLocator
-          );
-          settleInitialCustomizationLoad();
-        }, SSR_INITIAL_CUSTOMIZATION_TIMEOUT_MS);
-      }
+      armSsrInitialLoadTimeout(locator);
     }
+  };
+
+  const requestedLocator =
+    customDomain?.customization ??
+    showcaseLocator ??
+    navigation.initialUrl.searchParams.get("customization");
+  if (typeof requestedLocator === "string") {
+    startInitialLoad(requestedLocator);
+  } else if (requestedLocator) {
+    armSsrInitialLoadTimeout("the showcase's branding");
+    void requestedLocator.then((locator) => {
+      if (locator) {
+        startInitialLoad(locator);
+      } else {
+        settleInitialCustomizationLoad();
+      }
+    });
   } else {
     settleInitialCustomizationLoad();
   }
@@ -1395,6 +1418,21 @@ export function createCustomizationsManager(
         resolveDefaultVariant(customization, schemeThemeId)
       );
     return { light: logoFor(LIGHT_THEME.id), dark: logoFor(DARK_THEME.id) };
+  });
+
+  const activeSchemeLogoBackdrops = computed(() => {
+    const customization = activeCustomization.value;
+    if (!customization) {
+      return null;
+    }
+    const backdropFor = (schemeTheme: BibleTheme) => {
+      const variant = resolveDefaultVariant(customization, schemeTheme.id);
+      const { background, sidebarBackground } = (
+        variant ? resolveEditingVariantTheme(variant) : schemeTheme
+      ).variables;
+      return sidebarBackground ? [background, sidebarBackground] : [background];
+    };
+    return { light: backdropFor(LIGHT_THEME), dark: backdropFor(DARK_THEME) };
   });
 
   /**
@@ -2059,6 +2097,34 @@ export function createCustomizationsManager(
    * still-inherited fields will visually change. No-ops if there's no open
    * draft, the variant id doesn't match, or `presetId` is unrecognized.
    */
+  /**
+   * `variant` with its theme overrides set to `themes` (and its base to
+   * `baseTheme`), and the colors that follow the primary color brought up to
+   * date for the change. `setKey` is a color the user just picked or reset,
+   * which stays as they left it.
+   */
+  const withThemeChange = (
+    variant: CustomizationThemeVariant,
+    themes: ThemeOverrides,
+    options: { setKey?: string; baseTheme?: string } = {}
+  ): CustomizationThemeVariant => {
+    const next = {
+      ...variant,
+      baseTheme: options.baseTheme ?? variant.baseTheme,
+    };
+    return {
+      ...next,
+      themes: followPrimaryColor({
+        previous: variant.themes,
+        next: themes,
+        previousBase: resolveVariantBaseTheme(variant).variables,
+        base: resolveVariantBaseTheme(next).variables,
+        setInEdit: (key) => key === options.setKey,
+      }),
+      updatedAt: Date.now(),
+    };
+  };
+
   const applyPresetToEditingVariant = (
     variantId: string,
     presetId: string
@@ -2076,7 +2142,7 @@ export function createCustomizationsManager(
       ...current,
       variants: current.variants.map((v) =>
         v.id === variantId
-          ? { ...v, baseTheme: preset.id, updatedAt: Date.now() }
+          ? withThemeChange(v, v.themes, { baseTheme: preset.id })
           : v
       ),
       updatedAt: Date.now(),
@@ -2146,48 +2212,15 @@ export function createCustomizationsManager(
           if (variant.id !== variantId) {
             return variant;
           }
-          if (key !== "primaryColor") {
-            return {
-              ...variant,
-              themes: { ...variant.themes, [key]: value },
-              updatedAt: Date.now(),
-            };
-          }
-
-          // Secondary/tertiary follow the primary color as long as they still
-          // match its lightened derivation — including "never touched at
-          // all" (inherited from the base preset), which counts as following
-          // too. The moment a user manually picks one, it stops matching and
-          // is left alone on future primary edits.
-          const previousPrimary =
-            variant.themes.primaryColor ??
-            resolveVariantBaseTheme(variant).variables.primaryColor;
-          const nextThemes: ThemeOverrides = {
-            ...variant.themes,
-            primaryColor: value,
-          };
-          if (
-            variant.themes.secondaryColor === undefined ||
-            variant.themes.secondaryColor ===
-              lightenColor(previousPrimary, SECONDARY_LIGHTEN_AMOUNT)
-          ) {
-            nextThemes.secondaryColor = lightenColor(
-              value,
-              SECONDARY_LIGHTEN_AMOUNT
-            );
-          }
-          if (
-            variant.themes.tertiaryColor === undefined ||
-            variant.themes.tertiaryColor ===
-              lightenColor(previousPrimary, TERTIARY_LIGHTEN_AMOUNT)
-          ) {
-            nextThemes.tertiaryColor = lightenColor(
-              value,
-              TERTIARY_LIGHTEN_AMOUNT
-            );
-          }
-
-          return { ...variant, themes: nextThemes, updatedAt: Date.now() };
+          // The primary text, secondary and tertiary colors follow the
+          // primary color, with readable shades of it, until one is picked
+          // by hand; a change to the text or background colors moves them
+          // too.
+          return withThemeChange(
+            variant,
+            { ...variant.themes, [key]: value },
+            { setKey: key }
+          );
         }),
         updatedAt: Date.now(),
       };
@@ -2316,7 +2349,7 @@ export function createCustomizationsManager(
         }
         const nextThemes = { ...variant.themes };
         delete nextThemes[key];
-        return { ...variant, themes: nextThemes, updatedAt: Date.now() };
+        return withThemeChange(variant, nextThemes, { setKey: key });
       }),
       updatedAt: Date.now(),
     };
@@ -3338,6 +3371,7 @@ export function createCustomizationsManager(
     activeResolvedTheme,
     activeLogoUrl,
     activeSchemeLogoUrls,
+    activeSchemeLogoBackdrops,
     resolveVariantBaseTheme,
     getPreviewVariant,
     resolveEditingVariantTheme,
@@ -3352,6 +3386,7 @@ export function createCustomizationsManager(
     editingVariantId,
     load,
     loadByLocator,
+    findLoadedCustomization,
     create,
     startEditing,
     stopEditing,

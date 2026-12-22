@@ -30,6 +30,7 @@ import {
 } from "@packages/seed-bible/seed-bible/i18n/I18nManager";
 import { loadLegalText } from "@packages/seed-bible/seed-bible/components/LegalDialog/LegalDialog";
 import { getTodayPageRedirect } from "@packages/seed-bible/seed-bible/managers/TodayManager";
+import { getShowcaseRedirect } from "@packages/seed-bible/seed-bible/managers/ShowcasePath";
 import {
   composeThemeStyleText,
   THEME_PRESET_STYLE_TEXT,
@@ -77,7 +78,8 @@ export interface RenderOptions {
    *   skip re-fetching a customization record the server already resolved.
    * - `<!--PLAYLIST_PAGE_JSON-->` and `<!--READING_PLAN_PAGE_JSON-->` where
    *   the JSON-serialized load results for a shared playlist or reading plan
-   *   page should be injected, likewise.
+   *   page should be injected, likewise. `<!--SHOWCASE_JSON-->` likewise, for
+   *   a sample's showcase page.
    * - `<!--THEME_STYLE_TAG-->` where the active theme's composed CSS text
    *   should be injected, inside a `<style id="sb-theme-styles">` tag.
    * - `<!--THEME_PRESETS_JSON-->` where the built-in theme presets' composed
@@ -580,6 +582,29 @@ export function todayPageRedirect(
 }
 
 /**
+ * Redirects a showcase link that isn't the page's own address (one that
+ * names no language, `/showcase/{token}`, or an old
+ * `/?customization=…&showcase={token}`) to `/{lang}/showcase/{token}`
+ * (see `getShowcaseRedirect`). The language comes
+ * from the URL when it names one, else from `Accept-Language`, so the answer
+ * is a 302 that varies on it.
+ */
+export function showcaseLinkRedirect(
+  path: string,
+  basePath: string,
+  acceptedLanguages: string[]
+): string | null {
+  const url = new URL(path, "http://ssr.local");
+  return getShowcaseRedirect(
+    url,
+    basePath,
+    getUrlLanguage(url, basePath) ??
+      getPreferredSupportedLanguage(acceptedLanguages) ??
+      DEFAULT_UI_LANGUAGE
+  );
+}
+
+/**
  * Server-side renders the app to a complete HTML document.
  *
  * Verse content is part of that document, not filled in later: the reader
@@ -588,14 +613,33 @@ export function todayPageRedirect(
  * meta block below quote the chapter — remove it and every chapter page falls
  * back to a generic description.
  */
-export async function render(
-  options: RenderOptions
-): Promise<
-  | { html: string; notFound?: true; timings?: RenderTiming[] }
+export async function render(options: RenderOptions): Promise<
+  | {
+      html: string;
+      notFound?: true;
+      timings?: RenderTiming[];
+      headers?: Record<string, string>;
+    }
   | { redirectTo: string; redirectStatus?: number; vary?: string }
   | string
 > {
   const { config: injectedConfig } = options;
+
+  // Before every other redirect: an old showcase link also names a
+  // customization, and maybe a reading position, which the showcase drops,
+  // and `/showcase/{token}` would read as a book and chapter.
+  const showcaseRedirectTo = showcaseLinkRedirect(
+    options.path,
+    injectedConfig.basePath,
+    injectedConfig.acceptedLanguages
+  );
+  if (showcaseRedirectTo) {
+    return {
+      redirectTo: showcaseRedirectTo,
+      redirectStatus: 302,
+      vary: "Accept-Language",
+    };
+  }
 
   // Before the reading-path redirects: the target isn't a reading path, and
   // correcting the chapter first would only add a second hop.
@@ -703,7 +747,11 @@ async function renderState(
   href: string,
   notFound: boolean,
   timer: RenderTimer
-): Promise<{ html: string; notFound?: true }> {
+): Promise<{
+  html: string;
+  notFound?: true;
+  headers?: Record<string, string>;
+}> {
   // Block until the detected language's translations are loaded so the
   // server-rendered HTML (and og:locale meta below) is in the right language
   // rather than the bundled "en" fallback. Also block on the initial tab's
@@ -743,6 +791,8 @@ async function renderState(
       "ssr.wait.friendLinkPreview",
       state.friendLinkPreview.initialLoadPromise
     ),
+    // So a showcase page arrives drawn whole: its note, frames and sections.
+    timer.wait("ssr.wait.showcase", state.showcase.value?.initialLoadPromise),
   ]);
   // A reload mid-playlist names only its step, not the chapter; the reader
   // moves there once the playlist has loaded, so wait for that too before
@@ -898,6 +948,9 @@ async function renderState(
   const readingPlanPageSeedJson = escapeForScript(
     JSON.stringify(state.readingPlans.getReadingPlanPageSeed())
   );
+  const showcaseSeedJson = escapeForScript(
+    JSON.stringify(state.showcase.value?.getSeed() ?? null)
+  );
   const friendLinkSeedJson = escapeForScript(
     JSON.stringify(state.friendLinkPreview.getSeed())
   );
@@ -917,6 +970,7 @@ async function renderState(
     ["<!-- PLAYLIST_PAGE_JSON -->", playlistPageSeedJson],
     ["<!-- READING_PLAN_PAGE_JSON -->", readingPlanPageSeedJson],
     ["<!-- FRIEND_LINK_JSON -->", friendLinkSeedJson],
+    ["<!-- SHOWCASE_JSON -->", showcaseSeedJson],
     ["<!-- APP_HTML -->", appHtml],
   ];
 
@@ -941,5 +995,18 @@ async function renderState(
       baseHtml
     ),
     ...(notFound || sharedPageNotFound ? { notFound: true as const } : {}),
+    ...(state.app.isSamplePage.value || state.showcase.value
+      ? { headers: SAMPLE_PAGE_HEADERS }
+      : {}),
   };
 }
+
+/**
+ * A sample branding's page, and a sample's showcase page, stay out of
+ * search results, and links clicked from them don't tell other sites where
+ * the visitor came from, which would leak the private link.
+ */
+export const SAMPLE_PAGE_HEADERS: Readonly<Record<string, string>> = {
+  "x-robots-tag": "noindex, nofollow",
+  "referrer-policy": "no-referrer",
+};
