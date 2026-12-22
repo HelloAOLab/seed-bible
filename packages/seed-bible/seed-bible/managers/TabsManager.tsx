@@ -754,43 +754,69 @@ export function createTabs(
       // infer from the language change alone.
       void i18nManager.changeLanguage(requestedLanguage);
     }
-    // A playlist's page or playing path names no chapter, so reading one here
-    // would send the reader to the default Genesis 1. While playing, the
-    // playlist moves the reader to the step itself; racing it with this aborts
-    // that load and strands the reader on Genesis 1.
+    // A page of its own (Today, About, a shared playlist or plan) or a
+    // playlist's playing path names no chapter, so reading one here would send
+    // the reader underneath to the default Genesis 1, where leaving the page
+    // would then land. While playing, the playlist moves the reader to the
+    // step itself; racing it with this aborts that load and strands the reader
+    // on Genesis 1.
+    const { pathname } = navigation.currentUrl.value;
     if (
-      parsePlaylistPagePath(
-        navigation.currentUrl.value.pathname,
-        navigation.basePath
-      )
+      isNonReadingPagePath(pathname, navigation.basePath) ||
+      parsePlaylistPagePath(pathname, navigation.basePath)
     ) {
       return;
     }
     const readingState = selectedTab.readingState;
 
-    const books = readingState.translationBooks.value?.books ?? [];
-    const selectedBook =
-      books.find((book) => book.id === requestedBookId) ?? null;
-    if (!selectedBook) {
+    const currentCatalog = readingState.translationBooks.value;
+    if (!currentCatalog) {
       return;
     }
 
-    const firstChapterNumber =
-      selectedBook.firstChapterNumber ?? DEFAULT_CHAPTER_NUMBER;
-    const maxChapterNumber =
-      firstChapterNumber + selectedBook.numberOfChapters - 1;
-    const nextChapter =
-      requestedChapter >= firstChapterNumber &&
-      requestedChapter <= maxChapterNumber
-        ? requestedChapter
-        : firstChapterNumber;
+    // The catalog on screen only answers for its own translation. Back to a
+    // passage in another translation can name a book or chapter this one
+    // lacks (an NT-only translation has no Genesis), so a different
+    // translation is checked against its own catalog instead. A book it
+    // lacks lands on its first book, as picking the translation does, and the
+    // address is corrected to match; `selectTranslationAndChapter` would
+    // otherwise throw and show an error.
+    let nextBookId = requestedBookId;
+    let nextChapter = requestedChapter;
+    let correctsUrl = false;
+    if (readingState.translationId.value !== requestedTranslation) {
+      const hrefAtRequest = navigation.currentUrl.peek().href;
+      const requestedBooks = await dataManager
+        .getTranslationBooks(requestedTranslation)
+        .then((result) => result.books)
+        .catch(() => null);
+      if (navigation.currentUrl.peek().href !== hrefAtRequest) {
+        return;
+      }
+      const firstBook = requestedBooks?.[0];
+      if (
+        firstBook &&
+        !requestedBooks.some((book) => book.id === requestedBookId)
+      ) {
+        nextBookId = firstBook.id;
+        nextChapter = firstBook.firstChapterNumber ?? 1;
+        correctsUrl = true;
+      }
+    } else {
+      const selectedBook = currentCatalog.books.find(
+        (book) => book.id === requestedBookId
+      );
+      if (!selectedBook) {
+        return;
+      }
 
-    if (
-      readingState.translationId.value === requestedTranslation &&
-      readingState.bookId.value === requestedBookId &&
-      readingState.chapterNumber.value === nextChapter
-    ) {
-      return;
+      nextChapter = resolveChapterInBook(selectedBook, requestedChapter);
+      if (
+        readingState.bookId.value === requestedBookId &&
+        readingState.chapterNumber.value === nextChapter
+      ) {
+        return;
+      }
     }
 
     console.log("Syncing selected tab reading state to match URL parameters:", {
@@ -802,14 +828,18 @@ export function createTabs(
     // keep the reading state from pushing the URL we just read back onto the
     // history stack. Restore the scroll this history entry remembered, if any
     // — that's what makes Back land where the reader was, not at the heading.
+    // A corrected position is the exception: it replaces the entry, so the
+    // address names the chapter actually shown.
     await readingState.selectTranslationAndChapter(
       requestedTranslation,
-      requestedBookId,
+      nextBookId,
       nextChapter,
-      {
-        updateUrl: false,
-        scrollPosition: navigation.getCurrentScrollPosition(),
-      }
+      correctsUrl
+        ? { updateUrl: true, replace: true }
+        : {
+            updateUrl: false,
+            scrollPosition: navigation.getCurrentScrollPosition(),
+          }
     );
   };
 
