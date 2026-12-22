@@ -150,6 +150,60 @@ describe("createShowcaseTodayDemo", () => {
     demo.dispose();
   });
 
+  // A page another build rendered checks its branding again, and Today draws
+  // no sections (so asks for no verse) until that's done.
+  it("waits for a verse Today only asks for once the branding has settled", async () => {
+    const customizationPending = signal(true);
+    const demo = createShowcaseTodayDemo({
+      screen: todayScreenPropsStub({
+        customizationPending,
+        today: todayStub({
+          getTranslationBooks: async () => ({ books: [] }) as never,
+          getVerseOfTheDay: async () => null,
+        }),
+      }),
+      passage: PASSAGE,
+      copy: COPY,
+      onOpenPassage: vi.fn(),
+      church: { onOpenFeatured: vi.fn(), onOpenReadingPlan: vi.fn() },
+      now: NOW,
+    });
+    let loaded = false;
+    const whenLoaded = demo.whenLoaded().then(() => {
+      loaded = true;
+    });
+    const flush = () => new Promise((resolve) => setTimeout(resolve));
+    await flush();
+    expect(loaded).toBe(false);
+    customizationPending.value = false;
+    await flush();
+    expect(loaded).toBe(false);
+
+    void demo.props.today.getVerseOfTheDay("2026-12-16", "BSB");
+    await whenLoaded;
+    demo.dispose();
+  });
+
+  it("doesn't wait for a verse the branding hides", async () => {
+    const demo = createShowcaseTodayDemo({
+      screen: todayScreenPropsStub({
+        customization: signal({
+          todayLayout: [{ type: "verseOfTheDay", hidden: true }],
+        } as never),
+        today: todayStub({
+          getTranslationBooks: async () => ({ books: [] }) as never,
+        }),
+      }),
+      passage: PASSAGE,
+      copy: COPY,
+      onOpenPassage: vi.fn(),
+      church: { onOpenFeatured: vi.fn(), onOpenReadingPlan: vi.fn() },
+      now: NOW,
+    });
+    await expect(demo.whenLoaded()).resolves.toBeUndefined();
+    demo.dispose();
+  });
+
   it("counts as loaded when the verse or the book names can't be read", async () => {
     const demo = createShowcaseTodayDemo({
       screen: todayScreenPropsStub({

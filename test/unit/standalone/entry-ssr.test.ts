@@ -1783,6 +1783,20 @@ describe("render() server-rendered meta tags", () => {
       );
     });
 
+    // Suspending on the branding would wrap the styles in marker comments,
+    // and hydration then moves the font's stylesheet, dropping the font.
+    it("has the branding before drawing, so its font isn't inside suspense markers", async () => {
+      const { html } = await renderShowcase(() =>
+        Response.json(showcaseBody())
+      );
+      const app = html.slice(html.indexOf('<div id="app">'));
+
+      expect(app).toMatch(
+        /^<div id="app"><div[^>]*class="sb-app-root[^>]*><link rel="stylesheet" href="https:\/\/fonts\.googleapis\.com\//
+      );
+      expect(app).not.toContain("<!--$s");
+    });
+
     it("draws the whole showcase on the server and sends its record with the page", async () => {
       const result = await renderShowcase(() => Response.json(showcaseBody()));
 

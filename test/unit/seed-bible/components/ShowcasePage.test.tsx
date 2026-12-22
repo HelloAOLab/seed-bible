@@ -465,6 +465,34 @@ describe("ShowcasePage", () => {
     await vi.waitFor(() => expect(isHidden()).toBe(false));
   });
 
+  it("shows Today anyway when its verse takes too long", async () => {
+    vi.useFakeTimers();
+    try {
+      const { state, showcase } = createState(undefined, {
+        getVerseOfTheDay: () => new Promise(() => {}),
+      });
+      await act(async () => {
+        render(<ShowcasePage state={state} showcase={showcase} />, container);
+      });
+      const pass = (ms: number) =>
+        act(async () => {
+          await vi.advanceTimersByTimeAsync(ms);
+        });
+      // The showcase arrives and Today mounts, which starts its time limit.
+      await pass(0);
+      await pass(2000);
+      const screen = container.querySelector(".sb-showcase-today-screen")!;
+      const isHidden = () =>
+        screen.classList.contains("sb-showcase-today-screen-loading");
+      expect(isHidden()).toBe(true);
+
+      await pass(1000);
+      expect(isHidden()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("switches each frame between a desktop window and a phone", async () => {
     await show(createState());
     // The reader's frames, not Today's.
