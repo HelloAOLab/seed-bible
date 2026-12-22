@@ -3,7 +3,6 @@ import type { ConnectedSessionUser } from "../../managers/SessionsManager";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import { useI18n } from "../../i18n/I18nManager";
 import {
-  SessionUserAvatar,
   getUserDisplayName,
   getUserSessionRole,
   sessionRoleRank,
@@ -13,6 +12,7 @@ import {
   rowsWithFriendButton,
 } from "../FriendsPane/ParticipantFriendButton";
 import { Button } from "../Button/Button";
+import { ParticipantAvatarButton } from "../SessionParticipants/participantLocations";
 
 /**
  * Follow control for one participant row. Hidden when the session mode does
@@ -54,8 +54,10 @@ export function ParticipantFollowButton(props: {
 export function SessionParticipantsRoster(props: {
   state: SeedBibleState;
   session: BibleReadingSession;
+  /** Runs when someone's picture is pressed, to uncover the reader. */
+  onGoToParticipant?: () => void;
 }) {
-  const { state, session } = props;
+  const { state, session, onGoToParticipant } = props;
   const { t } = useI18n();
   const options = session.options.value;
   const sortedUsers = [...session.connectedUsers.value].sort(
@@ -80,7 +82,14 @@ export function SessionParticipantsRoster(props: {
             key={user.connectionId}
             className="sb-session-participants-list-item"
           >
-            <SessionUserAvatar user={user} role={role} roleLabel={roleLabel} />
+            <ParticipantAvatarButton
+              state={state}
+              session={session}
+              user={user}
+              role={role}
+              roleLabel={roleLabel}
+              onGo={onGoToParticipant}
+            />
             <span className="sb-session-participants-list-name">
               {getUserDisplayName(user, t)}
             </span>
@@ -109,7 +118,11 @@ export function openSessionParticipantsModal(
     title: { key: "participants", defaultValue: "Participants" },
     mobileSheet: true,
     content: () => (
-      <SessionParticipantsRoster state={state} session={session} />
+      <SessionParticipantsRoster
+        state={state}
+        session={session}
+        onGoToParticipant={() => state.modals.closeModal(modalId)}
+      />
     ),
   });
 }

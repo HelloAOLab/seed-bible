@@ -1,3 +1,4 @@
+import { watchFollowScroll } from "./FollowReading/watchFollowScroll";
 import {
   BibleReader,
   CHAPTER_SKELETON_DELAY_MS,
@@ -18,7 +19,6 @@ import { translateTitle } from "../app/utils";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { hasOpenModalLayer } from "./useModalFocus";
 import {
-  alignVerseToReaderTop,
   revealFocusedElement,
   revealReadAlongVerse,
 } from "./BibleReader/readerViewport";
@@ -338,46 +338,13 @@ export function TabSlotReader(props: TabSlotReaderProps) {
     };
   }, [scroller, readingState]);
 
-  // Keep up with someone this reader is following. A new token is a new
-  // request, so resuming follow jumps back even when the verse number has
-  // not changed. Chapter content is watched too: a request that arrives
-  // before the chapter has loaded has to run once the verses exist.
+  // Keep up with someone this reader is following, or has jumped to.
   useEffect(() => {
     const session = tab.sharedSession;
     if (!scroller || !session?.followScroll) {
       return;
     }
-
-    let frame = 0;
-    let appliedToken = 0;
-    const dispose = effect(() => {
-      const request = session.followScroll.value;
-      const chapter = readingState.chapterData.value;
-      if (!request || !chapter || request.token === appliedToken) {
-        return;
-      }
-      const token = request.token;
-      const verseNumber = request.verse;
-
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        frame = requestAnimationFrame(() => {
-          frame = 0;
-          const verse = scroller.querySelector(
-            `.sb-verse[data-verse-number="${verseNumber}"]`
-          );
-          if (verse instanceof HTMLElement) {
-            alignVerseToReaderTop(verse, scroller);
-            appliedToken = token;
-          }
-        });
-      });
-    });
-
-    return () => {
-      cancelAnimationFrame(frame);
-      dispose();
-    };
+    return watchFollowScroll(session, readingState, scroller);
   }, [scroller, tab.sharedSession, readingState]);
 
   // Hand scrolls update follow (the anchor, or letting go). Scrolls this

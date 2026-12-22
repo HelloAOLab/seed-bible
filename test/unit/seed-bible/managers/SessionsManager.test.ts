@@ -3733,6 +3733,316 @@ describe("SessionsManager", () => {
       expect(mockMap.set).not.toHaveBeenCalled();
     });
 
+    describe("going to a participant once", () => {
+      const revelation = {
+        bookId: "REV",
+        chapterNumber: 22,
+        firstVerse: 4,
+        lastVerse: 9,
+      };
+
+      const exodus = {
+        bookId: "EXO",
+        chapterNumber: 3,
+        firstVerse: 2,
+        lastVerse: 6,
+      };
+      let getTranslationBooks: Mock;
+
+      beforeEach(() => {
+        getTranslationBooks = vi.fn(async () => ({
+          books: [
+            { id: "GEN", firstChapterNumber: 1, numberOfChapters: 50 },
+            { id: "EXO", firstChapterNumber: 1, numberOfChapters: 40 },
+            { id: "MAL", firstChapterNumber: 1, numberOfChapters: 3 },
+            { id: "JHN", firstChapterNumber: 1, numberOfChapters: 21 },
+            { id: "REV", firstChapterNumber: 1, numberOfChapters: 22 },
+          ],
+        }));
+        Object.assign(mockDataManager, { getTranslationBooks });
+      });
+
+      async function addReaderAt(
+        session: BibleReadingSession,
+        connectionId: string,
+        position: typeof revelation
+      ) {
+        await connect(session, connectionId, `user-${connectionId}`);
+        publishPosition(connectionId, position);
+        await waitFor(() =>
+          session.participantPositions.value.has(connectionId)
+        );
+      }
+
+      function open(
+        session: BibleReadingSession,
+        bookId: string,
+        chapterNumber: number
+      ) {
+        batch(() => {
+          session.readingState.bookId.value = bookId;
+          session.readingState.chapterNumber.value = chapterNumber;
+        });
+      }
+
+      /** Makes the next chapter load show its position, then hang. */
+      function holdNextLoad(session: BibleReadingSession) {
+        let release!: () => void;
+        const held = new Promise<void>((resolve) => (release = resolve));
+        (
+          session.readingState.selectTranslationAndChapter as Mock
+        ).mockImplementationOnce(
+          async (_translation: string, bookId: string, chapter: number) => {
+            open(session, bookId, chapter);
+            await held;
+          }
+        );
+        return release;
+      }
+
+      async function joinWithReaderAt(position: typeof revelation) {
+        const session = await join();
+        await connect(session, "conn-1", "user-1");
+        publishPosition("conn-1", position);
+        await waitFor(() => session.participantPositions.value.has("conn-1"));
+        await flushPublishDebounce();
+        mockMap.set.mockClear();
+        return session;
+      }
+
+      it("opens their chapter and verse without following them or moving the group", async () => {
+        const session = await joinWithReaderAt(revelation);
+
+        await session.goToParticipant("conn-1");
+
+        expect(session.readingState.bookId.value).toBe("REV");
+        expect(session.readingState.chapterNumber.value).toBe(22);
+        expect(session.followScroll.value?.verse).toBe(4);
+        expect(session.follow.value).toBeNull();
+        await flushPublishDebounce();
+        expect(mockMap.set).not.toHaveBeenCalled();
+
+        // They read on; a one-time jump stays put.
+        publishPosition("conn-1", { ...revelation, chapterNumber: 21 });
+        await flushPublishDebounce();
+        expect(session.readingState.chapterNumber.value).toBe(22);
+
+        // The reader's own next move still takes the group along.
+        session.readingState.bookId.value = "EXO";
+        session.readingState.chapterNumber.value = 3;
+        await flushPublishDebounce();
+        expect(mockMap.set).toHaveBeenCalledWith("bookId", "EXO");
+      });
+
+      it("only scrolls when they're on the same chapter, and forgets the jump once done", async () => {
+        const session = await joinWithReaderAt(revelation);
+        await session.goToParticipant("conn-1");
+        session.completeFollowScroll(session.followScroll.value!.token);
+        expect(session.followScroll.value).toBeNull();
+
+        const select = session.readingState.selectTranslationAndChapter as Mock;
+        select.mockClear();
+        publishPosition("conn-1", {
+          ...revelation,
+          firstVerse: 12,
+          lastVerse: 18,
+        });
+        await session.goToParticipant("conn-1");
+
+        expect(select).not.toHaveBeenCalled();
+        expect(session.followScroll.value?.verse).toBe(12);
+      });
+
+      it("works while following is turned off", async () => {
+        const session = await joinWithReaderAt(revelation);
+        mockOptionsMap.setEmitOnSet(true);
+        session.updateOptions({ followMode: "off" });
+
+        await session.goToParticipant("conn-1");
+
+        expect(session.readingState.bookId.value).toBe("REV");
+      });
+
+      it("ends a follow of someone else, but keeps following the same person", async () => {
+        const session = await joinWithReaderAt(revelation);
+        await connect(session, "conn-2", "user-2");
+        publishPosition("conn-2", {
+          bookId: "EXO",
+          chapterNumber: 3,
+          firstVerse: 2,
+          lastVerse: 6,
+        });
+        await waitFor(() => session.participantPositions.value.has("conn-2"));
+        session.followUser("conn-2");
+        await waitFor(() => session.followScroll.value?.verse === 2);
+
+        await session.goToParticipant("conn-2");
+        expect(session.follow.value).toEqual({
+          connectionId: "conn-2",
+          status: "active",
+        });
+
+        await session.goToParticipant("conn-1");
+        expect(session.follow.value).toBeNull();
+        expect(session.readingState.bookId.value).toBe("REV");
+      });
+
+      it("ends up at the last person pressed when two are pressed quickly", async () => {
+        const session = await joinWithReaderAt(revelation);
+        await connect(session, "conn-2", "user-2");
+        publishPosition("conn-2", {
+          bookId: "EXO",
+          chapterNumber: 3,
+          firstVerse: 2,
+          lastVerse: 6,
+        });
+        await waitFor(() => session.participantPositions.value.has("conn-2"));
+
+        await Promise.all([
+          session.goToParticipant("conn-1"),
+          session.goToParticipant("conn-2"),
+        ]);
+
+        expect(session.readingState.bookId.value).toBe("EXO");
+        expect(session.followScroll.value?.verse).toBe(2);
+        await flushPublishDebounce();
+        expect(mockMap.set).not.toHaveBeenCalled();
+      });
+
+      it("stays put when their chapter can't be opened", async () => {
+        const session = await joinWithReaderAt(revelation);
+        const before = session.readingState.bookId.value;
+        // The real reader reports a failed load in `error`, without throwing.
+        (
+          session.readingState.selectTranslationAndChapter as Mock
+        ).mockResolvedValueOnce(undefined);
+
+        await session.goToParticipant("conn-1");
+
+        expect(session.readingState.bookId.value).toBe(before);
+        expect(session.followScroll.value).toBeNull();
+      });
+
+      it("lets a host take the group to a chapter they once jumped to", async () => {
+        const session = await joinWithReaderAt(revelation);
+        await session.goToParticipant("conn-1");
+        open(session, "GEN", 1);
+        await flushPublishDebounce();
+        expect(mockMap.set).not.toHaveBeenCalled();
+
+        open(session, "REV", 22);
+        await flushPublishDebounce();
+
+        expect(mockMap.set).toHaveBeenCalledWith("bookId", "REV");
+      });
+
+      it("still takes the group to a chapter opened while a jump is loading", async () => {
+        const session = await joinWithReaderAt(revelation);
+        const release = holdNextLoad(session);
+        const jump = session.goToParticipant("conn-1");
+        await waitFor(() => session.readingState.bookId.value === "REV");
+
+        open(session, "JHN", 5);
+        release();
+
+        expect(await jump).toBe("cancelled");
+        await flushPublishDebounce();
+        expect(mockMap.set).toHaveBeenCalledWith("bookId", "JHN");
+        expect(mockMap.set).not.toHaveBeenCalledWith("bookId", "REV");
+        expect(session.followScroll.value).toBeNull();
+      });
+
+      it("keeps a follow private when it starts while a jump is loading", async () => {
+        const session = await joinWithReaderAt(revelation);
+        await addReaderAt(session, "conn-2", exodus);
+        const release = holdNextLoad(session);
+        const jump = session.goToParticipant("conn-1");
+        await waitFor(() => session.readingState.bookId.value === "REV");
+
+        session.followUser("conn-2");
+        await waitFor(() => session.readingState.bookId.value === "EXO");
+        release();
+        await jump;
+        // Anything that makes the session look again at what to publish.
+        session.readingState.scrollToVerse.value = 4;
+        await flushPublishDebounce();
+
+        expect(session.follow.value?.connectionId).toBe("conn-2");
+        expect(mockMap.set).not.toHaveBeenCalled();
+      });
+
+      it("stays put when their chapter isn't in this reader's translation", async () => {
+        const session = await joinWithReaderAt({
+          ...revelation,
+          bookId: "MAL",
+          chapterNumber: 4,
+        });
+
+        expect(await session.goToParticipant("conn-1")).toBe("unavailable");
+
+        expect(session.readingState.bookId.value).toBe("GEN");
+        expect(
+          session.readingState.selectTranslationAndChapter
+        ).not.toHaveBeenCalledWith("BSB", "MAL", 4);
+        await flushPublishDebounce();
+        expect(mockMap.set).not.toHaveBeenCalled();
+      });
+
+      it("keeps an earlier jump's chapter private when two later ones fail", async () => {
+        const session = await joinWithReaderAt(revelation);
+        await addReaderAt(session, "conn-2", exodus);
+        await addReaderAt(session, "conn-3", { ...exodus, bookId: "JHN" });
+        await session.goToParticipant("conn-1");
+        getTranslationBooks.mockRejectedValue(new Error("offline"));
+        (
+          session.readingState.selectTranslationAndChapter as Mock
+        ).mockResolvedValue(undefined);
+
+        const results = await Promise.all([
+          session.goToParticipant("conn-2"),
+          session.goToParticipant("conn-3"),
+        ]);
+        session.readingState.scrollToVerse.value = 4;
+        await flushPublishDebounce();
+
+        expect(results).toEqual(["cancelled", "failed"]);
+        expect(session.readingState.bookId.value).toBe("REV");
+        expect(mockMap.set).not.toHaveBeenCalled();
+      });
+
+      it("keeps the current follow when the jump fails, and catches up with it", async () => {
+        const session = await joinWithReaderAt(revelation);
+        await addReaderAt(session, "conn-2", exodus);
+        session.followUser("conn-2");
+        await waitFor(() => session.followScroll.value?.verse === 2);
+        let fail!: (error: Error) => void;
+        getTranslationBooks.mockReturnValueOnce(
+          new Promise((_resolve, reject) => (fail = reject))
+        );
+
+        const jump = session.goToParticipant("conn-1");
+        publishPosition("conn-2", { ...exodus, chapterNumber: 4 });
+        fail(new Error("offline"));
+
+        expect(await jump).toBe("failed");
+        expect(session.follow.value).toEqual({
+          connectionId: "conn-2",
+          status: "active",
+        });
+        await waitFor(() => session.readingState.chapterNumber.value === 4);
+      });
+
+      it("does nothing for someone whose place isn't known", async () => {
+        const session = await joinWithReaderAt(revelation);
+        const before = session.readingState.bookId.value;
+
+        await session.goToParticipant("conn-unknown");
+
+        expect(session.readingState.bookId.value).toBe(before);
+        expect(session.followScroll.value).toBeNull();
+      });
+    });
+
     it("moves back up with the leader while their old top verse is still on screen", async () => {
       const session = await join();
       await connect(session, "conn-1", "user-1");

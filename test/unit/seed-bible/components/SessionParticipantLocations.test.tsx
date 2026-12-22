@@ -131,6 +131,7 @@ function createSession({
     isAwayFromGroup: signal(localIsAway),
     participantsAwayFromGroup,
     rejoinGroup: vi.fn(async () => undefined),
+    goToParticipant: vi.fn(async () => "arrived"),
   } as unknown as BibleReadingSession;
   return { session, askToComeBack };
 }
@@ -139,6 +140,8 @@ function createState(): SeedBibleState {
   return {
     login: { userId: signal(null) },
     os: { connectionId: HOST_CONNECTION },
+    tabs: { tabs: signal([]) },
+    app: { selectTab: vi.fn(), toast: vi.fn() },
   } as unknown as SeedBibleState;
 }
 
@@ -265,6 +268,30 @@ describe("Session participants — where everyone is", () => {
     expect(sheet.querySelector(".sb-ask-come-back")).toBeNull();
   });
 
+  it("goes to someone's place from their picture, and closes the sheet to show it", () => {
+    const { session } = createSession({
+      localIsHost: false,
+      positions: { "conn-priya": elsewherePositions["conn-priya"] },
+    });
+    const sheet = openSheet(session);
+    const picture = (name: string) =>
+      rowFor(sheet, name).querySelector<HTMLButtonElement>(
+        ".sb-participant-avatar-button"
+      );
+
+    // Nowhere to go for the reader themselves, or for an unknown place.
+    expect(picture("Grace")).toBeNull();
+    expect(picture("Ana")).toBeNull();
+    expect(picture("Priya")!.getAttribute("aria-label")).toBe(
+      "Go to Priya at Psalm 23:1–4"
+    );
+
+    act(() => picture("Priya")!.click());
+
+    expect(session.goToParticipant).toHaveBeenCalledWith("conn-priya");
+    expect(document.querySelector(".sb-session-participants-sheet")).toBeNull();
+  });
+
   it("keeps one plain list while everyone is with the group", () => {
     const { session } = createSession({
       localIsHost: true,
@@ -341,6 +368,34 @@ describe("Session participants — inside the desktop session tab", () => {
     expect(
       window.localStorage.getItem(TAB_PARTICIPANTS_EXPANDED_STORAGE_KEY)
     ).toBe("false");
+  });
+
+  it("opens the session's tab when going to someone, and says when their chapter isn't available", async () => {
+    isTabParticipantsListExpanded.value = true;
+    const { session } = createSession({
+      localIsHost: true,
+      positions: awayPositions,
+    });
+    vi.mocked(session.goToParticipant).mockResolvedValue("unavailable");
+    const state = createState();
+    (state.tabs.tabs as unknown as { value: unknown[] }).value = [
+      { id: "tab-a", sharedSession: null },
+      { id: "tab-b", sharedSession: session },
+    ];
+    await act(async () => {
+      render(
+        <TabSessionParticipants state={state} session={session} />,
+        container
+      );
+    });
+
+    await act(async () => button("Go to Priya at Psalm 23")!.click());
+
+    expect(state.app.selectTab).toHaveBeenCalledWith("tab-b");
+    expect(session.goToParticipant).toHaveBeenCalledWith("conn-priya");
+    expect(state.app.toast).toHaveBeenCalledWith(
+      "The chapter Priya is reading isn't in your translation."
+    );
   });
 
   it("offers session settings to hosts only", () => {

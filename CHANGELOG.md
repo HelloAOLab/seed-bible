@@ -4,6 +4,8 @@
 
 ### ✨ Added
 
+- Go to where someone is reading in a shared session by clicking their picture in the participant list or on the session's tab. Only your own reader moves.
+
 ### 🔧 Changed
 
 ### 🐛 Fixed

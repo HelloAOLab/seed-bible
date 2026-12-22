@@ -299,6 +299,8 @@ function createMockSharedSession(
     listenOnOwn: vi.fn(),
     rejoinGroupAudio: vi.fn(),
     serverNow: () => null,
+    goToParticipant: async () => "cancelled",
+    completeFollowScroll: () => undefined,
   } as BibleReadingSession;
 }
 

@@ -40,6 +40,7 @@ import {
   type FollowMode,
   type LeaderReadingPosition,
 } from "./followReading";
+import { catalogContainsPassage } from "./bookChapters";
 import type { DiscoverManager } from "./DiscoverManager";
 import type { SettingsManager } from "./SettingsManager";
 import { toShareableUrl } from "../app/publicLinks";
@@ -164,6 +165,26 @@ export type SessionStartPosition = Pick<
 export type VerseSelectionEffectVisibility = "hosts-only" | "everyone" | "none";
 
 export type { FollowMode, LeaderReadingPosition };
+
+/**
+ * How a jump to a participant ended: `unavailable` when this reader's
+ * translation doesn't have their chapter, `failed` when it couldn't be opened,
+ * and `cancelled` when the reader went elsewhere first or there was nowhere
+ * to go.
+ */
+export type GoToParticipantResult =
+  | "arrived"
+  | "unavailable"
+  | "failed"
+  | "cancelled";
+
+/** A verse to bring to the top of the reader, once its chapter is showing. */
+export interface FollowScrollRequest {
+  verse: number;
+  bookId: string;
+  chapterNumber: number;
+  token: number;
+}
 
 /**
  * Local decision to track one participant's reading position. Not shared:
@@ -1170,7 +1191,7 @@ export interface BibleReadingSession {
    * is a new request, including a request for a verse it already asked for
    * (resume jumps back even when the number has not changed).
    */
-  followScroll: ReadonlySignal<{ verse: number; token: number } | null>;
+  followScroll: ReadonlySignal<FollowScrollRequest | null>;
   /** Whether this reader is allowed to follow `user` under the current mode. */
   canFollowUser: (user: ConnectedSessionUser) => boolean;
   /**
@@ -1181,6 +1202,22 @@ export interface BibleReadingSession {
   stopFollowing: () => void;
   /** Jump back to the person we scrolled away from and follow them again. */
   resumeFollowing: () => void;
+  /**
+   * Moves this reader, once, to where `connectionId` is reading now. Unlike
+   * following, it doesn't keep up with them afterwards, and it's allowed in
+   * every follow mode. The rest of the group isn't moved, even by a host.
+   * Ends a follow of anyone else; for the person already followed, it catches
+   * up with them and keeps following. Does nothing for this reader, or for
+   * someone whose position isn't known. A jump that doesn't arrive leaves the
+   * reader, and any follow, as they were.
+   */
+  goToParticipant: (connectionId: string) => Promise<GoToParticipantResult>;
+  /**
+   * The reader is done with the `followScroll` request with this token. A
+   * one-time jump is then forgotten, so coming back to this tab later doesn't
+   * repeat it.
+   */
+  completeFollowScroll: (token: number) => void;
   /**
    * The reader calls this for a scroll the user made by hand. Moves the
    * anchor inside the leader's verses, or detaches once the view stays
@@ -1545,7 +1582,7 @@ async function createBibleReadingSession(
 
   const followState = signal<SessionFollow | null>(null);
   const followAnchor = signal<number | null>(null);
-  const followScroll = signal<{ verse: number; token: number } | null>(null);
+  const followScroll = signal<FollowScrollRequest | null>(null);
   const followRevision = signal(0);
   let followScrollToken = 0;
   let appliedPositionKey = "";
@@ -1568,8 +1605,12 @@ async function createBibleReadingSession(
    */
   let followLockedPosition: { bookId: string; chapterNumber: number } | null =
     null;
-  /** True while a follow navigation is writing the local book and chapter. */
-  let applyingFollowNavigation = false;
+  /**
+   * How many follow navigations, or jumps to a participant, are writing the
+   * local book and chapter. A count, since a second can start before the first
+   * has finished.
+   */
+  let followNavigationsRunning = 0;
   let followSyncRunning = false;
   let followSyncQueued = false;
   /**
@@ -1581,6 +1622,12 @@ async function createBibleReadingSession(
   let userScrollActive = false;
   let ignoreFollowScrollUntil = 0;
   let followDetachTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Bumped by each jump to a participant, so only the newest one finishes. */
+  let participantJumpVersion = 0;
+  /** True while the newest jump is loading, which holds any follow still. */
+  let isJumpPending = false;
+  /** Bumped when the reader picks someone to follow, which outranks a jump. */
+  let followChoiceVersion = 0;
 
   const userCanNavigate = (sessionId: string): boolean => {
     // Hosts and co-hosts may always navigate, even when restricted.
@@ -2345,7 +2392,7 @@ async function createBibleReadingSession(
 
     if (
       applyingRemoteState ||
-      applyingFollowNavigation ||
+      followNavigationsRunning > 0 ||
       !canNavigate ||
       leftGroup
     ) {
@@ -2372,21 +2419,23 @@ async function createBibleReadingSession(
       return null;
     }
 
-    if (sessionDataMatches(nextSessionData, currentSessionData)) {
-      return null;
-    }
-
     // The lock covers only the chapter follow moved us onto, and only while
     // we are still on it. Leaving that chapter drops the lock, so coming
-    // back later publishes like any other navigation.
-    if (followLockedPosition) {
-      if (
-        nextSessionData.bookId === followLockedPosition.bookId &&
-        nextSessionData.chapterNumber === followLockedPosition.chapterNumber
-      ) {
-        return null;
-      }
+    // back later publishes like any other navigation. Checked before the
+    // match below, so leaving for the group's own chapter counts too.
+    if (
+      followLockedPosition &&
+      (nextSessionData.bookId !== followLockedPosition.bookId ||
+        nextSessionData.chapterNumber !== followLockedPosition.chapterNumber)
+    ) {
       followLockedPosition = null;
+    }
+
+    if (
+      followLockedPosition ||
+      sessionDataMatches(nextSessionData, currentSessionData)
+    ) {
+      return null;
     }
 
     return nextSessionData;
@@ -2724,10 +2773,18 @@ async function createBibleReadingSession(
   // verse: that range counts the sliver of a verse sharing the top line, so it
   // can claim a verse the screen doesn't actually start on. The alignment
   // itself measures the page and does nothing when it's already in place.
-  const requestFollowScroll = (verse: number) => {
+  const requestFollowScroll = (
+    verse: number,
+    { bookId, chapterNumber }: LeaderReadingPosition
+  ) => {
     followScrollToken += 1;
     ignoreFollowScrollUntil = Date.now() + FOLLOW_SCROLL_IGNORE_MS;
-    followScroll.value = { verse, token: followScrollToken };
+    followScroll.value = {
+      verse,
+      bookId,
+      chapterNumber,
+      token: followScrollToken,
+    };
   };
 
   const pauseFollow = () => {
@@ -2761,7 +2818,7 @@ async function createBibleReadingSession(
    */
   const applyLeaderOnce = async () => {
     const follow = followState.peek();
-    if (!follow || follow.status !== "active") {
+    if (!follow || follow.status !== "active" || isJumpPending) {
       return;
     }
     const leader = participantPositions.peek().get(follow.connectionId);
@@ -2787,7 +2844,7 @@ async function createBibleReadingSession(
       appliedPositionKey !== "" &&
       appliedPositionKey === positionKey &&
       (localBook !== leader.bookId || localChapter !== leader.chapterNumber);
-    if (userMoved && !applyingFollowNavigation) {
+    if (userMoved && followNavigationsRunning === 0) {
       pauseFollow();
       return;
     }
@@ -2858,7 +2915,7 @@ async function createBibleReadingSession(
         followLockedPosition = previousLock;
         return;
       }
-      applyingFollowNavigation = true;
+      followNavigationsRunning += 1;
       try {
         await readingState.selectTranslationAndChapter(
           translationId,
@@ -2877,7 +2934,7 @@ async function createBibleReadingSession(
         followLockedPosition = previousLock;
         return;
       } finally {
-        applyingFollowNavigation = false;
+        followNavigationsRunning -= 1;
       }
       const still = followState.peek();
       if (
@@ -2900,7 +2957,7 @@ async function createBibleReadingSession(
 
     failedPositionKey = "";
     if (anchor !== null && !userScrollActive) {
-      requestFollowScroll(anchor);
+      requestFollowScroll(anchor, leader);
     }
   };
 
@@ -2994,6 +3051,14 @@ async function createBibleReadingSession(
     beginFollow(host.connectionId);
   });
 
+  /** Follows someone the reader picked, giving up any jump still loading. */
+  const chooseFollow = (connectionId: string) => {
+    participantJumpVersion += 1;
+    followChoiceVersion += 1;
+    isJumpPending = false;
+    beginFollow(connectionId);
+  };
+
   const followUser = (connectionId: string): boolean => {
     const user = connectedUsers
       .peek()
@@ -3002,7 +3067,7 @@ async function createBibleReadingSession(
       return false;
     }
     suppressAutoFollow = true;
-    beginFollow(connectionId);
+    chooseFollow(connectionId);
     return true;
   };
 
@@ -3023,7 +3088,123 @@ async function createBibleReadingSession(
       clearFollow();
       return;
     }
-    beginFollow(current.connectionId);
+    chooseFollow(current.connectionId);
+  };
+
+  const goToParticipant = async (
+    connectionId: string
+  ): Promise<GoToParticipantResult> => {
+    const target = participantPositions.peek().get(connectionId);
+    if (!target || connectionId === localConnectionId) {
+      return "cancelled";
+    }
+    if (followState.peek()?.connectionId === connectionId) {
+      chooseFollow(connectionId);
+      return "arrived";
+    }
+
+    const { bookId, chapterNumber } = target;
+    const isAt = (book: string | null, chapter: number) =>
+      readingState.bookId.peek() === book &&
+      readingState.chapterNumber.peek() === chapter;
+    const jump = ++participantJumpVersion;
+    const followChoice = followChoiceVersion;
+    const isNewest = () => jump === participantJumpVersion;
+
+    // Until the jump lands, the follow and what may be published stay as they
+    // are, so one that fails has nothing to put back.
+    const land = (lock: typeof followLockedPosition) =>
+      batch(() => {
+        suppressAutoFollow = true;
+        clearFollow();
+        followLockedPosition = lock;
+      });
+
+    if (isAt(bookId, chapterNumber)) {
+      isJumpPending = false;
+      land(followLockedPosition);
+    } else {
+      // A page the reader has just turned still goes to the group.
+      flushPendingPublish();
+      isJumpPending = true;
+      let landed = false;
+      try {
+        const startBook = readingState.bookId.peek();
+        const startChapter = readingState.chapterNumber.peek();
+        const translationId = readingState.translationId.peek();
+        const { books } = await dataManager.getTranslationBooks(translationId);
+        if (!isNewest() || !isAt(startBook, startChapter)) {
+          return "cancelled";
+        }
+        if (!catalogContainsPassage(books, bookId, chapterNumber)) {
+          return "unavailable";
+        }
+
+        followNavigationsRunning += 1;
+        try {
+          await readingState.selectTranslationAndChapter(
+            translationId,
+            bookId,
+            chapterNumber
+          );
+        } finally {
+          // Even a jump overtaken by a newer one has put the reader on a
+          // chapter that isn't the group's, in case the newer one fails.
+          landed =
+            isAt(bookId, chapterNumber) && followChoice === followChoiceVersion;
+          if (landed) {
+            const group = getSessionDataFromMap(stateMap);
+            land(
+              group.bookId === bookId && group.chapterNumber === chapterNumber
+                ? null
+                : { bookId, chapterNumber }
+            );
+          }
+          followNavigationsRunning -= 1;
+          // A chapter the reader opened meanwhile was held back until now, and
+          // nothing else would look at it again.
+          if (resolveSessionDataToPublish()) {
+            schedulePublish();
+          }
+        }
+        if (!landed) {
+          return isNewest() && isAt(startBook, startChapter)
+            ? "failed"
+            : "cancelled";
+        }
+      } catch {
+        return isNewest() ? "failed" : "cancelled";
+      } finally {
+        if (isNewest()) {
+          isJumpPending = false;
+          if (!landed) {
+            // The follow was held still meanwhile; let it catch up.
+            followRevision.value += 1;
+          }
+        }
+      }
+      if (!isNewest()) {
+        return "cancelled";
+      }
+    }
+
+    // They may have scrolled on while the chapter was loading.
+    const latest = participantPositions.peek().get(connectionId);
+    const span = leaderVerseSpan(
+      latest?.bookId === bookId && latest.chapterNumber === chapterNumber
+        ? latest
+        : target
+    );
+    if (span) {
+      requestFollowScroll(span.first, target);
+    }
+    return "arrived";
+  };
+
+  const completeFollowScroll = (token: number) => {
+    if (followState.peek() === null && followScroll.peek()?.token === token) {
+      followScroll.value = null;
+    }
   };
 
   const noteFollowScroll = () => {
@@ -3653,6 +3834,8 @@ async function createBibleReadingSession(
     followUser,
     stopFollowing,
     resumeFollowing,
+    goToParticipant,
+    completeFollowScroll,
     noteFollowScroll,
     setFollowScrollGesture,
     sharedAudio,

@@ -484,6 +484,65 @@ describe("Sidebar self avatar", () => {
     expect(avatar?.querySelector(".sb-tab-user-icon-generic")).toBeNull();
   });
 
+  it("goes to someone's place from their picture on the session's tab, and opens the tab", async () => {
+    const state = await createTestSeedBibleState();
+    state.settings.setDisablePanels(false);
+    const tab = state.tabs.tabs.value[0]!;
+    const goToParticipant = vi.fn(async () => undefined);
+    const user = (connectionId: string, name: string, isSelf: boolean) => ({
+      connectionId,
+      userId: null,
+      isSelf,
+      profile: { name },
+      visual: { defaultIcon: "pets", color: "#8B5CF6", colorName: "purple" },
+      isActive: true,
+      joinedAtMs: null,
+    });
+    tab.sharedSession = {
+      id: "session-1",
+      connectedUsers: signal([
+        user("conn-me", "Grace", true),
+        user("conn-priya", "Priya", false),
+      ]),
+      participantPositions: signal(
+        new Map([["conn-priya", { bookId: "PSA", chapterNumber: 23 }]])
+      ),
+      participantsAwayFromGroup: signal(new Set(["conn-priya"])),
+      readingState: tab.readingState,
+      goToParticipant,
+      options: signal({
+        hostUserId: "host-user",
+        coHostUserIds: null,
+        allowedNavigators: null,
+        allowedDecorators: null,
+        highlightDurationSeconds: null,
+        shareTranslation: true,
+        endedAt: null,
+      }),
+    } as unknown as NonNullable<typeof tab.sharedSession>;
+    const selectTab = vi.spyOn(state.app, "selectTab");
+
+    act(() => {
+      render(
+        <TestHost state={state}>
+          <Sidebar state={state} />
+        </TestHost>,
+        container
+      );
+    });
+
+    const pictures = container.querySelectorAll<HTMLElement>(
+      ".sb-tab-users-list .sb-tab-user"
+    );
+    act(() => pictures[0]!.click());
+    expect(goToParticipant).not.toHaveBeenCalled();
+
+    selectTab.mockClear();
+    act(() => pictures[1]!.click());
+    expect(goToParticipant).toHaveBeenCalledWith("conn-priya");
+    expect(selectTab).toHaveBeenCalledWith(tab.id);
+  });
+
   // The desktop entry point for the Profile screen (#1554). It used to open
   // account settings directly; account settings now hangs off Profile.
   it("opens the Profile screen when clicked", async () => {

@@ -5,8 +5,15 @@ import type {
   BibleReadingSession,
   ConnectedSessionUser,
 } from "../../managers/SessionsManager";
+import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import { useI18n } from "../../i18n/I18nManager";
+import { goToParticipantPlace } from "./goToParticipantPlace";
 import { Button } from "../Button/Button";
+import {
+  getUserDisplayName,
+  SessionUserAvatar,
+  type SessionRole,
+} from "../Avatar/Avatar";
 
 /**
  * Display name for a book id in the session reader's translation, falling
@@ -76,6 +83,57 @@ export function getParticipantLocation(
         : `:${firstVerse}–${lastVerse}`;
   }
   return { isElsewhere, passage };
+}
+
+/**
+ * A participant's picture in a list, as a button that takes this reader to
+ * where that person is reading. Just the picture for the reader themselves,
+ * and for someone whose place isn't known yet.
+ */
+export function ParticipantAvatarButton({
+  state,
+  session,
+  user,
+  role,
+  roleLabel,
+  onGo,
+}: {
+  state: SeedBibleState;
+  session: BibleReadingSession;
+  user: ConnectedSessionUser;
+  role: SessionRole | null;
+  roleLabel?: string;
+  /** For a list that covers the reader, to get out of its way. */
+  onGo?: () => void;
+}) {
+  const { t } = useI18n();
+  const { passage } = getParticipantLocation(session, user);
+  if (user.isSelf || !passage) {
+    return <SessionUserAvatar user={user} role={role} roleLabel={roleLabel} />;
+  }
+  const label = t("session-go-to-participant", {
+    defaultValue: "Go to {{name}} at {{passage}}",
+    name: getUserDisplayName(user, t),
+    passage,
+  });
+  return (
+    <button
+      type="button"
+      className="sb-participant-avatar-button"
+      aria-label={label}
+      onClick={() => {
+        onGo?.();
+        void goToParticipantPlace(state, session, user, t);
+      }}
+    >
+      <SessionUserAvatar
+        user={user}
+        role={role}
+        roleLabel={roleLabel}
+        title={label}
+      />
+    </button>
+  );
 }
 
 /**

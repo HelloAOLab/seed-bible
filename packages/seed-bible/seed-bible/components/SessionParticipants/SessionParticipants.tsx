@@ -11,7 +11,6 @@ import {
   getUserDisplayName,
   getUserSessionRole,
   sessionRoleLabel,
-  SessionUserAvatar,
   sortUsersByRole,
 } from "../Avatar/Avatar";
 import {
@@ -24,6 +23,7 @@ import { ParticipantFollowButton } from "../FollowReading/ParticipantFollowButto
 import {
   AskToComeBackButton,
   getParticipantLocation,
+  ParticipantAvatarButton,
   sessionGroupPassage,
 } from "./participantLocations";
 import {
@@ -184,6 +184,9 @@ export function MobileSessionParticipants({
             onCloseProfile={() => {
               isSheetOpen.value = true;
             }}
+            onGoToParticipant={() => {
+              isSheetOpen.value = false;
+            }}
           />
         </BottomSheet>
       )}
@@ -196,13 +199,15 @@ export function MobileSessionParticipants({
  * chapter, it splits into "With the group" and "Reading elsewhere", with the
  * passage under each name that's elsewhere. Hosts get "Ask to come back" for
  * people elsewhere; a reader who is elsewhere themselves gets "Rejoin" on
- * their own row. Shared by the mobile sheet and the desktop session tab.
+ * their own row. Someone's picture goes to where they're reading, and their
+ * name opens their profile. Shared by the mobile sheet and the desktop session tab.
  */
 export function SessionParticipantList({
   state,
   session,
   onOpenProfile,
   onCloseProfile,
+  onGoToParticipant,
 }: {
   state: SeedBibleState;
   session: BibleReadingSession;
@@ -210,6 +215,8 @@ export function SessionParticipantList({
   onOpenProfile?: () => void;
   /** Runs when that profile closes, for the list to come back. */
   onCloseProfile?: () => void;
+  /** For a list that covers the reader, to close and show where it went. */
+  onGoToParticipant?: () => void;
 }) {
   const { t } = useI18n();
   const options = session.options.value;
@@ -237,7 +244,14 @@ export function SessionParticipantList({
     const location = locations.get(user.connectionId);
     return (
       <li key={user.connectionId} className="sb-session-participants-list-item">
-        <SessionUserAvatar user={user} role={role} roleLabel={roleLabel} />
+        <ParticipantAvatarButton
+          state={state}
+          session={session}
+          user={user}
+          role={role}
+          roleLabel={roleLabel}
+          onGo={onGoToParticipant}
+        />
         <span className="sb-session-participants-list-name">
           <span>
             <ParticipantName
