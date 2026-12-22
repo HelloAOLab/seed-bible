@@ -210,11 +210,11 @@ export function createShowcaseTodayDemo(options: {
 
   const getCommunityFeed: TodayManager["getCommunityFeed"] = async (
     span,
-    { crossedPaths, onProgress }
+    { crossedPaths, notesOnly, onProgress }
   ) => {
     const items = [
       ...buildCommunityFeed({
-        eventsByReader,
+        eventsByReader: notesOnly ? new Map() : eventsByReader,
         notesByUser: new Map(),
         span,
         crossedPaths,

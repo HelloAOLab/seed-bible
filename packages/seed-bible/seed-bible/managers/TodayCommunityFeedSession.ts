@@ -1,10 +1,17 @@
-import { signal, type ReadonlySignal, type Signal } from "@preact/signals";
+import {
+  effect,
+  signal,
+  type ReadonlySignal,
+  type Signal,
+} from "@preact/signals";
 import type {
   CommunityFeedItem,
   CommunityFeedKind,
 } from "./TodayCommunityFeed";
 import {
   createCommunityFeedPager,
+  FEED_MIN_ROWS,
+  MAX_UNASKED_YEARS,
   type CommunityFeedPager,
   type GetCommunityFeed,
 } from "./TodayCommunityFeedPager";
@@ -28,7 +35,10 @@ export type CommunityFeedHistory = {
  */
 export interface CommunityFeedSession {
   pager: ReadonlySignal<CommunityFeedPager | null>;
-  /** How many older rows "See more" has revealed, counted after `kind`. */
+  /**
+   * How many older rows "See more" has revealed, counted after `kind`, on top
+   * of any shown to reach `FEED_MIN_ROWS`.
+   */
   olderShown: Signal<number>;
   kind: Signal<CommunityFeedKind>;
   historyOpen: Signal<boolean>;
@@ -67,6 +77,23 @@ export interface CommunityFeedSession {
   dispose: () => void;
 }
 
+/** Whether a row belongs under the selected kind pill. */
+export function kindFilter(
+  kind: CommunityFeedKind
+): (item: CommunityFeedItem) => boolean {
+  if (kind === "notes") return (item) => item.type === "note";
+  if (kind === "reading") return (item) => item.type !== "note";
+  return () => true;
+}
+
+/** How many older rows it takes to bring the recent ones to the minimum. */
+export function missingRows(
+  recent: readonly CommunityFeedItem[],
+  accept: (item: CommunityFeedItem) => boolean
+): number {
+  return Math.max(0, FEED_MIN_ROWS - recent.filter(accept).length);
+}
+
 const keyOf = (members: readonly string[]) => members.join("\u0000");
 
 export function createCommunityFeedSession(
@@ -85,7 +112,22 @@ export function createCommunityFeedSession(
   let pagerKey: string | null = null;
   // Whose community all of the above is. Undefined until something is shown.
   let owner: string | null | undefined;
-  let showing = 0;
+  const showing = signal(0);
+
+  const isShowing = () => showing.peek() > 0;
+
+  // A quiet two weeks is topped up with older rows, once the recent ones have
+  // loaded in full: until then the gap isn't known. One row more than is
+  // shown, so "See more" is offered only for a row that's there. Notes need
+  // nothing fetched; the pager has them all.
+  const disposeTopUp = effect(() => {
+    const current = pager.value;
+    if (showing.value === 0 || historyOpen.value || !current) return;
+    if (!current.recentLoaded.value || kind.value === "notes") return;
+    const accept = kindFilter(kind.value);
+    const missing = missingRows(current.recent.value, accept);
+    void current.loadOlder(missing + 1, accept, MAX_UNASKED_YEARS);
+  });
 
   const resetFor = (userId: string | null) => {
     if (owner === userId) return;
@@ -115,7 +157,11 @@ export function createCommunityFeedSession(
     }
     current?.dispose();
     pagerKey = key;
-    pager.value = createCommunityFeedPager(getCommunityFeed);
+    pager.value = createCommunityFeedPager(
+      getCommunityFeed,
+      new Date(),
+      isShowing
+    );
     olderShown.value = 0;
   };
 
@@ -180,16 +226,17 @@ export function createCommunityFeedSession(
     showHistory,
     resetFor,
     beginShowing: () => {
-      showing++;
+      showing.value = showing.peek() + 1;
       let ended = false;
       return () => {
         if (ended) return;
         ended = true;
-        showing--;
+        showing.value = showing.peek() - 1;
       };
     },
-    isShowing: () => showing > 0,
+    isShowing,
     dispose: () => {
+      disposeTopUp();
       pager.peek()?.dispose();
       pager.value = null;
     },

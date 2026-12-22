@@ -29,6 +29,10 @@ import {
   type Timespan,
 } from "../../managers/TodayReadingHistory";
 import { FEED_PAGE_SIZE } from "../../managers/TodayCommunityFeedPager";
+import {
+  kindFilter,
+  missingRows,
+} from "../../managers/TodayCommunityFeedSession";
 import type {
   CommunityFeedItem,
   CommunityFeedKind,
@@ -187,10 +191,18 @@ export const SocialSection = (props: {
     const current = pager.peek();
     if (!current || seeMoreBusy.peek()) return;
     const kindAtClick = kind.peek();
+    const accept = kindFilter(kindAtClick);
     const target = olderShown.peek() + FEED_PAGE_SIZE;
     seeMoreBusy.value = true;
     try {
-      await current.loadOlder(target, kindFilter(kindAtClick));
+      // One row more than will show, so the link stays only if there's more.
+      // Every note is already there.
+      if (kindAtClick !== "notes") {
+        await current.loadOlder(
+          missingRows(current.recent.peek(), accept) + target + 1,
+          accept
+        );
+      }
     } finally {
       seeMoreBusy.value = false;
     }
@@ -217,18 +229,35 @@ export const SocialSection = (props: {
     ready = history.value.status === "ready";
   } else if (pager.value) {
     const current = pager.value;
-    const older = current.older.value.filter(accept);
+    // Notes are all there from the start; the rest comes a year at a time.
+    const notesView = kind.value === "notes";
+    const older = notesView
+      ? current.olderNotes.value
+      : current.older.value.filter(accept);
+    const loadingOlder = notesView
+      ? current.loadingOlderNotes.value
+      : current.loadingOlder.value;
+    const mayHaveOlder = !notesView && current.mayHaveOlder.value;
+    const recentReady = !current.loadingRecent.value;
+    // Only once the recent rows are all in: until then the gap isn't known,
+    // and older rows would show only to be pushed out again.
+    const missing = current.recentLoaded.value
+      ? missingRows(current.recent.value, accept)
+      : 0;
+    const olderVisible = missing + olderShown.value;
     items = [
       ...current.recent.value.filter(accept),
-      ...older.slice(0, olderShown.value),
+      ...older.slice(0, olderVisible),
     ];
-    ready = !current.loadingRecent.value;
+    const toppingUp =
+      older.length < missing && (notesView || mayHaveOlder) && loadingOlder;
+    ready = recentReady && !toppingUp;
     // Hidden while the pager looks ahead on its own, so the link doesn't
     // flash up only to vanish when there turns out to be nothing older.
     showSeeMore =
       ready &&
-      (older.length > olderShown.value || current.mayHaveOlder.value) &&
-      (seeMoreBusy.value || !current.loadingOlder.value);
+      (older.length > olderVisible || mayHaveOlder) &&
+      (seeMoreBusy.value || !loadingOlder);
   }
 
   return (
@@ -265,15 +294,6 @@ export const SocialSection = (props: {
     </SocialSectionProvider>
   );
 };
-
-/** Whether a row belongs under the selected kind pill. */
-function kindFilter(
-  kind: CommunityFeedKind
-): (item: CommunityFeedItem) => boolean {
-  if (kind === "notes") return (item) => item.type === "note";
-  if (kind === "reading") return (item) => item.type !== "note";
-  return () => true;
-}
 
 function FeedCard(props: {
   today: TodayManager;

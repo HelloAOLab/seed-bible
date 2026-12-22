@@ -6,6 +6,8 @@
 
 ### 🔧 Changed
 
+- Show the last two weeks of activity in the Today screen's Community feed instead of the last two days, and fill a quiet feed with older activity so it rarely looks empty.
+
 ### 🐛 Fixed
 
 ### 🗑️ Removed

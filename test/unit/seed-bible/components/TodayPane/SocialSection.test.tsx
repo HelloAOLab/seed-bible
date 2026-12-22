@@ -52,12 +52,12 @@ const DAY = 24 * HOUR;
 
 const localMidnight = (year: number, month: number, day: number) =>
   Math.floor(new Date(year, month, day).getTime() / 1000);
-/** Where the recent rows start: local midnight two days before `NOW`. */
-const RECENT_FROM = localMidnight(2026, 4, 15);
+/** Where the recent rows start: local midnight two weeks before `NOW`. */
+const RECENT_FROM = localMidnight(2026, 4, 3);
 /** Where each older year "See more" reaches into starts. */
-const YEAR_1_FROM = localMidnight(2025, 4, 15);
-const YEAR_2_FROM = localMidnight(2024, 4, 15);
-const YEAR_3_FROM = localMidnight(2023, 4, 15);
+const YEAR_1_FROM = localMidnight(2025, 4, 3);
+const YEAR_2_FROM = localMidnight(2024, 4, 3);
+const YEAR_3_FROM = localMidnight(2023, 4, 3);
 
 /** The day a timeline click selects: the day before `NOW`. */
 const SELECTED_DAY = vi.hoisted(() => {
@@ -312,7 +312,7 @@ describe("SocialSection", () => {
 
   async function flush() {
     await act(async () => {
-      for (let i = 0; i < 10; i++) {
+      for (let i = 0; i < 40; i++) {
         await Promise.resolve();
       }
     });
@@ -324,7 +324,10 @@ describe("SocialSection", () => {
     years?: CommunityFeedItem[][];
   }) {
     const years = [YEAR_1_FROM, YEAR_2_FROM, YEAR_3_FROM];
-    getCommunityFeed.mockImplementation(async (span) => {
+    getCommunityFeed.mockImplementation(async (span, options) => {
+      if (options.notesOnly) {
+        return (feeds.years ?? []).flat().filter((i) => i.type === "note");
+      }
       if (span.from === RECENT_FROM) return feeds.recent ?? [];
       const index = years.indexOf(span.from);
       return index >= 0 ? (feeds.years?.[index] ?? []) : [];
@@ -337,6 +340,10 @@ describe("SocialSection", () => {
       readingItem({ id: `${prefix}:${i}`, time: time - i * HOUR })
     );
   }
+
+  /** `count` reading rows from the last two weeks, newest first. */
+  const recentRows = (count: number) =>
+    olderRows("recent", count, NOW_SECONDS - HOUR);
 
   const recentCalls = () =>
     getCommunityFeed.mock.calls.filter(([span]) => span.from === RECENT_FROM);
@@ -388,11 +395,9 @@ describe("SocialSection", () => {
     });
 
     it("shows only notes under Notes", async () => {
-      getCommunityFeed.mockResolvedValue([
-        noteItem(),
-        crossedPathsItem(),
-        readingItem(),
-      ]);
+      feedBySpan({
+        recent: [noteItem(), crossedPathsItem(), readingItem()],
+      });
       setup();
       await flush();
 
@@ -404,11 +409,9 @@ describe("SocialSection", () => {
     });
 
     it("shows crossed paths and reading, but not notes, under Reading", async () => {
-      getCommunityFeed.mockResolvedValue([
-        noteItem(),
-        crossedPathsItem(),
-        readingItem(),
-      ]);
+      feedBySpan({
+        recent: [noteItem(), crossedPathsItem(), readingItem()],
+      });
       setup();
       await flush();
 
@@ -419,7 +422,7 @@ describe("SocialSection", () => {
     });
 
     it("filters without asking the manager again", async () => {
-      getCommunityFeed.mockResolvedValue([noteItem(), readingItem()]);
+      feedBySpan({ recent: [noteItem(), readingItem()] });
       setup();
       await flush();
       const callsBefore = getCommunityFeed.mock.calls.length;
@@ -434,7 +437,7 @@ describe("SocialSection", () => {
   // ─── recent activity ───────────────────────────────────────────────────────
 
   describe("recent activity", () => {
-    it("asks for everything since midnight two days back, grouping crossed paths", () => {
+    it("asks for everything since midnight two weeks back, grouping crossed paths", () => {
       setup();
       expect(getCommunityFeed).toHaveBeenCalledWith(
         { from: RECENT_FROM, to: NOW_SECONDS },
@@ -442,15 +445,94 @@ describe("SocialSection", () => {
       );
     });
 
-    it("shows only the recent rows until asked for more", async () => {
+    it("shows only the recent rows until asked for more, when there are enough", async () => {
       feedBySpan({
-        recent: [readingItem({ id: "recent" })],
+        recent: recentRows(9),
         years: [olderRows("older", 3, YEAR_1_FROM + DAY)],
       });
       setup();
       await flush();
 
+      expect(rows()).toHaveLength(9);
+      expect(seeMoreLink()).not.toBeNull();
+    });
+
+    it("tops up a quiet two weeks to eight rows with older ones", async () => {
+      feedBySpan({
+        recent: [readingItem({ id: "recent" })],
+        years: [
+          olderRows("year1", 3, YEAR_1_FROM + 100 * DAY),
+          olderRows("year2", 12, YEAR_2_FROM + 100 * DAY),
+        ],
+      });
+      setup();
+      await flush();
+
+      expect(rows()).toHaveLength(8);
+      expect(seeMoreLink()).not.toBeNull();
+    });
+
+    it("tops up with the selected kind, however much there is of the other", async () => {
+      feedBySpan({
+        recent: recentRows(9),
+        years: [
+          olderRows("year1", 3, YEAR_1_FROM + 100 * DAY),
+          [noteItem({ id: "note:old", time: YEAR_2_FROM + DAY })],
+        ],
+      });
+      setup();
+      await flush();
+
+      selectKind("Notes");
+      await flush();
+
+      expect(qa(".sb-today-feed-row-note")).toHaveLength(1);
       expect(rows()).toHaveLength(1);
+    });
+
+    it("fills Notes without fetching any more years of reading", async () => {
+      const years = Array.from({ length: 10 }, (_, i) =>
+        localMidnight(2025 - i, 4, 3)
+      );
+      getCommunityFeed.mockImplementation(async (span, options) => {
+        if (options.notesOnly) {
+          return [noteItem({ id: "note:old", time: years[6]! + DAY })];
+        }
+        if (span.from === RECENT_FROM) return recentRows(9);
+        return years.includes(span.from)
+          ? olderRows(`y${span.from}`, 9, span.from + 100 * DAY)
+          : [];
+      });
+      setup();
+      await flush();
+      const callsBefore = getCommunityFeed.mock.calls.length;
+
+      selectKind("Notes");
+      await flush();
+
+      expect(rows()).toHaveLength(1);
+      expect(getCommunityFeed).toHaveBeenCalledTimes(callsBefore);
+      expect(seeMoreLink()).toBeNull();
+    });
+
+    it("doesn't say it's empty while older rows are still on their way", async () => {
+      let finish: (items: CommunityFeedItem[]) => void = () => {};
+      getCommunityFeed.mockImplementation((span) =>
+        span.from === YEAR_1_FROM
+          ? new Promise((resolve) => (finish = resolve))
+          : Promise.resolve([])
+      );
+      setup();
+      await flush();
+
+      expect(emptyText()).toBeNull();
+      expect(q(".sb-today-feed-skeleton")).not.toBeNull();
+
+      await act(async () => finish([readingItem({ time: YEAR_1_FROM + DAY })]));
+      await flush();
+
+      expect(rows()).toHaveLength(1);
+      expect(q(".sb-today-feed-skeleton")).toBeNull();
     });
 
     it("refetches when the member list changes", async () => {
@@ -583,7 +665,7 @@ describe("SocialSection", () => {
 
     it("reveals eight older rows per click until there are no more", async () => {
       feedBySpan({
-        recent: [readingItem({ id: "recent" })],
+        recent: recentRows(8),
         years: [olderRows("older", 12, YEAR_1_FROM + 100 * DAY)],
       });
       setup();
@@ -591,17 +673,17 @@ describe("SocialSection", () => {
       expect(seeMoreLink()!.textContent).toBe("See more");
 
       await seeMore();
-      expect(rows()).toHaveLength(1 + 8);
+      expect(rows()).toHaveLength(8 + 8);
       expect(seeMoreLink()).not.toBeNull();
 
       await seeMore();
-      expect(rows()).toHaveLength(1 + 12);
+      expect(rows()).toHaveLength(8 + 12);
       expect(seeMoreLink()).toBeNull();
     });
 
     it("keeps reaching further back as long as there is more activity", async () => {
       feedBySpan({
-        recent: [readingItem({ id: "recent" })],
+        recent: recentRows(8),
         years: [
           olderRows("year1", 3, YEAR_1_FROM + 100 * DAY),
           olderRows("year2", 8, YEAR_2_FROM + 100 * DAY),
@@ -611,10 +693,10 @@ describe("SocialSection", () => {
       await flush();
 
       await seeMore();
-      expect(rows()).toHaveLength(1 + 8);
+      expect(rows()).toHaveLength(8 + 8);
 
       await seeMore();
-      expect(rows()).toHaveLength(1 + 11);
+      expect(rows()).toHaveLength(8 + 11);
       expect(seeMoreLink()).toBeNull();
       expect(getCommunityFeed).toHaveBeenCalledWith(
         expect.objectContaining({ from: YEAR_3_FROM }),
@@ -622,25 +704,42 @@ describe("SocialSection", () => {
       );
     });
 
-    it("can bring older rows into an empty recent view", async () => {
-      feedBySpan({ years: [olderRows("older", 2, YEAR_1_FROM + DAY)] });
+    it("adds eight rows on top of the ones a quiet feed was topped up with", async () => {
+      feedBySpan({
+        recent: [readingItem({ id: "recent" })],
+        years: [olderRows("older", 20, YEAR_1_FROM + 100 * DAY)],
+      });
       setup();
       await flush();
-      expect(emptyText()).toBe("No activity in this time frame yet.");
+      expect(rows()).toHaveLength(8);
 
       await seeMore();
+      expect(rows()).toHaveLength(8 + 8);
+    });
 
-      expect(rows()).toHaveLength(2);
-      expect(emptyText()).toBeNull();
+    it("is hidden when topping up has already shown everything", async () => {
+      feedBySpan({
+        recent: recentRows(3),
+        years: [olderRows("older", 5, YEAR_1_FROM + 100 * DAY)],
+      });
+      setup();
+      await flush();
+
+      expect(rows()).toHaveLength(8);
+      expect(seeMoreLink()).toBeNull();
     });
 
     it("counts the rows of the selected kind", async () => {
+      const notes = (prefix: string, count: number, time: number) =>
+        Array.from({ length: count }, (_, i) =>
+          noteItem({ id: `${prefix}:${i}`, time: time - i * HOUR })
+        );
       feedBySpan({
-        recent: [noteItem({ id: "note:recent" })],
+        recent: notes("recent", 8, NOW_SECONDS - HOUR),
         years: [
           [
             ...olderRows("older", 10, YEAR_1_FROM + 100 * DAY),
-            noteItem({ id: "note:older", time: YEAR_1_FROM + DAY }),
+            ...notes("old-note", 1, YEAR_1_FROM + DAY),
           ],
         ],
       });
@@ -650,14 +749,14 @@ describe("SocialSection", () => {
 
       await seeMore();
 
-      expect(rows()).toHaveLength(2);
-      expect(qa(".sb-today-feed-row-note")).toHaveLength(2);
+      expect(qa(".sb-today-feed-row-note")).toHaveLength(9);
+      expect(rows()).toHaveLength(9);
       expect(seeMoreLink()).toBeNull();
     });
 
     it("starts over from the recent rows when the kind changes", async () => {
       feedBySpan({
-        recent: [readingItem({ id: "recent" })],
+        recent: recentRows(8),
         years: [olderRows("older", 12, YEAR_1_FROM + 100 * DAY)],
       });
       setup();
@@ -666,7 +765,7 @@ describe("SocialSection", () => {
 
       selectKind("Reading");
 
-      expect(rows()).toHaveLength(1);
+      expect(rows()).toHaveLength(8);
     });
   });
 
@@ -706,18 +805,18 @@ describe("SocialSection", () => {
 
     it("keeps the older rows 'See more' revealed", async () => {
       feedBySpan({
-        recent: [readingItem({ id: "recent" })],
+        recent: recentRows(8),
         years: [olderRows("older", 12, YEAR_1_FROM + 100 * DAY)],
       });
       setup();
       await flush();
       await seeMore();
-      expect(rows()).toHaveLength(1 + 8);
+      expect(rows()).toHaveLength(8 + 8);
 
       await closeAndReopen();
       await flush();
 
-      expect(rows()).toHaveLength(1 + 8);
+      expect(rows()).toHaveLength(8 + 8);
       expect(seeMoreLink()).not.toBeNull();
     });
 
@@ -861,7 +960,7 @@ describe("SocialSection", () => {
 
     it("has no 'See more' link", async () => {
       feedBySpan({
-        recent: [readingItem()],
+        recent: recentRows(8),
         years: [olderRows("older", 3, YEAR_1_FROM + DAY)],
       });
       setup();
@@ -1001,7 +1100,7 @@ describe("SocialSection", () => {
 
   describe("note rows", () => {
     it("say who noted on which verse, and quote the note", async () => {
-      getCommunityFeed.mockResolvedValue([noteItem()]);
+      feedBySpan({ recent: [noteItem()] });
       setup();
       await flush();
 
@@ -1017,7 +1116,7 @@ describe("SocialSection", () => {
 
     it("name a friend by their profile name, not 'You'", async () => {
       communityMembers.value = [ME, JONAH];
-      getCommunityFeed.mockResolvedValue([noteItem({ userId: JONAH })]);
+      feedBySpan({ recent: [noteItem({ userId: JONAH })] });
       setup();
       await flush();
 
@@ -1028,7 +1127,7 @@ describe("SocialSection", () => {
       const unnamed = "abcdef123456";
       communityMembers.value = [ME, unnamed];
       friendReaders.value = [friend({ userId: unnamed, name: null })];
-      getCommunityFeed.mockResolvedValue([noteItem({ userId: unnamed })]);
+      feedBySpan({ recent: [noteItem({ userId: unnamed })] });
       setup();
       await flush();
 
@@ -1038,7 +1137,7 @@ describe("SocialSection", () => {
     });
 
     it("say 'replied' for a reply", async () => {
-      getCommunityFeed.mockResolvedValue([noteItem({ isReply: true })]);
+      feedBySpan({ recent: [noteItem({ isReply: true })] });
       setup();
       await flush();
 
@@ -1046,10 +1145,12 @@ describe("SocialSection", () => {
     });
 
     it("show a verse range and a chapter-only note", async () => {
-      getCommunityFeed.mockResolvedValue([
-        noteItem({ id: "a", verses: [3, 4, 5, 7] }),
-        noteItem({ id: "b", verses: [] }),
-      ]);
+      feedBySpan({
+        recent: [
+          noteItem({ id: "a", verses: [3, 4, 5, 7] }),
+          noteItem({ id: "b", verses: [] }),
+        ],
+      });
       setup();
       await flush();
 
@@ -1059,7 +1160,7 @@ describe("SocialSection", () => {
     });
 
     it("leave out the quote when the note has no text", async () => {
-      getCommunityFeed.mockResolvedValue([noteItem({ html: "<p></p>" })]);
+      feedBySpan({ recent: [noteItem({ html: "<p></p>" })] });
       setup();
       await flush();
 
@@ -1067,7 +1168,7 @@ describe("SocialSection", () => {
     });
 
     it("open the noted verse when the reference is clicked", async () => {
-      getCommunityFeed.mockResolvedValue([noteItem()]);
+      feedBySpan({ recent: [noteItem()] });
       setup();
       await flush();
 
@@ -1081,10 +1182,12 @@ describe("SocialSection", () => {
     });
 
     it("name the translation the note was written in beside its verse", async () => {
-      getCommunityFeed.mockResolvedValue([
-        noteItem({ id: "a", translationId: "arb_vdv" }),
-        noteItem({ id: "b", translationId: null }),
-      ]);
+      feedBySpan({
+        recent: [
+          noteItem({ id: "a", translationId: "arb_vdv" }),
+          noteItem({ id: "b", translationId: null }),
+        ],
+      });
       setup();
       await flush();
 
@@ -1094,9 +1197,7 @@ describe("SocialSection", () => {
     });
 
     it("open a note's verse in the translation it was written in", async () => {
-      getCommunityFeed.mockResolvedValue([
-        noteItem({ translationId: "arb_vdv" }),
-      ]);
+      feedBySpan({ recent: [noteItem({ translationId: "arb_vdv" })] });
       setup();
       await flush();
 
@@ -1111,7 +1212,7 @@ describe("SocialSection", () => {
     });
 
     it("show the clock time for something from today", async () => {
-      getCommunityFeed.mockResolvedValue([noteItem()]);
+      feedBySpan({ recent: [noteItem()] });
       setup();
       await flush();
 
@@ -1119,7 +1220,7 @@ describe("SocialSection", () => {
     });
 
     it("put the time at the end of the row, like the other rows", async () => {
-      getCommunityFeed.mockResolvedValue([noteItem(), readingItem()]);
+      feedBySpan({ recent: [noteItem(), readingItem()] });
       setup();
       await flush();
 
@@ -1142,7 +1243,7 @@ describe("SocialSection", () => {
 
     it("opens a friend's profile card from their name", async () => {
       communityMembers.value = [ME, JONAH];
-      getCommunityFeed.mockResolvedValue([noteItem({ userId: JONAH })]);
+      feedBySpan({ recent: [noteItem({ userId: JONAH })] });
       setup();
       await flush();
 
@@ -1157,7 +1258,7 @@ describe("SocialSection", () => {
 
     it("opens it from their picture, which stays out of the keyboard's way", async () => {
       communityMembers.value = [ME, JONAH];
-      getCommunityFeed.mockResolvedValue([readingItem()]);
+      feedBySpan({ recent: [readingItem()] });
       setup();
       await flush();
 
@@ -1170,7 +1271,7 @@ describe("SocialSection", () => {
     });
 
     it("leaves the user's own name and picture as they are", async () => {
-      getCommunityFeed.mockResolvedValue([noteItem()]);
+      feedBySpan({ recent: [noteItem()] });
       setup();
       await flush();
 
@@ -1182,9 +1283,9 @@ describe("SocialSection", () => {
 
     it("gives each friend who read the same chapter their own name to click", async () => {
       communityMembers.value = [ME, JONAH, RUTH];
-      getCommunityFeed.mockResolvedValue([
-        crossedPathsItem({ userIds: [JONAH, ME, RUTH] }),
-      ]);
+      feedBySpan({
+        recent: [crossedPathsItem({ userIds: [JONAH, ME, RUTH] })],
+      });
       setup();
       await flush();
 
@@ -1205,7 +1306,7 @@ describe("SocialSection", () => {
   describe("crossed-paths rows", () => {
     it("put 'You' first and say 'both read'", async () => {
       communityMembers.value = [ME, JONAH];
-      getCommunityFeed.mockResolvedValue([crossedPathsItem()]);
+      feedBySpan({ recent: [crossedPathsItem()] });
       setup();
       await flush();
 
@@ -1215,9 +1316,9 @@ describe("SocialSection", () => {
 
     it("say 'all read' for three or more", async () => {
       communityMembers.value = [ME, JONAH, RUTH];
-      getCommunityFeed.mockResolvedValue([
-        crossedPathsItem({ userIds: [JONAH, ME, RUTH] }),
-      ]);
+      feedBySpan({
+        recent: [crossedPathsItem({ userIds: [JONAH, ME, RUTH] })],
+      });
       setup();
       await flush();
 
@@ -1228,9 +1329,7 @@ describe("SocialSection", () => {
 
     it("show a chapter range", async () => {
       communityMembers.value = [ME, JONAH];
-      getCommunityFeed.mockResolvedValue([
-        crossedPathsItem({ chapters: [3, 4] }),
-      ]);
+      feedBySpan({ recent: [crossedPathsItem({ chapters: [3, 4] })] });
       setup();
       await flush();
 
@@ -1239,9 +1338,7 @@ describe("SocialSection", () => {
 
     it("open the first shared chapter when the reference is clicked", async () => {
       communityMembers.value = [ME, JONAH];
-      getCommunityFeed.mockResolvedValue([
-        crossedPathsItem({ chapters: [3, 4] }),
-      ]);
+      feedBySpan({ recent: [crossedPathsItem({ chapters: [3, 4] })] });
       setup();
       await flush();
 
@@ -1252,7 +1349,7 @@ describe("SocialSection", () => {
 
     it("still draw an avatar for a reader whose profile is unknown", async () => {
       // `communityMembers` is just me, but the feed names a second reader.
-      getCommunityFeed.mockResolvedValue([crossedPathsItem()]);
+      feedBySpan({ recent: [crossedPathsItem()] });
       setup();
       await flush();
 
@@ -1263,7 +1360,7 @@ describe("SocialSection", () => {
   describe("reading rows", () => {
     it("say who read what", async () => {
       communityMembers.value = [ME, JONAH];
-      getCommunityFeed.mockResolvedValue([readingItem()]);
+      feedBySpan({ recent: [readingItem()] });
       setup();
       await flush();
 
@@ -1271,9 +1368,9 @@ describe("SocialSection", () => {
     });
 
     it("fall back to the book id when the name is unknown", async () => {
-      getCommunityFeed.mockResolvedValue([
-        readingItem({ userId: ME, bookId: "PHM", chapters: [1] }),
-      ]);
+      feedBySpan({
+        recent: [readingItem({ userId: ME, bookId: "PHM", chapters: [1] })],
+      });
       setup();
       await flush();
 
@@ -1281,9 +1378,9 @@ describe("SocialSection", () => {
     });
 
     it("relabel when the translation's book names arrive", async () => {
-      getCommunityFeed.mockResolvedValue([
-        readingItem({ userId: ME, bookId: "PHM", chapters: [1] }),
-      ]);
+      feedBySpan({
+        recent: [readingItem({ userId: ME, bookId: "PHM", chapters: [1] })],
+      });
       setup();
       await flush();
 
@@ -1295,7 +1392,7 @@ describe("SocialSection", () => {
     });
 
     it("say 'Yesterday' for something from yesterday", async () => {
-      getCommunityFeed.mockResolvedValue([readingItem({ userId: ME })]);
+      feedBySpan({ recent: [readingItem({ userId: ME })] });
       setup();
       await flush();
 
@@ -1303,7 +1400,7 @@ describe("SocialSection", () => {
     });
 
     it("open the first chapter when the reference is clicked", async () => {
-      getCommunityFeed.mockResolvedValue([readingItem({ userId: ME })]);
+      feedBySpan({ recent: [readingItem({ userId: ME })] });
       setup();
       await flush();
 
@@ -1318,11 +1415,9 @@ describe("SocialSection", () => {
 
   describe("row order", () => {
     it("keeps the manager's order", async () => {
-      getCommunityFeed.mockResolvedValue([
-        noteItem(),
-        crossedPathsItem(),
-        readingItem(),
-      ]);
+      feedBySpan({
+        recent: [noteItem(), crossedPathsItem(), readingItem()],
+      });
       setup();
       await flush();
 

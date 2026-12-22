@@ -398,7 +398,7 @@ export function createTodayManager(options: {
 
   const getCommunityFeed = async (
     span: Timespan,
-    { crossedPaths, onProgress }: CommunityFeedOptions
+    { crossedPaths, notesOnly, onProgress }: CommunityFeedOptions
   ): Promise<CommunityFeedItem[]> => {
     const members = communityMembers.peek();
 
@@ -417,7 +417,7 @@ export function createTodayManager(options: {
       if (!failed && onProgress && count > 0) onProgress(build());
     };
     const reads = Promise.all([
-      ...members.map((memberId) =>
+      ...(notesOnly ? [] : members).map((memberId) =>
         fetchReadingHistoryEvents(memberId, span.from, span.to)
           .then((events) => {
             const list = Array.from(events);
