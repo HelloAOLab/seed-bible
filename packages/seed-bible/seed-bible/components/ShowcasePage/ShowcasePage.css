@@ -114,6 +114,7 @@
 }
 
 .sb-showcase-note-avatar {
+  flex-shrink: 0;
   --sb-profile-avatar-size: 3rem;
   --sb-profile-avatar-font-size: var(--sb-font-size-18);
 }
@@ -123,12 +124,18 @@
   display: flex;
   flex-direction: column;
   min-height: 100dvh;
+  overflow-wrap: anywhere;
 }
 
 .sb-showcase-letter .sb-showcase-header {
   box-sizing: border-box;
   width: 100%;
   max-width: none;
+}
+
+.sb-showcase-letter .sb-showcase-logo,
+.sb-showcase-scheme {
+  flex-shrink: 0;
 }
 
 .sb-showcase-scheme {
@@ -160,7 +167,6 @@
   font-size: clamp(var(--sb-font-size-24), 7.7vw, 3rem);
   font-weight: 600;
   line-height: 1.15;
-  overflow-wrap: anywhere;
 }
 
 .sb-showcase-letter-text {
@@ -173,8 +179,18 @@
   padding-inline: 0;
 }
 
+.sb-showcase-letter-ink-filter {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+
 .sb-showcase-letter .sb-showcase-note-ink {
-  height: 3.75rem;
+  height: 3.375rem;
+}
+
+.sb-showcase-letter .sb-showcase-note-name {
+  font-weight: 700;
 }
 
 .sb-showcase-letter .sb-showcase-note-title {
@@ -215,6 +231,15 @@
 @media (min-width: 601px) {
   .sb-showcase-letter-body {
     --sb-showcase-letter-text-size: var(--sb-font-size-24);
+  }
+
+  .sb-showcase-letter-eyebrow,
+  .sb-showcase-letter .sb-showcase-note-title {
+    font-size: var(--sb-font-size-20);
+  }
+
+  .sb-showcase-letter .sb-showcase-note-ink {
+    height: 3.875rem;
   }
 }
 

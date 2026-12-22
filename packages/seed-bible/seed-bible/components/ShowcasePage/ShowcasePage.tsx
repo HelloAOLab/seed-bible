@@ -26,8 +26,7 @@ import type {
   ShowcaseContact,
   ShowcasePassage,
 } from "../../managers/customContent/importApi";
-import { DARK_THEME, LIGHT_THEME } from "../../managers/ThemeManager";
-import { resolveDefaultVariant } from "../../managers/CustomizationsManager";
+import { LIGHT_THEME } from "../../managers/ThemeManager";
 import { getReadingPlanLocator } from "../../managers/ReadingPlansManager";
 import { createShowcaseTodayDemo } from "../../managers/ShowcaseTodayDemo";
 import { TodayPane } from "../TodayPane/TodayPane";
@@ -374,7 +373,9 @@ function ShowcaseLetter({
         <div className="sb-showcase-letter-text">{note || showcaseLead(t)}</div>
         {contact && (
           <div className="sb-showcase-note-signature">
+            {contact.signatureUrl && <LetterInkFilter />}
             <ShowcaseSignature
+              isLetter
               contact={contact}
               pictureUrl={showcase.contactPicture.value}
             />
@@ -407,17 +408,15 @@ function ShowcaseSchemeSwitch({ state }: { state: SeedBibleState }) {
   const { t } = useI18n();
   const { activeCustomization, activeVariant, selectActiveVariant } =
     state.customizations;
-  const customization = activeCustomization.value;
-  const isDark = activeVariant.value?.baseTheme === DARK_THEME.id;
-  const other =
-    customization &&
-    resolveDefaultVariant(
-      customization,
-      isDark ? LIGHT_THEME.id : DARK_THEME.id
-    );
-  if (!other || (other.baseTheme === DARK_THEME.id) === isDark) {
+  // Each is only set when the sample has a theme of that kind.
+  const lightId = activeCustomization.value?.defaultLightVariantId;
+  const darkId = activeCustomization.value?.defaultDarkVariantId;
+  if (!lightId || !darkId) {
     return null;
   }
+  // Every built-in theme but Light is dark, Christmas included.
+  const isDark =
+    (activeVariant.value?.baseTheme ?? LIGHT_THEME.id) !== LIGHT_THEME.id;
   return (
     <IconButton
       className="sb-showcase-scheme"
@@ -428,18 +427,41 @@ function ShowcaseSchemeSwitch({ state }: { state: SeedBibleState }) {
           ? t("showcase-use-light", { defaultValue: "Switch to light" })
           : t("showcase-use-dark", { defaultValue: "Switch to dark" })
       }
-      onClick={() => void selectActiveVariant(other.id)}
+      onClick={() => void selectActiveVariant(isDark ? lightId : darkId)}
     />
   );
 }
 
-/** How the note is signed: the contact's signature, name and title. */
+const LETTER_INK_FILTER_ID = "sb-showcase-letter-ink";
+
+/**
+ * Paints an image in the theme's text color, keeping its shape. A filter
+ * rather than a CSS mask, which shows nothing when the image's host doesn't
+ * send CORS headers.
+ */
+function LetterInkFilter() {
+  return (
+    <svg className="sb-showcase-letter-ink-filter" aria-hidden="true">
+      <filter id={LETTER_INK_FILTER_ID} color-interpolation-filters="sRGB">
+        <feFlood flood-color="currentColor" />
+        <feComposite in2="SourceAlpha" operator="in" />
+      </filter>
+    </svg>
+  );
+}
+
+/**
+ * How the note is signed: the contact's signature, name and title. In a
+ * letter, the signature takes the place of their profile picture.
+ */
 function ShowcaseSignature({
   contact,
   pictureUrl,
+  isLetter = false,
 }: {
   contact: ShowcaseContact;
   pictureUrl: string | null;
+  isLetter?: boolean;
 }) {
   return (
     <>
@@ -447,11 +469,14 @@ function ShowcaseSignature({
         <img
           className="sb-showcase-note-ink"
           src={contact.signatureUrl}
+          style={
+            isLetter ? { filter: `url(#${LETTER_INK_FILTER_ID})` } : undefined
+          }
           alt=""
         />
       )}
       <div className="sb-showcase-note-signer">
-        {contact.userId && (
+        {contact.userId && !(isLetter && contact.signatureUrl) && (
           <ProfileAvatar
             className="sb-showcase-note-avatar"
             pictureUrl={pictureUrl}
@@ -942,7 +967,7 @@ function ShowcaseInsights() {
             </div>
           ))}
         </div>
-        <figcaption className="sb-showcase-note-signature">
+        <figcaption>
           {t("showcase-insights-caption", {
             defaultValue:
               "An illustration of weekly reading time. Your real numbers appear once your congregation starts reading.",

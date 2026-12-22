@@ -331,7 +331,7 @@ const showcaseInput = {
     .nullable()
     .optional()
     .describe(
-      "The contact’s Seed Bible user ID, so the page shows their profile picture (or their initials) beside the note, as it is when someone visits. Usually the user’s own, from getSeedBibleAccount. Without contactName, the note is signed with their profile’s name. null removes the picture."
+      "The contact’s Seed Bible user ID, so the page shows their profile picture (or their initials) beside the note, as it is when someone visits. Usually the user’s own, from getSeedBibleAccount. Without contactName, the note is signed with their profile’s name. In a letter (see noteHeading) with a contactSignature, the signature shows instead. null removes the picture."
     ),
   contactTitle: z
     .string()

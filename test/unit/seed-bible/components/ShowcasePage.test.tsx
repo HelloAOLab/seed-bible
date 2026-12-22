@@ -272,6 +272,16 @@ describe("ShowcasePage", () => {
     );
   });
 
+  it("lays out only the note's signature as a signature", async () => {
+    await show(createState());
+
+    expect(
+      [...container.querySelectorAll(".sb-showcase-note-signature")].map(
+        (el) => el.textContent
+      )
+    ).toEqual(["Craig"]);
+  });
+
   it("signs the note with a signature, then the name, then the title", async () => {
     const contact = {
       name: "Craig Bradley",
@@ -331,7 +341,83 @@ describe("ShowcasePage", () => {
     it("says what the page is when there's no note", async () => {
       await show(createState(() => Response.json(letter({ note: null }))));
 
+      expect(container.querySelector("h1")?.textContent).toBe(
+        "Dear Grace team,"
+      );
       expect(container.textContent).toContain("We set up Seed Bible");
+    });
+
+    it("shows the signature in place of the profile picture", async () => {
+      const contact = {
+        name: "Craig Bradley",
+        email: null,
+        userId: "user_craig",
+        signatureUrl: null as string | null,
+      };
+      const records = {
+        "user_craig/profile": {
+          name: "Craig",
+          pictureUrl: "https://cdn.test/craig.jpg",
+        },
+      };
+      const pictures = () =>
+        [...container.querySelectorAll(".sb-showcase-letter section img")].map(
+          (img) => img.getAttribute("src")
+        );
+
+      await show(
+        createState(() => Response.json(letter({ contact })), { records })
+      );
+      expect(pictures()).toEqual(["https://cdn.test/craig.jpg"]);
+
+      act(() => render(null, container));
+      contact.signatureUrl = "https://cdn.test/signature.png";
+      await show(
+        createState(() => Response.json(letter({ contact })), { records })
+      );
+      expect(pictures()).toEqual(["https://cdn.test/signature.png"]);
+    });
+
+    it("jumps to the preview when the device asks for less motion", async () => {
+      await show(createState(() => Response.json(letter())));
+      const behaviors: unknown[] = [];
+      const original = Element.prototype.scrollIntoView;
+      Element.prototype.scrollIntoView = (options) => {
+        behaviors.push((options as ScrollIntoViewOptions).behavior);
+      };
+      let reduce = false;
+      vi.stubGlobal("matchMedia", (query: string) => ({
+        matches: reduce && query === "(prefers-reduced-motion: reduce)",
+      }));
+      try {
+        const prompt = [...container.querySelectorAll("button")].find((b) =>
+          b.textContent?.includes("See it below")
+        )!;
+        act(() => prompt.click());
+        reduce = true;
+        act(() => prompt.click());
+      } finally {
+        Element.prototype.scrollIntoView = original;
+        vi.unstubAllGlobals();
+      }
+
+      expect(behaviors).toEqual(["smooth", "auto"]);
+    });
+
+    it("doesn't count a Christmas theme as a light look", async () => {
+      await show(
+        createState(() => Response.json(letter()), {
+          customization: sampleBranding({
+            variants: [variant("night", "dark"), variant("xmas", "christmas")],
+            defaultVariantId: "xmas",
+            defaultDarkVariantId: "night",
+          }),
+        })
+      );
+
+      expect(
+        container.querySelector('button[aria-label^="Switch to"]')
+      ).toBeNull();
     });
 
     it("scrolls to the preview from the prompt under the letter", async () => {
