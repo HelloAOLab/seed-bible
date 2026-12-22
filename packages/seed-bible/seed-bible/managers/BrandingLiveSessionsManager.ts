@@ -153,7 +153,8 @@ export interface BrandingLiveSessionsManager {
   /**
    * Keeps the running sessions of the branding `customizationLocator` names
    * up to date while `active` is true, checking every
-   * `LIVE_NOW_REFRESH_MS`. Empty while inactive or without a branding.
+   * `LIVE_NOW_REFRESH_MS`, and as last seen while it's false. Empty without
+   * a branding, and until the first check for a new one.
    */
   watchLiveNow: (
     customizationLocator: ReadonlySignal<string | null>,
@@ -327,10 +328,16 @@ export function createBrandingLiveSessionsManager(
     active: ReadonlySignal<boolean>
   ): ReadonlySignal<readonly LiveNowSession[]> => {
     const sessions = signal<readonly LiveNowSession[]>([]);
+    let shownFor: string | null = null;
     effect(() => {
       const locator = customizationLocator.value;
-      if (!active.value || !locator) {
+      if (locator !== shownFor) {
+        shownFor = locator;
         sessions.value = [];
+      }
+      // While inactive what was last seen stays, so coming back to the page
+      // doesn't blink the branding's live badge off until the next check.
+      if (!active.value || !locator) {
         return;
       }
       let stopped = false;

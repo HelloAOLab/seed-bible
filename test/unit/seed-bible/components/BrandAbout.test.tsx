@@ -2,6 +2,8 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { BrandAboutCard } from "@packages/seed-bible/seed-bible/components/BrandAbout/BrandAboutCard";
 import { BrandLogo } from "@packages/seed-bible/seed-bible/components/BrandAbout/BrandLogo";
+import type { BrandLiveNow } from "@packages/seed-bible/seed-bible/components/BrandAbout/BrandAboutCard";
+import type { LiveNowSession } from "@packages/seed-bible/seed-bible/managers/BrandingLiveSessionsManager";
 import { brandLinkIcon } from "@packages/seed-bible/seed-bible/components/BrandAbout/brandLinkIcon";
 import type { SeedBibleCustomization } from "@packages/seed-bible/seed-bible/managers/CustomizationsManager";
 
@@ -262,13 +264,18 @@ describe("BrandLogo", () => {
     container.remove();
   });
 
-  function renderLogo(customization: SeedBibleCustomization, isMobile = false) {
+  function renderLogo(
+    customization: SeedBibleCustomization,
+    isMobile = false,
+    live?: BrandLiveNow
+  ) {
     act(() => {
       render(
         <BrandLogo
           customization={customization}
           logoUrl={LOGO}
           isMobile={isMobile}
+          live={live}
           className="sb-sidebar-logo"
         />,
         container
@@ -339,6 +346,105 @@ describe("BrandLogo", () => {
 
     expect(card()).toBeNull();
     expect(logo.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  const SUNDAY: LiveNowSession = {
+    id: "live-sunday",
+    sessionId: "session-sunday",
+    customizationId: "branding-1",
+    title: "Sunday service",
+    description: "Reading through John together",
+    streamUrl: "https://youtube.com/live/abc",
+    thumbnailUrl: null,
+    startedAt: 1,
+  };
+
+  it("marks the logo live while the brand has a session running, and leads its card with how to join", () => {
+    const onJoin = vi.fn();
+    renderLogo(
+      brand({ about: { description: "A church on the river." } }),
+      false,
+      { sessions: [SUNDAY], onJoin }
+    );
+    const logo = container.querySelector("button.sb-sidebar-logo")!;
+    expect(logo.classList.contains("sb-brand-logo-live")).toBe(true);
+    expect(logo.querySelector(".sb-brand-logo-live-badge")?.textContent).toBe(
+      "Live"
+    );
+    expect(logo.getAttribute("aria-label")).toBe(
+      "Riverside Church is live. Show how to join"
+    );
+
+    press(logo);
+
+    const live = card()!.querySelector(".sb-brand-about-live")!;
+    expect(live.textContent).toContain("Sunday service");
+    expect(live.textContent).toContain("Reading through John together");
+    // Ahead of the rest of the card.
+    expect(
+      live.compareDocumentPosition(
+        card()!.querySelector(".sb-brand-about-description")!
+      ) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    const stream = Array.from(live.querySelectorAll("a")).find((link) =>
+      link.textContent?.includes("Watch the stream")
+    );
+    expect(stream?.getAttribute("href")).toBe("https://youtube.com/live/abc");
+    expect(stream?.getAttribute("target")).toBe("_blank");
+
+    press(
+      Array.from(live.querySelectorAll("button")).find((button) =>
+        button.textContent?.includes("Join")
+      )!
+    );
+
+    expect(onJoin).toHaveBeenCalledWith("session-sunday");
+    expect(card()).toBeNull();
+  });
+
+  it("leaves out the stream button for a session without a stream link", () => {
+    renderLogo(brand(), true, {
+      sessions: [{ ...SUNDAY, streamUrl: null }],
+      onJoin: vi.fn(),
+    });
+
+    press(container.querySelector("button.sb-sidebar-logo"));
+
+    const live = document.body.querySelector(
+      ".sb-brand-about-sheet .sb-brand-about-live"
+    )!;
+    expect(live.textContent).toContain("Join");
+    expect(live.textContent).not.toContain("Watch the stream");
+  });
+
+  it("opens a card to join from even when the brand has nothing else to show", () => {
+    renderLogo(brand({ websiteUrl: "https://riverside.example.org/" }), false, {
+      sessions: [SUNDAY],
+      onJoin: vi.fn(),
+    });
+
+    press(container.querySelector("button.sb-sidebar-logo"));
+
+    expect(card()?.textContent).toContain("Sunday service");
+    expect(card()?.textContent).toContain("Visit website");
+  });
+
+  it("looks as usual once nothing is live", () => {
+    renderLogo(
+      brand({ about: { description: "A church on the river." } }),
+      false,
+      {
+        sessions: [],
+        onJoin: vi.fn(),
+      }
+    );
+    const logo = container.querySelector("button.sb-sidebar-logo")!;
+
+    expect(logo.classList.contains("sb-brand-logo-live")).toBe(false);
+    expect(logo.querySelector(".sb-brand-logo-live-badge")).toBeNull();
+    expect(logo.getAttribute("aria-label")).toBe("About Riverside Church");
+    press(logo);
+    expect(card()!.querySelector(".sb-brand-about-live")).toBeNull();
   });
 
   it("goes straight to the website when there's nothing else to show", () => {

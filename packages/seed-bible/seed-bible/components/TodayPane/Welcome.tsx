@@ -10,6 +10,7 @@ import type {
 } from "../../managers/TodayManager";
 import { useTimeContext } from "./TimeContext";
 import { BrandLogo } from "../BrandAbout/BrandLogo";
+import type { BrandLiveNow } from "../BrandAbout/BrandAboutCard";
 import type { SeedBibleCustomization } from "../../managers/CustomizationsManager";
 
 /**
@@ -40,6 +41,8 @@ export const Welcome = (props: {
   /** That Custom Branding's logo for the theme on screen, if it has one. */
   customizationLogoUrl: ReadonlySignal<string | null>;
   isMobile: ReadonlySignal<boolean>;
+  /** The branding's running sessions, which its logo shows. */
+  live?: BrandLiveNow;
   onOpenBookSelector: () => void;
   onOpenPassage: (target: TodayPassageTarget) => void;
   onTakeTour: () => void;
@@ -181,6 +184,7 @@ export const Welcome = (props: {
                 customization={customization}
                 logoUrl={customizationLogoUrl}
                 isMobile={props.isMobile.value}
+                live={props.live}
                 className="sb-today-welcome-screen-logo-link"
                 imageClassName="sb-today-welcome-screen-logo-image"
               />

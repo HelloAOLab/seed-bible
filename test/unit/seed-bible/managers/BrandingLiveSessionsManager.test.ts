@@ -314,15 +314,15 @@ describe("BrandingLiveSessionsManager", () => {
     });
   });
 
-  it("checks for sessions while Today is open, and stops when it closes", async () => {
+  it("checks for sessions while active, and stops, keeping what it saw, while not", async () => {
     vi.useFakeTimers();
     const { manager, listByMarker } = setup();
     const locator = signal<string | null>("studio-1.brand-1");
-    const open = signal(false);
-    const live = manager.watchLiveNow(locator, open);
+    const active = signal(false);
+    const live = manager.watchLiveNow(locator, active);
     expect(listByMarker).not.toHaveBeenCalled();
 
-    open.value = true;
+    active.value = true;
     await vi.advanceTimersByTimeAsync(0);
     expect(live.value).toEqual([]);
 
@@ -332,11 +332,30 @@ describe("BrandingLiveSessionsManager", () => {
       "Sunday service",
     ]);
 
-    open.value = false;
-    expect(live.value).toEqual([]);
+    active.value = false;
+    // Still live as far as anyone can tell, so the badge doesn't blink off.
+    expect(live.value).toHaveLength(1);
     const calls = listByMarker.mock.calls.length;
     await vi.advanceTimersByTimeAsync(LIVE_NOW_REFRESH_MS * 3);
     expect(listByMarker.mock.calls.length).toBe(calls);
+  });
+
+  it("forgets one branding's sessions as soon as another is in use", async () => {
+    vi.useFakeTimers();
+    const { manager } = setup();
+    await manager.save(BRANDING, entry());
+    const locator = signal<string | null>("studio-1.brand-1");
+    const active = signal(true);
+    const watched = manager.watchLiveNow(locator, active);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(watched.value).toHaveLength(1);
+
+    active.value = false;
+    locator.value = "studio-1.brand-2";
+    expect(watched.value).toEqual([]);
+
+    locator.value = null;
+    expect(watched.value).toEqual([]);
   });
 
   it("keeps showing what it had when a check fails", async () => {

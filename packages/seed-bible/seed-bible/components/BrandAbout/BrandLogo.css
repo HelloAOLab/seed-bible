@@ -10,6 +10,47 @@
   outline-offset: 2px;
 }
 
+/* Live: a red ring that follows the logo's shape, with a see-through gap
+   whatever it sits on, and a badge on its lower edge. The logo's own frame
+   may clip its picture (a round avatar), which would clip the badge too, so
+   the picture rounds itself instead. */
+.sb-brand-logo-button.sb-brand-logo-live {
+  position: relative;
+  overflow: visible;
+  outline: 2px solid var(--sb-danger-color);
+  outline-offset: 2px;
+}
+
+/* Thicker rather than another color, so the ring stays red while open. */
+.sb-brand-logo-button.sb-brand-logo-live[aria-expanded="true"],
+.sb-brand-logo-button.sb-brand-logo-live:focus-visible {
+  outline-width: 3px;
+}
+
+.sb-brand-logo-live > img {
+  border-radius: inherit;
+}
+
+.sb-brand-logo-live-badge {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translate(-50%, 50%);
+  padding: 0.0625rem 0.3125rem;
+  border-radius: var(--sb-radius-full);
+  background-color: var(--sb-danger-color);
+  color: var(--sb-danger-font-color);
+  font-family: var(--sb-font-family);
+  font-size: var(--sb-font-size-10);
+  font-weight: 700;
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- badge text sits on one line, no leading */
+  line-height: 1.2;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 .sb-brand-about-popover {
   width: min(21rem, calc(100vw - 2rem));
   max-height: calc(100vh - 6rem);

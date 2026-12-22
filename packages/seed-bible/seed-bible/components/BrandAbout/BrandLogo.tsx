@@ -8,13 +8,15 @@ import {
 } from "../../managers/CustomizationsManager";
 import { BottomSheet } from "../BottomSheet/BottomSheet";
 import { Popover } from "../Popover/Popover";
-import { BrandAboutCard } from "./BrandAboutCard";
+import { BrandAboutCard, type BrandLiveNow } from "./BrandAboutCard";
 
 /**
  * A Custom Branding's logo (the sidebar's, the welcome screen's). With an
  * About card it opens the card (a pop-up beside it, or a sheet from the
  * bottom on a phone); with only a website it goes straight there; otherwise
- * it's just the picture.
+ * it's just the picture. While the brand has a session running it's ringed
+ * in red with a "Live" badge, and opens the card, which leads with ways to
+ * join.
  */
 export function BrandLogo(props: {
   customization: SeedBibleCustomization;
@@ -24,6 +26,8 @@ export function BrandLogo(props: {
   /** Placement and look of the logo's own element, whichever it turns out to be. */
   className: string;
   imageClassName?: string;
+  /** The brand's running sessions, if anyone is following them. */
+  live?: BrandLiveNow;
 }) {
   const { customization, logoUrl, isMobile, className } = props;
   // An empty `alt`: the element around it is named.
@@ -32,8 +36,9 @@ export function BrandLogo(props: {
   const isOpen = useSignal(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const cardId = useId();
+  const isLive = !!props.live && props.live.sessions.length > 0;
 
-  if (!hasBrandAbout(customization)) {
+  if (!hasBrandAbout(customization) && !isLive) {
     return customization.websiteUrl ? (
       <a
         className={className}
@@ -54,20 +59,44 @@ export function BrandLogo(props: {
     );
   }
 
-  const label = t("brand-about-open", {
-    defaultValue: "About {{name}}",
-    name: customization.name,
-  });
+  const label = isLive
+    ? t("brand-logo-live-label", {
+        defaultValue: "{{name}} is live. Show how to join",
+        name: customization.name,
+      })
+    : t("brand-about-open", {
+        defaultValue: "About {{name}}",
+        name: customization.name,
+      });
   const close = () => {
     isOpen.value = false;
   };
+  const live: BrandLiveNow | undefined =
+    props.live && isLive
+      ? {
+          sessions: props.live.sessions,
+          onJoin: (sessionId) => {
+            close();
+            props.live?.onJoin(sessionId);
+          },
+        }
+      : undefined;
+  const card = (
+    <BrandAboutCard
+      customization={customization}
+      logoUrl={logoUrl}
+      live={live}
+    />
+  );
 
   return (
     <>
       <button
         ref={buttonRef}
         type="button"
-        className={`${className} sb-brand-logo-button`}
+        className={`${className} sb-brand-logo-button${
+          isLive ? " sb-brand-logo-live" : ""
+        }`}
         aria-label={label}
         aria-haspopup="dialog"
         aria-expanded={isOpen.value}
@@ -77,6 +106,11 @@ export function BrandLogo(props: {
         }}
       >
         {image}
+        {isLive && (
+          <span className="sb-brand-logo-live-badge" aria-hidden="true">
+            {t("brand-logo-live-badge", { defaultValue: "Live" })}
+          </span>
+        )}
       </button>
       {isMobile ? (
         isOpen.value && (
@@ -85,7 +119,7 @@ export function BrandLogo(props: {
             label={label}
             onClose={close}
           >
-            <BrandAboutCard customization={customization} logoUrl={logoUrl} />
+            {card}
           </BottomSheet>
         )
       ) : (
@@ -101,7 +135,7 @@ export function BrandLogo(props: {
           className="sb-brand-about-popover"
           gap={8}
         >
-          <BrandAboutCard customization={customization} logoUrl={logoUrl} />
+          {card}
         </Popover>
       )}
     </>

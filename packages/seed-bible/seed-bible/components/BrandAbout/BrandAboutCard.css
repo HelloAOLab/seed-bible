@@ -49,6 +49,70 @@ h2.sb-brand-about-name {
   overflow-wrap: anywhere;
 }
 
+.sb-brand-about-live {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border-radius: var(--sb-radius-lg);
+  background: color-mix(in srgb, var(--sb-danger-color), transparent 92%);
+}
+
+.sb-brand-about-live-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin: 0;
+  font-size: var(--sb-font-size-12);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--sb-danger-color);
+}
+
+.sb-brand-about-live-dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: var(--sb-radius-full);
+  background-color: var(--sb-danger-color);
+}
+
+.sb-brand-about-live-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sb-brand-about-live-session {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.sb-brand-about-live-title {
+  margin: 0;
+  font-size: var(--sb-font-size-15);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.sb-brand-about-live-description {
+  margin: 0;
+  font-size: var(--sb-font-size-13);
+  line-height: 1.4;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.sb-brand-about-live-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
 .sb-brand-about-website {
   width: 100%;
 }

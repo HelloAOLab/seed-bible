@@ -1051,6 +1051,11 @@ export function TabsHeader(props: TabsHeaderProps) {
             customization={activeCustomization}
             logoUrl={activeLogoUrl}
             isMobile={state.app.isMobile.value}
+            live={{
+              sessions: state.activeBrandingLiveNow.value,
+              onJoin: (sessionId) =>
+                void state.app.joinBrandingLiveSession(sessionId),
+            }}
             className="sb-sidebar-logo sb-tab-user-icon sb-tab-user-icon-has-image"
             imageClassName="sb-tab-user-icon-image"
           />

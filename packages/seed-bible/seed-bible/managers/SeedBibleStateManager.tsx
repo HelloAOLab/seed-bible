@@ -200,6 +200,7 @@ import {
   createBrandingLiveSessionsManager,
   type BrandingLiveSession,
   type BrandingLiveSessionDetails,
+  type LiveNowSession,
   type BrandingLiveSessionsManager,
 } from "../managers/BrandingLiveSessionsManager";
 import { createCustomizationVariantSelectionsManager } from "../managers/CustomizationVariantSelectionsManager";
@@ -558,6 +559,12 @@ export interface AppState {
     id: string,
     details: BrandingLiveSessionDetails
   ) => Promise<BrandingLiveSession>;
+  /**
+   * Joins a running branding session from outside the reader (Today, the
+   * branding's logo): shows its tab if it's open, else joins it, and says
+   * so when it can't.
+   */
+  joinBrandingLiveSession: (sessionId: string) => Promise<void>;
   /** True while one or more shared sessions are being joined. */
   isJoiningSession: ReadonlySignal<boolean>;
 
@@ -697,6 +704,11 @@ export interface SeedBibleState {
   customizations: CustomizationsManager;
   /** The shared sessions members have started for their Custom Brandings. */
   brandingLiveSessions: BrandingLiveSessionsManager;
+  /**
+   * The sessions running now for the Custom Branding in use, as anyone can
+   * see them: what its logo's live badge and Today's Live now section show.
+   */
+  activeBrandingLiveNow: ReadonlySignal<readonly LiveNowSession[]>;
   /** Sidebar/settings visibility manager. */
   sidebar: SidebarManager;
   /** Reader tab lifecycle manager. */
@@ -4838,6 +4850,42 @@ export function createSeedBibleState(
     });
   };
 
+  const pageVisible = signal(
+    typeof document === "undefined" || document.visibilityState !== "hidden"
+  );
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", () => {
+      pageVisible.value = document.visibilityState !== "hidden";
+    });
+  }
+  // Checked whenever a branding is in use, not just on Today, because its
+  // logo in the sidebar shows when it's live. Only while the page is in view,
+  // since every open page asks the records server once a minute.
+  const activeBrandingLiveNow = brandingLiveSessions.watchLiveNow(
+    customizations.activeCustomizationLocator,
+    computed(() => !import.meta.env.SSR && pageVisible.value)
+  );
+  const joinBrandingLiveSession = async (sessionId: string) => {
+    today.close();
+    const open = tabs.tabs
+      .peek()
+      .find((tab) => tab.sharedSession?.id === sessionId);
+    if (open) {
+      tabsLayout.setSelectedSlotTab(open.id);
+      return;
+    }
+    try {
+      await handleJoinSharedSession(sessionId);
+    } catch (error) {
+      console.error("Failed to join a live session:", error);
+      const { t } = i18n;
+      toast(
+        t("session-join-failed", {
+          defaultValue: "Couldn't join the shared session",
+        })
+      );
+    }
+  };
   const state: SeedBibleState = {
     os,
     bibleData: data,
@@ -4849,6 +4897,7 @@ export function createSeedBibleState(
     },
     customizations,
     brandingLiveSessions,
+    activeBrandingLiveNow,
     sidebar,
     tabs,
     tabsLayout,
@@ -4952,6 +5001,7 @@ export function createSeedBibleState(
       joinSharedSession: handleJoinSharedSession,
       startBrandingLiveSession,
       updateBrandingLiveSession,
+      joinBrandingLiveSession,
       isJoiningSession,
       panelsEnabled,
       selectedTab,
@@ -5152,34 +5202,10 @@ export function createSeedBibleState(
     }
   };
   const noReadingPlan = signal<ReadingPlan | null>(null);
-  const todayLiveSessions = brandingLiveSessions.watchLiveNow(
-    customizations.activeCustomizationLocator,
-    computed(() => !import.meta.env.SSR && today.isOpen.value)
-  );
   const todayChurchSources: TodayChurchSources = {
     contentLibrary: customContent.activeLibrary,
-    liveSessions: todayLiveSessions,
-    onJoinLiveSession: async (sessionId) => {
-      today.close();
-      const open = tabs.tabs
-        .peek()
-        .find((tab) => tab.sharedSession?.id === sessionId);
-      if (open) {
-        tabsLayout.setSelectedSlotTab(open.id);
-        return;
-      }
-      try {
-        await handleJoinSharedSession(sessionId);
-      } catch (error) {
-        console.error("Failed to join a live session from Today:", error);
-        const { t } = i18n;
-        toast(
-          t("session-join-failed", {
-            defaultValue: "Couldn't join the shared session",
-          })
-        );
-      }
-    },
+    liveSessions: activeBrandingLiveNow,
+    onJoinLiveSession: joinBrandingLiveSession,
     getReadingPlan: (locator) => {
       const parsed = parseRecordLocator(locator);
       return parsed
