@@ -5,6 +5,7 @@ import type { LoginManager, UserProfile } from "../managers/LoginManager";
 import {
   getProfileConfigValue,
   saveProfileConfigValue,
+  saveProfileConfigValues,
 } from "../managers/ProfileConfigSync";
 import type { CasualOSManager } from "./OsManager";
 import type { NavigationManager } from "./NavigationManager";
@@ -140,6 +141,12 @@ export interface AppSettings {
   /** Selected theme preset id (owned/consumed by ThemeManager). */
   themeId: string;
   /**
+   * The theme the reader was on when they switched to a seasonal theme, or
+   * "" when they aren't on one. ThemeManager returns them to it once the
+   * seasonal theme is no longer offered.
+   */
+  themeIdBeforeSeasonal: string;
+  /**
    * Whether the compact discover panel sits beside the scripture text
    * (true, the default) when there's room, or is forced below it, after the
    * license notice, at any viewport width (false). Set back to true by the
@@ -192,6 +199,7 @@ const TAG_ASK_TO_SWITCH_UI_LANGUAGE = "app.askToSwitchUiLanguage";
 const TAG_CUSTOM_HIGHLIGHT_COLORS = "app.customHighlightColors";
 const TAG_SCRIPTURE_WIDTH = "app.scriptureWidth";
 const TAG_THEME_ID = "app.themeId";
+const TAG_THEME_ID_BEFORE_SEASONAL = "app.themeIdBeforeSeasonal";
 const TAG_DISCOVER_CONTENT_PANEL_INLINE = "app.discoverContentPanelInline";
 const TAG_VERSE_SELECTION_EFFECTS = "app.verseSelectionEffects";
 const TAG_VIEWING_AREA_INDICATORS = "app.viewingAreaIndicators";
@@ -212,6 +220,7 @@ const PROFILE_ASK_TO_SWITCH_UI_LANGUAGE = "askToSwitchUiLanguage";
 const PROFILE_CUSTOM_HIGHLIGHT_COLORS = "customHighlightColors";
 const PROFILE_SCRIPTURE_WIDTH = "scriptureWidth";
 const PROFILE_THEME_ID = "themeId";
+const PROFILE_THEME_ID_BEFORE_SEASONAL = "themeIdBeforeSeasonal";
 const PROFILE_DISCOVER_CONTENT_PANEL_INLINE = "discoverContentPanelInline";
 const PROFILE_VERSE_SELECTION_EFFECTS = "verseSelectionEffects";
 const PROFILE_VIEWING_AREA_INDICATORS = "viewingAreaIndicators";
@@ -251,6 +260,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   customHighlightColors: [],
   scriptureWidth: DEFAULT_SCRIPTURE_WIDTH,
   themeId: SYSTEM_THEME_ID,
+  themeIdBeforeSeasonal: "",
   discoverContentPanelInline: true,
   verseSelectionEffects: "default",
   viewingAreaIndicators: "default",
@@ -523,8 +533,11 @@ export interface SettingsManager {
   addCustomHighlightColor: (color: string) => void;
   removeCustomHighlightColor: (color: string) => void;
   resetToDefaults: () => void;
-  /** Persists the selected theme preset id. Consumed by ThemeManager. */
-  setThemeId: (themeId: string) => void;
+  /**
+   * Persists the selected theme preset id, and the theme to return to when
+   * it is a seasonal theme (none when left out). Consumed by ThemeManager.
+   */
+  setThemeId: (themeId: string, themeIdBeforeSeasonal?: string) => void;
   /**
    * Persists whether the compact discover panel sits inline beside the
    * scripture text. Consumed by `BibleReadingManager`'s per-tab
@@ -602,6 +615,21 @@ export function createSettings(
       (login.isLocalConfigHydrated.value ? login.cachedProfile.value : null);
     const readTheme = (profileKey: string, urlKey: string): unknown =>
       readFrom(themeProfile, profileKey, urlKey);
+    // The theme to return to only means something beside the theme it was
+    // saved with, so it comes from whichever layer supplied that theme, never
+    // from a lower one (an account without it must not borrow the device's).
+    const readThemeIdBeforeSeasonal = (): unknown => {
+      if (getProfileConfigValue(themeProfile, PROFILE_THEME_ID) != null) {
+        return getProfileConfigValue(
+          themeProfile,
+          PROFILE_THEME_ID_BEFORE_SEASONAL
+        );
+      }
+      if (sessionOverrides[TAG_THEME_ID] != null) {
+        return sessionOverrides[TAG_THEME_ID_BEFORE_SEASONAL];
+      }
+      return local[PROFILE_THEME_ID_BEFORE_SEASONAL];
+    };
 
     // The embed link's theme is the look the site owner chose. The viewer's
     // saved theme would otherwise paint over it, so the
@@ -690,6 +718,12 @@ export function createSettings(
         pinnedEmbedTheme ?? readTheme(PROFILE_THEME_ID, TAG_THEME_ID),
         DEFAULT_SETTINGS.themeId
       ),
+      themeIdBeforeSeasonal: pinnedEmbedTheme
+        ? DEFAULT_SETTINGS.themeIdBeforeSeasonal
+        : parseThemeId(
+            readThemeIdBeforeSeasonal(),
+            DEFAULT_SETTINGS.themeIdBeforeSeasonal
+          ),
       discoverContentPanelInline: parseBoolean(
         read(
           PROFILE_DISCOVER_CONTENT_PANEL_INLINE,
@@ -904,10 +938,16 @@ export function createSettings(
     nextCustomHighlightSlot = 0;
   };
 
-  const setThemeId = (themeId: string) => {
-    settings.value = { ...settings.value, themeId };
+  const setThemeId = (themeId: string, themeIdBeforeSeasonal = "") => {
+    settings.value = { ...settings.value, themeId, themeIdBeforeSeasonal };
     sessionOverrides[TAG_THEME_ID] = themeId;
-    saveProfileConfigValue(login, PROFILE_THEME_ID, themeId);
+    sessionOverrides[TAG_THEME_ID_BEFORE_SEASONAL] = themeIdBeforeSeasonal;
+    // One write: each save uploads the whole profile, so two could land out
+    // of order and pair the theme with a stale theme to return to.
+    saveProfileConfigValues(login, {
+      [PROFILE_THEME_ID]: themeId,
+      [PROFILE_THEME_ID_BEFORE_SEASONAL]: themeIdBeforeSeasonal,
+    });
   };
 
   const setDiscoverContentPanelInline = (
@@ -949,6 +989,8 @@ export function createSettings(
     sessionOverrides[TAG_CUSTOM_HIGHLIGHT_COLORS] = [];
     sessionOverrides[TAG_SCRIPTURE_WIDTH] = DEFAULT_SETTINGS.scriptureWidth;
     sessionOverrides[TAG_THEME_ID] = DEFAULT_SETTINGS.themeId;
+    sessionOverrides[TAG_THEME_ID_BEFORE_SEASONAL] =
+      DEFAULT_SETTINGS.themeIdBeforeSeasonal;
     sessionOverrides[TAG_DISCOVER_CONTENT_PANEL_INLINE] =
       DEFAULT_SETTINGS.discoverContentPanelInline;
     sessionOverrides[TAG_FONT_OVERRIDE] = NO_FONT_OVERRIDE;
@@ -1015,7 +1057,11 @@ export function createSettings(
       PROFILE_SCRIPTURE_WIDTH,
       DEFAULT_SETTINGS.scriptureWidth
     );
-    saveProfileConfigValue(login, PROFILE_THEME_ID, DEFAULT_SETTINGS.themeId);
+    saveProfileConfigValues(login, {
+      [PROFILE_THEME_ID]: DEFAULT_SETTINGS.themeId,
+      [PROFILE_THEME_ID_BEFORE_SEASONAL]:
+        DEFAULT_SETTINGS.themeIdBeforeSeasonal,
+    });
     saveProfileConfigValue(
       login,
       PROFILE_DISCOVER_CONTENT_PANEL_INLINE,

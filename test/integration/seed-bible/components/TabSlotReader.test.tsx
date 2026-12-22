@@ -171,6 +171,7 @@ function createFixture(): ReaderFixture {
     initialChapterLoadUnreliable: signal(false),
     isChapterContentStale: computed(() => chapterData.value === null),
     discoveredContent: signal([]),
+    featuredContent: signal([]),
     discoveredCrossReferences,
     discoveredStudyNotes: signal([]),
     isDiscovering: signal(false),
@@ -571,42 +572,83 @@ describe("TabSlotReader integration", () => {
     expect(scroller?.scrollTop).toBe(0);
   });
 
-  it("scroll-to-verse scrolls to the specified verse in non-mobile layout", () => {
-    const { slot, readingState } = createFixture();
-    const state = createDesktopState();
-    readingState.scrollToVerse.value = 1;
-
+  /**
+   * Runs `renderReader` with a stand-in layout (jsdom has none): the reader
+   * shows 400px from 100px down the window, and verse 1 is 40px tall, 700px
+   * down. Returns every non-zero `scrollTop` the reader set, and whether
+   * anything called `scrollIntoView`, which would also scroll the page
+   * around the reader (a showcase page around its reader frame).
+   */
+  function captureVerseScroll(renderReader: () => void) {
     const rafSpy = vi
       .spyOn(window, "requestAnimationFrame")
       .mockImplementation((callback: FrameRequestCallback) => {
         callback(0);
         return 0;
       });
-    const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
-    const scrollIntoViewSpy = vi.fn();
+    const isVerse = (element: HTMLElement) =>
+      element.matches('[data-verse-number="1"]');
+    const boxSpy = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: HTMLElement) {
+        return isVerse(this)
+          ? ({ top: 700, height: 40 } as DOMRect)
+          : ({ top: 100, height: 400 } as DOMRect);
+      });
+    const heightSpy = vi
+      .spyOn(HTMLElement.prototype, "clientHeight", "get")
+      .mockReturnValue(400);
+    const scrolled: { element: HTMLElement; top: number }[] = [];
+    const scrollTopSpy = vi
+      .spyOn(HTMLElement.prototype, "scrollTop", "set")
+      .mockImplementation(function (this: HTMLElement, top: number) {
+        if (top !== 0) {
+          scrolled.push({ element: this, top });
+        }
+      });
+    const scrollIntoView = vi.fn();
     Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
       configurable: true,
-      value: scrollIntoViewSpy,
+      value: scrollIntoView,
     });
-
     try {
-      renderTabSlotReader(slot, readingState, state, container);
+      renderReader();
     } finally {
       rafSpy.mockRestore();
-      Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
-        configurable: true,
-        value: originalScrollIntoView,
-      });
+      boxSpy.mockRestore();
+      heightSpy.mockRestore();
+      scrollTopSpy.mockRestore();
+      delete (HTMLElement.prototype as { scrollIntoView?: unknown })
+        .scrollIntoView;
     }
+    return { scrolled, scrollIntoView };
+  }
 
-    expect(scrollIntoViewSpy).toHaveBeenCalledWith({
-      block: "center",
-      inline: "nearest",
-    });
+  /** Verse 1 centred in the reader: 600px down, less (400 - 40) / 2. */
+  function expectVerseCentredInReader(
+    result: ReturnType<typeof captureVerseScroll>
+  ) {
+    expect(result.scrolled.map(({ top }) => top)).toEqual([420]);
+    expect(
+      result.scrolled[0]!.element.querySelector('[data-verse-number="1"]')
+    ).not.toBeNull();
+    expect(result.scrollIntoView).not.toHaveBeenCalled();
+  }
+
+  it("scroll-to-verse centres the verse by scrolling the reader alone in non-mobile layout", () => {
+    const { slot, readingState } = createFixture();
+    const state = createDesktopState();
+    readingState.scrollToVerse.value = 1;
+
+    const result = captureVerseScroll(() =>
+      renderTabSlotReader(slot, readingState, state, container)
+    );
+
+    expectVerseCentredInReader(result);
     expect(readingState.scrollToVerse.value).toBeNull();
   });
 
-  it("scroll-to-verse scrolls to the specified verse in mobile layout", () => {
+  it("scroll-to-verse centres the verse by scrolling the reader alone in mobile layout", () => {
     const { slot, readingState, chapterData } = createFixture();
     const state = createMobileState();
     readingState.scrollToVerse.value = 1;
@@ -617,33 +659,11 @@ describe("TabSlotReader integration", () => {
       previousChapterApiLink: null,
     };
 
-    const rafSpy = vi
-      .spyOn(window, "requestAnimationFrame")
-      .mockImplementation((callback: FrameRequestCallback) => {
-        callback(0);
-        return 0;
-      });
-    const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
-    const scrollIntoViewSpy = vi.fn();
-    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
-      configurable: true,
-      value: scrollIntoViewSpy,
-    });
+    const result = captureVerseScroll(() =>
+      renderTabSlotReader(slot, readingState, state, container)
+    );
 
-    try {
-      renderTabSlotReader(slot, readingState, state, container);
-    } finally {
-      rafSpy.mockRestore();
-      Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
-        configurable: true,
-        value: originalScrollIntoView,
-      });
-    }
-
-    expect(scrollIntoViewSpy).toHaveBeenCalledWith({
-      block: "center",
-      inline: "nearest",
-    });
+    expectVerseCentredInReader(result);
     expect(readingState.scrollToVerse.value).toBeNull();
   });
 
@@ -1586,11 +1606,8 @@ describe("TabSlotReader integration", () => {
     expect(offsets.every((offset) => Math.abs(offset) <= 14)).toBe(true);
   });
 
-  describe("bottom toolbar returning when something covers the reader", () => {
-    function renderScrolledDownMobileReader(state: SeedBibleState) {
-      const { slot, readingState } = createFixture();
-      renderTabSlotReader(slot, readingState, state, container);
-
+  describe("bottom toolbar while something covers the reader", () => {
+    function scrollReaderDown() {
       const scroller = container.querySelector(
         ".sb-reader-swipe-panel-current"
       ) as HTMLDivElement;
@@ -1598,6 +1615,12 @@ describe("TabSlotReader integration", () => {
         scroller.scrollTop = 200;
         scroller.dispatchEvent(new Event("scroll"));
       });
+    }
+
+    function renderScrolledDownMobileReader(state: SeedBibleState) {
+      const { slot, readingState } = createFixture();
+      renderTabSlotReader(slot, readingState, state, container);
+      scrollReaderDown();
     }
 
     afterEach(() => {
@@ -1636,6 +1659,32 @@ describe("TabSlotReader integration", () => {
       act(() => {
         panes.value = [{ id: "compare" }];
       });
+
+      expect(document.body.classList.contains("sb-scroll-hide-bars")).toBe(
+        false
+      );
+    });
+
+    it("keeps the bottom toolbar when the reader scrolls down behind an open pane", () => {
+      const state = createMobileState();
+      (state as any).panes = { panes: signal<unknown[]>([{ id: "discover" }]) };
+      const { slot, readingState } = createFixture();
+      renderTabSlotReader(slot, readingState, state, container);
+
+      scrollReaderDown();
+
+      expect(document.body.classList.contains("sb-scroll-hide-bars")).toBe(
+        false
+      );
+    });
+
+    it("keeps the bottom toolbar when the reader scrolls down behind the AI chat", () => {
+      const state = createMobileState();
+      (state.sidebar as any).isChatPanelOpen = signal(true);
+      const { slot, readingState } = createFixture();
+      renderTabSlotReader(slot, readingState, state, container);
+
+      scrollReaderDown();
 
       expect(document.body.classList.contains("sb-scroll-hide-bars")).toBe(
         false

@@ -2,6 +2,7 @@
 import {
   acceptLanguageRedirect,
   legacyReadingUrlRedirect,
+  showcaseLinkRedirect,
   sharedPageQueryRedirect,
   render,
   stripDefaultOgImageMeta,
@@ -19,6 +20,47 @@ import { buildChapterUrl } from "../../../script/lib/sitemap";
 import { resetSsrTranslationsCacheForTests } from "../../../standalone/ssrTranslationsCache";
 import { resetSsrApiResponseCacheForTests } from "../../../standalone/ssrApiResponseCache";
 import i18n from "i18next";
+
+describe("showcaseLinkRedirect", () => {
+  it("sends an old showcase link to the showcase's own page", () => {
+    expect(
+      showcaseLinkRedirect(
+        "/en/today?customization=owner.customization_grace&showcase=tok_123",
+        "",
+        []
+      )
+    ).toBe("/en/showcase/tok_123");
+  });
+
+  it("picks the visitor's language when the link names none", () => {
+    expect(
+      showcaseLinkRedirect(
+        "/?customization=owner.customization_grace&showcase=tok_123",
+        "",
+        ["es-MX", "en"]
+      )
+    ).toBe("/es/showcase/tok_123");
+  });
+
+  it("sends a link that names no language to the visitor's", () => {
+    expect(showcaseLinkRedirect("/showcase/tok_123", "", ["es-MX", "en"])).toBe(
+      "/es/showcase/tok_123"
+    );
+    expect(showcaseLinkRedirect("/showcase/tok_123", "", [])).toBe(
+      "/en/showcase/tok_123"
+    );
+  });
+
+  it("leaves every other link alone", () => {
+    expect(
+      showcaseLinkRedirect("/en/today?customization=owner.c", "", [])
+    ).toBeNull();
+    expect(
+      showcaseLinkRedirect("/en/BSB/john/3?showcase=tok_123", "", [])
+    ).toBeNull();
+    expect(showcaseLinkRedirect("/en/showcase/tok_123", "", [])).toBeNull();
+  });
+});
 
 describe("sharedPageQueryRedirect", () => {
   it("sends an old playlist share link to the playlist's own page", () => {
@@ -518,6 +560,20 @@ describe("render() redirect wiring", () => {
     });
 
     expect(result).toEqual({ redirectTo: "/en/AAB/genesis/3" });
+  });
+
+  it("sends a showcase link that names no language to the visitor's, varying on it", async () => {
+    const result = await render({
+      path: "/showcase/tok_123",
+      config: { ...DEFAULT_APP_CONFIG, acceptedLanguages: ["es"] },
+      html: "",
+    });
+
+    expect(result).toEqual({
+      redirectTo: "/es/showcase/tok_123",
+      redirectStatus: 302,
+      vary: "Accept-Language",
+    });
   });
 
   it("returns a plain 301 from an old ?playlist= share link to the playlist page", async () => {
@@ -1594,8 +1650,7 @@ describe("render() server-rendered meta tags", () => {
     });
 
     const SHOWCASE_URL = "https://import.test/showcases/tok_123";
-    const SHOWCASE_PATH =
-      "/en/AAB/genesis/1?useFreeBibleAPI=true&customization=owner.customization_shared&showcase=tok_123";
+    const SHOWCASE_PATH = "/en/showcase/tok_123?useFreeBibleAPI=true";
     const sampleBranding = () =>
       brandingResponse({
         studioId: "owner",
@@ -1636,6 +1691,11 @@ describe("render() server-rendered meta tags", () => {
       mockFetchWithCustomizationResponse(sampleBranding(), {
         [SHOWCASE_URL]: showcaseAnswer,
       });
+      // The showcase follows the address, and a leftover write from an
+      // earlier test's app would otherwise put this window's on it.
+      const before = window.location.href;
+      jsdom.reconfigure({ url: `http://ssr.local${SHOWCASE_PATH}` });
+      onTestFinished(() => jsdom.reconfigure({ url: before }));
       return renderResult(SHOWCASE_PATH);
     }
 
@@ -1647,10 +1707,33 @@ describe("render() server-rendered meta tags", () => {
         "referrer-policy": "no-referrer",
       });
       expect(result.html).toContain('<meta name="robots" content="noindex"');
+      const description =
+        "A private preview prepared for Grace Fellowship Church by AO Lab: your name, your colors and your teaching beside the text.";
+      expect(result.html).toContain(
+        "<title>Meet the Grace Fellowship Bible</title>"
+      );
       expect(result.html).toContain(
         '<meta property="og:title" content="Meet the Grace Fellowship Bible"'
       );
-      expect(result.html).toContain("A private preview prepared by AO Lab");
+      expect(result.html).toContain(
+        '<meta name="twitter:title" content="Meet the Grace Fellowship Bible"'
+      );
+      expect(result.html).toContain(
+        `<meta name="description" content="${description}"`
+      );
+      expect(result.html).toContain(
+        `<meta property="og:description" content="${description}"`
+      );
+      expect(result.html).toContain(
+        `<meta name="twitter:description" content="${description}"`
+      );
+      // The showcase's own address, not the reader's chapter.
+      expect(result.html).toContain(
+        '<meta property="og:url" content="/en/showcase/tok_123"'
+      );
+      expect(result.html).toContain(
+        '<link rel="canonical" href="/en/showcase/tok_123"'
+      );
       expect(result.html).toContain(
         "A private preview for Grace Fellowship Church"
       );
@@ -1668,7 +1751,7 @@ describe("render() server-rendered meta tags", () => {
       expect(html).toContain("Read together, on Sunday and all week");
       expect(html).toContain("See your church growing in the Word");
       expect(html).toContain(
-        "/en/BSB/john/3?verse=16-17&embed=minimal&app.themeId=light&customization=owner.customization_shared"
+        "/en/BSB/john/3?verse=16-17&embed=showcase-desktop&app.themeId=light&customization=owner.customization_shared"
       );
       expect(html).not.toContain("sb-showcase-loading");
       expect(showcaseSeedFrom(result.html)).toEqual({
@@ -1677,6 +1760,7 @@ describe("render() server-rendered meta tags", () => {
         showcase: showcaseBody(),
         playlist: null,
         contactPicture: null,
+        complete: true,
       });
     });
 
@@ -1691,12 +1775,22 @@ describe("render() server-rendered meta tags", () => {
       expect(result.html).toContain(
         "It may have been removed, or the link may be incomplete."
       );
+      expect(result.html).toContain(
+        "<title>This preview isn't available | Seed Bible</title>"
+      );
+      expect(result.html).toContain(
+        '<meta name="description" content="It may have been removed, or the link may be incomplete."'
+      );
+      expect(result.html).toContain(
+        '<link rel="canonical" href="/en/showcase/tok_123"'
+      );
       expect(showcaseSeedFrom(result.html)).toEqual({
         token: "tok_123",
         status: "notFound",
         showcase: null,
         playlist: null,
         contactPicture: null,
+        complete: true,
       });
     });
 
@@ -1711,6 +1805,12 @@ describe("render() server-rendered meta tags", () => {
       // browser's own read may not repeat.
       expect(result.html).toContain("sb-showcase-loading");
       expect(result.html).not.toContain("Try again");
+      expect(result.html).toContain(
+        '<meta property="og:title" content="A private preview"'
+      );
+      expect(result.html).toContain(
+        '<meta name="description" content="A private preview prepared by AO Lab"'
+      );
       expect(showcaseSeedFrom(result.html)).toBeNull();
     });
 

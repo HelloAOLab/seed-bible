@@ -65,7 +65,7 @@ const REFERENCE_PLACEHOLDER = "";
 
 export const SocialSection = (props: {
   today: TodayManager;
-  login: LoginManager;
+  login: Pick<LoginManager, "userId" | "profile">;
   theme: ReadonlySignal<BibleTheme>;
   onOpenPassage: (target: TodayPassageTarget) => void;
   /**

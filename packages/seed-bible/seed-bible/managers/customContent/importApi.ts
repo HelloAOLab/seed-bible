@@ -407,6 +407,12 @@ export type ContentFeed = z.infer<typeof contentFeedSchema>;
  */
 export const studioImporterSchema = z.object({
   status: z.enum(["active", "removed", "none"]),
+  /**
+   * The importer's account while it's in the studio, so a list of the
+   * studio's members can tell it apart from people. Null otherwise, and
+   * from a worker older than this field.
+   */
+  userId: z.string().nullable().default(null),
 });
 
 export type StudioImporter = z.infer<typeof studioImporterSchema>;

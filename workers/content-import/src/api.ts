@@ -429,12 +429,12 @@ async function route(
         );
       }
     }
-    const status = await studioImporterStatus(env, deps, caller, studioId);
-    if (status === null) {
+    const importer = await studioImporterStatus(env, deps, caller, studioId);
+    if (importer === null) {
       throw new HttpError(403, "not_authorized");
     }
     return {
-      body: { status } satisfies StudioImporter,
+      body: importer satisfies StudioImporter,
       status: 200,
     };
   }

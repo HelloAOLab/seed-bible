@@ -1,5 +1,10 @@
 import "./SampleClaim.css";
-import { batch, useSignal } from "@preact/signals";
+import {
+  batch,
+  useComputed,
+  useSignal,
+  useSignalEffect,
+} from "@preact/signals";
 import { useRef } from "preact/hooks";
 import { useI18n } from "../../i18n/I18nManager";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
@@ -13,68 +18,50 @@ import { TextField } from "../TextField/TextField";
 type ClaimStep = "email" | "code";
 
 /**
- * The banner a sample branding shows ("Sample prepared for … by AO Lab"),
- * and its "Make it yours" claim. Opens by itself on a sample's claim link
- * (`&claim=1`). Claiming signs the person in through the import worker,
- * which sends the code itself so it knows the address is at the sample's
- * domain, then opens the editor on what is now their branding.
+ * The dialog for claiming a sample branding ("Make it yours"). Today's sample
+ * card opens it through `state.sampleClaimOpen`, and it opens by itself on a
+ * sample's claim link (`&claim=1`). Claiming signs the person in through the
+ * import worker, which sends the code itself so it knows the address is at the
+ * sample's domain, then opens the editor on what is now their branding, with
+ * the welcome kit over it.
  */
-export function SampleClaim({
-  state,
-  className,
-}: {
-  state: SeedBibleState;
-  className?: string;
-}) {
-  const { t } = useI18n();
+export function SampleClaim({ state }: { state: SeedBibleState }) {
   const customization = state.customizations.activeCustomization.value;
   const sample = customization?.sample;
   const service = state.contentImportService;
-  const isOpen = useSignal(
-    state.navigation.initialUrl.searchParams.get("claim") === "1"
+  const isOpen = state.sampleClaimOpen;
+  const isClaimLink = useComputed(
+    () => state.navigation.currentUrl.value.searchParams.get("claim") === "1"
   );
+  // On arriving at a claim link, also when one is followed inside the app, as
+  // a showcase's is; only then, so the dialog stays closed once closed.
+  useSignalEffect(() => {
+    if (isClaimLink.value) {
+      isOpen.value = true;
+    }
+  });
 
-  if (!customization || !sample || !customization.studioId || !service) {
+  if (
+    !isOpen.value ||
+    !customization ||
+    !sample ||
+    !customization.studioId ||
+    !service
+  ) {
     return null;
   }
 
   return (
-    <>
-      <div
-        className={`sb-sample-banner ${className ?? ""}`}
-        role="region"
-        aria-label={t("sample-banner-label", { defaultValue: "Sample" })}
-      >
-        <span className="sb-sample-banner-text">
-          {t("sample-banner-text", {
-            ministry: sample.preparedFor,
-            defaultValue: `Sample prepared for ${sample.preparedFor} by AO Lab`,
-          })}
-        </span>
-        <Button
-          size="sm"
-          variant="primary"
-          shape="pill"
-          onClick={() => {
-            isOpen.value = true;
-          }}
-        >
-          {t("sample-make-it-yours", { defaultValue: "Make it yours" })}
-        </Button>
-      </div>
-      {isOpen.value && (
-        <SampleClaimDialog
-          state={state}
-          studioId={customization.studioId}
-          brandingId={customization.id}
-          ministry={sample.preparedFor}
-          domain={sample.domain}
-          onClose={() => {
-            isOpen.value = false;
-          }}
-        />
-      )}
-    </>
+    <SampleClaimDialog
+      state={state}
+      studioId={customization.studioId}
+      brandingId={customization.id}
+      ministry={sample.preparedFor}
+      domain={sample.domain}
+      onClose={() => {
+        isOpen.value = false;
+      }}
+    />
   );
 }
 
@@ -171,7 +158,7 @@ function SampleClaimDialog({
     try {
       const claimed = await service.completeSampleClaim(id, value);
       await state.login.adoptSession(claimed);
-      // Read again so the banner goes and the editor finds the branding
+      // Read again so the sample card goes and the editor finds the branding
       // among the new owner's own.
       await Promise.all([
         state.customizations.loadByLocator(
@@ -181,6 +168,8 @@ function SampleClaimDialog({
       ]);
       onClose();
       state.openCustomizationEditor(claimed.brandingId);
+      state.showCustomizationEditorSection("start");
+      state.gettingStarted.openWelcomeKit(claimed.brandingId);
     } catch (err) {
       console.error("Failed to claim a sample.", err);
       error.value = messageOf(err);

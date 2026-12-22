@@ -88,8 +88,8 @@ export interface YourContentScreenProps {
   /** Opens a passage in the reader and leaves this screen. */
   onOpenPassage: (target: TodayPassageTarget) => void;
   /**
-   * Opens the passage a note is on with its thread unfolded in Discover, and
-   * leaves this screen.
+   * Opens the passage a note is on with its thread unfolded and flashed in
+   * Discover, and leaves this screen.
    */
   onOpenAnnotationThread: (annotation: Annotation) => void;
   /** Starts a playlist and leaves this screen. */
@@ -135,8 +135,7 @@ function OwnAnnotationCard(props: {
    * dialog can say it has when the chapter's notes can't be read.
    */
   ownReplyCount: number;
-  onOpenPassage: (target: TodayPassageTarget) => void;
-  /** Opens a reply in Discover, under the note it answers. */
+  /** Opens the note in Discover, in its thread (a reply, under the note it answers). */
   onOpenThread: () => void;
   onEdit: () => void;
   /** Erases the annotation, once the user has confirmed. */
@@ -197,7 +196,6 @@ function OwnAnnotationCard(props: {
     <AnnotationCard
       state={state}
       annotation={annotation}
-      onOpenPassage={props.onOpenPassage}
       onOpenThread={props.onOpenThread}
       menu={
         <ContextMenuWithButton
@@ -1193,7 +1191,6 @@ export function YourContentPane(props: YourContentScreenProps) {
                     state={state}
                     annotation={annotation}
                     ownReplyCount={ownReplyCounts.get(annotation.id) ?? 0}
-                    onOpenPassage={onOpenPassage}
                     onOpenThread={() =>
                       props.onOpenAnnotationThread(annotation)
                     }
