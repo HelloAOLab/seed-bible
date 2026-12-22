@@ -33,6 +33,8 @@ interface ShowcaseRow {
   contact_name: string | null;
   contact_email: string | null;
   contact_user_id: string | null;
+  contact_title: string | null;
+  contact_signature_url: string | null;
   passage: string | null;
   playlist: string | null;
   created_by: string;
@@ -64,6 +66,8 @@ function toShowcase(row: ShowcaseRow, sample: SampleRow | null): Showcase {
           name: row.contact_name,
           email: row.contact_email,
           userId: row.contact_user_id,
+          title: row.contact_title,
+          signatureUrl: row.contact_signature_url,
         }
       : null,
     passage: passage?.success ? passage.data : null,
@@ -121,6 +125,8 @@ function columnsFor(fields: ShowcaseFields): Record<string, string | null> {
     columns.contact_name = fields.contact?.name.trim() || null;
     columns.contact_email = fields.contact?.email?.trim() || null;
     columns.contact_user_id = fields.contact?.userId || null;
+    columns.contact_title = fields.contact?.title?.trim() || null;
+    columns.contact_signature_url = fields.contact?.signatureUrl || null;
   }
   if (fields.passage !== undefined) {
     columns.passage = fields.passage ? JSON.stringify(fields.passage) : null;
@@ -164,6 +170,8 @@ export async function createShowcase(
     contact_name: null,
     contact_email: null,
     contact_user_id: null,
+    contact_title: null,
+    contact_signature_url: null,
     passage: null,
     playlist: null,
     ...columnsFor(parsed.data),
@@ -171,9 +179,10 @@ export async function createShowcase(
   const token = newToken();
   await env.DB.prepare(
     `INSERT INTO showcases (token, studio_id, branding_id, prepared_for, note,
-       contact_name, contact_email, contact_user_id, passage, playlist,
-       created_by, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       contact_name, contact_email, contact_user_id, contact_title,
+       contact_signature_url, passage, playlist, created_by, created_at,
+       updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   )
     .bind(
       token,
@@ -184,6 +193,8 @@ export async function createShowcase(
       columns.contact_name,
       columns.contact_email,
       columns.contact_user_id,
+      columns.contact_title,
+      columns.contact_signature_url,
       columns.passage,
       columns.playlist,
       caller.userId,

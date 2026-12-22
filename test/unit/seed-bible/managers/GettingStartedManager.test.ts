@@ -87,6 +87,8 @@ describe("GettingStartedManager", () => {
       name: "Sam Rivera",
       email: "sam@aolab.test",
       userId: null,
+      title: null,
+      signatureUrl: null,
       preparedFor: "Grace Fellowship",
     });
     await manager.getContact(STUDIO);

@@ -226,7 +226,9 @@ describe("ShowcasePage", () => {
     expect(text).toContain(
       "Pastor Dan, we built this from your sermons on John."
     );
-    expect(text).toContain("— Craig");
+    expect(
+      container.querySelector(".sb-showcase-note figcaption")?.textContent
+    ).toBe("Craig");
     expect(container.querySelector("img")?.getAttribute("src")).toBe(
       "https://cdn.test/grace.png"
     );
@@ -259,6 +261,30 @@ describe("ShowcasePage", () => {
     expect(signature.querySelector("img")?.getAttribute("src")).toBe(
       "https://cdn.test/craig.jpg"
     );
+  });
+
+  it("signs the note with a signature, then the name, then the title", async () => {
+    const contact = {
+      name: "Craig Bradley",
+      email: null,
+      title: "Executive Director at AO Lab",
+      signatureUrl: "https://cdn.test/signature.png",
+    };
+    await show(createState(() => Response.json(showcaseBody({ contact }))));
+
+    const signature = container.querySelector(".sb-showcase-note figcaption")!;
+    expect(signature.firstElementChild?.getAttribute("src")).toBe(
+      "https://cdn.test/signature.png"
+    );
+    expect(signature.textContent).toBe(
+      "Craig BradleyExecutive Director at AO Lab"
+    );
+    expect(
+      container.querySelector(".sb-showcase-footer")?.textContent
+    ).toContain("Questions? Talk to Craig Bradley");
+    expect(
+      container.querySelector(".sb-showcase-footer")?.textContent
+    ).not.toContain("Executive Director");
   });
 
   it("shows the contact's initials when their profile has no picture", async () => {

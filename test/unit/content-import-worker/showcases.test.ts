@@ -240,7 +240,46 @@ describe("showcase pages", () => {
 
     expect(
       (await call(worker, "GET", `/showcases/${token}`)).body.contact
-    ).toEqual({ name: "Craig", email: null, userId: "user_craig" });
+    ).toEqual({
+      name: "Craig",
+      email: null,
+      userId: "user_craig",
+      title: null,
+      signatureUrl: null,
+    });
+  });
+
+  it("keeps the contact's title and signature until they're cleared", async () => {
+    const { worker, craigKey } = await registered();
+    const contact = {
+      name: "Craig Bradley",
+      email: null,
+      userId: null,
+      title: "Executive Director at AO Lab",
+      signatureUrl: "https://files.test/signature.png",
+    };
+    const { token } = (await create(worker, craigKey, { contact })).body;
+    const seen = async () =>
+      (await call(worker, "GET", `/showcases/${token}`)).body.contact;
+    const change = (next: Record<string, unknown>) =>
+      call(worker, "PATCH", `/samples/${STUDIO}/showcase`, {
+        key: craigKey,
+        body: { contact: next },
+      });
+
+    expect(await seen()).toEqual(contact);
+
+    for (const refused of [
+      { ...contact, title: "x".repeat(101) },
+      { ...contact, signatureUrl: "javascript:alert(1)" },
+    ]) {
+      expect((await change(refused)).status).toBe(400);
+    }
+    expect(await seen()).toEqual(contact);
+
+    const cleared = { ...contact, title: null, signatureUrl: null };
+    expect((await change(cleared)).status).toBe(200);
+    expect(await seen()).toEqual(cleared);
   });
 
   it("says when the sample was claimed, and then can't be changed or removed from the page", async () => {

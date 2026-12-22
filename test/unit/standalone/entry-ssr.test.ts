@@ -1667,7 +1667,13 @@ describe("render() server-rendered meta tags", () => {
       brandingId: "customization_shared",
       preparedFor: "Grace Fellowship Church",
       note: "Pastor Dan, we built this from your sermons on John.",
-      contact: { name: "Craig", email: null, userId: null },
+      contact: {
+        name: "Craig",
+        email: null,
+        userId: null,
+        title: null,
+        signatureUrl: null,
+      },
       passage: {
         translation: "BSB",
         book: "JHN",

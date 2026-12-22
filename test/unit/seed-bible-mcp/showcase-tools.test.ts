@@ -12,11 +12,14 @@ let records: FakeRecordsServer;
 let importer: FakeImportService;
 let client: Client;
 
-async function connect(withImporter = true) {
+async function connect(
+  withImporter = true,
+  fetchImpl: typeof fetch = withImporter ? importer.fetch : records.fetch
+) {
   const server = createBibleMcpServer(
     {
       recordsEndpoint: records.endpoint,
-      fetch: withImporter ? importer.fetch : records.fetch,
+      fetch: fetchImpl,
       contentImportUrl: withImporter ? importer.url : undefined,
     },
     { userId: USER, sessionKey: records.createSession(USER) }
@@ -273,11 +276,15 @@ describe("contact's picture", () => {
       name: "Craig Anders",
       email: null,
       userId: USER,
+      title: null,
+      signatureUrl: null,
     });
     expect(importer.showcases.get(sample.studioId)!.contact).toEqual({
       name: "Craig Anders",
       email: null,
       userId: USER,
+      title: null,
+      signatureUrl: null,
     });
   });
 
@@ -298,6 +305,8 @@ describe("contact's picture", () => {
       name: "Craig",
       email: null,
       userId: null,
+      title: null,
+      signatureUrl: null,
     });
 
     await call("updateBrandingShowcase", {
@@ -333,6 +342,113 @@ describe("contact's picture", () => {
       ).error
     ).toMatch(/no name to sign the note with/);
     expect(importer.showcases.has(sample.studioId)).toBe(false);
+  });
+});
+
+describe("contact's title and signature", () => {
+  const PNG = Uint8Array.from([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3,
+  ]);
+  const base64 = Buffer.from(PNG).toString("base64");
+
+  it("uploads the signature into the sample's record, and removes each with null", async () => {
+    const sample = await createSample();
+
+    const created = await call("createBrandingShowcase", {
+      brandingId: sample.id,
+      note: "Hi Pastor Dan.",
+      contactName: "Craig Bradley",
+      contactTitle: "Executive Director at AO Lab",
+      contactSignature: `data:image/png;base64,${base64}`,
+    });
+
+    const { signatureUrl } = created.contact;
+    expect(created.contact.title).toBe("Executive Director at AO Lab");
+    expect(signatureUrl).toContain(`/${sample.studioId}/`);
+    expect(records.files.get(signatureUrl)!.type).toBe("image/png");
+
+    const renamed = await call("updateBrandingShowcase", {
+      brandingId: sample.id,
+      contactName: "Craig B.",
+    });
+    expect(renamed.contact).toMatchObject({
+      name: "Craig B.",
+      title: "Executive Director at AO Lab",
+      signatureUrl,
+    });
+
+    const unsigned = await call("updateBrandingShowcase", {
+      brandingId: sample.id,
+      contactSignature: null,
+    });
+    expect(unsigned.contact).toMatchObject({
+      title: "Executive Director at AO Lab",
+      signatureUrl: null,
+    });
+    const untitled = await call("updateBrandingShowcase", {
+      brandingId: sample.id,
+      contactTitle: null,
+    });
+    expect(untitled.contact).toMatchObject({ name: "Craig B.", title: null });
+  });
+
+  it("downloads a signature given by its address", async () => {
+    await client.close();
+    await connect(true, async (input, init) =>
+      String(input) === "https://aolab.example/signature.png"
+        ? new Response(PNG)
+        : importer.fetch(input, init)
+    );
+    const sample = await createSample();
+
+    const created = await call("createBrandingShowcase", {
+      brandingId: sample.id,
+      contactName: "Craig",
+      contactSignature: "https://aolab.example/signature.png",
+    });
+
+    const file = records.files.get(created.contact.signatureUrl)!;
+    expect([...file.bytes]).toEqual([...PNG]);
+  });
+
+  it("uploads nothing when the request is refused", async () => {
+    const sample = await createSample();
+    const files = records.files.size;
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0]).toString("base64");
+    const signed = { brandingId: sample.id, contactSignature: base64 };
+
+    const refused = [
+      await call("createBrandingShowcase", signed),
+      await call("createBrandingShowcase", {
+        ...signed,
+        contactName: "Craig",
+        passage: "Not a book 9",
+      }),
+      await call("createBrandingShowcase", {
+        brandingId: sample.id,
+        contactName: "Craig",
+        contactSignature: jpeg,
+      }),
+      await call("createBrandingShowcase", {
+        brandingId: sample.id,
+        contactName: "Craig",
+        contactTitle: "x".repeat(101),
+      }),
+      await call("updateBrandingShowcase", { ...signed, contactName: "Craig" }),
+    ];
+    expect(refused[0].error).toMatch(/needs a contactName/);
+    expect(refused[2].error).toMatch(/image\/jpeg/);
+    expect(refused[4].error).toMatch(/no showcase yet/);
+    expect(refused.every((result) => result.error)).toBe(true);
+    expect(importer.showcases.has(sample.studioId)).toBe(false);
+
+    await call("createBrandingShowcase", { brandingId: sample.id });
+    const again = await call("createBrandingShowcase", {
+      ...signed,
+      contactName: "Craig",
+    });
+    expect(again.error).toMatch(/already has a showcase/);
+    expect(records.files.size).toBe(files);
   });
 });
 

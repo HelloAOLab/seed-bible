@@ -204,20 +204,37 @@ export function ShowcasePage({
           {data?.note && (
             <figure className="sb-showcase-note">
               <blockquote>{data.note}</blockquote>
-              {data.contact &&
-                (data.contact.userId ? (
-                  <figcaption className="sb-showcase-note-signature">
-                    <ProfileAvatar
-                      className="sb-showcase-note-avatar"
-                      pictureUrl={showcase.contactPicture.value}
-                      name={data.contact.name}
-                      userId={null}
+              {data.contact && (
+                <figcaption className="sb-showcase-note-signature">
+                  {data.contact.signatureUrl && (
+                    <img
+                      className="sb-showcase-note-ink"
+                      src={data.contact.signatureUrl}
+                      alt=""
                     />
-                    {data.contact.name}
-                  </figcaption>
-                ) : (
-                  <figcaption>— {data.contact.name}</figcaption>
-                ))}
+                  )}
+                  <div className="sb-showcase-note-signer">
+                    {data.contact.userId && (
+                      <ProfileAvatar
+                        className="sb-showcase-note-avatar"
+                        pictureUrl={showcase.contactPicture.value}
+                        name={data.contact.name}
+                        userId={null}
+                      />
+                    )}
+                    <div>
+                      <div className="sb-showcase-note-name">
+                        {data.contact.name}
+                      </div>
+                      {data.contact.title && (
+                        <div className="sb-showcase-note-title">
+                          {data.contact.title}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </figcaption>
+              )}
             </figure>
           )}
 

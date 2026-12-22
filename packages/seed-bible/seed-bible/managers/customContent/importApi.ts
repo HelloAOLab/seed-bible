@@ -488,6 +488,9 @@ export type SampleClaimed = z.infer<typeof sampleClaimedSchema>;
 /** Longest note a showcase may carry. */
 export const MAX_SHOWCASE_NOTE_LENGTH = 600;
 
+/** Longest title the showcase's contact may have. */
+export const MAX_SHOWCASE_CONTACT_TITLE_LENGTH = 100;
+
 /**
  * The passage a showcase opens its reader frames at. `book` is a book id
  * ("JHN") and `verses` is the `?verse=` value ("16-17"), or null for the
@@ -521,6 +524,20 @@ export const showcaseContactSchema = z.object({
   email: z.string().min(3).max(320).nullable(),
   /** Their Seed Bible account, whose profile picture the page shows. */
   userId: z.string().min(1).max(200).nullable().default(null),
+  /** Their role, under their name on the note: "Executive Director at AO Lab". */
+  title: z
+    .string()
+    .min(1)
+    .max(MAX_SHOWCASE_CONTACT_TITLE_LENGTH)
+    .nullable()
+    .default(null),
+  /** An image of their signature: dark ink on a transparent background. */
+  signatureUrl: z
+    .string()
+    .max(2048)
+    .regex(/^https?:\/\//, "A signature is an image's web address.")
+    .nullable()
+    .default(null),
 });
 
 export type ShowcaseContact = z.infer<typeof showcaseContactSchema>;
