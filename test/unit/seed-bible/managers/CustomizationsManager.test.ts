@@ -1009,6 +1009,55 @@ describe("CustomizationsManager", () => {
     );
   });
 
+  describe("heading fonts of a resolved theme", () => {
+    const LORA = "Lora, sans-serif";
+    const ROBOTO = "Roboto, sans-serif";
+
+    async function resolveWithFonts(fonts: Record<string, string>) {
+      const { manager, theme } = createManager();
+      const created = await manager.create();
+      const base = theme.themes.value.find((t) => t.id === "light")!;
+      const { variables } = buildBibleThemeFromCustomizationTheme(
+        { ...created.variants[0]!, themes: fonts },
+        base
+      );
+      return { variables, base: base.variables };
+    }
+
+    it("follow the verse font when the branding sets only that", async () => {
+      const { variables, base } = await resolveWithFonts({
+        verseFontFamily: LORA,
+      });
+
+      expect(variables.verseFontFamily).toBe(LORA);
+      expect(variables.bookTitleFontFamily).toBe(LORA);
+      expect(variables.chapterHeadingFontFamily).toBe(LORA);
+      expect(variables.hebrewSubtitleFontFamily).toBe(LORA);
+      expect(variables.fontFamily).toBe(base.fontFamily);
+    });
+
+    it("keep a heading font the branding sets itself", async () => {
+      const { variables } = await resolveWithFonts({
+        verseFontFamily: LORA,
+        bookTitleFontFamily: ROBOTO,
+      });
+
+      expect(variables.bookTitleFontFamily).toBe(ROBOTO);
+      expect(variables.chapterHeadingFontFamily).toBe(LORA);
+    });
+
+    it("stay the base theme's when the branding sets no verse font", async () => {
+      const { variables, base } = await resolveWithFonts({
+        primaryColor: "#123456",
+      });
+
+      expect(variables.bookTitleFontFamily).toBe(base.bookTitleFontFamily);
+      expect(variables.chapterHeadingFontFamily).toBe(
+        base.chapterHeadingFontFamily
+      );
+    });
+  });
+
   it("resetEditingVariantHighlightColor() removes all of a highlight id's overrides, reverting it to inherit from the base preset", async () => {
     const { manager, theme } = createManager();
     const created = await manager.create();
@@ -1178,7 +1227,7 @@ describe("CustomizationsManager", () => {
     expect(buildCustomFontValue(";;;")).toBe("");
   });
 
-  it('getFontPresetsForField() prepends a field-specific "Default" entry using the Light theme\'s own value, ahead of the 6 named presets', () => {
+  it('getFontPresetsForField() prepends a field-specific "Default" entry using the Light theme\'s own value, ahead of the named presets', () => {
     const chapterHeadingPresets = getFontPresetsForField(
       "chapterHeadingFontFamily"
     );
@@ -1194,6 +1243,7 @@ describe("CustomizationsManager", () => {
       { name: "Playfair Display", value: "Playfair Display, serif" },
       { name: "Cormorant Garamond", value: "Cormorant Garamond, serif" },
       { name: "Plus Jakarta Sans", value: "Plus Jakarta Sans, sans-serif" },
+      { name: "Lexend", value: "Lexend, sans-serif" },
     ]);
 
     // Different fields have different Light-theme defaults.

@@ -123,7 +123,7 @@ const fontsParam = z
   .record(z.string(), z.string().nullable())
   .optional()
   .describe(
-    `Theme fonts to set, by key. Keys: ${FONT_KEYS.join(", ")}. Values: a preset (Newsreader, System UI, Roboto, Open Sans, Playfair Display, Cormorant Garamond, Plus Jakarta Sans), any Google Font name (e.g. "Lora"), or a CSS font stack. A null value resets that font.`
+    `Theme fonts to set, by key. Keys: ${FONT_KEYS.join(", ")}. Values: a preset (Newsreader, System UI, Roboto, Open Sans, Playfair Display, Cormorant Garamond, Plus Jakarta Sans, Lexend), any Google Font name (e.g. "Lora"), or a CSS font stack. Headings use the verse font unless they're given their own. A null value resets that font.`
   );
 
 const highlightColorsParam = z

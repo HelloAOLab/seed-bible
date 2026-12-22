@@ -108,8 +108,6 @@
 
   /* Scripture text defaults. Only --text-verse-line-height is overridden at
      runtime (by SettingsManager). */
-  --text-bookTitle-font:
-    "Newsreader", "Newsreader Fallback", "Newsreader Fallback Noto Serif", serif;
   --text-bookTitle-weight: 700;
   --text-bookTitle-color: #333;
   --text-bookTitle-font-style: normal;

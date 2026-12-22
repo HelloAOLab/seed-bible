@@ -28,10 +28,7 @@ import {
   CHRISTMAS_THEME,
   SYSTEM_THEME_ID,
 } from "../../managers/ThemeManager";
-import {
-  CUSTOMIZATION_FONT_PRESETS,
-  type SeedBibleCustomization,
-} from "../../managers/CustomizationsManager";
+import type { SeedBibleCustomization } from "../../managers/CustomizationsManager";
 import { UnusedSensitiveSettingsList } from "../ExtensionSettingsForm/SensitiveSettingsForm";
 import {
   linkedExtensionsSupported,
@@ -64,6 +61,7 @@ import { IconButton } from "../IconButton/IconButton";
 import { SettingRow } from "../SettingRow/SettingRow";
 import { Switch } from "../Switch/Switch";
 import { SelectField } from "../Select/Select";
+import { ReaderFontField } from "../ReaderFontField/ReaderFontField";
 
 function FlagImg({ cc }: { cc: string }) {
   return (
@@ -621,31 +619,11 @@ function DisplayAndThemeSettingsView(props: { state: SeedBibleState }) {
           </>
         )}
 
-        <SelectField
+        <ReaderFontField
           id="sb-font-select"
           className="sb-settings-select-field"
-          label={t("scripture-font", { defaultValue: "Scripture Font" })}
-          value={current.fontOverride ?? "default"}
-          onValueChange={(value) => {
-            if (value === "default") {
-              settings.setFontOverride(undefined);
-            } else {
-              settings.setFontOverride(value);
-            }
-          }}
-        >
-          {[
-            {
-              value: "default",
-              name: t("default", { defaultValue: "Default" }),
-            },
-            ...CUSTOMIZATION_FONT_PRESETS,
-          ].map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.name}
-            </option>
-          ))}
-        </SelectField>
+          settings={settings}
+        />
 
         <h3 className="sb-settings-subheading">
           {t("scripture-elements", { defaultValue: "Scripture elements" })}

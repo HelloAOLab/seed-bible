@@ -23,6 +23,7 @@ function createSheetState(isMinimalEmbed: boolean): SeedBibleState {
         verseLineHeight: DEFAULT_VERSE_LINE_HEIGHT,
       }),
       setFontSize: vi.fn(),
+      setFontOverride: vi.fn(),
       setUISize: vi.fn(),
       setVerseLineHeight: vi.fn(),
       setKeepScreenAwake: vi.fn(),
@@ -95,12 +96,12 @@ describe("MobileSettingsSheet — sheet", () => {
     container.remove();
   });
 
-  function renderSheet() {
+  function renderSheet(state = createSheetState(false)) {
     const onClose = vi.fn();
     act(() => {
       render(
         <MobileSettingsSheet
-          state={createSheetState(false)}
+          state={state}
           onClose={onClose}
           onOpenAllSettings={() => {}}
         />,
@@ -122,6 +123,34 @@ describe("MobileSettingsSheet — sheet", () => {
     ).toContain("Theme & text");
     expect(sheet()!.textContent).toContain("Scripture settings");
     expect(sheet()!.textContent).toContain("Keep screen awake");
+  });
+
+  it("lets the reader pick one font, and go back to the default", () => {
+    const state = createSheetState(false);
+    const { settings } = state.settings;
+    vi.mocked(state.settings.setFontOverride).mockImplementation((font) => {
+      settings.value = { ...settings.value, fontOverride: font };
+    });
+    renderSheet(state);
+    const select = () =>
+      [...sheet()!.querySelectorAll("select")].find(
+        (el) => el.labels?.[0]?.textContent === "Font"
+      )!;
+    const choose = (value: string) =>
+      act(() => {
+        const el = select();
+        el.value = value;
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+    expect(select().value).toBe("default");
+
+    choose("Lexend, sans-serif");
+    expect(settings.value.fontOverride).toBe("Lexend, sans-serif");
+    expect(select().value).toBe("Lexend, sans-serif");
+
+    choose("default");
+    expect(settings.value.fontOverride).toBeUndefined();
+    expect(select().value).toBe("default");
   });
 
   it("closes from the ✕ button", () => {
