@@ -46,6 +46,11 @@ export function openDiscoverNotes(state: SeedBibleState): void {
     (view === "play_playlist" || view === "create_playlist")
   ) {
     batch(() => {
+      // Once a tab that isn't playing is selected, the player's pane shows
+      // Discover's content too, and would take the note meant for the popup.
+      if (view === "play_playlist" && !state.playlists.playing.peek()) {
+        state.discover.view.value = null;
+      }
       state.discover.focusSearch.value = false;
       state.sidebar.openSearchPanel();
     });

@@ -33,6 +33,7 @@ import type { DownloadedTranslation } from "@packages/seed-bible/seed-bible/mana
 import { createBibleToolsManager } from "@packages/seed-bible/seed-bible/managers/BibleToolsManager";
 import {
   createPlayingState,
+  type PlayingState,
   type SimplePlaylist,
 } from "@packages/seed-bible/seed-bible/managers/PlaylistManager";
 import { PLAYLIST_READING_EXTENSION_ID } from "@packages/seed-bible/seed-bible/managers/playlistReadingExtensionId";
@@ -3948,6 +3949,20 @@ describe("BibleReader", () => {
         readingState.isExtensionEnabled = (id) =>
           id === PLAYLIST_READING_EXTENSION_ID;
         state.discover.view.value = "play_playlist";
+        (state.playlists.playing as Signal<PlayingState | null>).value =
+          createPlayingState(
+            [
+              {
+                id: "p",
+                title: "P",
+                description: null,
+                items: [
+                  { type: "bible-verse", ref: { bookId: "GEN", chapter: 1 } },
+                ],
+              },
+            ],
+            slot.tab
+          );
       }
 
       act(() => {

@@ -767,7 +767,14 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
               tabs={state.tabs}
               discover={state.discover}
               panes={state.panes}
-              onReferenceClick={state.app.openVerseReference}
+              onReferenceClick={(ref) => {
+                // The verse may be in this chapter, where the popup wouldn't
+                // otherwise notice the reader moving.
+                if (variant === "popup") {
+                  onClose?.();
+                }
+                void state.app.openVerseReference(ref);
+              }}
               onNoteOpened={variant === "popup" ? onClose : undefined}
             />
           )}

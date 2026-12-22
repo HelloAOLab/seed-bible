@@ -4,6 +4,7 @@ import { DiscoverPopup } from "@packages/seed-bible/seed-bible/components/Discov
 import { DiscoverContentPanel } from "@packages/seed-bible/seed-bible/components/Discover/DiscoverContentPanel";
 import { DISCOVER_PANE_ID } from "@packages/seed-bible/seed-bible/components/Discover/DiscoverPane";
 import { openDiscoverNotes } from "@packages/seed-bible/seed-bible/managers/compactDiscoverPanel";
+import type { Annotation } from "@packages/seed-bible/seed-bible/managers/AnnotationsManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import { createTestSeedBibleState } from "../testUtils/createTestSeedBibleState";
 import {
@@ -293,6 +294,76 @@ describe("DiscoverPopup", () => {
       expect(discoverPaneOpen(state)).toBe(true);
       expect(state.discover.view.value).toBe("play_playlist");
       expect(state.playlists.playing.value).not.toBeNull();
+    });
+
+    const note = {
+      id: "n",
+      bookId: "GEN",
+      chapterNumber: 1,
+      verseNumber: 1,
+      data: { type: "comment", html: "<p>A note</p>" },
+    } as Annotation;
+
+    it.each([
+      ["over a playing playlist", true],
+      ["with nothing playing", false],
+    ])("steps aside for the note editor %s", async (_when, playing) => {
+      const state = await desktopState();
+      if (playing) {
+        await act(async () => {
+          state.playlists.startPlaying(playlist, 0, {
+            history: false,
+            openItem: true,
+          });
+        });
+      }
+      act(() => openDiscoverNotes(state));
+      expect(popup()).not.toBeNull();
+
+      act(() => state.annotations.editAnnotation(note));
+
+      expect(state.discover.view.value).toBe("create_annotation");
+      expect(popup()).toBeNull();
+    });
+
+    it("opens notes only in the popup from a tab that isn't playing, and brings the player back with its tab", async () => {
+      const state = await desktopState();
+      const playingTab = state.app.selectedTab.value!;
+      await act(async () => {
+        state.playlists.startPlaying(playlist, 0, {
+          history: false,
+          openItem: true,
+        });
+      });
+      act(() => state.app.selectTab(state.tabs.addTab(undefined, {}).id));
+      expect(state.playlists.playing.value).toBeNull();
+
+      act(() => openDiscoverNotes(state));
+
+      expect(popup()).not.toBeNull();
+      expect(discoverPaneOpen(state)).toBe(false);
+
+      act(() => state.sidebar.closeSearchPanel());
+      act(() => state.app.selectTab(playingTab.id));
+      expect(state.playlists.playing.value).not.toBeNull();
+      expect(state.discover.view.value).toBe("play_playlist");
+      expect(discoverPaneOpen(state)).toBe(true);
+    });
+
+    it("steps aside for a video that starts in the reader", async () => {
+      const state = await desktopState();
+      act(() => state.app.toggleDiscoverSearch());
+      expect(popup()).not.toBeNull();
+
+      act(() =>
+        state.discover.openMedia({
+          title: "Overview",
+          media: { url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" },
+        })
+      );
+
+      expect(state.discover.inlineVideo.value).not.toBeNull();
+      expect(popup()).toBeNull();
     });
 
     it("doesn't offer to show the panel beside the text while a playlist plays, since it's never there", async () => {
