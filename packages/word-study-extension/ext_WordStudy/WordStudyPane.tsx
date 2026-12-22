@@ -2,6 +2,7 @@ import "./WordStudy.css";
 import { useSignal, type Signal } from "@preact/signals";
 import { useEffect } from "preact/hooks";
 import {
+  IconButton,
   MaterialIcon,
   Skeleton,
   SkeletonContainer,
@@ -9,37 +10,34 @@ import {
 import { useI18n } from "seed-bible/i18n";
 import type { InterlinearWord } from "seed-bible/managers";
 import type { VerseRef } from "@packages/seed-bible/seed-bible/managers/BibleDataManager";
-import { LexiconCard } from "./LexiconCard";
 import type { VerseWordsResult, WordStudyProvider } from "./provider";
+import { StackedViewBody, StackedViewTitle } from "./StackedViews";
 import { parseStrongsId } from "./strongs";
+import type { VersePreviews } from "./versePreviews";
+import type { StackNavigation } from "./viewStack";
 import {
   formatStudiedReference,
   formatStudiedVerse,
   isRightToLeft,
   languageTag,
   sortWords,
-  type LexiconNavigation,
   type StudiedVerse,
   type WordOrder,
   type WordStudyState,
 } from "./wordStudyState";
 
 /**
- * The pane header's title: "Word Study" and the reference, or "Lexicon" while
- * a lexicon card is open.
+ * The pane header's title: "Word Study" and the reference, or the title of
+ * the lexicon card or verse list open over it.
  */
 export function WordStudyPaneTitle(props: { state: WordStudyState }) {
   const { state } = props;
   const { t } = useI18n("word-study-extension");
+  const stack = state.stack.value;
+  const openView = stack[stack.length - 1];
 
-  if (state.lexiconStack.value.length > 0) {
-    return (
-      <div className="sb-word-study-title-row">
-        <span className="sb-word-study-title">
-          {t("lexicon", { defaultValue: "Lexicon" })}
-        </span>
-      </div>
-    );
+  if (openView) {
+    return <StackedViewTitle view={openView} />;
   }
 
   const reference = formatStudiedReference(state.verses.value);
@@ -59,51 +57,49 @@ export function WordStudyPaneTitle(props: { state: WordStudyState }) {
 
 /**
  * The back button, shown at the start of the pane header while a lexicon card
- * is open. Back steps through the entries opened, then to the word list.
+ * or verse list is open. Back steps through the views opened, then to the
+ * pane's own content.
  */
-export function WordStudyPaneLeading(props: { state: LexiconNavigation }) {
+export function WordStudyPaneLeading(props: { state: StackNavigation }) {
   const { state } = props;
   const { t } = useI18n("word-study-extension");
 
-  if (state.lexiconStack.value.length === 0) {
+  if (state.stack.value.length === 0) {
     return null;
   }
 
   return (
-    <button
-      type="button"
-      className="sb-pane-header-button"
-      aria-label={t("back", { defaultValue: "Back" })}
-      title={t("back", { defaultValue: "Back" })}
+    <IconButton
+      icon={<MaterialIcon className="rtl-mirror">arrow_back</MaterialIcon>}
+      label={t("back", { defaultValue: "Back" })}
       onClick={() => state.back()}
-    >
-      <MaterialIcon>arrow_back</MaterialIcon>
-    </button>
+    />
   );
 }
 
 export interface WordStudyPaneProps {
   provider: WordStudyProvider;
   state: WordStudyState;
-  /** Navigates the reader to a reference tapped in a definition. */
+  /** Verse text for the list of verses that use a word. */
+  previews: VersePreviews;
+  /** Navigates the reader to a reference tapped in a definition or verse list. */
   onReferenceClick: (ref: VerseRef) => void;
 }
 
 /**
  * The pane body: the selected verses' original words, with the lexicon card
- * for the word last tapped on top of them.
+ * or verse list last opened on top of them.
  */
 export function WordStudyPane(props: WordStudyPaneProps) {
-  const { provider, state, onReferenceClick } = props;
+  const { provider, state, previews, onReferenceClick } = props;
   const { t } = useI18n("word-study-extension");
-  const stack = state.lexiconStack.value;
-  const openEntry = stack[stack.length - 1];
+  const hasOpenView = state.stack.value.length > 0;
 
   return (
     <div className="sb-word-study-pane">
       {/* Hidden rather than unmounted under a card, so Back returns to the
           same scroll position without reloading anything. */}
-      <div className="sb-word-study-scroll" hidden={openEntry !== undefined}>
+      <div className="sb-word-study-scroll" hidden={hasOpenView}>
         <WordOrderToggle order={state.order} />
         {state.verses.value.map((verse) => (
           <VerseWords
@@ -121,19 +117,12 @@ export function WordStudyPane(props: WordStudyPaneProps) {
           })}
         </p>
       </div>
-      {openEntry !== undefined && (
-        <div className="sb-word-study-scroll">
-          <LexiconCard
-            // Keyed by depth too, so opening the same entry twice in a row
-            // still starts a fresh card scrolled to the top.
-            key={`${stack.length}-${openEntry}`}
-            provider={provider}
-            strongsId={openEntry}
-            onOpenStrongs={(strongsId) => state.openLexicon(strongsId)}
-            onReferenceClick={onReferenceClick}
-          />
-        </div>
-      )}
+      <StackedViewBody
+        provider={provider}
+        views={state}
+        previews={previews}
+        onReferenceClick={onReferenceClick}
+      />
     </div>
   );
 }

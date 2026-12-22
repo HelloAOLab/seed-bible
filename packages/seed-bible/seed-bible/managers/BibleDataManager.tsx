@@ -18,6 +18,7 @@ import {
   type DatasetBookChapter,
   type DatasetBooks,
   type DatasetLexiconEntry,
+  type DatasetStrongsOccurrences,
   type DatasetVerseFor,
   type PromiseCache,
   type Translation,
@@ -232,6 +233,15 @@ export interface BibleDataManager {
     id: string,
     options?: ApiRequestOptions
   ) => Promise<DatasetLexiconEntry>;
+  /**
+   * Gets every use of a Strong's number in an interlinear dataset, by its
+   * plain number ("G3056").
+   */
+  getDatasetStrongsOccurrences: (
+    datasetId: string,
+    id: string,
+    options?: ApiRequestOptions
+  ) => Promise<DatasetStrongsOccurrences>;
 
   /**
    * Gets the API endpoint associated with a given translation. If the translation is not associated with a specific endpoint, it returns the default endpoint.
@@ -1517,6 +1527,23 @@ export function createBibleDataManager(
       options
     );
 
+  const getDatasetStrongsOccurrences = (
+    datasetId: string,
+    id: string,
+    options?: ApiRequestOptions
+  ) =>
+    datasetCache.read(
+      datasetKey(datasetId, "strongs", id),
+      () =>
+        api.getDatasetStrongsOccurrences(
+          datasetId,
+          id,
+          defaultEndpoint,
+          options
+        ),
+      options
+    );
+
   const buildTranslationId = (translationId: string) => {
     const endpoint = getTranslationEndpointInfo(translationId);
     if (endpoint.isDefault) {
@@ -1620,6 +1647,7 @@ export function createBibleDataManager(
     getDatasetBooks,
     getDatasetBookChapter,
     getDatasetLexiconEntry,
+    getDatasetStrongsOccurrences,
     getTranslationEndpointInfo,
     buildTranslationId,
     hydrateCachedCatalog,

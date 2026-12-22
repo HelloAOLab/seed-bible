@@ -1,11 +1,16 @@
 import { useSignal } from "@preact/signals";
 import { useEffect } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { Skeleton, SkeletonContainer } from "seed-bible/components";
+import {
+  MaterialIcon,
+  Skeleton,
+  SkeletonContainer,
+} from "seed-bible/components";
 import { useI18n } from "seed-bible/i18n";
 import type { LexiconSense } from "seed-bible/managers";
 import type { VerseRef } from "@packages/seed-bible/seed-bible/managers/BibleDataManager";
 import { VerseReferenceText } from "@packages/seed-bible/seed-bible/app/verseReferenceLink";
+import { UsageCount } from "./ConcordanceView";
 import { parseDefinition, type OutlineItem } from "./definition";
 import type { LexiconEntryResult, WordStudyProvider } from "./provider";
 import {
@@ -28,6 +33,11 @@ export interface LexiconCardProps {
   strongsId: string;
   /** Opens another entry, for a Strong's number named in the definition. */
   onOpenStrongs: (strongsId: string) => void;
+  /**
+   * Opens the list of verses that use the word. Without it, the card doesn't
+   * show how often the word is used.
+   */
+  onOpenConcordance?: (strongsId: string) => void;
   onReferenceClick: (ref: VerseRef) => void;
 }
 
@@ -36,7 +46,13 @@ export interface LexiconCardProps {
  * definition, the sense the ID names (if any) first.
  */
 export function LexiconCard(props: LexiconCardProps) {
-  const { provider, strongsId, onOpenStrongs, onReferenceClick } = props;
+  const {
+    provider,
+    strongsId,
+    onOpenStrongs,
+    onOpenConcordance,
+    onReferenceClick,
+  } = props;
   const { t } = useI18n("word-study-extension");
   const result = useSignal<LexiconEntryResult | null>(null);
   const attempt = useSignal(0);
@@ -135,6 +151,14 @@ export function LexiconCard(props: LexiconCardProps) {
   const dataset = loaded?.status === "ok" ? loaded.dataset : undefined;
   return (
     <div className="sb-word-study-lexicon">
+      {onOpenConcordance && (
+        <UsageButton
+          provider={provider}
+          strongsId={strongsId}
+          attemptNumber={attemptNumber}
+          onOpen={onOpenConcordance}
+        />
+      )}
       {body}
       <p className="sb-word-study-attribution">
         {t("lexicon-attribution-prefix", { defaultValue: "Definitions:" })}{" "}
@@ -157,6 +181,61 @@ export function LexiconCard(props: LexiconCardProps) {
         </a>
       </p>
     </div>
+  );
+}
+
+/**
+ * "Used 330 times", which opens the list of verses. Shows nothing until the
+ * count has loaded, and nothing at all when it can't: the list is an extra,
+ * so a word the API has no list for (or a failed request) just leaves it out.
+ */
+function UsageButton(props: {
+  provider: WordStudyProvider;
+  strongsId: string;
+  /** Goes up with the card's Retry, which loads a failed count again too. */
+  attemptNumber: number;
+  onOpen: (strongsId: string) => void;
+}) {
+  const { provider, strongsId, attemptNumber, onOpen } = props;
+  const { t } = useI18n("word-study-extension");
+  const count = useSignal<number | null>(null);
+
+  useEffect(() => {
+    let isCurrent = true;
+    count.value = null;
+    provider
+      .getOccurrences(strongsId)
+      .then((loaded) => {
+        if (isCurrent && loaded.status === "ok") {
+          count.value = loaded.concordance.count;
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      isCurrent = false;
+    };
+  }, [provider, strongsId, attemptNumber]);
+
+  if (count.value === null) {
+    return null;
+  }
+  return (
+    <button
+      type="button"
+      className="sb-word-study-usage"
+      title={t("open-concordance", {
+        defaultValue: "List every verse that uses this word",
+      })}
+      onClick={() => onOpen(strongsId)}
+    >
+      <MaterialIcon aria-hidden="true">format_list_bulleted</MaterialIcon>
+      <span className="sb-word-study-usage-label">
+        <UsageCount count={count.value} />
+      </span>
+      <MaterialIcon aria-hidden="true" className="sb-word-study-usage-chevron">
+        chevron_right
+      </MaterialIcon>
+    </button>
   );
 }
 

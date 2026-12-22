@@ -5,6 +5,7 @@ import { createInMemoryDatasetStore } from "@packages/seed-bible/seed-bible/mana
 import type { ChapterPosition } from "@packages/word-study-extension/ext_WordStudy/chapterInterlinear";
 import { G3056, GEN_1, INTERLINEAR_BOOKS, JHN_1 } from "./fixtures";
 import {
+  createPreviews,
   createProvider,
   goOffline,
   serve,
@@ -80,6 +81,7 @@ function openView(
         state={state}
         position={position}
         lines={lines}
+        previews={createPreviews()}
         onReferenceClick={vi.fn()}
       />
     </div>

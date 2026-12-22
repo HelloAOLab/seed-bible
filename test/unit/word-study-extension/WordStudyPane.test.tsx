@@ -2,8 +2,15 @@ import { render, type ComponentChild } from "preact";
 import { act } from "preact/test-utils";
 import { createInMemoryDatasetStore } from "@packages/seed-bible/seed-bible/managers/OfflineDatasetStore";
 import type { StudiedVerse } from "@packages/word-study-extension/ext_WordStudy/wordStudyState";
-import { G3056, GEN_1, INTERLINEAR_BOOKS, JHN_1 } from "./fixtures";
 import {
+  G3056,
+  G3056_OCCURRENCES,
+  GEN_1,
+  INTERLINEAR_BOOKS,
+  JHN_1,
+} from "./fixtures";
+import {
+  createPreviews,
   createProvider,
   goOffline,
   hang,
@@ -42,6 +49,7 @@ const FILES = {
   "api/d/bsb-interlinear/JHN/1.json": JHN_1,
   "api/d/bsb-interlinear/GEN/1.json": GEN_1,
   "api/d/stepbible-lexicon/lexicon/G3056.json": G3056,
+  "api/d/bsb-interlinear/strongs/G3056.json": G3056_OCCURRENCES,
 };
 
 const containers: HTMLDivElement[] = [];
@@ -74,6 +82,7 @@ function openPane(verses: StudiedVerse[]) {
       <WordStudyPane
         provider={createProvider(createInMemoryDatasetStore())}
         state={state}
+        previews={createPreviews()}
         onReferenceClick={onReferenceClick}
       />
     </div>
@@ -210,7 +219,9 @@ describe("WordStudyPane", () => {
 
     await click(rows(container)[4]!.querySelector("button")!);
 
-    expect(state.lexiconStack.value).toEqual(["G3056"]);
+    expect(state.stack.value).toEqual([
+      { kind: "lexicon", strongsId: "G3056" },
+    ]);
     await waitForCondition(
       () => !!container.querySelector(".sb-word-study-sense")
     );
@@ -233,6 +244,46 @@ describe("WordStudyPane", () => {
     expect(container.querySelector(".sb-word-study-sense")).toBeNull();
     expect(rows(container)).toHaveLength(17);
     expect(container.querySelector('button[aria-label="Back"]')).toBeNull();
+  });
+
+  it("opens the verses that use a word from its lexicon card, and goes back to the card", async () => {
+    serve(getFetchMock(), FILES);
+    const { container, onReferenceClick } = openPane([JOHN_1_1]);
+    await waitForCondition(() => rows(container).length > 0);
+    await click(rows(container)[4]!.querySelector("button")!);
+    await waitForCondition(
+      () => !!container.querySelector(".sb-word-study-usage")
+    );
+
+    await click(container.querySelector(".sb-word-study-usage")!);
+
+    await waitForCondition(
+      () => !!container.querySelector(".sb-word-study-occurrence")
+    );
+    expect(container.querySelector(".sb-word-study-title")?.textContent).toBe(
+      "Concordance"
+    );
+    expect(
+      container.querySelector(".sb-word-study-reference")?.textContent
+    ).toBe("G3056");
+    expect(container.querySelector(".sb-word-study-sense")).toBeNull();
+
+    await click(container.querySelector(".sb-word-study-occurrence-link")!);
+    expect(onReferenceClick).toHaveBeenCalledWith({
+      book: "JHN",
+      chapter: 1,
+      verse: 1,
+    });
+
+    await click(container.querySelector('button[aria-label="Back"]')!);
+
+    await waitForCondition(
+      () => !!container.querySelector(".sb-word-study-sense")
+    );
+    expect(container.querySelector(".sb-word-study-occurrence")).toBeNull();
+    expect(container.querySelector(".sb-word-study-title")?.textContent).toBe(
+      "Lexicon"
+    );
   });
 
   it("credits the interlinear's source", async () => {

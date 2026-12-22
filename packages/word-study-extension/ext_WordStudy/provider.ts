@@ -7,6 +7,7 @@ import {
   type InterlinearWord,
   type LexiconEntry,
 } from "seed-bible/managers";
+import { buildConcordance, type Concordance } from "./concordance";
 import { parseStrongsId } from "./strongs";
 
 export const INTERLINEAR_DATASET_ID = "bsb-interlinear";
@@ -44,6 +45,15 @@ export type LexiconEntryResult =
   | { status: "not-found" }
   | { status: "error"; error: unknown };
 
+export type OccurrencesResult =
+  | { status: "ok"; concordance: Concordance }
+  /**
+   * The API has no list for this word: a 404, which is also how an API that
+   * doesn't serve concordances yet answers. The feature hides itself.
+   */
+  | { status: "unavailable" }
+  | { status: "error"; error: unknown };
+
 export interface WordStudyProvider {
   getVerseWords(
     book: string,
@@ -57,12 +67,20 @@ export interface WordStudyProvider {
    * ("H0430G"), reading the entry it belongs to ("H0430").
    */
   getLexiconEntry(strongsId: string): Promise<LexiconEntryResult>;
+  /**
+   * Every verse that uses a Strong's number. An extended ID ("H0430G") reads
+   * its plain number's list ("H0430"): the interlinear doesn't tag senses.
+   */
+  getOccurrences(strongsId: string): Promise<OccurrencesResult>;
 }
 
 /** The app's dataset calls the provider makes. */
 export type WordStudySource = Pick<
   BibleDataManager,
-  "getDatasetBookChapter" | "getDatasetBooks" | "getDatasetLexiconEntry"
+  | "getDatasetBookChapter"
+  | "getDatasetBooks"
+  | "getDatasetLexiconEntry"
+  | "getDatasetStrongsOccurrences"
 >;
 
 /** Whether the API answered "no such file", live or remembered by the app. */
@@ -125,6 +143,31 @@ export function createWordStudyProvider(
     };
   };
 
+  /**
+   * Each word's list for the rest of the session, so the lexicon card's count
+   * and the list it opens share one read, and a word used thousands of times
+   * (G2532, "and") is only sorted into verses once. A failure isn't kept, so
+   * a retry asks again.
+   */
+  const occurrences = new Map<string, Promise<OccurrencesResult>>();
+
+  const loadOccurrences = async (
+    entryId: string
+  ): Promise<OccurrencesResult> => {
+    try {
+      const data = await source.getDatasetStrongsOccurrences(
+        INTERLINEAR_DATASET_ID,
+        entryId
+      );
+      return { status: "ok", concordance: buildConcordance(data) };
+    } catch (error) {
+      if (isNotFound(error)) {
+        return { status: "unavailable" };
+      }
+      return { status: "error", error };
+    }
+  };
+
   return {
     getChapterWords,
 
@@ -162,6 +205,26 @@ export function createWordStudyProvider(
         }
         return { status: "error", error };
       }
+    },
+
+    getOccurrences(strongsId) {
+      const id = parseStrongsId(strongsId);
+      if (!id) {
+        return Promise.resolve({ status: "unavailable" });
+      }
+      const remembered = occurrences.get(id.entryId);
+      if (remembered) {
+        return remembered;
+      }
+
+      const request = loadOccurrences(id.entryId).then((result) => {
+        if (result.status === "error") {
+          occurrences.delete(id.entryId);
+        }
+        return result;
+      });
+      occurrences.set(id.entryId, request);
+      return request;
     },
   };
 }

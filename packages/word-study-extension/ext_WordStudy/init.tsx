@@ -17,6 +17,7 @@ import {
   ChapterInterlinearTitle,
 } from "./ChapterInterlinearPane";
 import { createWordStudyProvider, type WordStudyProvider } from "./provider";
+import { createVersePreviews, type VersePreviews } from "./versePreviews";
 import {
   WordStudyPane,
   WordStudyPaneLeading,
@@ -36,11 +37,26 @@ function WordStudyIcon() {
 }
 
 /**
- * Opens the reader at a reference tapped in a definition. On a phone the pane
- * covers the reader, so it closes to reveal the passage; on a wider screen it
- * stays open beside it.
+ * Opens the reader at a reference tapped in a definition or verse list. On a
+ * phone the pane covers the reader, so it closes to reveal the passage; on a
+ * wider screen it stays open beside it.
  */
-function openReference(context: SeedBibleState, ref: VerseRef) {
+function openReference(
+  context: SeedBibleState,
+  previews: VersePreviews,
+  ref: VerseRef
+) {
+  // Asking the reader for a book its translation hasn't got replaces the
+  // chapter being read with an error.
+  if (!previews.hasBook(ref.book)) {
+    context.app.toast(
+      context.i18n.t("book-not-in-translation", {
+        defaultValue: "This book isn't in the translation you're reading.",
+        ns: "word-study-extension",
+      })
+    );
+    return;
+  }
   context.panes.closeFullscreenPanes();
   void context.app.openVerseReference(ref);
 }
@@ -50,6 +66,7 @@ export function openWordStudyPane(
   context: SeedBibleState,
   state: WordStudyState,
   provider: WordStudyProvider,
+  previews: VersePreviews,
   toolContext: BibleToolContext
 ) {
   const selected = toolContext.readingState.selectedVerses.value;
@@ -62,7 +79,7 @@ export function openWordStudyPane(
     const book = books.find((entry) => entry.id === bookId);
     return book?.commonName || book?.name || bookId;
   });
-  state.lexiconStack.value = [];
+  state.stack.value = [];
 
   context.panes.openPane({
     id: WORD_STUDY_PANE_ID,
@@ -74,7 +91,8 @@ export function openWordStudyPane(
       <WordStudyPane
         provider={provider}
         state={state}
-        onReferenceClick={(ref) => openReference(context, ref)}
+        previews={previews}
+        onReferenceClick={(ref) => openReference(context, previews, ref)}
       />
     ),
     onClose: () => state.reset(),
@@ -93,6 +111,7 @@ export function toggleChapterInterlinear(
   context: SeedBibleState,
   state: ChapterInterlinearState,
   provider: WordStudyProvider,
+  previews: VersePreviews,
   lines: InterlinearLines
 ) {
   if (context.panes.closePane(CHAPTER_INTERLINEAR_PANE_ID)) {
@@ -102,7 +121,7 @@ export function toggleChapterInterlinear(
   const position = computed(() =>
     chapterPositionOf(context.app.currentReadingState.value)
   );
-  state.lexiconStack.value = [];
+  state.stack.value = [];
   state.scrollToVerse.value = readerVerseOf(
     context.app.currentReadingState.peek()
   );
@@ -119,7 +138,8 @@ export function toggleChapterInterlinear(
         state={state}
         position={position}
         lines={lines}
-        onReferenceClick={(ref) => openReference(context, ref)}
+        previews={previews}
+        onReferenceClick={(ref) => openReference(context, previews, ref)}
       />
     ),
     onClose: () => state.reset(),
@@ -137,6 +157,12 @@ export default function initWordStudyExtension() {
         context.extensionSettings
       );
       const provider = createWordStudyProvider(context.bibleData);
+      const previews = createVersePreviews(
+        context.bibleData,
+        computed(
+          () => context.app.currentReadingState.value?.translationId ?? null
+        )
+      );
 
       yield context.tools.registerToolbarTool({
         id: "word-study-interlinear",
@@ -149,7 +175,13 @@ export default function initWordStudyExtension() {
         },
         icon: InterlinearIcon,
         onSelect: () =>
-          toggleChapterInterlinear(context, chapterState, provider, lines),
+          toggleChapterInterlinear(
+            context,
+            chapterState,
+            provider,
+            previews,
+            lines
+          ),
       });
 
       yield context.tools.registerVerseToolbarTool({
@@ -167,7 +199,7 @@ export default function initWordStudyExtension() {
         isVisible: (toolContext) =>
           toolContext.readingState.selectedVerses.value.length > 0,
         onSelect: (toolContext) =>
-          openWordStudyPane(context, state, provider, toolContext),
+          openWordStudyPane(context, state, provider, previews, toolContext),
       });
 
       yield () => {

@@ -1,5 +1,13 @@
 import { createInMemoryDatasetStore } from "@packages/seed-bible/seed-bible/managers/OfflineDatasetStore";
-import { G3056, GEN_1, H0430, INTERLINEAR_BOOKS, JHN_1 } from "./fixtures";
+import {
+  G0388_OCCURRENCES,
+  G3056,
+  G3056_OCCURRENCES,
+  GEN_1,
+  H0430,
+  INTERLINEAR_BOOKS,
+  JHN_1,
+} from "./fixtures";
 import {
   createProvider,
   goOffline as goOfflineWith,
@@ -200,6 +208,139 @@ describe("createWordStudyProvider", () => {
       ).getLexiconEntry("not-an-id");
 
       expect(result).toEqual({ status: "not-found" });
+      expect(getFetchMock()).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("getOccurrences", () => {
+    const G3056_PATH = "api/d/bsb-interlinear/strongs/G3056.json";
+
+    it("lists each verse once, with how the word is translated there", async () => {
+      serve({ [G3056_PATH]: G3056_OCCURRENCES });
+
+      const result = await createProvider(
+        createInMemoryDatasetStore()
+      ).getOccurrences("G3056");
+
+      if (result.status !== "ok") {
+        throw new Error(`Expected a list, got ${result.status}`);
+      }
+      const { concordance } = result;
+      expect(concordance.count).toBe(46);
+      expect(concordance.verses).toHaveLength(42);
+      expect(concordance.verses[0]).toEqual({
+        book: "JHN",
+        chapter: 1,
+        verse: 1,
+        glosses: ["Word", "Word", "Word"],
+      });
+      // John 4:39's use has no gloss: the verse is listed, without one.
+      expect(
+        concordance.verses.find(
+          (verse) => verse.chapter === 4 && verse.verse === 39
+        )?.glosses
+      ).toEqual([]);
+      expect(concordance.glosses.slice(0, 3)).toEqual([
+        { gloss: "word", count: 29 },
+        { gloss: "message", count: 5 },
+        { gloss: "words", count: 3 },
+      ]);
+    });
+
+    it("handles a word used only once", async () => {
+      serve({
+        "api/d/bsb-interlinear/strongs/G0388.json": G0388_OCCURRENCES,
+      });
+
+      const result = await createProvider(
+        createInMemoryDatasetStore()
+      ).getOccurrences("G388");
+
+      expect(result.status === "ok" && result.concordance).toEqual({
+        strongsId: "G0388",
+        count: 1,
+        verses: [
+          {
+            book: "HEB",
+            chapter: 6,
+            verse: 6,
+            glosses: ["are crucifying"],
+          },
+        ],
+        glosses: [{ gloss: "are crucifying", count: 1 }],
+      });
+    });
+
+    it("reads an extended id's plain number", async () => {
+      serve({});
+
+      await createProvider(createInMemoryDatasetStore()).getOccurrences(
+        "H0430G"
+      );
+
+      expect(requestedPaths()).toEqual([
+        "/api/d/bsb-interlinear/strongs/H0430.json",
+      ]);
+    });
+
+    it("reads a word's list once, however often it's asked for", async () => {
+      serve({ [G3056_PATH]: G3056_OCCURRENCES });
+      const provider = createProvider(createInMemoryDatasetStore());
+
+      const [first, second] = await Promise.all([
+        provider.getOccurrences("G3056"),
+        provider.getOccurrences("G3056"),
+      ]);
+      const third = await provider.getOccurrences("G3056");
+
+      expect(second).toBe(first);
+      expect(third).toBe(first);
+      expect(requestedPaths()).toEqual([`/${G3056_PATH}`]);
+    });
+
+    it("answers a later visit from the device without asking the network", async () => {
+      serve({ [G3056_PATH]: G3056_OCCURRENCES });
+      const store = createInMemoryDatasetStore();
+      await createProvider(store).getOccurrences("G3056");
+      getFetchMock().mockClear();
+
+      const result = await createProvider(store).getOccurrences("G3056");
+
+      expect(result.status).toBe("ok");
+      expect(getFetchMock()).not.toHaveBeenCalled();
+    });
+
+    it("says the list is unavailable when the API has none (404), and remembers that", async () => {
+      serve({});
+      const store = createInMemoryDatasetStore();
+
+      expect(await createProvider(store).getOccurrences("G3056")).toEqual({
+        status: "unavailable",
+      });
+      getFetchMock().mockClear();
+
+      expect(await createProvider(store).getOccurrences("G3056")).toEqual({
+        status: "unavailable",
+      });
+      expect(getFetchMock()).not.toHaveBeenCalled();
+    });
+
+    it("reports an error when offline with nothing stored, and asks again on a retry", async () => {
+      goOffline();
+      const provider = createProvider(createInMemoryDatasetStore());
+
+      expect((await provider.getOccurrences("G3056")).status).toBe("error");
+
+      serve({ [G3056_PATH]: G3056_OCCURRENCES });
+      expect((await provider.getOccurrences("G3056")).status).toBe("ok");
+    });
+
+    it("treats an id that isn't a Strong's number as unavailable, without a request", async () => {
+      const result = await createProvider(
+        createInMemoryDatasetStore()
+      ).getOccurrences("not-an-id");
+
+      expect(result).toEqual({ status: "unavailable" });
       expect(getFetchMock()).not.toHaveBeenCalled();
     });
   });

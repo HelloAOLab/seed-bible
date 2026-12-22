@@ -4,6 +4,7 @@ import type {
   InterlinearWord,
   OriginalLanguage,
 } from "seed-bible/managers";
+import { createViewStack, type ViewStack } from "./viewStack";
 
 export const WORD_STUDY_PANE_ID = "word-study-pane";
 
@@ -22,7 +23,11 @@ export interface StudiedVerse {
   verse: number;
 }
 
-export interface WordStudyState {
+/**
+ * The verse pane's state. Its stack holds the lexicon cards and verse lists
+ * opened over the word list.
+ */
+export interface WordStudyState extends ViewStack {
   /**
    * The verses the pane shows, frozen when it opened. Following the live
    * selection instead would blank the pane on a phone, where it covers the
@@ -31,19 +36,8 @@ export interface WordStudyState {
    */
   verses: Signal<StudiedVerse[]>;
   order: Signal<WordOrder>;
-  /**
-   * The lexicon entries opened, as Strong's numbers, most recent last. Empty
-   * shows the word list; otherwise the last entry's card is showing, and Back
-   * returns to the one before it.
-   */
-  lexiconStack: Signal<string[]>;
-  openLexicon(strongsId: string): void;
-  back(): void;
   reset(): void;
 }
-
-/** The part of a pane's state its header's back button needs. */
-export type LexiconNavigation = Pick<WordStudyState, "lexiconStack" | "back">;
 
 export function createWordStudyState(): WordStudyState {
   const verses = signal<StudiedVerse[]>([]);
@@ -51,21 +45,15 @@ export function createWordStudyState(): WordStudyState {
   // shouldn't have to pick it again for every verse. The chapter view shares
   // it for the same reason.
   const order = signal<WordOrder>("original");
-  const lexiconStack = signal<string[]>([]);
+  const { clear, ...views } = createViewStack();
 
   return {
+    ...views,
     verses,
     order,
-    lexiconStack,
-    openLexicon(strongsId) {
-      lexiconStack.value = [...lexiconStack.value, strongsId];
-    },
-    back() {
-      lexiconStack.value = lexiconStack.value.slice(0, -1);
-    },
     reset() {
       verses.value = [];
-      lexiconStack.value = [];
+      clear();
     },
   };
 }

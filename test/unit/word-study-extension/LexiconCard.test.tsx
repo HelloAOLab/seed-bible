@@ -2,7 +2,7 @@ import { render, type ComponentChild } from "preact";
 import { act } from "preact/test-utils";
 import { createInMemoryDatasetStore } from "@packages/seed-bible/seed-bible/managers/OfflineDatasetStore";
 import type { DatasetLexiconEntry } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
-import { G3056, H0430 } from "./fixtures";
+import { G0388_OCCURRENCES, G3056, G3056_OCCURRENCES, H0430 } from "./fixtures";
 import {
   createProvider,
   goOffline,
@@ -22,6 +22,7 @@ const { LexiconCard } =
 const getFetchMock = useFetchMock();
 
 const LEXICON = "api/d/stepbible-lexicon/lexicon";
+const STRONGS = "api/d/bsb-interlinear/strongs";
 
 /** G3056 with its definition replaced, to pin down exactly what links. */
 function g3056With(definition: string): DatasetLexiconEntry {
@@ -51,16 +52,29 @@ function mount(node: ComponentChild) {
 
 function showCard(strongsId: string) {
   const onOpenStrongs = vi.fn();
+  const onOpenConcordance = vi.fn();
   const onReferenceClick = vi.fn();
+  const provider = createProvider(createInMemoryDatasetStore());
   const container = mount(
     <LexiconCard
-      provider={createProvider(createInMemoryDatasetStore())}
+      provider={provider}
       strongsId={strongsId}
       onOpenStrongs={onOpenStrongs}
+      onOpenConcordance={onOpenConcordance}
       onReferenceClick={onReferenceClick}
     />
   );
-  return { container, onOpenStrongs, onReferenceClick };
+  return {
+    container,
+    provider,
+    onOpenStrongs,
+    onOpenConcordance,
+    onReferenceClick,
+  };
+}
+
+function usage(container: HTMLElement) {
+  return container.querySelector<HTMLButtonElement>(".sb-word-study-usage");
 }
 
 async function senses(container: HTMLElement) {
@@ -250,5 +264,100 @@ describe("LexiconCard", () => {
     });
 
     expect(await senses(container)).toHaveLength(1);
+  });
+
+  describe("how often the word is used", () => {
+    it("shows the count, which opens the list of verses", async () => {
+      serve(getFetchMock(), {
+        [`${LEXICON}/G3056.json`]: G3056,
+        [`${STRONGS}/G3056.json`]: G3056_OCCURRENCES,
+      });
+      const { container, onOpenConcordance } = showCard("G3056");
+
+      await waitForCondition(() => !!usage(container));
+      expect(usage(container)?.textContent).toContain("Used 46 times");
+
+      await act(async () => {
+        usage(container)!.click();
+      });
+      expect(onOpenConcordance).toHaveBeenCalledWith("G3056");
+    });
+
+    it("says a word used only once is used once", async () => {
+      serve(getFetchMock(), {
+        [`${STRONGS}/G0388.json`]: G0388_OCCURRENCES,
+      });
+      const { container } = showCard("G0388");
+
+      await waitForCondition(() => !!usage(container));
+      expect(usage(container)?.textContent).toContain("Used once");
+    });
+
+    it("counts an extended id's plain number, which is what the interlinear tags", async () => {
+      serve(getFetchMock(), {
+        [`${LEXICON}/G3056.json`]: G3056,
+        [`${STRONGS}/G3056.json`]: G3056_OCCURRENCES,
+      });
+      const { container, onOpenConcordance } = showCard("G3056G");
+
+      await waitForCondition(() => !!usage(container));
+      await act(async () => {
+        usage(container)!.click();
+      });
+      expect(onOpenConcordance).toHaveBeenCalledWith("G3056G");
+      expect(usage(container)?.textContent).toContain("Used 46 times");
+    });
+
+    it("leaves the count out, without an error, when the API has no list (404)", async () => {
+      serve(getFetchMock(), { [`${LEXICON}/G3056.json`]: G3056 });
+      const { container, provider } = showCard("G3056");
+
+      await senses(container);
+      expect(await provider.getOccurrences("G3056")).toEqual({
+        status: "unavailable",
+      });
+      await act(async () => undefined);
+
+      expect(usage(container)).toBeNull();
+      expect(container.querySelector('[role="alert"]')).toBeNull();
+    });
+
+    it("leaves the count out when it can't be loaded, keeping the definition", async () => {
+      serve(getFetchMock(), { [`${LEXICON}/G3056.json`]: G3056 });
+      const serveLexicon = getFetchMock().getMockImplementation()!;
+      getFetchMock().mockImplementation((url: string) =>
+        url.includes("/strongs/")
+          ? Promise.reject(new TypeError("Failed to fetch"))
+          : serveLexicon(url)
+      );
+      const { container, provider } = showCard("G3056");
+
+      await senses(container);
+      expect((await provider.getOccurrences("G3056")).status).toBe("error");
+      await act(async () => undefined);
+
+      expect(usage(container)).toBeNull();
+      expect(container.querySelector('[role="alert"]')).toBeNull();
+    });
+
+    it("comes back with the definition on Retry", async () => {
+      goOffline(getFetchMock());
+      const { container } = showCard("G3056");
+      await waitForCondition(() => !!container.querySelector('[role="alert"]'));
+
+      serve(getFetchMock(), {
+        [`${LEXICON}/G3056.json`]: G3056,
+        [`${STRONGS}/G3056.json`]: G3056_OCCURRENCES,
+      });
+      await act(async () => {
+        container
+          .querySelector<HTMLButtonElement>(".sb-word-study-retry")!
+          .click();
+      });
+
+      expect(await senses(container)).toHaveLength(1);
+      await waitForCondition(() => !!usage(container));
+      expect(usage(container)?.textContent).toContain("Used 46 times");
+    });
   });
 });

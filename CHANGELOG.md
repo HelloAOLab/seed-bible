@@ -4,35 +4,40 @@
 
 ### ✨ Added
 
-- A Christmas theme, next to Light and Dark in Display & Theme: pine green with cream text, gold accents and cranberry cards. While it's on, a string of twinkling lights hangs across the top of the screen, snow drifts down across Today and other fullscreen screens and in the margins beside the Bible text, icy snow caps with icicles rest on the toolbar, "Continue where you left off" and the Verse of the Day, and your profile picture wears a Santa hat. None of it gets in the way of taps, and with "reduce motion" on, the snow and lights hold still. ([#2414](https://github.com/HelloAOLab/seed-bible/issues/2414))
-  - From December 1 to January 6, readers on another theme get a small card inviting them to try it, once a season.
-- Lay out the Today screen for a Custom Branding: a new Today screen section in the editor shows the real Today screen, where each section can be picked, dragged into place, hidden or removed. The church's own sections sit together in a group, which can be dragged around the built-in sections as a whole.
-  - Add the church's own sections: an announcement (with an optional button and the days it shows), recent sermons and videos from the content library, and a featured reading plan with each person's progress.
-  - The church's sections sit together under a heading ("From {name}" unless you write one), which visitors can fold away; visitors can also dismiss an announcement.
+- Show how often a Hebrew or Greek word is used on its Word Study lexicon entry; tap the count to list every verse that uses it.
+  - Verses are grouped by book, each with its text and how the word is translated there, and tapping one opens it in the reader.
+  - A summary at the top counts each way the word is translated.
+  - Verse text and numbers come from the BSB, whichever translation you're reading.
+- Add a Christmas theme to Display & Theme, with twinkling lights, falling snow and a Santa hat on your profile picture. ([#2471](https://github.com/HelloAOLab/seed-bible/pull/2471))
+  - From December 1 to January 6, a small card invites readers on another theme to try it, once a season.
+  - With "reduce motion" on, the snow and lights hold still.
+- Lay out the Today screen for a Custom Branding: drag, hide or remove its sections in the editor. ([#2345](https://github.com/HelloAOLab/seed-bible/pull/2345))
+  - Add the church's own sections: an announcement, recent sermons and videos, or a featured reading plan.
+  - Visitors can fold away the church's sections or dismiss an announcement.
   - First-time visitors see the church's sections under the Welcome screen.
-- Mark a Custom Branding content library item with its language, so it only shows in Discover to readers whose app or Bible is in that language. Set an item to "Always show" to show it to everyone. ([#2299](https://github.com/HelloAOLab/seed-bible/pull/2299))
-  - Imports fill in each item's language when they can tell: from a website page's text, a YouTube video's details, the language a followed feed declares, or a pasted link's page. A CSV can have a language column, and each import can set one language for everything it brings in.
-  - Or show an item only to readers of one Bible translation, such as the BSB, whatever their language. A CSV's translation column does the same for each link.
-  - Each import (links, a CSV, a website, a YouTube playlist or a followed feed) can choose who sees everything it brings in, instead of setting each item afterwards.
-- Keep playlists and reading plans in a Custom Branding's content library. Start one from Add content, which now also holds each way of adding links: by hand or pasted, from a website, from a YouTube playlist, or from an RSS feed; they're made in the same editors as your own and listed with the library's links.
-  - Save a draft as often as you like: only you can open it. Publish it when it's ready to get a link to share, and unpublish it to take it back to a draft.
-  - Its share link opens Seed Bible in your Custom Branding, so readers see your look and your library beside it.
-  - Choose the passages a playlist or reading plan goes with, and once it's published, readers find it in Discover beside them, under "Playlists & reading plans".
-  - They're kept in the library rather than in your own lists, and deleting the library deletes them too.
-- Let the MCP server make playlists: an assistant can create one with its title, description and cover, add, change, move and delete its steps (passages with notes, videos, links and notes) in a single call that saves them all at once, publish it, list your playlists and get the share link. A playlist made in a sample's content library can then be featured on its showcase page in the same run.
+- Choose who sees a Custom Branding content library item in Discover, by language or by Bible translation. ([#2299](https://github.com/HelloAOLab/seed-bible/pull/2299))
+  - Imports fill in each item's language when they can tell.
+  - Each import can also set one audience for everything it brings in.
+- Keep playlists and reading plans in a Custom Branding's content library, made from Add content. ([#2354](https://github.com/HelloAOLab/seed-bible/pull/2354))
+  - Drafts stay private to you until you publish them and get a link to share.
+  - The link opens Seed Bible in your Custom Branding.
+  - Once published, they appear in Discover beside the passages you choose for them.
+- Let assistants connected to the MCP server create, edit, publish and list your playlists. ([#2459](https://github.com/HelloAOLab/seed-bible/pull/2459))
 
 ### 🔧 Changed
 
-- Search now lives in Discover: one Discover button replaces the Search and Discover buttons. On desktop it opens Discover in a popup over the reader with the search box ready; on a phone it opens Discover full screen. ([#2412](https://github.com/HelloAOLab/seed-bible/pull/2412))
-  - On desktop, Discover always opens as this popup, including when you click a note's verse number with the Discover panel hidden; it no longer opens down the side of the screen. A playing playlist still shows there.
-  - On a phone, Discover's content no longer sits at the bottom of the chapter; Discover is always the full-screen view there. The notes count in the reader's header opens it on the first note, whether or not **Show discovered content** is on, and so does a note on Today.
-  - On a phone, Back (or the back gesture) closes Discover and leaves you on the page you were reading. Before, it closed Discover and also went back a page.
-  - On a phone, opening Discover from the playlist editor and closing it again leaves the reader on the passage the editor was showing. Before, it jumped back to where the editor was opened.
-  - On a phone, selecting a verse shows its content in the verse sheet even with the Discover panel hidden. When there's more than one category to choose from (notes, or kinds of content), pills filter the sheet to one of them.
-  - For white-label builds: `disabledToolbarTools` no longer has an `open-search` tool to turn off, and turning off `open-discover` now removes search too.
-- Imports into a Custom Branding's content library (pasted links, CSV files, YouTube playlists and websites) now run as the branding's team, so a long import no longer pauses when the person who started it is signed out. An admin's first import adds a "Seed Bible importer" member to the team for this; until it's added, imports run with the starter's own sign-in as before. If you remove that member from the team, its imports and feeds pause and Seed Bible won't add it back by itself; the content library and People screens then show a warning, with an "Add it back" button for Managers that also carries on what paused.
+- Search from Discover, with one Discover button instead of separate Search and Discover buttons. ([#2412](https://github.com/HelloAOLab/seed-bible/pull/2412))
+  - On desktop, Discover opens as a popup over the reader instead of down the side of the screen.
+  - On a phone, Discover always opens full screen instead of sitting at the bottom of the chapter, and Back closes it without leaving your page.
+  - On a phone, selecting a verse shows its content in the verse sheet even with the Discover panel hidden.
+- Keep long imports into a Custom Branding's content library running after the person who started them signs out. ([#2351](https://github.com/HelloAOLab/seed-bible/pull/2351))
+  - An admin's first import adds a "Seed Bible importer" member to the team to do this.
+  - Removing that member pauses its imports and feeds until a Manager adds it back.
 
 ### 🐛 Fixed
+
+- Fix the Back button in Word Study showing as a plain, unstyled button.
+- Fix a verse link in a Word Study definition replacing your chapter with an error when your translation doesn't have that book; a short message now says so.
 
 ### 🗑️ Removed
 

@@ -5,7 +5,12 @@ import {
   type TranslationBookChapter,
 } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
 import type { Mock } from "vitest";
-import { G3056, H0430, JHN_1 } from "../../word-study-extension/fixtures";
+import {
+  G3056,
+  G3056_OCCURRENCES,
+  H0430,
+  JHN_1,
+} from "../../word-study-extension/fixtures";
 
 describe("FreeUseBibleAPI", () => {
   let fetchMock: Mock;
@@ -551,6 +556,42 @@ describe("FreeUseBibleAPI", () => {
 
       expect(second).toEqual(first);
       expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("returns every use of a Strong's number", async () => {
+      fetchMock.mockResolvedValue(createResponse(G3056_OCCURRENCES));
+      const api = new FreeUseBibleAPI("https://example.com/");
+
+      const result = await api.getDatasetStrongsOccurrences(
+        "bsb-interlinear",
+        "G3056"
+      );
+
+      expect(fetchMock).toHaveBeenCalledWith(
+        "https://example.com/api/d/bsb-interlinear/strongs/G3056.json",
+        expect.anything()
+      );
+      expect(result.count).toBe(46);
+      expect(result.occurrences[0]).toEqual({
+        book: "JHN",
+        chapter: 1,
+        verse: 1,
+        pos: 5,
+        gloss: "Word",
+      });
+    });
+
+    it("rejects a word with no list like any other miss, with its status", async () => {
+      fetchMock.mockResolvedValue(createResponse(null, 404, "Not Found"));
+      const api = new FreeUseBibleAPI("https://example.com/");
+
+      const request = api.getDatasetStrongsOccurrences(
+        "bsb-interlinear",
+        "G9999"
+      );
+
+      await expect(request).rejects.toBeInstanceOf(ApiRequestError);
+      await expect(request).rejects.toMatchObject({ status: 404 });
     });
   });
 

@@ -1405,6 +1405,36 @@ export interface DatasetLexiconEntry {
   thisLexiconEntryApiLink: string;
 }
 
+/** One use of a Strong's number in an interlinear dataset. */
+export interface StrongsOccurrence {
+  /** The ID of the book, such as "JHN". */
+  book: string;
+
+  chapter: number;
+
+  verse: number;
+
+  /** The word's position in the original-language verse, as {@link InterlinearWord.pos}. */
+  pos: number;
+
+  /** How the BSB translates the word here. Null where it doesn't translate it on its own. */
+  gloss: string | null;
+}
+
+/**
+ * Every use of one Strong's number in an interlinear dataset, in Bible order.
+ * Maps to the `/api/d/:datasetId/strongs/:id.json` endpoint.
+ */
+export interface DatasetStrongsOccurrences {
+  /** The plain Strong's number, such as "G3056". */
+  strongs: string;
+
+  /** How many times the word is used. A verse that uses it twice counts twice. */
+  count: number;
+
+  occurrences: StrongsOccurrence[];
+}
+
 /**
  * Every verse in a dataset whose verses have categories, such as
  * "verse-of-the-day". Maps to the `/api/d/:datasetId/verses.json` endpoint.
@@ -1990,6 +2020,28 @@ export class FreeUseBibleAPI {
   ): Promise<DatasetLexiconEntry> {
     return this._getJson<DatasetLexiconEntry>(
       `api/d/${encodeURIComponent(dataset)}/lexicon/${encodeURIComponent(
+        id
+      )}.json`,
+      endpoint,
+      options
+    );
+  }
+
+  /**
+   * Gets every use of a Strong's number in an interlinear dataset, such as
+   * "bsb-interlinear": the reverse of reading a chapter's words.
+   *
+   * @param id The plain Strong's number, such as "G3056", as the interlinear's
+   * words carry it.
+   */
+  async getDatasetStrongsOccurrences(
+    dataset: string,
+    id: string,
+    endpoint?: string,
+    options?: ApiRequestOptions
+  ): Promise<DatasetStrongsOccurrences> {
+    return this._getJson<DatasetStrongsOccurrences>(
+      `api/d/${encodeURIComponent(dataset)}/strongs/${encodeURIComponent(
         id
       )}.json`,
       endpoint,

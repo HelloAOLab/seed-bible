@@ -15,9 +15,10 @@ import {
   type InterlinearLine,
   type InterlinearLines,
 } from "./chapterInterlinear";
-import { LexiconCard } from "./LexiconCard";
 import type { ChapterWordsResult, WordStudyProvider } from "./provider";
+import { StackedViewBody, StackedViewTitle } from "./StackedViews";
 import { parseStrongsId } from "./strongs";
+import type { VersePreviews } from "./versePreviews";
 import { WordOrderToggle } from "./WordStudyPane";
 import {
   isRightToLeft,
@@ -26,22 +27,21 @@ import {
   type WordOrder,
 } from "./wordStudyState";
 
-/** "Interlinear" and the chapter, or "Lexicon" while a lexicon card is open. */
+/**
+ * "Interlinear" and the chapter, or the title of the lexicon card or verse
+ * list open over it.
+ */
 export function ChapterInterlinearTitle(props: {
   state: ChapterInterlinearState;
   position: ReadonlySignal<ChapterPosition | null>;
 }) {
   const { state, position } = props;
   const { t } = useI18n("word-study-extension");
+  const stack = state.stack.value;
+  const openView = stack[stack.length - 1];
 
-  if (state.lexiconStack.value.length > 0) {
-    return (
-      <div className="sb-word-study-title-row">
-        <span className="sb-word-study-title">
-          {t("lexicon", { defaultValue: "Lexicon" })}
-        </span>
-      </div>
-    );
+  if (openView) {
+    return <StackedViewTitle view={openView} />;
   }
 
   const current = position.value;
@@ -65,6 +65,8 @@ export interface ChapterInterlinearPaneProps {
   /** The reader's chapter. The view follows it as the reader moves on. */
   position: ReadonlySignal<ChapterPosition | null>;
   lines: InterlinearLines;
+  /** Verse text for the list of verses that use a word. */
+  previews: VersePreviews;
   onReferenceClick: (ref: VerseRef) => void;
 }
 
@@ -74,10 +76,10 @@ export interface ChapterInterlinearPaneProps {
  * word opens its lexicon card on top.
  */
 export function ChapterInterlinearPane(props: ChapterInterlinearPaneProps) {
-  const { provider, state, position, lines, onReferenceClick } = props;
+  const { provider, state, position, lines, previews, onReferenceClick } =
+    props;
   const { t } = useI18n("word-study-extension");
-  const stack = state.lexiconStack.value;
-  const openEntry = stack[stack.length - 1];
+  const hasOpenView = state.stack.value.length > 0;
 
   return (
     <div className="sb-word-study-pane">
@@ -88,20 +90,15 @@ export function ChapterInterlinearPane(props: ChapterInterlinearPaneProps) {
         state={state}
         position={position.value}
         lines={lines}
-        hidden={openEntry !== undefined}
+        hidden={hasOpenView}
       />
-      {openEntry !== undefined && (
-        <div className="sb-word-study-scroll">
-          <LexiconCard
-            key={`${stack.length}-${openEntry}`}
-            provider={provider}
-            strongsId={openEntry}
-            onOpenStrongs={(strongsId) => state.openLexicon(strongsId)}
-            onReferenceClick={onReferenceClick}
-          />
-        </div>
-      )}
-      {openEntry === undefined && position.value === null && (
+      <StackedViewBody
+        provider={provider}
+        views={state}
+        previews={previews}
+        onReferenceClick={onReferenceClick}
+      />
+      {!hasOpenView && position.value === null && (
         <p className="sb-word-study-message sb-interlinear-no-chapter">
           {t("no-chapter", {
             defaultValue: "Open a chapter to read it in the original language.",

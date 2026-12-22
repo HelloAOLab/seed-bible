@@ -528,6 +528,36 @@ describe("createBibleDataManager", () => {
     expect(result.entry.id).toBe("G3056");
   });
 
+  it("reads Strong's number occurrence lists from the default endpoint", async () => {
+    setWebResponses({
+      [makeEndpointUrl(
+        EXAMPLE_API_ENDPOINT,
+        "api/d/bsb-interlinear/strongs/G0388.json"
+      )]: createResponse({
+        strongs: "G0388",
+        count: 1,
+        occurrences: [
+          {
+            book: "HEB",
+            chapter: 6,
+            verse: 6,
+            pos: 7,
+            gloss: "are crucifying",
+          },
+        ],
+      }),
+    });
+    const manager = createManager();
+
+    const result = await manager.getDatasetStrongsOccurrences(
+      "bsb-interlinear",
+      "G0388"
+    );
+
+    expect(result.count).toBe(1);
+    expect(result.occurrences[0]?.book).toBe("HEB");
+  });
+
   describe("translationsCache option", () => {
     function createTestCache(): TranslationsCache {
       const store = new Map<string, Promise<Translation[]>>();

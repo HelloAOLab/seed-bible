@@ -3,8 +3,14 @@
 import type {
   DatasetBooks,
   DatasetLexiconEntry,
+  DatasetStrongsOccurrences,
   InterlinearBookChapter,
+  TranslationBooks,
 } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
+import {
+  bsbBooks,
+  makeChapter,
+} from "../seed-bible/managers/testUtils/mockBibleApiData";
 
 /** John 1:1-2: Greek, original and English order identical. */
 export const JHN_1: InterlinearBookChapter = {
@@ -1529,3 +1535,141 @@ export const H0430: DatasetLexiconEntry = {
   },
   thisLexiconEntryApiLink: "/api/d/stepbible-lexicon/lexicon/H0430.json",
 };
+
+// The API doesn't serve `/strongs/` lists yet, so these follow the shape
+// proposed for it, built from the real interlinear chapters.
+
+/**
+ * Every use of G3056 (λόγος) in John and 1 John: 46 uses in 42 verses. John
+ * 1:1 uses it three times; John 4:39 has no gloss.
+ */
+export const G3056_OCCURRENCES: DatasetStrongsOccurrences = {
+  strongs: "G3056",
+  count: 46,
+  occurrences: [
+    { book: "JHN", chapter: 1, verse: 1, pos: 5, gloss: "Word" },
+    { book: "JHN", chapter: 1, verse: 1, pos: 8, gloss: "Word" },
+    { book: "JHN", chapter: 1, verse: 1, pos: 17, gloss: "Word" },
+    { book: "JHN", chapter: 1, verse: 14, pos: 3, gloss: "Word" },
+    { book: "JHN", chapter: 2, verse: 22, pos: 19, gloss: "word" },
+    { book: "JHN", chapter: 4, verse: 37, pos: 5, gloss: "saying" },
+    { book: "JHN", chapter: 4, verse: 39, pos: 14, gloss: null },
+    { book: "JHN", chapter: 4, verse: 41, pos: 7, gloss: "message" },
+    { book: "JHN", chapter: 4, verse: 50, pos: 14, gloss: "at His word" },
+    { book: "JHN", chapter: 5, verse: 24, pos: 8, gloss: "word" },
+    { book: "JHN", chapter: 5, verse: 38, pos: 3, gloss: "word" },
+    { book: "JHN", chapter: 6, verse: 60, pos: 12, gloss: "teaching" },
+    { book: "JHN", chapter: 7, verse: 36, pos: 4, gloss: "does He mean" },
+    { book: "JHN", chapter: 7, verse: 40, pos: 7, gloss: "words" },
+    { book: "JHN", chapter: 8, verse: 31, pos: 15, gloss: "word" },
+    { book: "JHN", chapter: 8, verse: 37, pos: 12, gloss: "word" },
+    { book: "JHN", chapter: 8, verse: 43, pos: 14, gloss: "message" },
+    { book: "JHN", chapter: 8, verse: 51, pos: 9, gloss: "word" },
+    { book: "JHN", chapter: 8, verse: 52, pos: 22, gloss: "word" },
+    { book: "JHN", chapter: 8, verse: 55, pos: 24, gloss: "word" },
+    { book: "JHN", chapter: 10, verse: 19, pos: 9, gloss: "message" },
+    { book: "JHN", chapter: 10, verse: 35, pos: 8, gloss: "word" },
+    { book: "JHN", chapter: 12, verse: 38, pos: 3, gloss: "word" },
+    { book: "JHN", chapter: 12, verse: 48, pos: 15, gloss: "word" },
+    { book: "JHN", chapter: 14, verse: 23, pos: 11, gloss: "word" },
+    { book: "JHN", chapter: 14, verse: 24, pos: 6, gloss: "words" },
+    { book: "JHN", chapter: 14, verse: 24, pos: 12, gloss: "word" },
+    { book: "JHN", chapter: 15, verse: 3, pos: 7, gloss: "word" },
+    { book: "JHN", chapter: 15, verse: 20, pos: 3, gloss: "word" },
+    { book: "JHN", chapter: 15, verse: 20, pos: 23, gloss: "word" },
+    { book: "JHN", chapter: 15, verse: 25, pos: 5, gloss: "[what]" },
+    { book: "JHN", chapter: 17, verse: 6, pos: 20, gloss: "word" },
+    { book: "JHN", chapter: 17, verse: 14, pos: 5, gloss: "word" },
+    { book: "JHN", chapter: 17, verse: 17, pos: 7, gloss: "word" },
+    { book: "JHN", chapter: 17, verse: 20, pos: 14, gloss: "message" },
+    { book: "JHN", chapter: 18, verse: 9, pos: 4, gloss: "word" },
+    { book: "JHN", chapter: 18, verse: 32, pos: 3, gloss: "word" },
+    { book: "JHN", chapter: 19, verse: 8, pos: 8, gloss: "statement" },
+    { book: "JHN", chapter: 19, verse: 13, pos: 6, gloss: "words" },
+    { book: "JHN", chapter: 21, verse: 23, pos: 5, gloss: "rumor" },
+    { book: "1JN", chapter: 1, verse: 1, pos: 21, gloss: "Word" },
+    { book: "1JN", chapter: 1, verse: 10, pos: 11, gloss: "word" },
+    { book: "1JN", chapter: 2, verse: 5, pos: 7, gloss: "word" },
+    { book: "1JN", chapter: 2, verse: 7, pos: 20, gloss: "message" },
+    { book: "1JN", chapter: 2, verse: 14, pos: 17, gloss: "word" },
+    { book: "1JN", chapter: 3, verse: 18, pos: 4, gloss: "in word" },
+  ],
+};
+
+/** G0388 (ἀνασταυρόω, "crucify again"), used only in Hebrews 6:6. */
+export const G0388_OCCURRENCES: DatasetStrongsOccurrences = {
+  strongs: "G0388",
+  count: 1,
+  occurrences: [
+    { book: "HEB", chapter: 6, verse: 6, pos: 7, gloss: "are crucifying" },
+  ],
+};
+
+const MATTHEW = bsbBooks.books.find((book) => book.id === "MAT")!;
+
+/** The BSB's books, with the ones the concordance fixtures use. */
+export const BSB_BOOKS: TranslationBooks = {
+  ...bsbBooks,
+  books: [
+    ...bsbBooks.books,
+    {
+      ...MATTHEW,
+      id: "JHN",
+      name: "John",
+      commonName: "John",
+      order: 43,
+      numberOfChapters: 21,
+    },
+    {
+      ...MATTHEW,
+      id: "HEB",
+      name: "Hebrews",
+      commonName: "Hebrews",
+      order: 58,
+      numberOfChapters: 13,
+    },
+    {
+      ...MATTHEW,
+      id: "1JN",
+      name: "1 John",
+      commonName: "1 John",
+      order: 62,
+      numberOfChapters: 5,
+    },
+  ],
+};
+
+/** BSB John 1, trimmed to verses 1 and 14. */
+export const BSB_JHN_1 = makeChapter(BSB_BOOKS, "JHN", 1, [
+  {
+    type: "verse",
+    number: 1,
+    content: [
+      "In the beginning was the Word, and the Word was with God, and the Word was God.",
+    ],
+  },
+  {
+    type: "verse",
+    number: 14,
+    content: [
+      "The Word became flesh and made His dwelling among us.",
+      { noteId: 1 },
+      "We have seen His glory, the glory of the one and only Son",
+      { noteId: 2 },
+      "from the Father, full of grace and truth.",
+    ],
+  },
+]);
+
+/** A translation with only John, which it names in Spanish. */
+export const SPANISH_JOHN_BOOKS: TranslationBooks = {
+  ...BSB_BOOKS,
+  translation: { ...BSB_BOOKS.translation, id: "spa_jhn" },
+  books: BSB_BOOKS.books
+    .filter((book) => book.id === "JHN")
+    .map((book) => ({ ...book, name: "Juan", commonName: "Juan" })),
+};
+
+export const SPANISH_JHN_1 = makeChapter(SPANISH_JOHN_BOOKS, "JHN", 1, [
+  { type: "verse", number: 1, content: ["En el principio era el Verbo."] },
+]);

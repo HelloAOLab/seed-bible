@@ -1,4 +1,6 @@
 import { signal } from "@preact/signals";
+import { render } from "preact";
+import { act } from "preact/test-utils";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import type { BibleToolContext } from "@packages/seed-bible/seed-bible/managers/BibleToolsManager";
 import type { BibleSelectedVerse } from "@packages/seed-bible/seed-bible/managers/BibleReadingManager";
@@ -10,8 +12,20 @@ import {
   setupExtensionContext,
   unregisterExtension,
 } from "@packages/seed-bible/seed-bible/managers/ExtensionManager";
-import { ENDPOINT, useFetchMock } from "./harness";
+import {
+  BSB_BOOKS,
+  G3056,
+  INTERLINEAR_BOOKS,
+  JHN_1,
+  SPANISH_JOHN_BOOKS,
+} from "./fixtures";
+import { ENDPOINT, serve, useFetchMock, waitForCondition } from "./harness";
 import { createSettings } from "./settings";
+
+vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
+  const { mockI18nManager } = await import("../seed-bible/testUtils/mockI18n");
+  return mockI18nManager();
+});
 
 const { default: initWordStudyExtension } =
   await import("@packages/word-study-extension/ext_WordStudy/init");
@@ -20,9 +34,9 @@ const { WORD_STUDY_PANE_ID } =
 const { CHAPTER_INTERLINEAR_PANE_ID } =
   await import("@packages/word-study-extension/ext_WordStudy/chapterInterlinear");
 
-useFetchMock();
+const getFetchMock = useFetchMock();
 
-function createContext() {
+function createContext(translationId = "BSB") {
   const tools = createBibleToolsManager();
   const panes = createPanes();
   const readingState = {
@@ -35,10 +49,15 @@ function createContext() {
     panes,
     bibleData: createBibleDataManager(new FreeUseBibleAPI(ENDPOINT)),
     extensionSettings: createSettings({ isSignedIn: false }),
+    i18n: {
+      t: (_key: string, options: { defaultValue: string }) =>
+        options.defaultValue,
+    },
     app: {
       openVerseReference: vi.fn().mockResolvedValue(undefined),
+      toast: vi.fn(),
       currentReadingState: signal({
-        translationId: "BSB",
+        translationId,
         bookId: "JHN",
         chapterNumber: 1,
         tab: { readingState },
@@ -50,8 +69,8 @@ function createContext() {
   return { context, tools, panes, register, registerToolbar };
 }
 
-function install() {
-  const harness = createContext();
+function install(translationId?: string) {
+  const harness = createContext(translationId);
   setupExtensionContext(harness.context);
   initWordStudyExtension();
   return harness;
@@ -103,6 +122,72 @@ describe("initWordStudyExtension", () => {
       WORD_STUDY_PANE_ID,
     ]);
     expect(panes.panes.value[0]?.placement).toBe("side");
+  });
+
+  describe("tapping a verse named in a definition", () => {
+    const container = document.createElement("div");
+
+    afterEach(() => {
+      render(null, container);
+      container.remove();
+    });
+
+    /** Opens the entry for "Word" in John 1:1 and taps "Mat.8:8" in it. */
+    async function tapMatthewReference(translationId: string) {
+      serve(getFetchMock(), {
+        "api/d/bsb-interlinear/books.json": INTERLINEAR_BOOKS,
+        "api/d/bsb-interlinear/JHN/1.json": JHN_1,
+        "api/d/stepbible-lexicon/lexicon/G3056.json": G3056,
+        "api/BSB/books.json": BSB_BOOKS,
+        "api/spa_jhn/books.json": SPANISH_JOHN_BOOKS,
+      });
+      const { context, panes, register } = install(translationId);
+      // The reader has loaded the book list of the translation it shows.
+      await context.bibleData.getTranslationBooks(translationId);
+      const closeFullscreenPanes = vi.spyOn(panes, "closeFullscreenPanes");
+      register.mock.calls[0]![0].onSelect?.(toolContext([verse(1)]));
+      const Pane = panes.panes.value[0]!.component;
+      document.body.appendChild(container);
+      act(() => {
+        render(<Pane />, container);
+      });
+
+      const word = () =>
+        [...container.querySelectorAll(".sb-word-study-word")]
+          .find((row) => row.textContent?.includes("G3056"))
+          ?.querySelector("button");
+      await waitForCondition(() => !!word());
+      await act(async () => word()!.click());
+      const link = () =>
+        [...container.querySelectorAll("a")].find(
+          (candidate) => candidate.textContent === "Mat.8:8"
+        );
+      await waitForCondition(() => !!link());
+      await act(async () => link()!.click());
+      return { context, closeFullscreenPanes };
+    }
+
+    it("opens it in the reader", async () => {
+      const { context, closeFullscreenPanes } =
+        await tapMatthewReference("BSB");
+
+      expect(context.app.openVerseReference).toHaveBeenCalledWith(
+        expect.objectContaining({ book: "MAT", chapter: 8, verse: 8 })
+      );
+      expect(closeFullscreenPanes).toHaveBeenCalled();
+      expect(context.app.toast).not.toHaveBeenCalled();
+    });
+
+    it("says so, and stays put, when the translation hasn't got the book", async () => {
+      const { context, closeFullscreenPanes } =
+        await tapMatthewReference("spa_jhn");
+
+      expect(context.app.toast).toHaveBeenCalledWith(
+        "This book isn't in the translation you're reading."
+      );
+      expect(context.app.openVerseReference).not.toHaveBeenCalled();
+      expect(closeFullscreenPanes).not.toHaveBeenCalled();
+    });
   });
 
   it("removes its tool and closes its pane when uninstalled", () => {

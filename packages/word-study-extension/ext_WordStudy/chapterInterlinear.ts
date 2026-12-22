@@ -1,6 +1,7 @@
 import { signal, type Signal } from "@preact/signals";
 import type { SeedBibleState } from "seed-bible";
 import type { InterlinearVerse, OriginalLanguage } from "seed-bible/managers";
+import { createViewStack, type ViewStack } from "./viewStack";
 import { isRightToLeft, type WordOrder } from "./wordStudyState";
 
 export const CHAPTER_INTERLINEAR_PANE_ID = "word-study-chapter-pane";
@@ -13,39 +14,33 @@ export interface ChapterPosition {
   chapter: number;
 }
 
-export interface ChapterInterlinearState {
+/**
+ * The chapter view's state. As in the verse pane, its stack holds the lexicon
+ * cards and verse lists opened over the chapter.
+ */
+export interface ChapterInterlinearState extends ViewStack {
   /** Shared with the verse pane, so a reader picks their order once. */
   order: Signal<WordOrder>;
-  /** As in the verse pane: the lexicon entries opened, most recent last. */
-  lexiconStack: Signal<string[]>;
   /**
    * The verse to bring into view once its chapter has loaded, then cleared:
    * where the reader was when the view opened.
    */
   scrollToVerse: Signal<number | null>;
-  openLexicon(strongsId: string): void;
-  back(): void;
   reset(): void;
 }
 
 export function createChapterInterlinearState(
   order: Signal<WordOrder>
 ): ChapterInterlinearState {
-  const lexiconStack = signal<string[]>([]);
   const scrollToVerse = signal<number | null>(null);
+  const { clear, ...views } = createViewStack();
 
   return {
+    ...views,
     order,
-    lexiconStack,
     scrollToVerse,
-    openLexicon(strongsId) {
-      lexiconStack.value = [...lexiconStack.value, strongsId];
-    },
-    back() {
-      lexiconStack.value = lexiconStack.value.slice(0, -1);
-    },
     reset() {
-      lexiconStack.value = [];
+      clear();
       scrollToVerse.value = null;
     },
   };

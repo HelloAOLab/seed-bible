@@ -462,3 +462,198 @@
   text-decoration: underline;
   cursor: pointer;
 }
+
+/* Concordance: the lexicon card's "Used 330 times" and the verse list it opens. */
+
+.sb-word-study-usage {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--sb-divider-color);
+  border-radius: var(--sb-radius-md);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--sb-font-size-14);
+  text-align: start;
+  cursor: pointer;
+}
+
+.sb-word-study-usage-label {
+  flex: 1;
+  font-weight: 600;
+}
+
+.sb-word-study-usage-chevron {
+  color: color-mix(in srgb, var(--sb-font-color), transparent 35%);
+}
+
+@media (hover: hover) {
+  .sb-word-study-usage:hover {
+    border-color: var(--sb-primary-color);
+  }
+
+  .sb-word-study-occurrence-link:hover .sb-word-study-occurrence-reference {
+    text-decoration: underline;
+  }
+}
+
+.sb-word-study-usage:focus-visible,
+.sb-word-study-gloss-count:focus-visible,
+.sb-word-study-occurrence:focus-visible,
+.sb-word-study-occurrence-link:focus-visible {
+  outline: 2px solid var(--sb-primary-color);
+  outline-offset: 2px;
+}
+
+.sb-word-study-concordance {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.sb-word-study-concordance-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin: 0;
+}
+
+.sb-word-study-concordance-count {
+  font-size: var(--sb-font-size-18);
+  font-weight: 700;
+}
+
+.sb-word-study-gloss-counts {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.sb-word-study-gloss-counts .sb-word-study-sense-group {
+  margin: 0;
+}
+
+.sb-word-study-gloss-count-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sb-word-study-gloss-count {
+  padding: 2px 10px;
+  border: 1px solid var(--sb-divider-color);
+  border-radius: var(--sb-radius-full);
+  font-size: var(--sb-font-size-13);
+}
+
+.sb-word-study-gloss-counts .sb-word-study-strongs-link {
+  font-size: var(--sb-font-size-13);
+}
+
+.sb-word-study-concordance-book {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sb-word-study-concordance-book-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  font-size: var(--sb-font-size-15);
+  font-weight: 700;
+}
+
+.sb-word-study-concordance-book-count {
+  font-size: var(--sb-font-size-12);
+  font-weight: 400;
+  color: color-mix(in srgb, var(--sb-font-color), transparent 35%);
+}
+
+.sb-word-study-occurrences {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--sb-divider-color);
+  border-radius: var(--sb-radius-md);
+}
+
+.sb-word-study-occurrence {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+}
+
+.sb-word-study-occurrence + .sb-word-study-occurrence {
+  border-top: 1px solid var(--sb-divider-color);
+}
+
+.sb-word-study-preview-source,
+.sb-word-study-book-missing {
+  margin: 0;
+  font-size: var(--sb-font-size-12);
+  color: color-mix(in srgb, var(--sb-font-color), transparent 35%);
+}
+
+/* The reference, the word's gloss there and the verse's text. */
+.sb-word-study-occurrence-content {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* All one button, styled to read as plain content. */
+.sb-word-study-occurrence-link {
+  padding: 0;
+  border: none;
+  border-radius: var(--sb-radius-xs);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.sb-word-study-occurrence-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+}
+
+.sb-word-study-occurrence-reference {
+  font-size: var(--sb-font-size-14);
+  font-weight: 600;
+}
+
+.sb-word-study-occurrence-link .sb-word-study-occurrence-reference {
+  color: var(--sb-link-color);
+}
+
+.sb-word-study-occurrence-gloss {
+  font-size: var(--sb-font-size-13);
+  font-style: italic;
+  color: color-mix(in srgb, var(--sb-font-color), transparent 30%);
+}
+
+.sb-word-study-occurrence-preview {
+  font-size: var(--sb-font-size-14);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.sb-word-study-show-more {
+  align-self: center;
+}
