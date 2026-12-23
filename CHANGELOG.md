@@ -4,6 +4,8 @@
 
 ### ✨ Added
 
+- Let the MCP server create, edit, publish and delete reading plans, in your account or a Custom Branding's content library.
+
 ### 🔧 Changed
 
 ### 🐛 Fixed
