@@ -1918,6 +1918,63 @@ describe("a scripture step's note sheet (phone)", () => {
       expect(videoHeader().textContent).toContain("Add video");
     });
 
+    describe("a link pasted just before the box goes", () => {
+      // The step takes a typed link only once typing pauses; fake time keeps
+      // that pause from ever ending here.
+      beforeEach(() => {
+        vi.useFakeTimers();
+      });
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      const stepVideo = () => (item() as { video?: { url: string } }).video;
+
+      it("is kept when the row is closed straight away", () => {
+        openSheet({ type: "bible-verse", ref: { bookId: "GEN", chapter: 1 } });
+        click(videoHeader());
+
+        type(videoBox(), VIDEO_URL);
+        click(videoHeader());
+
+        expect(videoBox()).toBeNull();
+        expect(stepVideo()).toEqual({ url: VIDEO_URL });
+        expect(videoHeader().textContent).toContain(VIDEO_URL);
+      });
+
+      it("is taken at once when the box loses focus, as pressing Save does", () => {
+        openSheet({ type: "bible-verse", ref: { bookId: "GEN", chapter: 1 } });
+        click(videoHeader());
+
+        type(videoBox(), VIDEO_URL);
+        act(() => {
+          videoBox()!.focus();
+          videoBox()!.blur();
+        });
+
+        expect(stepVideo()).toEqual({ url: VIDEO_URL });
+      });
+
+      it("doesn't put the video back after Remove video", () => {
+        openSheet({
+          type: "bible-verse",
+          ref: { bookId: "GEN", chapter: 1 },
+          video: { url: VIDEO_URL },
+        });
+        click(videoHeader());
+
+        type(videoBox(), "https://www.youtube.com/watch?v=other");
+        click(container.querySelector(".sb-pe-video-remove"));
+        act(() => {
+          vi.advanceTimersByTime(1000);
+        });
+
+        expect(stepVideo()).toBeUndefined();
+        expect(videoHeader().textContent).toContain("Add video");
+      });
+    });
+
     it("is offered on a compare step too", async () => {
       openSheet({
         type: "bible-verse",

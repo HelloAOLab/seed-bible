@@ -12,7 +12,9 @@ const LINK_COMMIT_DELAY_MS = 400;
 /**
  * The address box of a step's link or video, with what the link turned out
  * to be under it (its thumbnail and title once the preview is in) or why it
- * won't do. Typing is handed to `onCommit` once it pauses, trimmed.
+ * won't do. Typing is handed to `onCommit` once it pauses, trimmed, or
+ * straight away when the box loses focus or goes away, so a link pasted just
+ * before closing the box or saving isn't lost.
  */
 export function LinkUrlInput(props: {
   id: string;
@@ -26,17 +28,33 @@ export function LinkUrlInput(props: {
   describedBy?: string;
   autoFocus?: boolean;
   onCommit: (url: string) => void;
+  /**
+   * Set to a function that drops a link still waiting to be handed over, for
+   * a control that takes the link away and mustn't have it put back.
+   */
+  discardPendingRef?: { current: (() => void) | null };
 }) {
-  const { id, preview, video, describedBy, autoFocus, onCommit } = props;
+  const { id, preview, video, describedBy, autoFocus, discardPendingRef } =
+    props;
   const { t } = useI18n();
   const [url, setUrl] = useState(props.url);
   const commitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(
-    () => () => {
-      if (commitTimer.current) clearTimeout(commitTimer.current);
-    },
-    []
-  );
+  const pending = useRef<string | null>(null);
+  const onCommit = useRef(props.onCommit);
+  onCommit.current = props.onCommit;
+
+  const discard = () => {
+    if (commitTimer.current) clearTimeout(commitTimer.current);
+    commitTimer.current = null;
+    pending.current = null;
+  };
+  const flush = () => {
+    const value = pending.current;
+    discard();
+    if (value !== null) onCommit.current(value);
+  };
+  if (discardPendingRef) discardPendingRef.current = discard;
+  useEffect(() => flush, []);
 
   const trimmed = url.trim();
   const parses = URL.canParse(trimmed);
@@ -67,10 +85,10 @@ export function LinkUrlInput(props: {
         onValueInput={(value) => {
           setUrl(value);
           if (commitTimer.current) clearTimeout(commitTimer.current);
-          commitTimer.current = setTimeout(() => {
-            onCommit(value.trim());
-          }, LINK_COMMIT_DELAY_MS);
+          pending.current = value.trim();
+          commitTimer.current = setTimeout(flush, LINK_COMMIT_DELAY_MS);
         }}
+        onBlur={flush}
       />
       {trimmed && looksRight ? (
         <div className="sb-pe-link-check">

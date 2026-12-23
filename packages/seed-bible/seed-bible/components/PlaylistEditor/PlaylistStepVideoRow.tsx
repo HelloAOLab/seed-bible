@@ -1,3 +1,4 @@
+import { useRef } from "preact/hooks";
 import { useI18n } from "../../i18n/I18nManager";
 import type { PlaylistItemData } from "../../managers/PlaylistManager";
 import { MaterialIcon } from "../icons";
@@ -25,6 +26,7 @@ export function PlaylistStepVideoRow(props: {
 }) {
   const { video, passage, open, onToggle, onLink, onRemove } = props;
   const { t } = useI18n();
+  const discardPendingLink = useRef<(() => void) | null>(null);
 
   return (
     <section
@@ -85,6 +87,7 @@ export function PlaylistStepVideoRow(props: {
               autoFocus={!video}
               describedBy="sb-pe-note-sheet-video-hint"
               onCommit={onLink}
+              discardPendingRef={discardPendingLink}
             />
           </div>
           {video ? (
@@ -93,7 +96,10 @@ export function PlaylistStepVideoRow(props: {
               size="sm"
               tone="danger"
               className="sb-pe-note-remove sb-pe-video-remove"
-              onClick={onRemove}
+              onClick={() => {
+                discardPendingLink.current?.();
+                onRemove();
+              }}
             >
               {t("playlist-editor-video-remove", {
                 defaultValue: "Remove video",
