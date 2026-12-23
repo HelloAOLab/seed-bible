@@ -2180,6 +2180,25 @@ export function createExtensionManager(
   ];
 
   /**
+   * The `autoinstall` extensions on this device that the user has already
+   * uninstalled from their account. A device they haven't signed in on yet
+   * can't know that, so it installs them again; its newer install time would
+   * then make `mergeInstalledExtensionIds` put them back in the account.
+   */
+  const autoinstalledIdsRemovedFromAccount = (
+    localIds: Set<string>,
+    profileIds: Set<string>
+  ): string[] => {
+    const handledIds = readProfileHandledExtensionIds();
+    return (defaultExtensions?.extensions ?? [])
+      .filter(({ meta }) => meta.autoinstall)
+      .map(({ meta }) => meta.id)
+      .filter(
+        (id) => localIds.has(id) && !profileIds.has(id) && handledIds.has(id)
+      );
+  };
+
+  /**
    * Computes the viewer's true default installed-extension set: the merge
    * of the IDs persisted in local storage with the IDs stored in the
    * logged-in user's profile config via `mergeInstalledExtensionIds` — so
@@ -2199,8 +2218,14 @@ export function createExtensionManager(
     const localMeta = readPersistedExtensionsMeta();
     const profileMeta = readProfileExtensionsMeta();
 
+    const localIdsToMerge = new Set(localIds);
+    for (const id of autoinstalledIdsRemovedFromAccount(localIds, profileIds)) {
+      localIdsToMerge.delete(id);
+      delete localMeta.installedAtMs[id];
+    }
+
     const merged = mergeInstalledExtensionIds(
-      { ids: localIds, meta: localMeta },
+      { ids: localIdsToMerge, meta: localMeta },
       { ids: profileIds, meta: profileMeta },
       Date.now()
     );

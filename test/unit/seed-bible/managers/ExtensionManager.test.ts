@@ -2094,6 +2094,73 @@ describe("createExtensionManager", () => {
     expect(getProfileInstalled(login)).toEqual(["ext.local-only"]);
   });
 
+  describe("signing in on a new device that auto-installed an extension", () => {
+    const signInOnNewDevice = async (config: Record<string, unknown>) => {
+      const translations = { en: { title: "Auto", description: "Auto" } };
+      const defaultExtensions: ExtensionSet = {
+        id: "set.new-device",
+        extensions: [
+          {
+            import: importModule("pkg://auto"),
+            meta: { id: "ext.auto", translations, autoinstall: true },
+          },
+          {
+            import: importModule("pkg://chosen"),
+            meta: { id: "ext.chosen", translations },
+          },
+        ],
+      };
+      mockExtensionModule("pkg://auto");
+      mockExtensionModule("pkg://chosen");
+      const manager = createExtensionManager(login, { defaultExtensions });
+      await manager.loadDefaultExtensions();
+      expect(
+        manager.getExtensions().find((e) => e.id === "ext.auto")?.installed
+      ).toBe(true);
+
+      login.userId.value = "user-1";
+      login.profile.value = { name: "Test", config } as unknown as UserProfile;
+    };
+    const deviceInstalled = () =>
+      JSON.parse(localStorage.getItem("sb-installed-extensions") ?? "[]");
+
+    it("doesn't put it back in an account it was uninstalled from", async () => {
+      await signInOnNewDevice({
+        installedExtensions: [],
+        installedExtensionsMeta: { installedAtMs: {}, updatedAtMs: 1 },
+        autoinstallHandledExtensions: ["ext.auto"],
+      });
+
+      await waitForCondition(() => !deviceInstalled().includes("ext.auto"));
+      expect(getProfileInstalled(login)).toEqual([]);
+    });
+
+    it("keeps an extension the account got after this device was first used", async () => {
+      const installedAtMs = Date.now() + 60_000;
+      await signInOnNewDevice({
+        installedExtensions: ["ext.chosen"],
+        installedExtensionsMeta: {
+          installedAtMs: { "ext.chosen": installedAtMs },
+          updatedAtMs: installedAtMs,
+        },
+        autoinstallHandledExtensions: ["ext.auto"],
+      });
+
+      await waitForCondition(() => !deviceInstalled().includes("ext.auto"));
+      expect(deviceInstalled()).toEqual(["ext.chosen"]);
+      expect(getProfileInstalled(login)).toEqual(["ext.chosen"]);
+    });
+
+    it("adds it to an account that never had it", async () => {
+      await signInOnNewDevice({ autoinstallHandledExtensions: ["ext.other"] });
+
+      await waitForCondition(() =>
+        ((getProfileInstalled(login) ?? []) as string[]).includes("ext.auto")
+      );
+      expect(deviceInstalled()).toEqual(["ext.auto"]);
+    });
+  });
+
   it("loadDefaultExtensions() merges the autoinstall-handled set between local storage and the profile config", async () => {
     localStorage.setItem(
       "sb-autoinstall-handled-extensions",

@@ -147,7 +147,7 @@ Putting it together, here's the full life of an extension:
 A couple of details worth knowing if you're building UI around extensions (or just want to understand why installs behave the way they do):
 
 - Installed-extension IDs are tracked in two places, `localStorage` (works while logged out) and the logged-in user's synced profile (works across devices), and merged together using install/uninstall timestamps, specifically so that uninstalling an extension on one device doesn't get silently undone by a stale copy of "still installed" from another device.
-- `autoinstall: true` in `extension.json` means the extension is installed automatically the first time a user's session sees it (e.g. you shipped a new default extension in a release). It is deliberately a one-time nudge: if a user uninstalls it, that decision sticks, even on their next visit.
+- `autoinstall: true` in `extension.json` means the extension is installed automatically the first time a user's session sees it (e.g. you shipped a new default extension in a release). It is deliberately a one-time nudge: if a user uninstalls it, that decision sticks, even on their next visit or when they sign in on a new device.
 - Extensions can also be force-installed via a URL query parameter for testing (`?autoinstall-<extension-id>=true`), independent of the `autoinstall` metadata flag.
 
 ### 2.4 Dependencies between extensions
