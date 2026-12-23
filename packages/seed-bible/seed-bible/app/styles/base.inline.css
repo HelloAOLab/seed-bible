@@ -155,6 +155,10 @@
   --sb-danger-color: #dc2626;
   --sb-danger-font-color: #fff;
 
+  /* ThemeManager fills these from the primary colors when a theme leaves them unset. */
+  --sb-live-color: #e07b4c;
+  --sb-live-font-color: #fff;
+
   --sb-secondary-color: #faddd1;
   --sb-secondary-font-color: #333;
 

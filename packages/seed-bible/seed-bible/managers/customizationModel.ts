@@ -239,6 +239,16 @@ export const CUSTOMIZATION_CONTRAST_PAIRS: CustomizationContrastPair[] = [
     label: "Danger on reader background",
   },
   {
+    foreground: "liveFontColor",
+    background: "liveColor",
+    label: "Live text on live",
+  },
+  {
+    foreground: "liveColor",
+    background: "readerBackground",
+    label: "Live on reader background",
+  },
+  {
     foreground: "fontColor",
     background: "background",
     label: "Text on app background",
@@ -953,6 +963,8 @@ export const CUSTOMIZATION_COLOR_GROUPS: CustomizationColorGroup[] = [
       { key: "linkVisitedColor", label: "Visited link" },
       { key: "dangerColor", label: "Danger" },
       { key: "dangerFontColor", label: "Danger text" },
+      { key: "liveColor", label: "Live" },
+      { key: "liveFontColor", label: "Live text" },
     ],
   },
   {

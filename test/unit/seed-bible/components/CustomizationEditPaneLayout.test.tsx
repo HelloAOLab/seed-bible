@@ -188,6 +188,45 @@ describe("CustomizationEditPane layout", () => {
       ).not.toBeNull();
     });
 
+    it("offers a Live color that follows the theme's primary color until it's changed", () => {
+      renderEditor({ isMobile: false });
+      click(
+        Array.from(sectionList()!.querySelectorAll("button")).find((button) =>
+          button.textContent?.includes("Themes")
+        )
+      );
+      click(container.querySelector(".sb-cz-theme-card-open"));
+      const tileValue = (label: string) =>
+        Array.from(container.querySelectorAll(".sb-cz-tile"))
+          .find(
+            (tile) =>
+              tile.querySelector(".sb-cz-tile-label")?.textContent === label
+          )
+          ?.querySelector(".sb-cz-tile-value")?.textContent;
+
+      expect(tileValue("Live")).toBe(tileValue("Primary"));
+      expect(tileValue("Live text")).toBe(tileValue("Primary text"));
+
+      act(() =>
+        state.customizations.setEditingVariantColor(
+          "light-theme",
+          "primaryColor",
+          "#2f5d8a"
+        )
+      );
+      expect(tileValue("Live")).toBe("#2f5d8a");
+
+      act(() =>
+        state.customizations.setEditingVariantColor(
+          "light-theme",
+          "liveColor",
+          "#0a7d3b"
+        )
+      );
+      expect(tileValue("Live")).toBe("#0a7d3b");
+      expect(tileValue("Primary")).toBe("#2f5d8a");
+    });
+
     it("keeps the theme's preview above the dimmed page while a color is picked", async () => {
       renderEditor({ isMobile: false });
       act(() => {

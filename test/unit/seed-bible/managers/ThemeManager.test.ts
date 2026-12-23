@@ -14,6 +14,7 @@ import {
   THEME_PRESET_STYLE_TEXT,
   generateThemeCssClasses,
   generateThemeCssVariables,
+  resolveThemeColor,
   type BibleTheme,
 } from "@packages/seed-bible/seed-bible/managers/ThemeManager";
 import { createNavigationManager } from "@packages/seed-bible/seed-bible/managers/NavigationManager";
@@ -101,6 +102,32 @@ describe("ThemeManager CSS helpers", () => {
 
       expect(css).not.toContain("--sb-reader-toolbar-height:");
       expect(css).not.toContain("--sb-sidebar-background:");
+    });
+
+    it("gives a branding's live badge its primary colors until it picks its own", () => {
+      const theme = createTheme();
+      expect(generateThemeCssVariables(theme)).toContain(
+        "--sb-live-color: #111111;"
+      );
+      expect(generateThemeCssVariables(theme)).toContain(
+        "--sb-live-font-color: #ffffff;"
+      );
+      expect(resolveThemeColor(theme.variables, "liveColor")).toBe("#111111");
+
+      const ownColors = createTheme({
+        variables: {
+          ...theme.variables,
+          liveColor: "#0a7d3b",
+          liveFontColor: "#f0fff4",
+        },
+      });
+      const css = generateThemeCssVariables(ownColors);
+      expect(css).toContain("--sb-live-color: #0a7d3b;");
+      expect(css).toContain("--sb-live-font-color: #f0fff4;");
+      expect(css.match(/--sb-live-color:/g)).toHaveLength(1);
+      expect(resolveThemeColor(ownColors.variables, "liveColor")).toBe(
+        "#0a7d3b"
+      );
     });
 
     it("adds CSS custom properties for all highlight colors", () => {

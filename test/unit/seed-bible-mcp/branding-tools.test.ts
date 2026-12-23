@@ -401,6 +401,11 @@ describe("branding tools", () => {
       light: "#e07b4c",
       dark: "#f5f5f5",
     });
+    // Unset in both base themes, so it shows the primary color it follows.
+    const live = options.colors[0].fields.find(
+      (field: any) => field.key === "liveColor"
+    );
+    expect(live).toMatchObject({ light: "#e07b4c", dark: "#f5f5f5" });
   });
 
   it("tells the person to sign in again when the session has ended", async () => {

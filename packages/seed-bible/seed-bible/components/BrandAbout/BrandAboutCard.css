@@ -55,7 +55,7 @@ h2.sb-brand-about-name {
   gap: 0.5rem;
   padding: 0.75rem;
   border-radius: var(--sb-radius-lg);
-  background: color-mix(in srgb, var(--sb-danger-color), transparent 92%);
+  background: color-mix(in srgb, var(--sb-live-color), transparent 90%);
 }
 
 .sb-brand-about-live-heading {
@@ -67,14 +67,14 @@ h2.sb-brand-about-name {
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: var(--sb-danger-color);
+  color: var(--sb-live-color);
 }
 
 .sb-brand-about-live-dot {
   width: 0.5rem;
   height: 0.5rem;
   border-radius: var(--sb-radius-full);
-  background-color: var(--sb-danger-color);
+  background-color: var(--sb-live-color);
 }
 
 .sb-brand-about-live-list {

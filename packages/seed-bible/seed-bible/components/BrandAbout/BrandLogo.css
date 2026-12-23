@@ -10,18 +10,18 @@
   outline-offset: 2px;
 }
 
-/* Live: a red ring that follows the logo's shape, with a see-through gap
+/* Live: a ring in the brand's live color that follows the logo's shape, with a see-through gap
    whatever it sits on, and a badge on its lower edge. The logo's own frame
    may clip its picture (a round avatar), which would clip the badge too, so
    the picture rounds itself instead. */
 .sb-brand-logo-button.sb-brand-logo-live {
   position: relative;
   overflow: visible;
-  outline: 2px solid var(--sb-danger-color);
+  outline: 2px solid var(--sb-live-color);
   outline-offset: 2px;
 }
 
-/* Thicker rather than another color, so the ring stays red while open. */
+/* Thicker rather than another color, so the ring keeps its color while open. */
 .sb-brand-logo-button.sb-brand-logo-live[aria-expanded="true"],
 .sb-brand-logo-button.sb-brand-logo-live:focus-visible {
   outline-width: 3px;
@@ -38,8 +38,8 @@
   transform: translate(-50%, 50%);
   padding: 0.0625rem 0.3125rem;
   border-radius: var(--sb-radius-full);
-  background-color: var(--sb-danger-color);
-  color: var(--sb-danger-font-color);
+  background-color: var(--sb-live-color);
+  color: var(--sb-live-font-color);
   font-family: var(--sb-font-family);
   font-size: var(--sb-font-size-10);
   font-weight: 700;

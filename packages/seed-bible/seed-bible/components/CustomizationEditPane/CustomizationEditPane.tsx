@@ -58,6 +58,7 @@ import {
 } from "../../managers/CustomizationsManager";
 import {
   DEFAULT_HIGHLIGHT_IDS,
+  resolveThemeColor,
   type BibleTheme,
   type HighlightId,
   type ThemeColorKey,
@@ -144,8 +145,14 @@ function getContrastWarning(
   if (!pair) {
     return null;
   }
-  const foreground = resolvedTheme.variables[pair.foreground];
-  const background = resolvedTheme.variables[pair.background];
+  const foreground = resolveThemeColor(
+    resolvedTheme.variables,
+    pair.foreground
+  );
+  const background = resolveThemeColor(
+    resolvedTheme.variables,
+    pair.background
+  );
   // `inherit`/`transparent` take their color from elsewhere on the page, so
   // there's no fixed pair of colors here to measure.
   if (!isPaintableColor(foreground) || !isPaintableColor(background)) {
@@ -2354,7 +2361,10 @@ function CustomizationEditVariantView(props: { state: SeedBibleState }) {
                       key={field.key}
                       label={label}
                       isMobile={state.app.isMobile.value}
-                      value={resolvedTheme.variables[field.key] ?? ""}
+                      value={
+                        resolveThemeColor(resolvedTheme.variables, field.key) ??
+                        ""
+                      }
                       isOverridden={variant.themes[field.key] !== undefined}
                       contrastWarning={getContrastWarning(
                         field.key,

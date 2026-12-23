@@ -294,13 +294,14 @@
   gap: 0.5rem;
 }
 
-/* A small red dot before the heading, the usual "on air" signal. */
+/* A small dot before the heading, the usual "on air" signal, in the
+   brand's live color (its primary color unless it picked another). */
 .sb-today-live-now-dot {
   display: inline-block;
   width: 0.5rem;
   height: 0.5rem;
   margin-inline-end: 0.5rem;
   border-radius: 50%;
-  background-color: var(--sb-danger-color);
+  background-color: var(--sb-live-color);
   vertical-align: middle;
 }

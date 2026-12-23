@@ -26,6 +26,7 @@ import {
   DARK_THEME,
   DEFAULT_HIGHLIGHT_IDS,
   LIGHT_THEME,
+  resolveThemeColor,
   type BibleTheme,
   type ThemeColorKey,
   type ThemeFontFamilyKey,
@@ -605,8 +606,8 @@ export function describeThemeOptions() {
       fields: g.fields.map((f) => ({
         key: f.key,
         label: f.label,
-        light: LIGHT_THEME.variables[f.key],
-        dark: DARK_THEME.variables[f.key],
+        light: resolveThemeColor(LIGHT_THEME.variables, f.key),
+        dark: resolveThemeColor(DARK_THEME.variables, f.key),
       })),
     })),
     fonts: CUSTOMIZATION_FONT_FIELDS.map((f) => ({
@@ -629,6 +630,7 @@ export function describeThemeOptions() {
     notes: [
       "A theme only stores what it overrides; everything else comes from its base theme (light or dark).",
       "Setting primaryColor also sets secondaryColor and tertiaryColor to lighter shades of it, unless they were set to something else or are set in the same call.",
+      "liveColor and liveFontColor (the ring and badge on the logo while a session is live) follow primaryColor and primaryFontColor until they're set.",
       "Readers using the Light app theme get the Light default theme, and readers using Dark get the Dark default.",
       "Fonts that aren’t presets are loaded from Google Fonts by name.",
     ],

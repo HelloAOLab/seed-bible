@@ -35,6 +35,19 @@ export interface BibleThemeVariables {
   dangerFontColor?: string | null;
 
   /**
+   * The color that says something is happening now: the ring and badge on a
+   * branding's logo while one of its sessions is live. Follows
+   * `primaryColor` when unset, so a brand's own color is used.
+   */
+  liveColor?: string | null;
+
+  /**
+   * Text drawn on a `liveColor` surface, such as the logo's "Live" badge.
+   * Follows `primaryFontColor` when unset.
+   */
+  liveFontColor?: string | null;
+
+  /**
    * The background color for the entire app. This is used as the background for the body element, so it will be visible in areas that don't have a specific background set (e.g. when a pane is detached or when there are gaps between panes). It should generally match the readerBackground color to create a seamless look, but can be set to a different color if desired.
    */
   background: string;
@@ -454,6 +467,45 @@ export interface BibleTheme {
   bookmarkColors?: Partial<Record<BookmarkColorId, string>>;
 }
 
+/**
+ * Colors a theme can leave unset, each with the color it follows then. The
+ * theme's CSS variables are filled in from it, so styles can use the color
+ * directly, and the editor shows what it currently is.
+ */
+export const THEME_COLOR_FALLBACKS: Partial<
+  Record<ThemeColorKey, ThemeColorKey>
+> = {
+  liveColor: "primaryColor",
+  liveFontColor: "primaryFontColor",
+};
+
+/** `key`'s color in `variables`, or the color it follows when it's unset. */
+export function resolveThemeColor(
+  variables: BibleThemeVariables,
+  key: ThemeColorKey
+): string | null | undefined {
+  const value = variables[key];
+  if (value !== undefined && value !== null && value !== "") {
+    return value;
+  }
+  const fallback = THEME_COLOR_FALLBACKS[key];
+  return fallback ? variables[fallback] : value;
+}
+
+/** `variables` with every unset color that follows another filled in. */
+function withFallbackColors(
+  variables: BibleThemeVariables
+): BibleThemeVariables {
+  const filled = { ...variables };
+  for (const key of Object.keys(THEME_COLOR_FALLBACKS) as ThemeColorKey[]) {
+    const value = resolveThemeColor(variables, key);
+    if (value !== undefined && value !== null) {
+      filled[key] = value;
+    }
+  }
+  return filled;
+}
+
 function toKebabCase(value: string): string {
   return value.replace(/[A-Z]/g, (match) => `-${match.toLowerCase()}`);
 }
@@ -467,7 +519,7 @@ function sanitizeCssValue(value: string): string {
 const DEFAULT_FONT_FAMILY = "system-ui, sans-serif";
 
 export function generateThemeCssVariables(variables: BibleTheme): string {
-  const cssVariables = Object.entries(variables.variables)
+  const cssVariables = Object.entries(withFallbackColors(variables.variables))
     .filter(([, value]) => value !== undefined && value !== null)
     .map(([key, value]) => {
       const css = sanitizeCssValue(String(value));
@@ -1073,6 +1125,8 @@ export type ThemeColorKey =
   | "linkVisitedColor"
   | "dangerColor"
   | "dangerFontColor"
+  | "liveColor"
+  | "liveFontColor"
   | "background"
   | "fontColor"
   | "sidebarBackground"
@@ -1117,6 +1171,8 @@ export const THEME_COLOR_GROUPS: ThemeColorGroup[] = [
       { key: "linkVisitedColor", label: "Visited link" },
       { key: "dangerColor", label: "Danger" },
       { key: "dangerFontColor", label: "Danger text" },
+      { key: "liveColor", label: "Live" },
+      { key: "liveFontColor", label: "Live text" },
     ],
   },
   {
