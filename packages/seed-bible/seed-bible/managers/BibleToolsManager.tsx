@@ -40,6 +40,7 @@ import type { EmbedThemeChoice } from "./EmbedMode";
 import type { AppState } from "./SeedBibleStateManager";
 import type {
   ReadingPlan,
+  ReadingPlanGroup,
   ReadingPlansManager,
 } from "../managers/ReadingPlansManager";
 import {
@@ -1031,6 +1032,11 @@ export interface OpenReadingPlansPaneOptions {
   /** Lets a plan's Share open the share sheet rather than only copy its link. */
   app?: AppState;
   /**
+   * The group (a Custom Branding) that began this plan together, if any, so a
+   * reader starting it can join where the group is.
+   */
+  findPlanGroup?: (plan: ReadingPlan) => ReadingPlanGroup | null;
+  /**
    * Returns to the screen that opened the pane, from the plans list or from a
    * plan that screen opened directly. Without it the list has no back button,
    * which is right for a shared plan link: there's no screen to go back to.
@@ -1124,6 +1130,7 @@ export function openReadingPlansPane(options: OpenReadingPlansPaneOptions) {
         }}
         toast={toast}
         app={app}
+        findPlanGroup={options.findPlanGroup}
         onBack={options.onBack}
       />
     ),

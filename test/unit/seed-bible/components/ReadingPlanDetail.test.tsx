@@ -19,6 +19,7 @@ import {
 
 import { listAllByAddress } from "@packages/seed-bible/seed-bible/managers/OsManager";
 
+import { localDateKey } from "@packages/seed-bible/seed-bible/managers/todayLayout";
 import type { ModalManager } from "@packages/seed-bible/seed-bible/managers/ModalManager";
 import type { LoginManager } from "@packages/seed-bible/seed-bible/managers/LoginManager";
 
@@ -309,7 +310,8 @@ describe("ReadingPlanDetail", () => {
     manager: ReadingPlansManager,
     userId: Signal<string | null>,
     login: LoginManager["login"],
-    toast?: (message: string) => void
+    toast?: (message: string) => void,
+    groupStartDate?: string
   ) {
     render(
       <ReadingPlanDetail
@@ -318,10 +320,76 @@ describe("ReadingPlanDetail", () => {
         modals={{} as ModalManager}
         login={{ userId, login }}
         toast={toast}
+        findPlanGroup={() =>
+          groupStartDate
+            ? { name: "Cedar Hill", startDate: groupStartDate }
+            : null
+        }
       />,
       container
     );
   }
+
+  describe("a plan a church is already reading", () => {
+    const daysAgo = (days: number) => {
+      const date = new Date();
+      date.setDate(date.getDate() - days);
+      return localDateKey(date);
+    };
+    const longPlan = () =>
+      makePlan({
+        sessions: Array.from({ length: 10 }, (_, i) => ({
+          id: `s${i + 1}`,
+          readings: [reading(`r${i + 1}`)],
+        })),
+      });
+    const open = (startDate: string) => {
+      const { manager, userId } = makeManager(longPlan());
+      renderDetail(manager, userId, vi.fn(), undefined, startDate);
+      return manager;
+    };
+    const footerButton = () =>
+      container.querySelector<HTMLButtonElement>(".sb-rpd-footer button")!;
+
+    it("joins at the church's day and opens on it", async () => {
+      const manager = open(daysAgo(3));
+      expect(container.textContent).toContain("Read along with Cedar Hill");
+      expect(footerButton().textContent).toContain("Join at Day 4");
+      await act(async () => footerButton().click());
+      await vi.waitFor(() =>
+        expect(manager.selectedReadingPlanProgress.value).not.toBeNull()
+      );
+      await flush();
+      expect(
+        container.querySelector("[role='tab'][aria-selected='true']")
+          ?.textContent
+      ).toContain("4");
+    });
+
+    it("can still start from the beginning", async () => {
+      const manager = open(daysAgo(3));
+      await clickButton("One year (daily)");
+      expect(footerButton().textContent).toContain("Start plan");
+      await act(async () => footerButton().click());
+      await vi.waitFor(() =>
+        expect(manager.selectedReadingPlanProgress.value).not.toBeNull()
+      );
+      await flush();
+      expect(
+        container.querySelector("[role='tab'][aria-selected='true']")
+          ?.textContent
+      ).toContain("1");
+    });
+
+    it.each([
+      ["on its first day", 0],
+      ["before it starts", -2],
+      ["once it's over", 10],
+    ])("doesn't offer to join %s", (_when, days) => {
+      open(daysAgo(days));
+      expect(container.textContent).not.toContain("Join at Day");
+    });
+  });
 
   describe("starting a reading plan", () => {
     it("does not start the plan when the user cancels login", async () => {

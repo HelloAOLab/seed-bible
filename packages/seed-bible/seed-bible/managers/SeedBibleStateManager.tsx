@@ -358,10 +358,12 @@ import {
   type TutorialManager,
 } from "../managers/TutorialManager";
 import { range } from "es-toolkit";
+import { findFeaturedPlanStartDate } from "../managers/todayLayout";
 import {
   createReadingPlansManager,
   type ReadingPlanMetadata,
   type ReadingPlan,
+  type ReadingPlanGroup,
   type ReadingPlansManager,
 } from "../managers/ReadingPlansManager";
 import {
@@ -4768,6 +4770,17 @@ export function createSeedBibleState(
     openFriendProfile,
   });
 
+  const findPlanGroup = (plan: ReadingPlan): ReadingPlanGroup | null => {
+    const active = customizations.activeCustomization.value;
+    const startDate =
+      active?.todayLayout &&
+      findFeaturedPlanStartDate(
+        active.todayLayout,
+        getReadingPlanLocator(plan)
+      );
+    return startDate ? { name: active.name, startDate } : null;
+  };
+
   // A shared `?readingPlan=` link loads the plan, then opens the pane once a
   // reading tab is actually there. The tab is usually ready after the network
   // round-trip, but if it isn't yet this waits rather than selecting the plan
@@ -4796,6 +4809,7 @@ export function createSeedBibleState(
       gallery,
       toast,
       app: state.app,
+      findPlanGroup,
     });
     showReadingPlanDetailView();
   });
@@ -5410,6 +5424,7 @@ export function createSeedBibleState(
       gallery,
       toast,
       app: state.app,
+      findPlanGroup,
       onBack: () => {
         panes.closePane(READING_PLANS_PANE_ID);
         reopen();

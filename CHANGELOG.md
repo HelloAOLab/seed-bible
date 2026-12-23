@@ -5,6 +5,7 @@
 ### ✨ Added
 
 - Set a start date for the featured reading plan on a Custom Branding's Today screen, so everyone sees which day of the plan it is, such as "Day 84 of 365".
+  - People starting the plan late can join at that day, or start from the beginning.
 
 ### 🔧 Changed
 

@@ -605,6 +605,28 @@ export function findChurchTodayGroup(
   return layout.find(isChurchTodayGroup) ?? null;
 }
 
+/**
+ * The day a layout says everyone began the plan at `planLocator`, or null when
+ * it doesn't feature that plan or gives no date.
+ */
+export function findFeaturedPlanStartDate(
+  layout: TodayLayout,
+  planLocator: string
+): string | null {
+  for (const slot of flattenTodayLayout(layout)) {
+    if (
+      slot.kind === "church" &&
+      slot.section.type === "readingPlan" &&
+      !slot.section.hidden &&
+      slot.section.planLocator === planLocator &&
+      slot.section.startDate
+    ) {
+      return slot.section.startDate;
+    }
+  }
+  return null;
+}
+
 /** Whether an announcement is within its dates on `today` (`YYYY-MM-DD`). */
 export function isAnnouncementCurrent(
   section: Pick<AnnouncementTodaySection, "startDate" | "endDate">,

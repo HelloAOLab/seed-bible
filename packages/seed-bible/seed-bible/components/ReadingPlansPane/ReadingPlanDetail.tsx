@@ -9,16 +9,19 @@ import {
   formatReadingPlanId,
   isReadingChapterComplete,
   latestReadingPlanProgress,
+  planSchedulePosition,
   readingChapters,
   readingCompletion,
   summarizeCalendar,
   type CalendarReadingDay,
   type PlanReading,
   type ReadingPlan,
+  type ReadingPlanGroup,
   type ReadingPlanSession,
   type ReadingPlansManager,
   type SessionProgress,
 } from "../../managers/ReadingPlansManager";
+import { localDateKey } from "../../managers/todayLayout";
 import type {
   PlaylistItemData,
   VerseRef,
@@ -69,6 +72,11 @@ interface ReadingPlanDetailProps {
   /** Lets Share open the share sheet rather than only copy the plan's link. */
   app?: AppState;
   login?: Pick<LoginManager, "userId" | "login">;
+  /**
+   * The group (a Custom Branding) that began this plan together, if any, so a
+   * reader starting it can join where the group is.
+   */
+  findPlanGroup?: (plan: ReadingPlan) => ReadingPlanGroup | null;
 }
 
 function formatShortDate(ms: number): string {
@@ -80,6 +88,9 @@ function formatShortDate(ms: number): string {
 
 /** Marks the reader chose "at my own pace" rather than one of the cadences. */
 const SELF_PACED_CHOICE = "__self_paced__";
+
+/** Marks the reader chose to join the group already reading the plan. */
+const JOIN_GROUP_CHOICE = "__join_group__";
 
 /**
  * Detail view for a single reading plan: progress, streak and time-per-day, a
@@ -102,6 +113,7 @@ export function ReadingPlanDetail(props: ReadingPlanDetailProps) {
     onDeleted,
     toast,
     app,
+    findPlanGroup,
   } = props;
   const { t } = useI18n();
 
@@ -157,10 +169,29 @@ export function ReadingPlanDetail(props: ReadingPlanDetailProps) {
 
   // Not started yet: pick how to read it, then start.
   if (!progress) {
-    // Default to the plan's own suggested cadence until the reader picks.
+    const group = findPlanGroup?.(plan) ?? null;
+    const position = group
+      ? planSchedulePosition(plan, group.startDate, localDateKey(new Date()))
+      : null;
+    // On its first day, joining the group is the same as starting.
+    const joinDay =
+      position?.status === "active" && position.joinDay > 1
+        ? position.joinDay
+        : null;
+    // Default to joining the group, or to the plan's own suggested cadence,
+    // until the reader picks.
     const chosen =
-      pace ?? plan.defaultCadenceId ?? plan.cadenceOptions[0]?.id ?? null;
+      pace ??
+      (joinDay !== null ? JOIN_GROUP_CHOICE : null) ??
+      plan.defaultCadenceId ??
+      plan.cadenceOptions[0]?.id ??
+      null;
     const selfPaced = chosen === SELF_PACED_CHOICE;
+    const joining = chosen === JOIN_GROUP_CHOICE;
+    const joinLabel = t("reading-plan-join-day", {
+      defaultValue: "Join at Day {{day}}",
+      day: joinDay,
+    });
 
     const handleStart = async () => {
       if (starting) {
@@ -184,7 +215,11 @@ export function ReadingPlanDetail(props: ReadingPlanDetailProps) {
         }
         const created = await readingPlans.startReadingPlan(
           plan,
-          selfPaced ? { selfPaced: true } : { cadenceId: chosen }
+          joining && group
+            ? { groupStartDate: group.startDate }
+            : selfPaced
+              ? { selfPaced: true }
+              : { cadenceId: chosen }
         );
         await readingPlans.selectReadingPlanProgress(created);
       } catch (error) {
@@ -233,6 +268,26 @@ export function ReadingPlanDetail(props: ReadingPlanDetailProps) {
                 defaultValue: "How do you want to read it?",
               })}
             </h3>
+            {joinDay !== null && group ? (
+              <>
+                <div className="sb-rp-choices">
+                  <PaceChoice
+                    selected={joining}
+                    title={joinLabel}
+                    description={t("reading-plan-join-description", {
+                      defaultValue: "Read along with {{name}} from here",
+                      name: group.name,
+                    })}
+                    onSelect={() => setPace(JOIN_GROUP_CHOICE)}
+                  />
+                </div>
+                <h4 className="sb-rpd-choices-heading">
+                  {t("reading-plan-from-beginning", {
+                    defaultValue: "Or start from the beginning",
+                  })}
+                </h4>
+              </>
+            ) : null}
             <div className="sb-rp-choices">
               {plan.cadenceOptions.map((option) => {
                 const days = cadenceDurationDays(
@@ -278,7 +333,9 @@ export function ReadingPlanDetail(props: ReadingPlanDetailProps) {
             disabled={plan.sessions.length === 0}
             loading={starting}
           >
-            {t("reading-plan-start", { defaultValue: "Start plan" })}
+            {joining
+              ? joinLabel
+              : t("reading-plan-start", { defaultValue: "Start plan" })}
           </Button>
         </footer>
       </div>

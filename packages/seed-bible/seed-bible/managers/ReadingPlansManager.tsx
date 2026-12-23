@@ -272,6 +272,12 @@ export const ReadingPlanProgressSchema = z.object({
   // reader is never shown as behind. Defaulted for records written before it.
   selfPaced: z.boolean().default(false),
   startedAtMs: z.number().positive(),
+  /**
+   * When the reader joined a group already part-way through, whose start
+   * `startedAtMs` then is. The days before it were never due, so they don't
+   * count as behind and are only suggested once the rest are read.
+   */
+  joinedAtMs: z.number().positive().optional(),
   timeZone: z.string().nullable().optional(),
   // Sparse — only sessions that have some progress recorded.
   sessions: z.array(SessionProgressSchema),
@@ -300,10 +306,12 @@ export function latestReadingPlanProgress(
   progresses: readonly ReadingPlanProgress[],
   planId: string
 ): ReadingPlanProgress | null {
+  // Joining a group backdates the start, so it's the joining that's recent.
+  const begunAtMs = (p: ReadingPlanProgress) => p.joinedAtMs ?? p.startedAtMs;
   return (
     [...progresses]
       .filter((p) => p.planId === planId)
-      .sort((a, b) => b.startedAtMs - a.startedAtMs)[0] ?? null
+      .sort((a, b) => begunAtMs(b) - begunAtMs(a))[0] ?? null
   );
 }
 
@@ -362,6 +370,11 @@ export function createReadingPlanProgress(
     timeZone?: string | null;
     /** Read at the reader's own pace, ignoring the plan's cadences. */
     selfPaced?: boolean;
+    /**
+     * Join a group that began the plan on this day (`YYYY-MM-DD`), at the day
+     * it has reached.
+     */
+    groupStartDate?: string;
   } = {}
 ): ReadingPlanProgress {
   // Reading at your own pace still needs an ordering for the sessions, so it
@@ -384,7 +397,13 @@ export function createReadingPlanProgress(
       ? SELF_PACED_CADENCE
       : (options.customCadence ?? null),
     selfPaced,
-    startedAtMs: nowMs,
+    ...(options.groupStartDate
+      ? {
+          // Noon in the reader's own zone, so it stays on that calendar day.
+          startedAtMs: new Date(`${options.groupStartDate}T12:00:00`).getTime(),
+          joinedAtMs: nowMs,
+        }
+      : { startedAtMs: nowMs }),
     timeZone: options.timeZone ?? null,
     sessions: [],
     createdAtMs: nowMs,
@@ -675,19 +694,31 @@ export function effectiveCadence(
   return plan.cadenceOptions[0]?.cadence ?? null;
 }
 
+/** A group reading a plan together from a set day. */
+export interface ReadingPlanGroup {
+  name: string;
+  /** `YYYY-MM-DD`. */
+  startDate: string;
+}
+
 /** Where a group reading a plan together is on a given day. */
 export interface PlanSchedulePosition {
   status: "upcoming" | "active" | "finished";
-  /** 1-based calendar day of the plan: 0 before it starts, `totalDays` once finished. */
+  /**
+   * 1-based reading day, counted as the plan's own page counts them, without
+   * rest days: 0 before it starts, `totalDays` once finished.
+   */
   day: number;
+  /** The reading day someone joining now begins with: the next one, on a rest day. */
+  joinDay: number;
   totalDays: number;
 }
 
 /**
  * How far a group that began `plan` on `startDate` should be on `today` (both
- * `YYYY-MM-DD`), reading at the plan's default cadence. Skip days count, so
- * it's the calendar that moves it on, not anyone's own reading. Null when the
- * plan has no schedule to follow or a date isn't real.
+ * `YYYY-MM-DD`), reading at the plan's default cadence. The calendar moves it
+ * on, not anyone's own reading. Null when the plan has no schedule to follow
+ * or a date isn't real.
  */
 export function planSchedulePosition(
   plan: Pick<ReadingPlan, "cadenceOptions" | "defaultCadenceId" | "sessions">,
@@ -698,21 +729,43 @@ export function planSchedulePosition(
     plan.cadenceOptions.find((o) => o.id === plan.defaultCadenceId) ??
     plan.cadenceOptions[0]
   )?.cadence;
-  const totalDays = cadence
+  const calendarDays = cadence
     ? cadenceDurationDays(cadence, plan.sessions.length)
     : 0;
   // Date-only strings parse as UTC midnight, so this is exact in any zone.
-  const day =
+  const calendarDay =
     Math.round((Date.parse(today) - Date.parse(startDate)) / MS_PER_DAY) + 1;
-  if (totalDays === 0 || Number.isNaN(day)) {
+  if (!cadence || calendarDays === 0 || Number.isNaN(calendarDay)) {
     return null;
   }
-  if (day < 1) {
-    return { status: "upcoming", day: 0, totalDays };
+  const pattern = patternDays(cadence);
+  const readingDaysWithin = (days: number) => {
+    const perCycle = pattern.filter((sessions) => sessions > 0).length;
+    const rest = pattern.slice(0, days % pattern.length);
+    return (
+      Math.floor(days / pattern.length) * perCycle +
+      rest.filter((sessions) => sessions > 0).length
+    );
+  };
+  const totalDays = readingDaysWithin(calendarDays);
+  if (calendarDay < 1) {
+    return { status: "upcoming", day: 0, joinDay: 1, totalDays };
   }
-  return day > totalDays
-    ? { status: "finished", day: totalDays, totalDays }
-    : { status: "active", day, totalDays };
+  if (calendarDay > calendarDays) {
+    return {
+      status: "finished",
+      day: totalDays,
+      joinDay: totalDays,
+      totalDays,
+    };
+  }
+  return {
+    status: "active",
+    // A pace that opens with rest days is on its first day until they pass.
+    day: Math.max(1, readingDaysWithin(calendarDay)),
+    joinDay: readingDaysWithin(calendarDay - 1) + 1,
+    totalDays,
+  };
 }
 
 /**
@@ -1264,6 +1317,8 @@ export interface CalendarReadingDay {
   completedAtMs: number | null;
   /** True when `nowMs` falls on this day (in the plan's time zone). */
   containsNow: boolean;
+  /** Set on days a group had passed before this reader joined it. */
+  beforeJoining?: true;
 }
 
 /** A contiguous run of skipped (non-reading) days. */
@@ -1310,6 +1365,10 @@ export function getReadingCalendar(
   const start = civilDateInZone(progress.startedAtMs, zone);
   const today = civilDateInZone(nowMs, zone);
   const todayOffset = civilDaysBetween(start, today);
+  const joinedOffset =
+    progress.joinedAtMs === undefined
+      ? 0
+      : civilDaysBetween(start, civilDateInZone(progress.joinedAtMs, zone));
 
   const progressBySession = new Map(
     progress.sessions.map((s) => [s.sessionId, s])
@@ -1381,6 +1440,7 @@ export function getReadingCalendar(
         endSessionIndex: sessionIndex - 1,
         completedAtMs,
         containsNow: todayOffset === dayOffset,
+        ...(dayOffset < joinedOffset ? { beforeJoining: true } : {}),
       });
     }
     dayOffset++;
@@ -1455,11 +1515,14 @@ export interface CalendarSummary {
   doneDays: number;
   /** Consecutive completed days ending at today (today may still be pending). */
   streak: number;
-  /** Count of strictly-past reading days that were never completed. */
+  /** Count of strictly-past reading days, since joining, that were never completed. */
   behind: number;
   /** The reading day that contains "now", if any. */
   today: CalendarReadingDay | null;
-  /** The earliest not-yet-completed reading day. */
+  /**
+   * The earliest not-yet-completed reading day. For someone who joined a group
+   * part-way, the days before that only come once the rest are done.
+   */
   next: CalendarReadingDay | null;
   /** 1-based ordinal of `next` among reading days. */
   nextDayNumber: number | null;
@@ -1495,7 +1558,7 @@ export function summarizeCalendar(
     }
     const isStrictlyPast =
       !day.containsNow && civilToDayNumber(day.date) < todayNumber;
-    if (isStrictlyPast && day.completedAtMs == null) {
+    if (isStrictlyPast && day.completedAtMs == null && !day.beforeJoining) {
       behind++;
     }
   }
@@ -1516,7 +1579,13 @@ export function summarizeCalendar(
     }
   }
 
-  const nextIndex = readingDays.findIndex((day) => day.completedAtMs == null);
+  const nextSinceJoining = readingDays.findIndex(
+    (day) => day.completedAtMs == null && !day.beforeJoining
+  );
+  const nextIndex =
+    nextSinceJoining >= 0
+      ? nextSinceJoining
+      : readingDays.findIndex((day) => day.completedAtMs == null);
   return {
     readingDays,
     totalDays,
@@ -2447,6 +2516,7 @@ export function createReadingPlansManager(
       customCadence?: Cadence | null;
       timeZone?: string | null;
       selfPaced?: boolean;
+      groupStartDate?: string;
     }
   ): Promise<ReadingPlanProgress> => {
     const userId = login.userId.value;
