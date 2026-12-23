@@ -26,6 +26,7 @@ import type {
 } from "./BibleReadingExtensionManager";
 import {
   AIPlaylistItemSchema,
+  applyAiPlaylistItemEdit,
   convertToAiPlaylistItem,
   convertToPlaylistItem,
   generateFunctionTool,
@@ -4891,7 +4892,10 @@ export function createPlaylistManager(
         try {
           return updateEditingPlaylistItem(
             args.index,
-            convertToPlaylistItem(args)
+            applyAiPlaylistItemEdit(
+              editingPlaylist.peek()?.items[args.index],
+              convertToPlaylistItem(args)
+            )
           );
         } catch (err) {
           return `error: ${err instanceof Error ? err.message : String(err)}`;

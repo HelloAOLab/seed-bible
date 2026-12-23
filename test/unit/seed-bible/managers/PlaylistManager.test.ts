@@ -2922,6 +2922,184 @@ describe("createPlaylistManager", () => {
       ]);
     });
 
+    describe("an AI edit of a step", () => {
+      const VIDEO_URL = "https://www.youtube.com/watch?v=abc123";
+
+      /**
+       * Opens a playlist holding `item`, then has the AI read the step back
+       * and hand it over again, changed by `edit`, as an AI editing it would.
+       */
+      async function editByAi(
+        item: PlaylistItemData,
+        edit: (
+          seen: Record<string, unknown> & { type: string }
+        ) => Record<string, unknown>
+      ) {
+        const manager = makeManager("user-1");
+        await flush();
+        await manager.createNewPlaylist();
+        manager.addEditingPlaylistItem(item);
+        const state = JSON.parse(
+          (await getTool("getPlaylistState").function({})) as string
+        );
+        await getTool("updatePlaylistItem").function({
+          ...edit(state.items[0]),
+          index: 0,
+        });
+        return manager.editingPlaylist.value!.items[0]!;
+      }
+
+      it("keeps what the AI never sees on a scripture step", async () => {
+        const step = await editByAi(
+          {
+            type: "bible-verse",
+            ref: { bookId: "JHN", chapter: 3, verse: 16 },
+            translationId: "BSB",
+            note: "<p>A long note about love.</p>",
+            video: { url: VIDEO_URL, preview: { title: "Love" } },
+            compare: { ref: { bookId: "ROM", chapter: 5, verse: 8 } },
+            minutes: 5,
+            pauseForGroup: true,
+            leaderOnly: true,
+          },
+          (seen) => ({
+            ...seen,
+            bibleVerse: {
+              ...(seen.bibleVerse as object),
+              note: "<p>Love.</p>",
+            },
+          })
+        );
+
+        expect(step).toEqual({
+          type: "bible-verse",
+          ref: { bookId: "JHN", chapter: 3, verse: 16 },
+          translationId: "BSB",
+          note: "<p>Love.</p>",
+          video: { url: VIDEO_URL, preview: { title: "Love" } },
+          compare: { ref: { bookId: "ROM", chapter: 5, verse: 8 } },
+          minutes: 5,
+          pauseForGroup: true,
+          leaderOnly: true,
+        });
+      });
+
+      it("keeps a question's hint and answer", async () => {
+        const step = await editByAi(
+          {
+            type: "html",
+            title: "Think",
+            html: "<p>What does this mean?</p>",
+            question: {
+              hint: "<p>Look at verse 2.</p>",
+              answer: "<p>Love.</p>",
+            },
+          },
+          (seen) => ({
+            ...seen,
+            html: { title: "Think it over", html: "<p>What does it mean?</p>" },
+          })
+        );
+
+        expect(step).toEqual({
+          type: "html",
+          title: "Think it over",
+          html: "<p>What does it mean?</p>",
+          question: { hint: "<p>Look at verse 2.</p>", answer: "<p>Love.</p>" },
+        });
+      });
+
+      it("keeps a link's embed and transcript settings", async () => {
+        const step = await editByAi(
+          {
+            type: "link",
+            title: "Talk",
+            url: VIDEO_URL,
+            embed: true,
+            transcript: true,
+            preview: { title: "The talk" },
+          },
+          (seen) => ({ ...seen, link: { title: "The talk", url: VIDEO_URL } })
+        );
+
+        expect(step).toEqual({
+          type: "link",
+          title: "The talk",
+          url: VIDEO_URL,
+          embed: true,
+          transcript: true,
+          preview: { title: "The talk" },
+        });
+      });
+
+      it("still lets the AI clear a note", async () => {
+        const step = await editByAi(
+          {
+            type: "bible-verse",
+            ref: { bookId: "JHN", chapter: 3, verse: 16 },
+            note: "<p>A note.</p>",
+            noteTitle: "Love",
+            video: { url: VIDEO_URL },
+          },
+          (seen) => ({
+            ...seen,
+            bibleVerse: {
+              ...(seen.bibleVerse as object),
+              note: null,
+              noteTitle: null,
+            },
+          })
+        );
+
+        expect(step).toEqual({
+          type: "bible-verse",
+          ref: { bookId: "JHN", chapter: 3, verse: 16 },
+          video: { url: VIDEO_URL },
+        });
+      });
+
+      it("drops a link's old preview when the AI changes its address", async () => {
+        const step = await editByAi(
+          {
+            type: "link",
+            url: VIDEO_URL,
+            preview: { title: "The talk" },
+          },
+          (seen) => ({
+            ...seen,
+            link: { title: null, url: "https://example.com/other" },
+          })
+        );
+
+        expect(step).toMatchObject({
+          type: "link",
+          url: "https://example.com/other",
+        });
+        expect(
+          (step as { preview?: { title?: string } }).preview?.title
+        ).not.toBe("The talk");
+      });
+
+      it("carries nothing over when the AI changes the step's type", async () => {
+        const step = await editByAi(
+          {
+            type: "bible-verse",
+            ref: { bookId: "JHN", chapter: 3, verse: 16 },
+            video: { url: VIDEO_URL },
+            minutes: 5,
+          },
+          () => ({
+            type: "html",
+            bibleVerse: null,
+            link: null,
+            html: { title: null, html: "<p>Pray.</p>" },
+          })
+        );
+
+        expect(step).toEqual({ type: "html", html: "<p>Pray.</p>" });
+      });
+    });
+
     it("getPlaylistState reports an error when nothing is being edited", async () => {
       const manager = makeManager("user-1");
       await flush();
