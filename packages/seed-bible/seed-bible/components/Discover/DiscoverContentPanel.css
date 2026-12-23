@@ -143,6 +143,33 @@
       > :only-child {
         grid-column: 1 / -1;
       }
+
+      /* A lone card with a picture puts it beside the text. Above the text it
+         would be as wide as the popup, and its height limit would crop most
+         of it away. */
+      > .sb-discover-item:only-child:has(
+          > :is(.sb-discover-item-image, .sb-discover-item-video)
+        ) {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-rows: auto auto 1fr;
+        column-gap: 1.25rem;
+        align-items: start;
+
+        > * {
+          grid-column: 2;
+        }
+
+        > :is(.sb-discover-item-image, .sb-discover-item-video) {
+          grid-column: 1;
+          grid-row: 1 / span 3;
+        }
+
+        .sb-discover-item-image {
+          aspect-ratio: 16 / 9;
+          max-height: none;
+        }
+      }
     }
   }
 }
