@@ -5,6 +5,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import * as z from "zod/v4";
 import {
   MAX_SHOWCASE_CONTACT_TITLE_LENGTH,
+  MAX_SHOWCASE_NOTE_HEADING_LENGTH,
   MAX_SHOWCASE_NOTE_LENGTH,
   type Showcase,
   type ShowcaseFields,
@@ -237,6 +238,7 @@ const showcaseOutputSchema = {
     ),
   brandingId: z.string(),
   preparedFor: z.string(),
+  noteHeading: z.string().nullable(),
   note: z.string().nullable(),
   contact: z
     .object({
@@ -266,6 +268,7 @@ function describeShowcase(located: LocatedCustomization, showcase: Showcase) {
     showcaseLink: showcaseLink(showcase.token),
     brandingId: located.customization.id,
     preparedFor: showcase.preparedFor,
+    noteHeading: showcase.noteHeading,
     note: showcase.note,
     contact: showcase.contact,
     passage: showcase.passage?.label ?? null,
@@ -285,6 +288,16 @@ const showcaseInput = {
     .min(1)
     .describe(
       'The sample’s id (from listCustomBrandings), e.g. "customization_…". Its exact name also works.'
+    ),
+  noteHeading: z
+    .string()
+    .trim()
+    .min(1)
+    .max(MAX_SHOWCASE_NOTE_HEADING_LENGTH)
+    .nullable()
+    .optional()
+    .describe(
+      `The heading over the note, usually a greeting, e.g. "Dear Groundwork team," (at most ${MAX_SHOWCASE_NOTE_HEADING_LENGTH} characters). With one, the page opens as a letter: the heading, the note and the contact’s signature fill the first screen, in place of the usual headline, so don’t repeat the heading in the note. null goes back to the headline.`
     ),
   note: z
     .string()
@@ -318,7 +331,7 @@ const showcaseInput = {
     .nullable()
     .optional()
     .describe(
-      "The contact’s Seed Bible user ID, so the page shows their profile picture (or their initials) beside the note, as it is when someone visits. Usually the user’s own, from getSeedBibleAccount. Without contactName, the note is signed with their profile’s name. Changing it to a different account starts the contact over: the previous person’s name, email, title and signature come off unless you pass new ones. null removes the picture."
+      "The contact’s Seed Bible user ID, so the page shows their profile picture (or their initials) beside the note, as it is when someone visits. Usually the user’s own, from getSeedBibleAccount. Without contactName, the note is signed with their profile’s name. Changing it to a different account starts the contact over: the previous person’s name, email, title and signature come off unless you pass new ones. In a letter (see noteHeading) with a contactSignature, the signature shows instead. null removes the picture."
     ),
   contactTitle: z
     .string()
@@ -359,6 +372,7 @@ const showcaseInput = {
 };
 
 type ShowcaseInput = {
+  noteHeading?: string | null;
   note?: string | null;
   contactName?: string | null;
   contactEmail?: string | null;
@@ -393,6 +407,9 @@ async function fieldsFrom(
   const { located } = context;
   const { client } = context.service;
   const fields: ShowcaseFields = {};
+  if (input.noteHeading !== undefined) {
+    fields.noteHeading = input.noteHeading;
+  }
   if (input.note !== undefined) {
     fields.note = input.note;
   }
@@ -535,7 +552,7 @@ export function registerShowcaseTools(
     "updateBrandingShowcase",
     {
       description:
-        "Change a sample’s showcase page: its note, contact, passage or featured playlist. Only the fields you pass change, except that a different contactUserId replaces the whole contact; null removes one. Its link stays the same. Pass only brandingId to get the page’s link and what it shows.",
+        "Change a sample’s showcase page: its note heading, note, contact, passage or featured playlist. Only the fields you pass change, except that a different contactUserId replaces the whole contact; null removes one. Its link stays the same. Pass only brandingId to get the page’s link and what it shows.",
       inputSchema: showcaseInput,
       outputSchema: showcaseOutputSchema,
       annotations: { idempotentHint: true },
@@ -546,6 +563,7 @@ export function registerShowcaseTools(
           input.brandingId
         );
         const changes: ShowcaseInput = {
+          noteHeading: input.noteHeading,
           note: input.note,
           contactName: input.contactName,
           contactEmail: input.contactEmail,

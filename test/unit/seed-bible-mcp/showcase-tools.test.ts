@@ -203,6 +203,32 @@ describe("updateBrandingShowcase", () => {
     ).toEqual(updated);
   });
 
+  it("opens with a letter until the note heading is removed", async () => {
+    const sample = await createSample();
+    const brandingId = sample.id;
+    const created = await call("createBrandingShowcase", {
+      brandingId,
+      noteHeading: "Dear Grace team,",
+      note: "We made you a Bible.",
+    });
+    expect(created.noteHeading).toBe("Dear Grace team,");
+
+    const renoted = await call("updateBrandingShowcase", {
+      brandingId,
+      note: "We made you your own Bible.",
+    });
+    expect(renoted.noteHeading).toBe("Dear Grace team,");
+
+    const removed = await call("updateBrandingShowcase", {
+      brandingId,
+      noteHeading: null,
+    });
+    expect(removed).toMatchObject({
+      noteHeading: null,
+      note: "We made you your own Bible.",
+    });
+  });
+
   it("removes a field passed as null", async () => {
     const sample = await createSample();
     await call("createBrandingShowcase", {

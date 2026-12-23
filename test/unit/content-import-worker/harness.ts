@@ -37,6 +37,7 @@ export function createTestD1(): D1Database & { sqlite: DatabaseSync } {
     "0011_showcase_contact_user.sql",
     "0012_sample_removing.sql",
     "0013_showcase_contact_signature.sql",
+    "0014_showcase_note_heading.sql",
   ]) {
     sqlite.exec(readFileSync(path.join(MIGRATIONS, file), "utf-8"));
   }

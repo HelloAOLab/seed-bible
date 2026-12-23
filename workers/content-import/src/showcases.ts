@@ -29,6 +29,7 @@ interface ShowcaseRow {
   studio_id: string;
   branding_id: string;
   prepared_for: string;
+  note_heading: string | null;
   note: string | null;
   contact_name: string | null;
   contact_email: string | null;
@@ -60,6 +61,7 @@ function toShowcase(row: ShowcaseRow, sample: SampleRow | null): Showcase {
     studioId: row.studio_id,
     brandingId: row.branding_id,
     preparedFor: row.prepared_for,
+    noteHeading: row.note_heading,
     note: row.note,
     contact: row.contact_name
       ? {
@@ -118,6 +120,9 @@ async function editableSample(
 /** The columns `fields` sets; a field left out isn't in the result. */
 function columnsFor(fields: ShowcaseFields): Record<string, string | null> {
   const columns: Record<string, string | null> = {};
+  if (fields.noteHeading !== undefined) {
+    columns.note_heading = fields.noteHeading?.trim() || null;
+  }
   if (fields.note !== undefined) {
     columns.note = fields.note?.trim() || null;
   }
@@ -166,6 +171,7 @@ export async function createShowcase(
   }
   const now = deps.now();
   const columns = {
+    note_heading: null,
     note: null,
     contact_name: null,
     contact_email: null,
@@ -178,17 +184,18 @@ export async function createShowcase(
   };
   const token = newToken();
   await env.DB.prepare(
-    `INSERT INTO showcases (token, studio_id, branding_id, prepared_for, note,
-       contact_name, contact_email, contact_user_id, contact_title,
+    `INSERT INTO showcases (token, studio_id, branding_id, prepared_for,
+       note_heading, note, contact_name, contact_email, contact_user_id, contact_title,
        contact_signature_url, passage, playlist, created_by, created_at,
        updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   )
     .bind(
       token,
       studioId,
       sample.branding_id,
       parsed.data.preparedFor,
+      columns.note_heading,
       columns.note,
       columns.contact_name,
       columns.contact_email,

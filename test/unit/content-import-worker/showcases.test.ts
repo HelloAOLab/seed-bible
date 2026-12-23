@@ -282,6 +282,28 @@ describe("showcase pages", () => {
     expect(await seen()).toEqual(cleared);
   });
 
+  it("keeps the note heading its letter opens with until it's cleared", async () => {
+    const { worker, craigKey } = await registered();
+    const { token } = (
+      await create(worker, craigKey, { noteHeading: " Dear Grace team, " })
+    ).body;
+    const seen = async () =>
+      (await call(worker, "GET", `/showcases/${token}`)).body.noteHeading;
+    const change = (body: Record<string, unknown>) =>
+      call(worker, "PATCH", `/samples/${STUDIO}/showcase`, {
+        key: craigKey,
+        body,
+      });
+
+    expect(await seen()).toBe("Dear Grace team,");
+    expect((await change({ noteHeading: "x".repeat(101) })).status).toBe(400);
+    await change({ note: "A new note." });
+    expect(await seen()).toBe("Dear Grace team,");
+
+    await change({ noteHeading: null });
+    expect(await seen()).toBeNull();
+  });
+
   it("says when the sample was claimed, and then can't be changed or removed from the page", async () => {
     const { casualos, worker, craigKey } = await registered();
     const { token } = (await create(worker, craigKey)).body;
