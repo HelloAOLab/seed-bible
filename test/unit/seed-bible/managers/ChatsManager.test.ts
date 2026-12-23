@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { askAi } from "@packages/seed-bible/seed-bible/managers/AskAi";
 import { signal } from "@preact/signals";
 import {
   createChatsManager,
@@ -1811,6 +1812,50 @@ describe("createChatsManager", () => {
       session.participants.value.find((p) => p.id === "provider-1")
     ).toBeUndefined();
   });
+
+  it.each([true, false])(
+    "asks an agent outside a session's group chat, even while everyone else is away (send: %s)",
+    async (send) => {
+      const { loginManager } = createLoginManagerMock();
+      const chats = createChatsManager(loginManager, mockI18nManager);
+      chats.registerProvider({
+        id: "provider-1",
+        name: "Helper AI",
+        supportsSharedChats: true,
+        generateResponse: vi.fn(() => null),
+      });
+      const member = (id: string, isSelf: boolean) => ({
+        id,
+        userId: id,
+        connectionId: null,
+        name: id,
+        isSelf,
+        isAI: false as const,
+        isRemote: !isSelf,
+        isActive: isSelf,
+        visual: getUserAnimalVisual(id),
+      });
+      const { session } = createSharedSessionMock({
+        currentUserId: "user-a",
+        connectedUsers: [member("user-a", true), member("user-b", false)],
+      });
+      const groupChat = chats.createSharedSession(session);
+      groupChat.addParticipant("conn-user-a_provider-1");
+      await Promise.resolve();
+      expect(groupChat.participants.value.some((p) => p.isAI)).toBe(true);
+      expect(groupChat.participants.value.some((p) => p.isRemote)).toBe(false);
+
+      askAi({
+        chats,
+        providerId: "provider-1",
+        text: "A private question",
+        send,
+      });
+
+      expect(chats.selectedChat.value).not.toBeNull();
+      expect(chats.selectedChat.value?.id).not.toBe(groupChat.id);
+    }
+  );
 
   it("waits for an agent to finish joining before asking it for a response", async () => {
     const { loginManager } = createLoginManagerMock();

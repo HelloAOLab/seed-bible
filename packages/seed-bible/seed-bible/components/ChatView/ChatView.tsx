@@ -1019,7 +1019,8 @@ export function ChatView(props: ChatViewProps) {
 
   // Verse-toolbar Ask AI (and similar) stash text on `chats.composerDraft`.
   // Merge it into the local draft once, then clear the signal so a later
-  // chat switch doesn't replay the same prefill.
+  // chat switch doesn't replay the same prefill. The text is for the selected
+  // chat, which this one may be about to give way to.
   useEffect(() => {
     const composerDraft = state.chats?.composerDraft;
     if (!composerDraft) {
@@ -1027,7 +1028,8 @@ export function ChatView(props: ChatViewProps) {
     }
     return effect(() => {
       const value = composerDraft.value;
-      if (!value) {
+      const selectedChat = state.chats.selectedChat?.peek();
+      if (!value || (selectedChat && selectedChat.id !== chat.id)) {
         return;
       }
       const merged = mergeComposerDraft(draft.value, value);
