@@ -2263,6 +2263,90 @@ describe("createExtensionManager", () => {
       expect(inAccount()).toEqual(["ext.auto", "ext.auto2"]);
     });
 
+    it("still treats an install as automatic when the first visit was cut short", async () => {
+      const neverLoads = { ...auto2, import: () => new Promise(() => {}) };
+      const closedEarly = createExtensionManager(login, {
+        defaultExtensions: {
+          id: "set.in-step",
+          extensions: [auto, neverLoads],
+        },
+      });
+      void closedEarly.loadDefaultExtensions();
+      await waitForCondition(() => onDevice().includes("ext.auto"));
+
+      await openApp();
+      await signIn(account(["ext.auto2"], ["ext.auto", "ext.auto2"]));
+
+      expect(inAccount()).toEqual(["ext.auto2"]);
+    });
+
+    it("keeps an extension installed by hand before it became automatic", async () => {
+      localStorage.setItem("sb-installed-extensions", '["ext.auto"]');
+      localStorage.setItem(
+        "sb-installed-extensions-meta",
+        JSON.stringify({
+          installedAtMs: { "ext.auto": LONG_AGO * 2 },
+          updatedAtMs: LONG_AGO * 2,
+        })
+      );
+      await openApp();
+      await signIn(account(["ext.auto2"], ["ext.auto", "ext.auto2"]));
+
+      expect(inAccount()).toEqual(["ext.auto", "ext.auto2"]);
+    });
+
+    it("keeps an extension installed from a link, even if the account had uninstalled it", async () => {
+      window.history.replaceState({}, "", "/?autoinstall-ext.auto=true");
+      try {
+        await openApp();
+      } finally {
+        window.history.replaceState({}, "", "/");
+      }
+      await signIn(account(["ext.auto2"], ["ext.auto", "ext.auto2"]));
+
+      expect(inAccount()).toEqual(["ext.auto", "ext.auto2"]);
+    });
+
+    it("lets a newer install on the account win over an uninstall made while signed out", async () => {
+      const manager = await openApp();
+      manager.unloadExtension("ext.auto");
+      const later = Date.now() + 1_000;
+      await signIn(
+        account(["ext.auto", "ext.auto2"], ["ext.auto", "ext.auto2"], {
+          installedAtMs: { "ext.auto": later, "ext.auto2": later },
+        })
+      );
+
+      expect(inAccount()).toEqual(["ext.auto", "ext.auto2"]);
+    });
+
+    it("tells a new account what was uninstalled before signing up, so an older install elsewhere doesn't bring it back", async () => {
+      const firstDevice = await openApp();
+      await firstDevice.loadExtension(chosen);
+      firstDevice.unloadExtension("ext.chosen");
+      const newAccount = { ...login.localConfig.value };
+      expect(newAccount.autoinstallHandledExtensions).toEqual(
+        expect.arrayContaining(["ext.auto", "ext.auto2", "ext.chosen"])
+      );
+
+      localStorage.setItem(
+        "sb-installed-extensions",
+        '["ext.auto","ext.auto2","ext.chosen"]'
+      );
+      localStorage.setItem(
+        "sb-installed-extensions-meta",
+        JSON.stringify({
+          installedAtMs: { "ext.chosen": Date.now() - 60_000 },
+          updatedAtMs: 0,
+        })
+      );
+      login = createTestLogin();
+      await openApp();
+      await signIn(newAccount);
+
+      expect(inAccount()).toEqual(["ext.auto", "ext.auto2"]);
+    });
+
     it("trusts the device's own list while signed out, not the older app's partial copy of it", async () => {
       localStorage.setItem(
         "sb-installed-extensions",

@@ -1265,16 +1265,26 @@ export function createExtensionManager(
    * there's no profile to add one change to.
    */
   const copyInstalledExtensionsForNewAccount = () => {
+    const localMeta = readPersistedExtensionsMeta();
     const { ids, profileMeta } = mergeInstalledExtensionIds(
-      { ids: readPersistedExtensionIds(), meta: readPersistedExtensionsMeta() },
+      { ids: readPersistedExtensionIds(), meta: localMeta },
       { ids: new Set(), meta: emptyExtensionsMeta() },
       Date.now()
     );
-    writeProfileExtensionState(ids, profileMeta);
+    writeProfileExtensionState(ids, {
+      ...profileMeta,
+      uninstalledAtMs: localMeta.uninstalledAtMs,
+    });
   };
 
-  /** Records that the extension with the given ID has been installed. */
-  const persistInstalledExtensionId = (id: string): void | Promise<void> => {
+  /**
+   * Records that the extension with the given ID has been installed.
+   * `automatic` means the user didn't ask for it.
+   */
+  const persistInstalledExtensionId = (
+    id: string,
+    automatic = false
+  ): void | Promise<void> => {
     const now = Date.now();
     const discoveredAt = discoveredSetUrlById.get(id);
     if (discoveredAt) {
@@ -1287,7 +1297,7 @@ export function createExtensionManager(
       ids.add(id);
       writePersistedExtensionIds(ids);
       const localMeta = readPersistedExtensionsMeta();
-      recordInstall(localMeta, id, now);
+      recordInstall(localMeta, id, automatic ? 0 : now);
       writePersistedExtensionsMeta(localMeta);
     }
 
@@ -1920,7 +1930,7 @@ export function createExtensionManager(
   const loadExtension = async (
     uploaded: Extension,
     installStack: Set<string> = new Set(),
-    options?: { persist?: boolean }
+    options?: { persist?: boolean; automatic?: boolean }
   ) => {
     const sourced = withSourcedId(uploaded);
     if (!sourced) {
@@ -2036,7 +2046,7 @@ export function createExtensionManager(
     try {
       const result = await installationPromise;
       if (result && options?.persist !== false) {
-        await persistInstalledExtensionId(extensionId);
+        await persistInstalledExtensionId(extensionId, options?.automatic);
       }
       return result;
     } finally {
@@ -2049,11 +2059,13 @@ export function createExtensionManager(
    * Loads the extensions from the given extension set.
    * @param set The extension set to load.
    * @param filter The filter function to determine which extensions within the set should be loaded. By default, all extensions in the set will be loaded.
+   * @param isAutomatic Whether an extension is being installed without the user asking for it.
    * @returns A map of the id of each extension that matched `filter` to whether its install succeeded.
    */
   const loadExtensionSet = async (
     set: ExtensionSet,
-    filter: (ext: Extension) => boolean = () => true
+    filter: (ext: Extension) => boolean = () => true,
+    isAutomatic: (ext: Extension) => boolean = () => false
   ): Promise<Map<string, boolean>> => {
     set = withSourcedIds(set);
     trackExtensionSet(set);
@@ -2068,7 +2080,10 @@ export function createExtensionManager(
       if (!filter(ext)) {
         continue;
       }
-      idsAndPromises.push([ext.meta.id, loadExtension(ext)]);
+      idsAndPromises.push([
+        ext.meta.id,
+        loadExtension(ext, undefined, { automatic: isAutomatic(ext) }),
+      ]);
     }
 
     const results = await Promise.all(idsAndPromises.map(([, p]) => p));
@@ -2365,7 +2380,7 @@ export function createExtensionManager(
 
     // Merged before the handled sets below are: an extension only this device
     // has would otherwise look like one the account had uninstalled.
-    const savedIds = await computeSavedExtensionIds();
+    await computeSavedExtensionIds();
     const localHandledIds = readPersistedHandledExtensionIds();
     const profileHandledIds = readProfileHandledExtensionIds();
     const alreadyHandledIds = new Set([
@@ -2393,7 +2408,8 @@ export function createExtensionManager(
 
     const results = await loadExtensionSet(
       defaultExtensions,
-      (ext) => isUrlOverride(ext) || isEligibleForAutoinstall(ext)
+      (ext) => isUrlOverride(ext) || isEligibleForAutoinstall(ext),
+      (ext) => !isUrlOverride(ext)
     );
 
     const newlyHandledIds = defaultExtensions.extensions
@@ -2409,19 +2425,6 @@ export function createExtensionManager(
       ]);
       writePersistedHandledExtensionIds(nextHandledIds);
       writeProfileHandledExtensionIds(nextHandledIds);
-
-      const localMeta = readPersistedExtensionsMeta();
-      for (const ext of defaultExtensions.extensions) {
-        const { id } = ext.meta;
-        if (
-          newlyHandledIds.includes(id) &&
-          !savedIds.has(id) &&
-          !isUrlOverride(ext)
-        ) {
-          localMeta.installedAtMs[id] = 0;
-        }
-      }
-      writePersistedExtensionsMeta(localMeta);
     }
 
     await loadSavedExtensions();
