@@ -52,13 +52,35 @@ function findMobileHeader(within: HTMLElement): Element | null {
 }
 
 /**
+ * The box of the inline video player when it lies across `within`'s column
+ * (floating over the top of a phone's chapter, or stuck above the text in a
+ * narrow window), else null. A player docked beside the text covers none of
+ * it.
+ */
+function playerAcross(within: HTMLElement): DOMRect | null {
+  const slots = within
+    .closest(".sb-bible-reader")
+    ?.querySelectorAll(".sb-inline-video-slot");
+  if (!slots?.length) return null;
+  const column = within.getBoundingClientRect();
+  for (const slot of slots) {
+    if (slot.contains(within)) continue;
+    const box = slot.getBoundingClientRect();
+    if (box.height > 0 && box.left < column.right && box.right > column.left) {
+      return box;
+    }
+  }
+  return null;
+}
+
+/**
  * Where the reader's text can actually be seen, in viewport pixels: inside
  * `scroller` (or the window, when the page itself scrolls), below the mobile
- * header floating over its top, and above the toolbar over its bottom. Text
- * under either isn't really on screen.
+ * header and the inline video player when they lie over its top, and above
+ * the toolbar over its bottom. Text under any of them isn't really on screen.
  *
  * `within` is any element inside the reader, used to find that reader's
- * header.
+ * header and player. The player only counts when it lies across `within`.
  *
  * By default the bottom edge also leaves the gap kept above the toolbar. With
  * `toToolbar` it ends at the toolbar itself, for things that should sit right
@@ -80,8 +102,29 @@ export function measureVisibleReaderBounds(
   if (header) {
     top = Math.max(top, header.getBoundingClientRect().bottom);
   }
+  const player = playerAcross(within);
+  if (player && player.top < bottom) {
+    top = Math.max(top, Math.min(player.bottom, bottom));
+  }
   const cover = toToolbar ? readBottomChromeCover() : readBottomChromeInset();
   return { top, bottom: bottom - cover };
+}
+
+/**
+ * Scrolls `scroller` so `verse` sits in the middle of the part of the reader
+ * that can be seen (see `measureVisibleReaderBounds`), or at its top when the
+ * verse is taller than that. Moves the reader alone: `scrollIntoView` would
+ * also scroll every page around it, and a same-site frame's page (a showcase
+ * page's reader frames) would jump to the frame on load.
+ */
+export function centreVerseInReader(
+  verse: HTMLElement,
+  scroller: HTMLElement
+): void {
+  const { top, bottom } = measureVisibleReaderBounds(verse, scroller);
+  const box = verse.getBoundingClientRect();
+  const landing = top + Math.max(0, (bottom - top - box.height) / 2);
+  scroller.scrollTop += box.top - landing;
 }
 
 /** The part of the chapter content box that is on screen, in content px. */

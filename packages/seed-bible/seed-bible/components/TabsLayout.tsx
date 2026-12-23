@@ -19,6 +19,7 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { hasOpenModalLayer } from "./useModalFocus";
 import {
   alignVerseToReaderTop,
+  centreVerseInReader,
   revealFocusedElement,
   revealReadAlongVerse,
 } from "./BibleReader/readerViewport";
@@ -262,40 +263,78 @@ export function TabSlotReader(props: TabSlotReaderProps) {
     };
   }, [scroller, readingState]);
 
-  // Bring a linked verse into view once its chapter is on screen.
+  // Bring a linked verse into view once its chapter is on screen, and keep it
+  // centred while what covers the reader settles: a playlist step's video
+  // player and note sheet open as its verse is centred, and the room they
+  // take afterwards would push the verse down behind the bottom bars. Held
+  // until the reader is touched or scrolled some other way.
   useEffect(() => {
     if (!scroller) {
       return;
     }
 
     let frame = 0;
+    let held: { verse: number; chapter: string; scrollTop: number } | null =
+      null;
+    const chapterKey = () =>
+      `${readingState.bookId.peek()}:${readingState.chapterNumber.peek()}`;
+    const centre = (verseNumber: number): boolean => {
+      const verse = scroller.querySelector(
+        `[data-verse-number="${verseNumber}"]`
+      );
+      if (!(verse instanceof HTMLElement)) {
+        return false;
+      }
+      centreVerseInReader(verse, scroller);
+      held = {
+        verse: verseNumber,
+        chapter: chapterKey(),
+        scrollTop: scroller.scrollTop,
+      };
+      readingState.scrollPosition.value = scroller.scrollTop;
+      return true;
+    };
+    const release = () => {
+      held = null;
+    };
+    const onScroll = () => {
+      if (held && Math.abs(scroller.scrollTop - held.scrollTop) > 1) {
+        release();
+      }
+    };
+    const resizes =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(() => {
+            if (!held) return;
+            if (held.chapter !== chapterKey() || !centre(held.verse)) {
+              release();
+            }
+          })
+        : null;
+    resizes?.observe(scroller);
+    for (const child of Array.from(scroller.children)) {
+      resizes?.observe(child);
+    }
+    scroller.addEventListener("scroll", onScroll, { passive: true });
+    scroller.addEventListener("wheel", release, { passive: true });
+    scroller.addEventListener("touchstart", release, { passive: true });
+    scroller.addEventListener("pointerdown", release);
+    window.addEventListener("keydown", release);
+
     const dispose = effect(() => {
       const verseToScroll = readingState.scrollToVerse.value;
       if (!readingState.chapterData.value || verseToScroll === null) {
         return;
       }
 
+      release();
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         frame = 0;
-        const targetVerse = scroller.querySelector(
-          `[data-verse-number="${verseToScroll}"]`
-        );
-        if (!(targetVerse instanceof HTMLElement)) {
-          return;
-        }
-
-        // Centred by moving the reader alone: `scrollIntoView` would also
-        // scroll every page around it, and a same-site frame's page (a
-        // showcase page's reader frames) would jump to the frame on load.
-        const verseBox = targetVerse.getBoundingClientRect();
-        scroller.scrollTop +=
-          verseBox.top -
-          scroller.getBoundingClientRect().top -
-          (scroller.clientHeight - verseBox.height) / 2;
         batch(() => {
-          readingState.scrollToVerse.value = null;
-          readingState.scrollPosition.value = scroller.scrollTop;
+          if (centre(verseToScroll)) {
+            readingState.scrollToVerse.value = null;
+          }
         });
       });
     });
@@ -303,6 +342,12 @@ export function TabSlotReader(props: TabSlotReaderProps) {
     return () => {
       cancelAnimationFrame(frame);
       dispose();
+      resizes?.disconnect();
+      scroller.removeEventListener("scroll", onScroll);
+      scroller.removeEventListener("wheel", release);
+      scroller.removeEventListener("touchstart", release);
+      scroller.removeEventListener("pointerdown", release);
+      window.removeEventListener("keydown", release);
     };
   }, [scroller, readingState]);
 

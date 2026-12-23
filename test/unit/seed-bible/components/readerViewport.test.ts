@@ -1,18 +1,24 @@
 // @vitest-environment jsdom
 import {
   alignVerseToReaderTop,
+  centreVerseInReader,
   revealReadAlongVerse,
 } from "@packages/seed-bible/seed-bible/components/BibleReader/readerViewport";
 
 /** Gives `element` the on-screen box a browser would lay it out at. */
-function placeAt(element: HTMLElement, top: number, bottom: number) {
+function placeAt(
+  element: HTMLElement,
+  top: number,
+  bottom: number,
+  { left, right }: { left: number; right: number } = { left: 0, right: 300 }
+) {
   element.getBoundingClientRect = () =>
     ({
       top,
       bottom,
-      left: 0,
-      right: 300,
-      width: 300,
+      left,
+      right,
+      width: right - left,
       height: bottom - top,
       x: 0,
       y: top,
@@ -404,5 +410,111 @@ describe("alignVerseToReaderTop", () => {
       top: 784,
       behavior: "auto",
     });
+  });
+});
+
+describe("centreVerseInReader", () => {
+  let reader: HTMLDivElement;
+  let scroller: HTMLDivElement;
+  let verse: HTMLSpanElement;
+
+  beforeEach(() => {
+    // A scroller filling the screen from 0 to 800px, under a 60px header,
+    // with the bottom toolbar covering its last 100px.
+    reader = document.createElement("div");
+    reader.className = "sb-bible-reader";
+    const header = document.createElement("div");
+    header.className = "sb-bible-reader-mobile-header";
+    scroller = document.createElement("div");
+    verse = document.createElement("span");
+    scroller.appendChild(verse);
+    reader.append(header, scroller);
+    document.body.appendChild(reader);
+    placeAt(header, 0, 60);
+    placeAt(scroller, 0, 800);
+    document.documentElement.style.setProperty(
+      "--sb-reader-bottom-inset",
+      "100px"
+    );
+  });
+
+  afterEach(() => {
+    reader.remove();
+    document.documentElement.style.removeProperty("--sb-reader-bottom-inset");
+  });
+
+  function openPlayer(left: number, right: number) {
+    const slot = document.createElement("div");
+    slot.className = "sb-inline-video-slot";
+    reader.appendChild(slot);
+    placeAt(slot, 0, 260, { left, right });
+  }
+
+  it("centres the verse between the header and the toolbar", () => {
+    placeAt(verse, 1000, 1040);
+
+    centreVerseInReader(verse, scroller);
+
+    // The 640px between them leaves (640 - 40) / 2 above the verse, so it
+    // lands at 360.
+    expect(scroller.scrollTop).toBe(640);
+  });
+
+  it("centres the verse below a video player lying over the chapter", () => {
+    openPlayer(0, 300);
+    placeAt(verse, 1000, 1040);
+
+    centreVerseInReader(verse, scroller);
+
+    // 440px between the player and the toolbar: the verse lands at 460.
+    expect(scroller.scrollTop).toBe(540);
+  });
+
+  it("ignores a player docked beside the text", () => {
+    openPlayer(320, 600);
+    placeAt(verse, 1000, 1040);
+
+    centreVerseInReader(verse, scroller);
+
+    expect(scroller.scrollTop).toBe(640);
+  });
+
+  it("lines up a verse taller than the visible part with its top", () => {
+    placeAt(verse, 1000, 1900);
+
+    centreVerseInReader(verse, scroller);
+
+    expect(scroller.scrollTop).toBe(940);
+  });
+});
+
+describe("following a verse to the top with a video player over the chapter", () => {
+  it("lands the verse below the player, not behind it", () => {
+    const reader = document.createElement("div");
+    reader.className = "sb-bible-reader";
+    const scroller = document.createElement("div");
+    const verse = document.createElement("span");
+    const slot = document.createElement("div");
+    slot.className = "sb-inline-video-slot";
+    scroller.appendChild(verse);
+    reader.append(slot, scroller);
+    document.body.appendChild(reader);
+    placeAt(scroller, 0, 800);
+    placeAt(slot, 0, 260);
+    placeAt(verse, 500, 540);
+    scroller.scrollTop = 500;
+    const scrollTo = vi.fn();
+    scroller.scrollTo = scrollTo as unknown as HTMLElement["scrollTo"];
+    try {
+      alignVerseToReaderTop(verse, scroller);
+
+      // 16px below the player's bottom edge at 260.
+      expect(scrollTo).toHaveBeenCalledExactlyOnceWith({
+        top: 500 + 500 - 276,
+        behavior: "smooth",
+      });
+    } finally {
+      reader.remove();
+    }
   });
 });
