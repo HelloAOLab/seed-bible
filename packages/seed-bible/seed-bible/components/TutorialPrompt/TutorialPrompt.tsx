@@ -3,7 +3,7 @@ import { getBrandedAppText, useI18n } from "../../i18n/I18nManager";
 import type { TutorialManager } from "../../managers/TutorialManager";
 import { useAppConfig } from "../../app/appConfig";
 import { Button } from "../Button/Button";
-import { namesABible } from "../../managers/ShowcaseManager";
+import { nameAfterThe, namesABible } from "../../managers/ShowcaseManager";
 
 /**
  * First-run tutorial offer. A small card pinned to the top-right of the screen
@@ -39,12 +39,12 @@ export function TutorialPrompt({
         {customizationName
           ? namesABible(customizationName)
             ? t("tutorial.promptTitle-named-bible", {
-                name: customizationName,
+                name: nameAfterThe(customizationName),
                 defaultValue:
                   "Welcome to the {{name}}. Would you like a tutorial?",
               })
             : t("tutorial.promptTitle-ministry", {
-                name: customizationName,
+                name: nameAfterThe(customizationName),
                 defaultValue:
                   "Welcome to the {{name}} Bible. Would you like a tutorial?",
               })
@@ -62,12 +62,12 @@ export function TutorialPrompt({
         {customizationName
           ? namesABible(customizationName)
             ? t("tutorial.promptBody-named-bible", {
-                name: customizationName,
+                name: nameAfterThe(customizationName),
                 defaultValue:
                   "A guided tour is available to help you learn the ins and outs of the {{name}}.",
               })
             : t("tutorial.promptBody-ministry", {
-                name: customizationName,
+                name: nameAfterThe(customizationName),
                 defaultValue:
                   "A guided tour is available to help you learn the ins and outs of the {{name}} Bible.",
               })
