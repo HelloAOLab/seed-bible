@@ -7,7 +7,7 @@ import {
   type Signal,
 } from "@preact/signals";
 import type { ComponentChildren } from "preact";
-import { useEffect, useMemo } from "preact/hooks";
+import { useEffect, useMemo, useRef } from "preact/hooks";
 import { useAppConfig } from "../../app/appConfig";
 import { useI18n } from "../../i18n/I18nManager";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
@@ -22,7 +22,15 @@ import {
   showcaseTitle,
   type ShowcaseManager,
 } from "../../managers/ShowcaseManager";
-import type { ShowcasePassage } from "../../managers/customContent/importApi";
+import type {
+  ShowcaseContact,
+  ShowcasePassage,
+} from "../../managers/customContent/importApi";
+import { LIGHT_THEME } from "../../managers/ThemeManager";
+import {
+  getContrastRatio,
+  toHexColor,
+} from "../../managers/customizationModel";
 import { getReadingPlanLocator } from "../../managers/ReadingPlansManager";
 import { createShowcaseTodayDemo } from "../../managers/ShowcaseTodayDemo";
 import { TodayPane } from "../TodayPane/TodayPane";
@@ -30,7 +38,9 @@ import { BrandLogo } from "../BrandAbout/BrandLogo";
 import { ShowcaseDesktopPreview } from "./ShowcaseDesktopPreview";
 import { Button } from "../Button/Button";
 import { Dialog } from "../Dialog/Dialog";
+import { IconButton } from "../IconButton/IconButton";
 import { MaterialIcon } from "../icons";
+import { prefersReducedMotion } from "../prefersReducedMotion";
 import { ProfileAvatar } from "../ProfileAvatar/ProfileAvatar";
 import { Spinner } from "../Spinner/Spinner";
 
@@ -168,29 +178,38 @@ export function ShowcasePage({
     initialDevice: (state.app.isMobile.value ? "phone" : "desktop") as Device,
   };
 
+  const eyebrow = ministry
+    ? t("showcase-eyebrow", {
+        ministry,
+        defaultValue: "A private preview for {{ministry}}",
+      })
+    : null;
+
   return (
     <div className="sb-showcase">
-      <ShowcaseHeader name={name} logoUrl={logoUrl} />
+      {data?.noteHeading ? (
+        <ShowcaseLetter
+          state={state}
+          showcase={showcase}
+          noteHeading={data.noteHeading}
+          eyebrow={eyebrow}
+          name={name}
+          logoUrl={logoUrl}
+          hasMoreBelow={locator !== null}
+        />
+      ) : (
+        <>
+          <ShowcaseHeader name={name} logoUrl={logoUrl} />
 
-      <section className="sb-showcase-hero">
-        {ministry && (
-          <p className="sb-showcase-eyebrow">
-            {t("showcase-eyebrow", {
-              ministry,
-              defaultValue: "A private preview for {{ministry}}",
-            })}
-          </p>
-        )}
-        {name && (
-          <h1 className="sb-showcase-title">{showcaseTitle(t, name)}</h1>
-        )}
-        <p className="sb-showcase-lead">
-          {t("showcase-lead", {
-            defaultValue:
-              "We set up Seed Bible with your name, your colors and your teaching beside the text. Take a look around, and make it yours if you'd like it.",
-          })}
-        </p>
-      </section>
+          <section className="sb-showcase-hero">
+            {eyebrow && <p className="sb-showcase-eyebrow">{eyebrow}</p>}
+            {name && (
+              <h1 className="sb-showcase-title">{showcaseTitle(t, name)}</h1>
+            )}
+            <p className="sb-showcase-lead">{showcaseLead(t)}</p>
+          </section>
+        </>
+      )}
 
       {status === "loading" || !locator ? (
         <div className="sb-showcase-loading">
@@ -201,23 +220,18 @@ export function ShowcasePage({
         </div>
       ) : (
         <>
-          {data?.note && (
+          {data?.note && !data.noteHeading && (
             <figure className="sb-showcase-note">
               <blockquote>{data.note}</blockquote>
-              {data.contact &&
-                (data.contact.userId ? (
-                  <figcaption className="sb-showcase-note-signature">
-                    <ProfileAvatar
-                      className="sb-showcase-note-avatar"
-                      pictureUrl={showcase.contactPicture.value}
-                      name={data.contact.name}
-                      userId={null}
-                    />
-                    {data.contact.name}
-                  </figcaption>
-                ) : (
-                  <figcaption>— {data.contact.name}</figcaption>
-                ))}
+              {data.contact && (
+                <figcaption className="sb-showcase-note-signature">
+                  <ShowcaseSignature
+                    state={state}
+                    contact={data.contact}
+                    pictureUrl={showcase.contactPicture.value}
+                  />
+                </figcaption>
+              )}
             </figure>
           )}
 
@@ -320,6 +334,236 @@ export function ShowcasePage({
 
 /** Today shows its own placeholders if its content takes longer than this. */
 const TODAY_LOAD_LIMIT_MS = 2500;
+
+/** What the page says for its maker, above their note or in place of one. */
+function showcaseLead(t: ReturnType<typeof useI18n>["t"]): string {
+  return t("showcase-lead", {
+    defaultValue:
+      "We set up Seed Bible with your name, your colors and your teaching beside the text. Take a look around, and make it yours if you'd like it.",
+  });
+}
+
+/**
+ * The first screen of a showcase with a note heading: a letter from the contact,
+ * with a way down to the preview, which starts below the fold.
+ */
+function ShowcaseLetter({
+  state,
+  showcase,
+  noteHeading,
+  eyebrow,
+  name,
+  logoUrl,
+  hasMoreBelow,
+}: {
+  state: SeedBibleState;
+  showcase: ShowcaseManager;
+  noteHeading: string;
+  eyebrow: string | null;
+  name: string;
+  logoUrl: string | null;
+  /** False until the rest of the page is there to scroll to. */
+  hasMoreBelow: boolean;
+}) {
+  const { t } = useI18n();
+  const letterRef = useRef<HTMLDivElement>(null);
+  const note = showcase.showcase.value?.note;
+  const contact = showcase.showcase.value?.contact;
+
+  return (
+    <div className="sb-showcase-letter" ref={letterRef}>
+      <ShowcaseHeader name={name} logoUrl={logoUrl}>
+        <ShowcaseSchemeSwitch state={state} />
+      </ShowcaseHeader>
+      <section className="sb-showcase-letter-body">
+        {eyebrow && <p className="sb-showcase-letter-eyebrow">{eyebrow}</p>}
+        <h1 className="sb-showcase-letter-heading">{noteHeading}</h1>
+        <div className="sb-showcase-letter-text">{note || showcaseLead(t)}</div>
+        {contact && (
+          <div className="sb-showcase-note-signature">
+            <ShowcaseSignature
+              isLetter
+              state={state}
+              contact={contact}
+              pictureUrl={showcase.contactPicture.value}
+            />
+          </div>
+        )}
+      </section>
+      {hasMoreBelow && (
+        <Button
+          className="sb-showcase-letter-more"
+          variant="ghost"
+          shape="pill"
+          size="lg"
+          icon="arrow_downward"
+          iconPosition="end"
+          onClick={() =>
+            letterRef.current?.nextElementSibling?.scrollIntoView({
+              behavior: prefersReducedMotion() ? "auto" : "smooth",
+            })
+          }
+        >
+          {t("showcase-see-below", { defaultValue: "See it below" })}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/** Switches between the sample's light and dark looks, when it has both. */
+function ShowcaseSchemeSwitch({ state }: { state: SeedBibleState }) {
+  const { t } = useI18n();
+  const { activeCustomization, activeVariant, selectActiveVariant } =
+    state.customizations;
+  // Each is only set when the sample has a theme of that kind.
+  const lightId = activeCustomization.value?.defaultLightVariantId;
+  const darkId = activeCustomization.value?.defaultDarkVariantId;
+  if (!lightId || !darkId) {
+    return null;
+  }
+  // Every built-in theme but Light is dark, Christmas included.
+  const isDark =
+    (activeVariant.value?.baseTheme ?? LIGHT_THEME.id) !== LIGHT_THEME.id;
+  return (
+    <IconButton
+      className="sb-showcase-scheme"
+      size="lg"
+      icon={isDark ? "light_mode" : "dark_mode"}
+      label={
+        isDark
+          ? t("showcase-use-light", { defaultValue: "Switch to light" })
+          : t("showcase-use-dark", { defaultValue: "Switch to dark" })
+      }
+      onClick={() => void selectActiveVariant(isDark ? lightId : darkId)}
+    />
+  );
+}
+
+const LETTER_INK_FILTER_ID = "sb-showcase-letter-ink";
+
+/**
+ * Paints an image in the theme's text color, keeping its shape. A filter
+ * rather than a CSS mask, which shows nothing when the image's host doesn't
+ * send CORS headers.
+ */
+function LetterInkFilter() {
+  return (
+    <svg className="sb-showcase-letter-ink-filter" aria-hidden="true">
+      <filter id={LETTER_INK_FILTER_ID} color-interpolation-filters="sRGB">
+        <feFlood flood-color="currentColor" />
+        <feComposite in2="SourceAlpha" operator="in" />
+      </filter>
+    </svg>
+  );
+}
+
+/**
+ * How the note is signed: the contact's signature, name and title. In a
+ * letter, the signature takes the place of their profile picture.
+ */
+function ShowcaseSignature({
+  state,
+  contact,
+  pictureUrl,
+  isLetter = false,
+}: {
+  state: SeedBibleState;
+  contact: ShowcaseContact;
+  pictureUrl: string | null;
+  isLetter?: boolean;
+}) {
+  const failedUrl = useSignal<string | null>(null);
+  const signatureUrl =
+    contact.signatureUrl === failedUrl.value ? null : contact.signatureUrl;
+  return (
+    <>
+      {signatureUrl && (
+        <ShowcaseInk
+          state={state}
+          url={signatureUrl}
+          isLetter={isLetter}
+          onFail={() => {
+            failedUrl.value = signatureUrl;
+          }}
+        />
+      )}
+      <div className="sb-showcase-note-signer">
+        {contact.userId && !(isLetter && signatureUrl) && (
+          <ProfileAvatar
+            className="sb-showcase-note-avatar"
+            pictureUrl={pictureUrl}
+            name={contact.name}
+            userId={null}
+          />
+        )}
+        <div>
+          <div className="sb-showcase-note-name">{contact.name}</div>
+          {contact.title && (
+            <div className="sb-showcase-note-title">{contact.title}</div>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
+/**
+ * The image of the contact's signature, which is dark ink on a transparent
+ * background: turned light when the page behind it is dark, or painted in the
+ * theme's text color in a letter.
+ */
+function ShowcaseInk({
+  state,
+  url,
+  isLetter,
+  onFail,
+}: {
+  state: SeedBibleState;
+  url: string;
+  isLetter: boolean;
+  onFail: () => void;
+}) {
+  const image = useRef<HTMLImageElement>(null);
+  useEffect(() => {
+    // One the server drew may have failed before this could hear of it.
+    // Loading it again reports the failure, and is harmless if it's fine.
+    const img = image.current;
+    if (img?.complete && img.naturalWidth === 0) {
+      img.src = url;
+    }
+  }, [url]);
+
+  // A branding can put a dark background on the light base theme, so the
+  // color itself is measured.
+  const theme =
+    state.customizations.activeResolvedTheme.value ??
+    state.theme.currentTheme.value;
+  const background = toHexColor(theme.variables.background);
+  const isDark =
+    background &&
+    getContrastRatio(background, "#ffffff") >
+      getContrastRatio(background, "#000000");
+  return (
+    <>
+      {isLetter && <LetterInkFilter />}
+      <img
+        ref={image}
+        className="sb-showcase-note-ink"
+        src={url}
+        alt=""
+        style={
+          isLetter
+            ? { filter: `url(#${LETTER_INK_FILTER_ID})` }
+            : background
+              ? { "--sb-showcase-ink-invert": isDark ? "1" : "0" }
+              : undefined
+        }
+        onError={onFail}
+      />
+    </>
+  );
+}
 
 /** Opens a page of the sample beside the showcase, which stays where it was. */
 function openInNewTab(url: string) {
@@ -836,9 +1080,11 @@ function ShowcaseInsights() {
 function ShowcaseHeader({
   name,
   logoUrl,
+  children,
 }: {
   name: string;
   logoUrl: string | null;
+  children?: ComponentChildren;
 }) {
   return (
     <header className="sb-showcase-header">
@@ -847,6 +1093,7 @@ function ShowcaseHeader({
         <img className="sb-showcase-logo" src={logoUrl} alt="" />
       )}
       <span className="sb-showcase-name">{name}</span>
+      {children}
     </header>
   );
 }

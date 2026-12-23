@@ -488,6 +488,12 @@ export type SampleClaimed = z.infer<typeof sampleClaimedSchema>;
 /** Longest note a showcase may carry. */
 export const MAX_SHOWCASE_NOTE_LENGTH = 600;
 
+/** Longest heading a showcase's note may have. */
+export const MAX_SHOWCASE_NOTE_HEADING_LENGTH = 100;
+
+/** Longest title the showcase's contact may have. */
+export const MAX_SHOWCASE_CONTACT_TITLE_LENGTH = 100;
+
 /**
  * The passage a showcase opens its reader frames at. `book` is a book id
  * ("JHN") and `verses` is the `?verse=` value ("16-17"), or null for the
@@ -521,6 +527,20 @@ export const showcaseContactSchema = z.object({
   email: z.string().min(3).max(320).nullable(),
   /** Their Seed Bible account, whose profile picture the page shows. */
   userId: z.string().min(1).max(200).nullable().default(null),
+  /** Their role, under their name on the note: "Executive Director at AO Lab". */
+  title: z
+    .string()
+    .min(1)
+    .max(MAX_SHOWCASE_CONTACT_TITLE_LENGTH)
+    .nullable()
+    .default(null),
+  /** An image of their signature: dark ink on a transparent background. */
+  signatureUrl: z
+    .string()
+    .max(2048)
+    .regex(/^https?:\/\//, "A signature is an image's web address.")
+    .nullable()
+    .default(null),
 });
 
 export type ShowcaseContact = z.infer<typeof showcaseContactSchema>;
@@ -531,6 +551,15 @@ export type ShowcaseContact = z.infer<typeof showcaseContactSchema>;
  * admin only.
  */
 export const showcaseFieldsSchema = z.object({
+  /**
+   * How the page's letter opens: "Dear Groundwork team,". With one, the page
+   * begins as a letter from the contact; without, with its usual headline.
+   */
+  noteHeading: z
+    .string()
+    .max(MAX_SHOWCASE_NOTE_HEADING_LENGTH)
+    .nullable()
+    .optional(),
   note: z.string().max(MAX_SHOWCASE_NOTE_LENGTH).nullable().optional(),
   contact: showcaseContactSchema.nullable().optional(),
   passage: showcasePassageSchema.nullable().optional(),
@@ -557,6 +586,7 @@ export const showcaseSchema = z.object({
   studioId: z.string(),
   brandingId: z.string(),
   preparedFor: z.string(),
+  noteHeading: z.string().nullable().default(null),
   note: z.string().nullable(),
   contact: showcaseContactSchema.nullable(),
   passage: showcasePassageSchema.nullable(),
