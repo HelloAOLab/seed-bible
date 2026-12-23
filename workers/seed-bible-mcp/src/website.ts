@@ -81,12 +81,12 @@ const ACCOUNT_TOOLS: { name: string; description: string }[] = [
   {
     name: "listAvailableExtensions",
     description:
-      "Lists the extensions a branding can offer, and how it offers each one.",
+      "Lists the extensions a branding can offer, how it offers each one, and their settings.",
   },
   {
     name: "setCustomBrandingExtensions",
     description:
-      "Makes each extension available, auto-installed or hidden, and adds or removes extension links.",
+      "Makes each extension available, auto-installed or hidden, changes its settings, and adds or removes extension links.",
   },
   {
     name: "getThemeOptions",

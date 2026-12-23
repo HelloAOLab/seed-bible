@@ -45,6 +45,7 @@ Signed-in users can save their Apologist agent in the Apologist extension's sett
 - **Discover content** - Whether your team's articles, videos and other content appear in the Discover pane. It needs a team ID to show anything. Off by default, except that a link with `apologistTeamID` turns it on unless the user has switched it off here.
 - **Host** - The domain of the agent, e.g. `my.agent.domain.bot`. Defaults to `apologist.seedbible.io`.
 - **Agent name** - The name shown for the agent in chats and on its Discover section. Leave blank for "Apologist". If the link includes `apologistName`, that one is used instead.
+- **Agent icon** - The `https://` address of a square image shown for the agent in chats. Leave blank for the Apologist icon. If the link includes `apologistIconUrl`, that one is used instead.
 - **AI model** - The model the agent uses. Leave blank to use whatever model the Apologist agent is configured with. If the link includes `apologistModel`, that one is used instead. A change applies from the next message.
 - **Team ID** - The Apologist team whose content appears in the Discover pane when Discover content is turned on. Changing it updates the Discover pane right away. If the link includes `apologistTeamID`, that one is used instead.
 - **Content author** - The name your team's content is grouped under in the Discover pane. Leave blank to group each item by the website it comes from (e.g. "ligonier.org").
@@ -71,7 +72,7 @@ You can configure the Apologist Chat Provider by setting the following variables
 - `apologistDomain` - The domain of the agent that should be used. If not specified, then a Seed Bible provided agent will be used.
 - `apologistApiKey` - The API key that should be used to access your agent. Required
 - `apologistName` - The name that should be used for the chat provider. Takes priority over the Agent name setting. If neither is set, then "Apologist" will be used.
-- `apologistIconUrl` - The URL to the icon that should be used. If not specified, then a default one will be used.
+- `apologistIconUrl` - The URL to the icon that should be used. Takes priority over the Agent icon setting. If neither is set, then the Apologist icon will be used.
 - `apologistModel` - The model that should be used. Takes priority over the AI model setting. If neither is set, no model is sent and the Apologist agent uses its own configured model.
   - See the [Apologist Documentation](https://apologistproject.org/documentation/apologist-fusion/chat-completion#8-toc-title) for a list of supported models.
 

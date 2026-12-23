@@ -1187,8 +1187,9 @@ export const customizationSchema = z
      * (`ExtensionMeta.settings`), keyed by extension id then setting name.
      * A viewer's own value (see `ExtensionSettingsManager`) always wins over
      * this; this only fills in for a viewer who hasn't set one themselves.
-     * Only ever written from the extension settings editor in
-     * `CustomizationEditExtensionsView`.
+     * Written from the extension settings editor in
+     * `CustomizationEditExtensionsView` and by the account MCP server's
+     * `setCustomBrandingExtensions` tool.
      */
     extensionSettingDefaults: z
       .record(

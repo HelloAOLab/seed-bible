@@ -38,7 +38,7 @@ import { ContentLibraryError } from "../../../packages/seed-bible/seed-bible/man
 import {
   EXTENSION_MODES,
   applyExtensionsEdit,
-  fetchLinksOfferingNewIds,
+  fetchLinksForChanges,
   describeExtensions,
   fetchExtensionSet,
   type LinkedExtension,
@@ -176,6 +176,8 @@ const extensionModeParam = z
     '"available": readers can install it themselves from Settings → Extensions. "auto": installed for every reader while the branding is on. "hidden": not offered.'
   );
 
+const settingValue = z.union([z.string().max(5000), z.boolean(), z.number()]);
+
 const extensionsOutput = {
   extensions: z.array(
     z.object({
@@ -186,6 +188,18 @@ const extensionsOutput = {
       link: z.string().optional(),
       mode: z.enum(EXTENSION_MODES).optional(),
       followsDefault: z.boolean().optional(),
+      settings: z
+        .array(
+          // Loose: a linked extension's definitions are its publisher's JSON.
+          z.looseObject({
+            key: z.string(),
+            type: z.enum(["string", "boolean", "number"]),
+            title: z.string(),
+            description: z.string().optional(),
+            value: settingValue.optional(),
+          })
+        )
+        .optional(),
     })
   ),
   defaultMode: z.enum(DEFAULT_EXTENSION_AVAILABILITY_VALUES).optional(),
@@ -774,7 +788,7 @@ export function registerBrandingTools(
     "listAvailableExtensions",
     {
       description:
-        "List the extensions a Custom Branding can offer its readers: every extension built into Seed Bible, with its id, name and description. With brandingId, also each extension from that branding’s extension links, and how the branding offers each one (available, auto or hidden). Use the ids with setCustomBrandingExtensions().",
+        "List the extensions a Custom Branding can offer its readers: every extension built into Seed Bible, with its id, name and description. With brandingId, also each extension from that branding’s extension links, and how the branding offers each one (available, auto or hidden). An extension with settings lists them, such as the Apologist agent’s name and icon, with the branding’s own values. Use the ids with setCustomBrandingExtensions().",
       inputSchema: {
         brandingId: brandingId
           .optional()
@@ -802,7 +816,7 @@ export function registerBrandingTools(
     "setCustomBrandingExtensions",
     {
       description:
-        "Choose which extensions a Custom Branding offers its readers, as in the Customize panel’s Extensions section. Each entry sets one extension by id (from listAvailableExtensions) or adds an extension link (a hosted extension set, https) and sets its extensions. Only the extensions you list change. Readers still approve each extension’s permissions, and the iPhone and Android apps only offer built-in extensions.",
+        "Choose which extensions a Custom Branding offers its readers and their settings, as in the Customize panel’s Extensions section. Each entry sets one extension’s mode, settings or both by id (from listAvailableExtensions), or adds an extension link (a hosted extension set, https) and sets its extensions. Only the extensions and settings you list change. Setting values are public and only apply to readers who haven’t chosen their own; API keys and other secrets can’t be set here. Readers still approve each extension’s permissions, and the iPhone and Android apps only offer built-in extensions.",
       inputSchema: {
         brandingId,
         extensions: z
@@ -817,8 +831,15 @@ export function registerBrandingTools(
                   ),
                 mode: z
                   .enum([...EXTENSION_MODES, "default"])
+                  .optional()
                   .describe(
-                    `${extensionModeParam.description} "default": follow the branding’s defaultMode.`
+                    `${extensionModeParam.description} "default": follow the branding’s defaultMode. Leave it out to change only settings.`
+                  ),
+                settings: z
+                  .record(z.string(), settingValue.nullable())
+                  .optional()
+                  .describe(
+                    'Values for the extension’s settings, by the keys listAvailableExtensions() gives, e.g. {"name": "Ask Grace"}. null removes the branding’s value.'
                   ),
               }),
               z.object({
@@ -867,6 +888,17 @@ export function registerBrandingTools(
             "Nothing to change: pass extensions, removeLinks or defaultMode."
           );
         }
+        const unchanged = extensions.find(
+          (change) =>
+            "id" in change &&
+            !change.mode &&
+            Object.keys(change.settings ?? {}).length === 0
+        );
+        if (unchanged && "id" in unchanged) {
+          throw new BrandingEditError(
+            `Nothing to change for "${unchanged.id}": pass mode or settings.`
+          );
+        }
         // Fetched before saving, so a link that doesn't load changes nothing.
         const fetched = new Map<string, LinkedExtension[]>();
         for (const change of extensions) {
@@ -877,7 +909,7 @@ export function registerBrandingTools(
             );
           }
         }
-        await fetchLinksOfferingNewIds(
+        await fetchLinksForChanges(
           await service.get(brandingId),
           extensions,
           fetched,

@@ -4,6 +4,9 @@
 
 ### ✨ Added
 
+- Choose the icon shown for the Apologist agent in chats, next to its name in the extension's settings.
+- Let the MCP server change a Custom Branding's extension settings, such as the Apologist agent's name and icon.
+
 ### 🔧 Changed
 
 ### 🐛 Fixed

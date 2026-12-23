@@ -16,10 +16,23 @@ describe("the MCP server's built-in extension list", () => {
         continue;
       }
       const meta = JSON.parse(readFileSync(metaPath, "utf-8"));
+      const en = meta.translations.en;
+      const settings = Object.entries(meta.settings ?? {}).map(
+        ([key, definition]) => [
+          key,
+          {
+            ...(definition as object),
+            title: en[`setting-${key}-title`],
+            description: en[`setting-${key}-description`],
+          },
+        ]
+      );
       bundled.push({
         id: meta.id,
         name: meta.translations.en.title,
         description: meta.translations.en.description,
+        settings:
+          settings.length > 0 ? Object.fromEntries(settings) : undefined,
       });
     }
     bundled.sort((a, b) => a.id.localeCompare(b.id));

@@ -413,6 +413,44 @@ describe("initApologistExtension discover provider", () => {
       expect(findChatProvider(blank).iconUrl).toBe(defaultIcon);
     });
 
+    it("uses the saved icon, unless the link has one", () => {
+      const saved = signal<Record<string, unknown>>({
+        iconUrl: " https://example.com/saved.png ",
+      });
+      const context = install("", undefined, saved);
+      expect(findChatProvider(context).iconUrl).toBe(
+        "https://example.com/saved.png"
+      );
+
+      saved.value = { iconUrl: "https://example.com/new.png" };
+      expect(findChatProvider(context).iconUrl).toBe(
+        "https://example.com/new.png"
+      );
+      expect(removedFromChats(context)).toEqual([]);
+      unregisterExtension("ext_Apologist");
+
+      const fromLink = install(
+        "?apologistIconUrl=https%3A%2F%2Fexample.com%2Flink.png",
+        undefined,
+        saved
+      );
+      expect(findChatProvider(fromLink).iconUrl).toBe(
+        "https://example.com/link.png"
+      );
+    });
+
+    it.each(["", "bot.png", "https://", "http://example.com/bot.png"])(
+      "keeps the default icon when the saved one is %j",
+      (iconUrl) => {
+        const defaultIcon = findChatProvider(install("")).iconUrl;
+        expect(defaultIcon).toBeTruthy();
+        unregisterExtension("ext_Apologist");
+
+        const context = install("", undefined, signal({ iconUrl }));
+        expect(findChatProvider(context).iconUrl).toBe(defaultIcon);
+      }
+    );
+
     it("renames the agent in place when the saved name changes, without removing it from chats", () => {
       const saved = signal<Record<string, unknown>>({});
       const context = install("", undefined, saved);
