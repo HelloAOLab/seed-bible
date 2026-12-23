@@ -150,7 +150,9 @@ function usePanelViewportMeasures() {
       attributeFilter: ["style"],
     });
     // An inline video above the panel publishes its height on their shared
-    // column, which moves the panel's sticky `top` down by that much.
+    // column, which moves the panel's sticky `top` down by that much. Beside
+    // the text, the column also scrolls on its own while the video plays
+    // (BibleReader.inline.css).
     const sideColumn = panel.closest(".sb-bible-reader-side-column");
     if (sideColumn) {
       insetObserver?.observe(sideColumn, {
@@ -158,6 +160,7 @@ function usePanelViewportMeasures() {
         attributeFilter: ["style"],
       });
     }
+    sideColumn?.addEventListener("scroll", scheduleMeasure, { passive: true });
     window.addEventListener("resize", scheduleMeasure);
     scheduleMeasure();
 
@@ -166,6 +169,7 @@ function usePanelViewportMeasures() {
       resizeObserver.disconnect();
       insetObserver?.disconnect();
       scroller?.removeEventListener("scroll", scheduleMeasure);
+      sideColumn?.removeEventListener("scroll", scheduleMeasure);
       reader?.removeEventListener("transitionend", scheduleMeasure);
       window.removeEventListener("resize", scheduleMeasure);
     };

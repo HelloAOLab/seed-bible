@@ -1446,8 +1446,8 @@
    the reader's width and the scripture narrows to the rest, on the side the
    text starts from (the row follows the page's direction, so it's the right
    for a right-to-left language). The player's width is capped so its height
-   leaves room in the pane for the Discover panel's minimum height under it
-   (`MIN_SIDE_PANEL_HEIGHT_PX`) and the reader's toolbar; the card's padding
+   leaves the top of the Discover panel showing under it, above the reader's
+   toolbar, as a sign that the column scrolls to more; the card's padding
    and title row add the rest. The pane's height is measured
    (`usePublishPaneHeight`), since a stacked split view gives each pane only
    part of the window. The reader normally shrinks to fit its content and
@@ -1496,25 +1496,53 @@
     flex-direction: column;
     gap: 1rem;
     flex: var(--sb-theater-video-flex, 1 1 0);
-    min-width: 18rem;
-    max-width: var(--sb-theater-video-width, 22.5rem);
+    /* Its inline padding (below) is inside these sizes. */
+    min-width: 19rem;
+    max-width: calc(var(--sb-theater-video-width, 22.5rem) + 1rem);
+
+    /* The column is its own scroll area, held in place while the chapter
+       scrolls: scrolling it moves the player up out of the way and shows
+       the rest of the Discover panel at its full height, instead of the
+       panel being squeezed under the player and scrolling inside itself.
+       The padding keeps the cards' outlines and shadows clear of the
+       column's clipped edges and its end clear of the floating toolbar;
+       the negative margins keep the cards where they'd otherwise sit. The
+       bottom of the column can start below the pane while the chapter
+       heading is on screen; once the column reaches its end, scrolling
+       carries on to the page, which brings it up into view. */
+    align-self: flex-start;
+    position: sticky;
+    top: 0;
+    box-sizing: border-box;
+    max-height: var(--sb-reader-pane-height, 100dvh);
+    margin: -1rem -0.5rem 0;
+    padding: 1rem 0.5rem var(--sb-reader-bottom-inset, 6rem);
+    overflow-y: auto;
+    scrollbar-width: thin;
 
     & > .sb-inline-video-slot {
-      top: 1rem;
+      position: static;
       margin-top: 0;
       padding: 0;
       background: none;
     }
 
     & > .sb-bible-reader-discover-panel {
-      flex: 1 1 auto;
+      flex: none;
       width: auto;
       min-width: 0;
       max-width: none;
-    }
 
-    & .sb-discover-content-panel {
-      top: calc(2rem + var(--sb-inline-video-height, 0px));
+      & > .sb-discover-content-panel {
+        position: static;
+        max-height: none;
+        overflow: visible;
+
+        & .sb-discover-content-panel-scroll {
+          flex: none;
+          overflow: visible;
+        }
+      }
     }
   }
 

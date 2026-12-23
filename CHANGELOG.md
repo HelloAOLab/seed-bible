@@ -25,6 +25,7 @@
 ### 🔧 Changed
 
 - On a wide screen, a video playing beside the passage now plays in a theater layout: it fills most of the reader's width and the Bible text moves over to the left (to the right for a right-to-left Bible) to make room. Before, it played in a narrow column the width of the Discover panel.
+  - The video and the Discover panel under it scroll together, separately from the text: scroll down beside the text to move the video out of the way and see everything Discover found. Before, the Discover panel was squeezed under the video and scrolled inside itself.
 - A sample Bible now says so on the Today screen instead of in a pill floating over every screen. First-time visitors see a short card above the Welcome greeting; returning readers see a card under their greeting that explains what claiming does. Both have the "Make it yours" button. ([#2482](https://github.com/HelloAOLab/seed-bible/pull/2482))
 - Search now lives in Discover: one Discover button replaces the Search and Discover buttons. On desktop it opens Discover in a popup over the reader with the search box ready; on a phone it opens Discover full screen. ([#2412](https://github.com/HelloAOLab/seed-bible/pull/2412))
   - On desktop, Discover always opens as this popup, including when you click a note's verse number with the Discover panel hidden; it no longer opens down the side of the screen. A playing playlist still shows there.
