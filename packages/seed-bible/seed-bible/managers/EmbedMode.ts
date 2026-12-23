@@ -109,6 +109,14 @@ export interface EmbedThemeChoice {
   name: string;
 }
 
+/** What a share sheet's Embed view needs from the app besides the link. */
+export interface EmbedShareContext {
+  /** Theme presets offered besides System. */
+  themes: { readonly value: readonly EmbedThemeChoice[] };
+  /** Active customization locator (`recordName.id`), kept on the embed. */
+  customizationLocator: { readonly value: string | null };
+}
+
 export interface EmbedLinkOptions {
   /** Preset id written to `app.themeId`. `system` follows the device. */
   themeId: string;

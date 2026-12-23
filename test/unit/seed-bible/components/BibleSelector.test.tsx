@@ -2342,6 +2342,11 @@ describe("BibleSelector sharing translations", () => {
             selectorState={selectorState}
             bibleDataManager={bibleDataManager}
             app={state.app}
+            embed={{
+              themes: state.theme.themes,
+              customizationLocator:
+                state.customizations.activeCustomizationLocator,
+            }}
           />
         ),
         container
@@ -2395,6 +2400,25 @@ describe("BibleSelector sharing translations", () => {
         .querySelector(".sb-session-qr-code img")
         ?.getAttribute("alt")
     ).toBe("QR code to open this translation");
+  });
+
+  it("embeds the passage in the chosen translation", async () => {
+    jsdom.reconfigure({ url: "https://seedbible.org/en/NIV/luke/2" });
+    await openTranslationModalWithGroup("AAB", "English");
+    await openShareSheet();
+    await act(async () => {
+      shareAction("Embed")!.click();
+    });
+
+    const preview = document.body.querySelector<HTMLIFrameElement>(
+      ".sb-share-embed-preview"
+    )!;
+    const embedUrl = new URL(preview.src);
+    expect(embedUrl.pathname).toBe("/en/AAB/luke/2");
+    expect(embedUrl.searchParams.get("embed")).toBe("minimal");
+    expect(
+      document.body.querySelectorAll(".sb-share-embed option").length
+    ).toBeGreaterThan(1);
   });
 
   it("closes the sheet and says so once the link is copied", async () => {

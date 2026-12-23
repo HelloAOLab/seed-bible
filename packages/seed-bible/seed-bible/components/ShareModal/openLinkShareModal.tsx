@@ -1,4 +1,5 @@
 import type { ModalManager } from "../../managers/ModalManager";
+import type { EmbedShareContext } from "../../managers/EmbedMode";
 import type { AppState } from "../../managers/SeedBibleStateManager";
 import type { BibleReadingSession } from "../../managers/SessionsManager";
 import type { QRCodeKind } from "../SessionQRCode/SessionQRCode";
@@ -7,7 +8,7 @@ import { ShareModal } from "./shareModal";
 /**
  * Opens the reader's share sheet for something that has its own page, such as
  * a playlist or a reading plan: copy its link, the device share sheet, a QR
- * code of the link, and starting a new live session.
+ * code of the link, starting a new live session and, for a passage, Embed.
  */
 export function openLinkShareModal(options: {
   id: string;
@@ -25,6 +26,8 @@ export function openLinkShareModal(options: {
   onSessionStarted?: (session: BibleReadingSession) => void;
   /** Leaves out starting a reading session, for a link that isn't reading. */
   hideSession?: boolean;
+  /** Offers Embed, for a link that opens a passage. Left out otherwise. */
+  embed?: EmbedShareContext;
 }) {
   const { id, modals, app, url } = options;
   const close = () => modals.closeModal(id);
@@ -55,6 +58,9 @@ export function openLinkShareModal(options: {
         linkQRCode={{ url, kind: options.kind }}
         onSessionStarted={options.onSessionStarted}
         hideSession={options.hideSession}
+        shareUrl={options.embed ? new URL(url) : undefined}
+        themes={options.embed?.themes}
+        customizationLocator={options.embed?.customizationLocator}
         copyTitle={options.copyTitle}
         onClose={close}
         onShareLink={() => {

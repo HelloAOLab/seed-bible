@@ -352,6 +352,11 @@ function MainContent(props: {
           selectorState={selector}
           bibleDataManager={state.bibleData}
           tutorial={state.tutorial}
+          embed={{
+            themes: theme.themes,
+            customizationLocator:
+              state.customizations.activeCustomizationLocator,
+          }}
         />
 
         <FloatingReaderPanels state={state} />

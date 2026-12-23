@@ -37,7 +37,10 @@ import {
   buildReadingUrl,
   parseReadingPath,
 } from "../../managers/ReadingUrlPath";
-import { EMBED_CUSTOMIZATION_QUERY_PARAM } from "../../managers/EmbedMode";
+import {
+  EMBED_CUSTOMIZATION_QUERY_PARAM,
+  type EmbedShareContext,
+} from "../../managers/EmbedMode";
 import { readInjectedConfig } from "../../app/appConfig";
 import {
   formatBytes,
@@ -106,6 +109,8 @@ interface BibleSelectorProps {
   app: AppState;
   className?: string;
   tutorial?: TutorialManager;
+  /** Lets a translation's share sheet offer Embed. */
+  embed?: EmbedShareContext;
 }
 
 export function BibleSelector(props: BibleSelectorProps) {
@@ -117,6 +122,7 @@ export function BibleSelector(props: BibleSelectorProps) {
     app,
     className,
     tutorial,
+    embed,
   } = props;
   const { isRtl } = useI18n();
   const overlayDismiss = useOverlayDismiss(onClose);
@@ -211,6 +217,7 @@ export function BibleSelector(props: BibleSelectorProps) {
             bibleDataManager={bibleDataManager}
             tourStepId={tourStepId}
             tutorial={tutorial}
+            embed={embed}
           />
         </div>
       </div>
@@ -273,9 +280,16 @@ const SearchBar = (props: {
   /** Active selector-group tour step id, or null when no step is active. */
   tourStepId?: string | null;
   tutorial?: TutorialManager;
+  embed?: EmbedShareContext;
 }) => {
-  const { app, bibleSelectorState, bibleDataManager, tourStepId, tutorial } =
-    props;
+  const {
+    app,
+    bibleSelectorState,
+    bibleDataManager,
+    tourStepId,
+    tutorial,
+    embed,
+  } = props;
   const { t } = useI18n();
   const {
     search,
@@ -429,6 +443,7 @@ const SearchBar = (props: {
             bibleDataManager={bibleDataManager}
             tourStepId={tourStepId}
             tutorial={tutorial}
+            embed={embed}
           />
         )}
       </div>
@@ -1509,9 +1524,16 @@ const TranslationModal = (props: {
   /** Active selector-group tour step id, or null when no step is active. */
   tourStepId?: string | null;
   tutorial?: TutorialManager;
+  embed?: EmbedShareContext;
 }) => {
-  const { app, bibleSelectorState, bibleDataManager, tourStepId, tutorial } =
-    props;
+  const {
+    app,
+    bibleSelectorState,
+    bibleDataManager,
+    tourStepId,
+    tutorial,
+    embed,
+  } = props;
   const { isMobile } = app;
   const {
     languageQuery,
@@ -1611,6 +1633,7 @@ const TranslationModal = (props: {
           bibleSelectorState={bibleSelectorState}
           bibleDataManager={bibleDataManager}
           tourStepId={tourStepId}
+          embed={embed}
         />
       )}
     />
@@ -1770,9 +1793,16 @@ const TranslationRowActions = (props: {
   bibleDataManager: BibleDataManager;
   /** Active selector-group tour step id, or null when no step is active. */
   tourStepId?: string | null;
+  embed?: EmbedShareContext;
 }) => {
-  const { app, translation, bibleSelectorState, bibleDataManager, tourStepId } =
-    props;
+  const {
+    app,
+    translation,
+    bibleSelectorState,
+    bibleDataManager,
+    tourStepId,
+    embed,
+  } = props;
   const { t } = useI18n();
 
   const shareTranslation = () => {
@@ -1831,6 +1861,7 @@ const TranslationRowActions = (props: {
         defaultValue: "Couldn't copy to your clipboard.",
       }),
       hideSession: true,
+      embed,
     });
   };
 
