@@ -1149,13 +1149,8 @@ export function ChatView(props: ChatViewProps) {
     }
   };
 
-  const handleSubmit = async (event: Event) => {
-    event.preventDefault();
-    const text = draft.value.trim();
-    if (!text || isSubmitting.value || needsAiLimitsAcknowledgment) {
-      return;
-    }
-
+  /** Sends `text`, or shows why it couldn't be. Returns whether it was sent. */
+  const sendText = async (text: string): Promise<boolean> => {
     isSubmitting.value = true;
     submitError.value = null;
     chat.setTypingStatus(false);
@@ -1165,6 +1160,62 @@ export function ChatView(props: ChatViewProps) {
         type: "text",
         text,
       });
+      return true;
+    } catch (error) {
+      submitError.value =
+        error instanceof Error
+          ? error.message
+          : t("unable-to-send-message", {
+              defaultValue: "Unable to send message.",
+            });
+      return false;
+    } finally {
+      isSubmitting.value = false;
+    }
+  };
+
+  // Sends what Discover's Ask AI left on `chats.outgoingMessage`. Until the
+  // AI-limits notice is out of the way the text waits in the message box,
+  // where it stays unsent if the chat is closed without accepting.
+  const outgoingMessage = state.chats?.outgoingMessage?.value ?? null;
+  const heldForAcknowledgmentRef = useRef(false);
+  useEffect(() => {
+    if (outgoingMessage?.chatId !== chat.id) {
+      return;
+    }
+    state.chats.outgoingMessage.value = null;
+    if (needsAiLimitsAcknowledgment) {
+      draft.value = outgoingMessage.text;
+      heldForAcknowledgmentRef.current = true;
+      return;
+    }
+    void sendText(outgoingMessage.text).then((sent) => {
+      if (!sent) {
+        draft.value = mergeComposerDraft(draft.value, outgoingMessage.text);
+      }
+    });
+  }, [outgoingMessage, chat.id]);
+
+  useEffect(() => {
+    if (needsAiLimitsAcknowledgment || !heldForAcknowledgmentRef.current) {
+      return;
+    }
+    heldForAcknowledgmentRef.current = false;
+    void sendText(draft.value).then((sent) => {
+      if (sent) {
+        draft.value = "";
+      }
+    });
+  }, [needsAiLimitsAcknowledgment]);
+
+  const handleSubmit = async (event: Event) => {
+    event.preventDefault();
+    const text = draft.value.trim();
+    if (!text || isSubmitting.value || needsAiLimitsAcknowledgment) {
+      return;
+    }
+
+    if (await sendText(text)) {
       draft.value = "";
       chat.setTypingStatus(false);
       // Defer until Preact has cleared the textarea DOM value, otherwise
@@ -1177,15 +1228,6 @@ export function ChatView(props: ChatViewProps) {
           resizeComposeInput(input);
         }
       });
-    } catch (error) {
-      submitError.value =
-        error instanceof Error
-          ? error.message
-          : t("unable-to-send-message", {
-              defaultValue: "Unable to send message.",
-            });
-    } finally {
-      isSubmitting.value = false;
     }
   };
 

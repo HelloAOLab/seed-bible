@@ -567,6 +567,14 @@ export interface ChatsManager {
    * AI tool can prefill a question without owning the compose UI.
    */
   composerDraft: Signal<string>;
+
+  /**
+   * A message to send as soon as its chat is showing. ChatView consumes it
+   * once, holding it back while the person still has to accept the AI-limits
+   * notice, so callers like Discover's Ask AI button can ask a question
+   * without going around that notice.
+   */
+  outgoingMessage: Signal<{ chatId: string; text: string } | null>;
 }
 
 const DEFAULT_LOCAL_PARTICIPANT_ID = "local-user";
@@ -1956,6 +1964,9 @@ function createLocalChatSession(
     history?.providerIds ?? []
   );
   const providerTypingParticipantIds = signal<string[]>([]);
+  // Providers still setting up for this chat (e.g. starting a session on their
+  // server), which have to finish before they can be asked for a response.
+  const providerJoins = new Map<string, Promise<void>>();
 
   // The set of participant ids to track join times for, derived only from raw
   // sources (the local user id and the selected providers) so the recording
@@ -2110,13 +2121,18 @@ function createLocalChatSession(
     );
     if (provider?.onJoinChat) {
       const merged = chatContext.value;
-      provider.onJoinChat({
+      const joining = provider.onJoinChat({
         chatId,
         messages: messages.value,
         participants: participants.value,
         instructions: merged.instructions,
         tools: merged.tools,
       });
+      if (joining) {
+        providerJoins.set(participantId, joining);
+      } else {
+        providerJoins.delete(participantId);
+      }
     }
   };
 
@@ -2189,6 +2205,10 @@ function createLocalChatSession(
         );
 
         try {
+          const joining = providerJoins.get(target.id);
+          if (joining) {
+            await joining;
+          }
           const merged = chatContext.value;
           const response = await provider.generateResponse({
             chatId,
@@ -2386,6 +2406,7 @@ export function createChatsManager(
       .filter((c) => c.id !== id);
   };
   const composerDraft = signal("");
+  const outgoingMessage = signal<{ chatId: string; text: string } | null>(null);
   const selectedChatId = signal<string | null>(null);
   const selectedChat = computed(
     () => chats.value.find((chat) => chat.id === selectedChatId.value) ?? null
@@ -2473,5 +2494,6 @@ export function createChatsManager(
     addContext,
     removeContext,
     composerDraft,
+    outgoingMessage,
   };
 }

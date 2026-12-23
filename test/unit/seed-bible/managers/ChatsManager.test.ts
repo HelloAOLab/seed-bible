@@ -1812,6 +1812,57 @@ describe("createChatsManager", () => {
     ).toBeUndefined();
   });
 
+  it("waits for an agent to finish joining before asking it for a response", async () => {
+    const { loginManager } = createLoginManagerMock();
+    const chats = createChatsManager(loginManager, mockI18nManager);
+    let finishJoining!: () => void;
+    const generateResponse = vi.fn(() => null);
+    chats.registerProvider({
+      id: "provider-1",
+      name: "Helper AI",
+      supportsSharedChats: false,
+      generateResponse,
+      onJoinChat: () =>
+        new Promise<void>((resolve) => {
+          finishJoining = resolve;
+        }),
+    });
+    const session = chats.createLocalSession();
+
+    session.addParticipant("provider-1");
+    await session.sendMessage({ type: "text", text: "Hello" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(session.messages.value).toHaveLength(1);
+    expect(generateResponse).not.toHaveBeenCalled();
+
+    finishJoining();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(generateResponse).toHaveBeenCalledTimes(1);
+  });
+
+  it("says so in the chat when an agent asked right away couldn't join", async () => {
+    const { loginManager } = createLoginManagerMock();
+    const chats = createChatsManager(loginManager, mockI18nManager);
+    const generateResponse = vi.fn(() => null);
+    chats.registerProvider({
+      id: "provider-1",
+      name: "Helper AI",
+      supportsSharedChats: false,
+      generateResponse,
+      onJoinChat: () => Promise.reject(new Error("offline")),
+    });
+    const session = chats.createLocalSession();
+
+    session.addParticipant("provider-1");
+    await session.sendMessage({ type: "text", text: "Hello" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(generateResponse).not.toHaveBeenCalled();
+    expect(session.messages.value).toHaveLength(2);
+    expect(session.messages.value[1]?.authors).toEqual(["provider-1"]);
+    expect(session.typingParticipants.value).toEqual([]);
+  });
+
   it("addParticipant()/removeParticipant() call onJoinChat() and onLeaveChat() for shared chats", async () => {
     const { loginManager } = createLoginManagerMock();
     const chats = createChatsManager(loginManager, mockI18nManager);

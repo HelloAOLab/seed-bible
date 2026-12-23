@@ -9,9 +9,9 @@ import {
 import { IconButton } from "../IconButton/IconButton";
 
 /**
- * Takes what's typed in Discover's search box to an AI agent's chat, ready to
- * send. With several agents installed it lists them to pick from; with none
- * it renders nothing.
+ * Asks an AI agent what's typed in Discover's search box, opening its chat for
+ * the answer. With several agents installed it lists them to pick from; with
+ * none it renders nothing.
  */
 export function AskAiSearchButton(props: {
   chats: ChatsManager;
@@ -33,6 +33,7 @@ export function AskAiSearchButton(props: {
       openChat: openChatPanel,
       providerId,
       text: query.trim(),
+      send: true,
     });
 
   if (providers.length === 1) {

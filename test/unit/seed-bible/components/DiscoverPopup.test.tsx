@@ -236,6 +236,13 @@ describe("DiscoverPopup", () => {
           '.sb-context-menu [role="menuitem"]'
         )
       );
+    /** What's about to be sent in the open chat. ChatView does the sending. */
+    const outgoing = (state: SeedBibleState) => {
+      const message = state.chats.outgoingMessage.value;
+      return message?.chatId === state.chats.selectedChat.value?.id
+        ? message?.text
+        : null;
+    };
     const agentsInChat = (state: SeedBibleState) =>
       state.chats.selectedChat.value?.participants.value
         .filter((participant) => participant.isAI)
@@ -263,10 +270,9 @@ describe("DiscoverPopup", () => {
       expect(askButton()).toBeNull();
     });
 
-    it("opens the only agent's chat with the search text waiting to be sent", async () => {
+    it("opens the only agent's chat with the search text on its way", async () => {
       const state = await openPopup();
-      const apologist = agent("a", "Apologist");
-      act(() => void state.chats.registerProvider(apologist));
+      act(() => void state.chats.registerProvider(agent("a", "Apologist")));
       type("  why did Jesus weep ");
 
       act(() => askButton()!.click());
@@ -274,9 +280,7 @@ describe("DiscoverPopup", () => {
       expect(popup()).toBeNull();
       expect(state.sidebar.isChatPanelOpen.value).toBe(true);
       expect(agentsInChat(state)).toEqual(["Apologist"]);
-      expect(state.chats.composerDraft.value).toBe("why did Jesus weep");
-      expect(state.chats.selectedChat.value?.messages.value).toEqual([]);
-      expect(apologist.generateResponse).not.toHaveBeenCalled();
+      expect(outgoing(state)).toBe("why did Jesus weep");
     });
 
     it("lists the agents when there are several, and opens the chosen one's chat", async () => {
@@ -299,7 +303,30 @@ describe("DiscoverPopup", () => {
       expect(popup()).toBeNull();
       expect(state.sidebar.isChatPanelOpen.value).toBe(true);
       expect(agentsInChat(state)).toEqual(["Bonfire"]);
-      expect(state.chats.composerDraft.value).toBe("why did Jesus weep");
+      expect(outgoing(state)).toBe("why did Jesus weep");
+    });
+
+    it("continues the latest chat with that agent, but not one other agents are in", async () => {
+      const state = await openPopup();
+      act(() => void state.chats.registerProvider(agent("a", "Apologist")));
+      const own = state.chats.createLocalSession();
+      own.addParticipant("a");
+      type("why did Jesus weep");
+      act(() => askButton()!.click());
+      expect(state.chats.selectedChat.value?.id).toBe(own.id);
+
+      act(() => {
+        state.chats.registerProvider(agent("b", "Bonfire"));
+        own.addParticipant("b");
+        state.app.toggleDiscoverSearch();
+      });
+      type("who was Lazarus");
+      act(() => askButton()!.click());
+      act(() => agentItems()[0]!.click());
+
+      expect(state.chats.selectedChat.value?.id).not.toBe(own.id);
+      expect(agentsInChat(state)).toEqual(["Apologist"]);
+      expect(outgoing(state)).toBe("who was Lazarus");
     });
   });
 

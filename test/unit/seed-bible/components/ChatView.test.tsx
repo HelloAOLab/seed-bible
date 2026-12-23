@@ -106,7 +106,11 @@ function createMockChatSession(
 }
 
 function createMockState(
-  options: { isMobile?: boolean; login?: LoginManager } = {}
+  options: {
+    isMobile?: boolean;
+    login?: LoginManager;
+    outgoingMessage?: { chatId: string; text: string };
+  } = {}
 ): SeedBibleState {
   return {
     app: {
@@ -115,6 +119,7 @@ function createMockState(
     },
     chats: {
       composerDraft: signal(""),
+      outgoingMessage: signal(options.outgoingMessage ?? null),
     },
     login: options.login,
   } as unknown as SeedBibleState;
@@ -2694,6 +2699,98 @@ describe("ChatView", () => {
       });
 
       expect(chat.sendMessage).not.toHaveBeenCalled();
+    });
+
+    describe("with a message on its way from Ask AI", () => {
+      const question = { type: "text", text: "why did Jesus weep" };
+
+      const flush = () =>
+        act(async () => {
+          await vi.advanceTimersByTimeAsync(0);
+        });
+
+      async function openWithQuestion(chat: ChatSession, login?: LoginManager) {
+        const state = createMockState({
+          login,
+          outgoingMessage: { chatId: "chat-1", text: question.text },
+        });
+        await act(async () => {
+          render(<ChatView chat={chat} state={state} />, container);
+        });
+        await flush();
+        return state;
+      }
+
+      function acceptedLogin() {
+        return signedInLogin({
+          [PROFILE_AI_LIMITS_ACKNOWLEDGMENT]: {
+            version: AI_LIMITS_ACKNOWLEDGMENT_VERSION,
+          },
+        });
+      }
+
+      it("sends it once, leaving what was already typed in the box", async () => {
+        const chat = aiChat();
+        chat.unsentDraft.value = "half a thought";
+        const state = await openWithQuestion(chat, acceptedLogin());
+
+        expect(chat.sendMessage).toHaveBeenCalledTimes(1);
+        expect(chat.sendMessage).toHaveBeenCalledWith(question);
+        expect(composeInput().value).toBe("half a thought");
+
+        await act(async () => render(null, container));
+        await act(async () => {
+          render(<ChatView chat={chat} state={state} />, container);
+        });
+        expect(chat.sendMessage).toHaveBeenCalledTimes(1);
+      });
+
+      it("holds it in the message box until the acknowledgment is accepted, then sends it", async () => {
+        const chat = aiChat();
+        await openWithQuestion(chat, signedInLogin());
+        expect(chat.sendMessage).not.toHaveBeenCalled();
+        expect(composeInput().value).toBe(question.text);
+
+        confirmAiLimitsAcknowledgment(container);
+        await flush();
+
+        expect(chat.sendMessage).toHaveBeenCalledTimes(1);
+        expect(chat.sendMessage).toHaveBeenCalledWith(question);
+        expect(composeInput().value).toBe("");
+      });
+
+      it("doesn't send it later if the chat was closed without accepting", async () => {
+        const chat = aiChat();
+        const login = signedInLogin();
+        const state = await openWithQuestion(chat, login);
+        await act(async () => render(null, container));
+        await act(async () => {
+          render(<ChatView chat={chat} state={state} />, container);
+        });
+
+        confirmAiLimitsAcknowledgment(container);
+        await flush();
+
+        expect(chat.sendMessage).not.toHaveBeenCalled();
+        expect(composeInput().value).toBe(question.text);
+      });
+
+      it("puts it in the message box with the error when it can't be sent", async () => {
+        const chat = aiChat();
+        vi.mocked(chat.sendMessage).mockRejectedValue(new Error("offline"));
+        await openWithQuestion(chat, acceptedLogin());
+
+        expect(composeInput().value).toBe(question.text);
+        expect(container.textContent).toContain("offline");
+      });
+
+      it("leaves it for the chat it's meant for", async () => {
+        const chat = aiChat({ id: "chat-2" });
+        const state = await openWithQuestion(chat, acceptedLogin());
+
+        expect(chat.sendMessage).not.toHaveBeenCalled();
+        expect(state.chats.outgoingMessage.value?.chatId).toBe("chat-1");
+      });
     });
 
     it("does not show the acknowledgment again for another agent on the same account", () => {
