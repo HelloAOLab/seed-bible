@@ -8,8 +8,6 @@
 
 ### 🐛 Fixed
 
-- Show everything under "All" in Discover, including people, places, events and references, which used to appear only after picking their own filter.
-
 ### 🗑️ Removed
 
 ## v1.24.0 — 2026-12-21
