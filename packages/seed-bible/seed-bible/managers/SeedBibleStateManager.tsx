@@ -290,8 +290,10 @@ import {
   type SessionStartPosition,
 } from "../managers/SessionsManager";
 import {
+  annotationVerseNumbers,
   createAnnotationsManager,
   type Annotation,
+  type AnnotationBranding,
   type AnnotationsManager,
 } from "../managers/AnnotationsManager";
 import { syncAnnotationConflictModal } from "../components/AnnotationConflictModal/AnnotationConflictModal";
@@ -939,6 +941,22 @@ export interface SeedBibleState {
   editLibraryPlaylist: (playlist: Playlist) => void;
   createLibraryReadingPlan: () => void;
   editLibraryReadingPlan: (plan: ReadingPlanMetadata) => void;
+  /**
+   * Leaves the Custom Branding editor to write a note on the passage being
+   * read, saved as the branding's, and comes back to its library afterwards.
+   */
+  createLibraryAnnotation: () => void;
+  /**
+   * Leaves the Custom Branding editor to edit one of its library's notes,
+   * with the reader on the note's passage, and comes back to the library
+   * once it's saved or cancelled.
+   */
+  editLibraryAnnotation: (note: Annotation) => void;
+  /**
+   * Deletes one of the open library's notes, from Discover too, then reads
+   * the library's notes again. Rethrows if it couldn't be deleted.
+   */
+  deleteLibraryAnnotation: (note: Annotation) => Promise<void>;
 
   /** True when the Profile screen is showing. */
   isProfileOpen: ReadonlySignal<boolean>;
@@ -1448,6 +1466,61 @@ export function createSeedBibleState(
   const annotationRecordKey =
     navigation.currentUrl.value.searchParams.get("annotationRecordKey") ??
     undefined;
+  // A branding's notes live in its content library record, which its whole
+  // team can write to.
+  const annotationBrandings = computed<AnnotationBranding[]>(() =>
+    login.userId.value
+      ? customizations.customizations.value.flatMap((customization) =>
+          customization.contentRecordName
+            ? [
+                {
+                  recordName: customization.contentRecordName,
+                  name: customization.name,
+                },
+              ]
+            : []
+        )
+      : []
+  );
+  let annotationBrandingsLoadedFor: string | null = null;
+  const loadAnnotationBrandings = () => {
+    const userId = login.userId.peek();
+    if (
+      !userId ||
+      annotationBrandingsLoadedFor === userId ||
+      customizations.isLoading.peek()
+    ) {
+      return;
+    }
+    // Remembered only once the list has actually arrived, so a read that
+    // failed (offline for a moment, say) is tried again next time.
+    void customizations.load().then((loaded) => {
+      if (loaded && login.userId.peek() === userId) {
+        annotationBrandingsLoadedFor = userId;
+      }
+    });
+  };
+  const activeAnnotationBranding = computed<AnnotationBranding | null>(() => {
+    const active = customizations.activeCustomization.value;
+    return active?.contentRecordName
+      ? {
+          recordName: active.contentRecordName,
+          name: active.name,
+        }
+      : null;
+  });
+  // Whether someone may edit the notes of the branding they're viewing
+  // depends on the list of brandings they're on, which otherwise loads only
+  // when a new note starts.
+  const disposeBrandingListForNotes = effect(() => {
+    if (
+      !import.meta.env.SSR &&
+      activeAnnotationBranding.value &&
+      login.userId.value
+    ) {
+      untracked(loadAnnotationBrandings);
+    }
+  });
   const annotations = createAnnotationsManager(
     os,
     login,
@@ -1462,6 +1535,9 @@ export function createSeedBibleState(
       confirmDiscardUnsavedAnnotation: (onDiscard) =>
         openUnsavedAnnotationConfirm(modals, onDiscard),
       onAnnotationEditorClosed: () => closeUnsavedAnnotationConfirm(modals),
+      brandings: annotationBrandings,
+      loadBrandings: loadAnnotationBrandings,
+      activeBranding: activeAnnotationBranding,
     }
   );
   const yourContent = createYourContentManager({
@@ -4829,6 +4905,48 @@ export function createSeedBibleState(
       });
     });
   };
+  // The note follows the passage in the reader, which the editor covers, so
+  // the editor closes once the draft opens. If no draft opens (no chapter, or
+  // the person keeps an unsaved note instead) the editor stays where it is.
+  const createLibraryAnnotation = () => {
+    const library = libraryReturn();
+    if (!library) {
+      return;
+    }
+    void annotations.createNewAnnotation({
+      recordName: library.recordName,
+      onDone: library.reopen,
+      onStarted: closeCustomizationEditor,
+    });
+  };
+  const editLibraryAnnotation = (note: Annotation) => {
+    const library = libraryReturn();
+    if (!library) {
+      return;
+    }
+    const verses = annotationVerseNumbers(note);
+    annotations.editAnnotation(note, {
+      recordName: library.recordName,
+      onDone: library.reopen,
+      onStarted: () => {
+        closeCustomizationEditor();
+        void handleOpenVerseReference({
+          book: note.bookId as BookId,
+          chapter: note.chapterNumber,
+          verse: verses[0],
+          endVerse: verses.length > 1 ? verses[verses.length - 1] : undefined,
+        });
+      },
+    });
+  };
+  const deleteLibraryAnnotation = async (note: Annotation) => {
+    const recordName = customContent.recordName.peek();
+    if (!recordName) {
+      return;
+    }
+    await annotations.deleteAnnotationAndRefresh(note, { recordName });
+    await customContent.refreshNotes();
+  };
   const editLibraryPlaylist = (playlist: Playlist) => {
     const library = libraryReturn();
     if (!library) {
@@ -4960,6 +5078,9 @@ export function createSeedBibleState(
     showcase,
     showCustomizationEditorSection,
     createLibraryPlaylist,
+    createLibraryAnnotation,
+    editLibraryAnnotation,
+    deleteLibraryAnnotation,
     editLibraryPlaylist,
     createLibraryReadingPlan,
     editLibraryReadingPlan,
@@ -4991,6 +5112,7 @@ export function createSeedBibleState(
       disposeReadingTicker();
       disposeShowcaseReload();
       disposeLayoutAttribute();
+      disposeBrandingListForNotes();
       disposeInlineVideoAutoPause();
     },
     app: {

@@ -5,7 +5,10 @@ import type { Mock } from "vitest";
 import { DiscoverContentPanel } from "@packages/seed-bible/seed-bible/components/Discover/DiscoverContentPanel";
 import type { ReaderTab } from "@packages/seed-bible/seed-bible/managers/TabsManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
-import type { Annotation } from "@packages/seed-bible/seed-bible/managers/AnnotationsManager";
+import type {
+  Annotation,
+  AnnotationBranding,
+} from "@packages/seed-bible/seed-bible/managers/AnnotationsManager";
 import type { PlanMatch } from "@packages/seed-bible/seed-bible/managers/ReadingPlansManager";
 import type { Playlist } from "@packages/seed-bible/seed-bible/managers/PlaylistManager";
 import type { Friend } from "@packages/seed-bible/seed-bible/managers/FriendsManager";
@@ -190,6 +193,11 @@ function createMockState(
     deleteAnnotationImpl?: () => Promise<void>;
     /** Notes whose replies the manager already has unfolded. */
     openThreadIds?: string[];
+    /** The Custom Branding being viewed, and its notes on the chapter. */
+    activeBranding?: AnnotationBranding | null;
+    brandingAnnotationsForChapter?: Annotation[];
+    /** Records of the brandings whose notes the user can write. */
+    editableBrandingRecords?: string[];
   } = {}
 ): SeedBibleState {
   const friendPlaylists = overrides.friendPlaylists ?? [];
@@ -271,6 +279,15 @@ function createMockState(
         overrides.deleteAnnotationImpl ?? (() => Promise.resolve())
       ),
       hasRecordOverride: overrides.hasRecordOverride ?? false,
+      activeBranding: signal(overrides.activeBranding ?? null),
+      brandingAnnotationsForChapter: vi.fn(() =>
+        overrides.activeBranding
+          ? (overrides.brandingAnnotationsForChapter ?? [])
+          : []
+      ),
+      canEditBrandingNotes: vi.fn((recordName: string) =>
+        (overrides.editableBrandingRecords ?? []).includes(recordName)
+      ),
       pendingCountForChapter: vi.fn(
         () => overrides.pendingCountForChapter ?? 0
       ),
@@ -2548,6 +2565,219 @@ describe("DiscoverContentPanel", () => {
         container.querySelector(".sb-tab-user-icon-animal")
       ).not.toBeNull();
       expect(container.querySelector(".sb-tab-user-icon-has-image")).toBeNull();
+    });
+
+    describe("a Custom Branding's notes", () => {
+      const grace: AnnotationBranding = {
+        recordName: "seedbible-content-grace",
+        name: "Grace Church",
+      };
+      const brandNote = createAnnotation({
+        id: "brand-1",
+        data: {
+          type: "comment",
+          html: "<p>From the pulpit</p>",
+          userId: "pastor",
+        },
+      } as Partial<Annotation>);
+
+      const sectionTitles = () =>
+        Array.from(container.querySelectorAll(".sb-discover-section h3")).map(
+          (el) => el.textContent
+        );
+      const brandingSection = () =>
+        Array.from(container.querySelectorAll(".sb-discover-section")).find(
+          (el) => el.textContent?.includes("Notes from Grace Church")
+        ) ?? null;
+
+      it("shows them in a section of their own, as written by the branding, with no Reply", () => {
+        const mine = createAnnotation({
+          id: "mine",
+          data: { type: "comment", html: "<p>My note</p>", userId: "user-1" },
+        } as Partial<Annotation>);
+        const tab = createMockTab();
+        renderFull(
+          tab,
+          createMockState({
+            tab,
+            userId: "user-1",
+            annotationsForChapter: [mine],
+            activeBranding: grace,
+            brandingAnnotationsForChapter: [brandNote],
+          })
+        );
+
+        const section = brandingSection();
+        expect(section).not.toBeNull();
+        expect(section!.textContent).toContain("From the pulpit");
+        expect(section!.textContent).not.toContain("My note");
+        expect(
+          section!.querySelector(".sb-annotation-comment-author-name")
+            ?.textContent
+        ).toBe("Grace Church");
+        expect(section!.querySelector(".sb-annotation-item-reply")).toBeNull();
+        // The user's own notes are still in theirs, and can be replied to.
+        const own = Array.from(
+          container.querySelectorAll(".sb-discover-section")
+        ).find((el) => el.textContent?.includes("My note"))!;
+        expect(own).not.toBe(section);
+        expect(own.querySelector(".sb-annotation-item-reply")).not.toBeNull();
+      });
+
+      it("shows them when the user has no notes of their own", () => {
+        const tab = createMockTab();
+        renderFull(
+          tab,
+          createMockState({
+            tab,
+            activeBranding: grace,
+            brandingAnnotationsForChapter: [brandNote],
+          })
+        );
+
+        expect(brandingSection()).not.toBeNull();
+        expect(container.textContent).not.toContain(
+          "You don't have any notes for this chapter."
+        );
+      });
+
+      it("puts them under the Notes chip", () => {
+        const tab = createMockTab({
+          discoveredContent: [
+            { providerId: "p1", results: [{ title: "A related article" }] },
+          ],
+        });
+        const state = createMockState({
+          tab,
+          activeBranding: grace,
+          brandingAnnotationsForChapter: [brandNote],
+        });
+        renderFull(tab, state);
+
+        const notesChip = Array.from(
+          container.querySelectorAll<HTMLButtonElement>(".sb-filter-pill")
+        ).find((el) => el.textContent === "Notes")!;
+        act(() => {
+          notesChip.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        });
+
+        expect(brandingSection()!.textContent).toContain("From the pulpit");
+      });
+
+      it("shows no section when the branding has no notes here", () => {
+        const tab = createMockTab();
+        renderFull(tab, createMockState({ tab, activeBranding: grace }));
+
+        expect(brandingSection()).toBeNull();
+        expect(sectionTitles()).not.toContain("Notes from Grace Church");
+      });
+
+      it("gives no menu to a reader who isn't on its team", () => {
+        const tab = createMockTab();
+        renderFull(
+          tab,
+          createMockState({
+            tab,
+            userId: "user-1",
+            activeBranding: grace,
+            brandingAnnotationsForChapter: [brandNote],
+          })
+        );
+
+        expect(container.querySelector(".sb-annotation-item-menu")).toBeNull();
+      });
+
+      it("lets its team edit a note in the branding's record", () => {
+        const tab = createMockTab();
+        const state = createMockState({
+          tab,
+          userId: "user-1",
+          activeBranding: grace,
+          brandingAnnotationsForChapter: [brandNote],
+          editableBrandingRecords: [grace.recordName],
+        });
+        renderFull(tab, state);
+
+        const editItem = openNoteMenu().find((el) =>
+          el.textContent?.includes("Edit")
+        )!;
+        act(() => {
+          editItem.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        });
+
+        expect(state.annotations.editAnnotation).toHaveBeenCalledWith(
+          brandNote,
+          { recordName: grace.recordName }
+        );
+      });
+
+      it("lets its team delete a note from the branding's record, once confirmed", async () => {
+        const modals = createModalManager();
+        const tab = createMockTab();
+        const state = createMockState({
+          tab,
+          userId: "user-1",
+          modals,
+          activeBranding: grace,
+          brandingAnnotationsForChapter: [brandNote],
+          editableBrandingRecords: [grace.recordName],
+        });
+        renderFull(tab, state);
+
+        const deleteItem = openNoteMenu().find((el) =>
+          el.textContent?.includes("Delete")
+        )!;
+        act(() => {
+          deleteItem.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        });
+        const modal = modals.modals.value.find(
+          (m) => m.id === "delete-annotation-confirm-brand-1"
+        )!;
+        const modalContainer = document.createElement("div");
+        document.body.appendChild(modalContainer);
+        act(() => {
+          render(
+            modal.content({
+              t: (key, options) => (options?.defaultValue as string) ?? key,
+            }),
+            modalContainer
+          );
+        });
+        await act(async () => {
+          modalContainer
+            .querySelector(".sb-session-settings-end")!
+            .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+          await Promise.resolve();
+          await Promise.resolve();
+        });
+
+        expect(
+          state.annotations.deleteAnnotationAndRefresh
+        ).toHaveBeenCalledWith(brandNote, { recordName: grace.recordName });
+
+        render(null, modalContainer);
+        modalContainer.remove();
+      });
+
+      it("shows them in the compact panel too", () => {
+        const tab = createMockTab();
+        act(() => {
+          render(
+            <DiscoverContentPanel
+              variant="compact"
+              tab={tab}
+              state={createMockState({
+                tab,
+                activeBranding: grace,
+                brandingAnnotationsForChapter: [brandNote],
+              })}
+            />,
+            container
+          );
+        });
+
+        expect(brandingSection()!.textContent).toContain("From the pulpit");
+      });
     });
 
     it("edits your note from its menu", () => {

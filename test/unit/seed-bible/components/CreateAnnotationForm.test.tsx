@@ -5,6 +5,7 @@ import { signal } from "@preact/signals";
 import { CreateAnnotationForm } from "@packages/seed-bible/seed-bible/components/CreateAnnotationForm/CreateAnnotationForm";
 import type {
   Annotation,
+  AnnotationBranding,
   AnnotationsManager,
   LocalSaveReason,
 } from "@packages/seed-bible/seed-bible/managers/AnnotationsManager";
@@ -127,16 +128,31 @@ function createAnnotation(overrides: Partial<Annotation> = {}): Annotation {
 
 function createMockAnnotationsManager(
   editing: Annotation | null,
-  { isNewDraft = false }: { isNewDraft?: boolean } = {}
+  {
+    isNewDraft = false,
+    brandings = [],
+    recordName = null,
+  }: {
+    isNewDraft?: boolean;
+    brandings?: AnnotationBranding[];
+    recordName?: string | null;
+  } = {}
 ) {
   const editingAnnotation = signal(editing);
   const isDraftingNewAnnotation = signal(isNewDraft);
+  const editingRecordName = signal<string | null>(recordName);
+  const setEditingRecordName = vi.fn((next: string | null) => {
+    editingRecordName.value = next;
+  });
   const saveEditingAnnotation = vi.fn().mockResolvedValue(undefined);
   const cancelEditingAnnotation = vi.fn();
   const setAnnotationEditorDirtyCheck = vi.fn();
   const annotations = {
     editingAnnotation,
     isDraftingNewAnnotation,
+    editingRecordName,
+    setEditingRecordName,
+    brandings: signal(brandings),
     localSaveReason: signal<LocalSaveReason | null>(null),
     saveEditingAnnotation,
     cancelEditingAnnotation,
@@ -147,6 +163,7 @@ function createMockAnnotationsManager(
     saveEditingAnnotation,
     cancelEditingAnnotation,
     setAnnotationEditorDirtyCheck,
+    setEditingRecordName,
   };
 }
 
@@ -379,6 +396,102 @@ describe("CreateAnnotationForm", () => {
           ".sb-reply-parent-preview .sb-annotation-item-preview"
         )?.textContent
       ).toBe("The friend's reply");
+    });
+  });
+
+  describe("Save to", () => {
+    const grace: AnnotationBranding = {
+      recordName: "seedbible-content-grace",
+      name: "Grace Church",
+    };
+
+    async function renderForm(
+      mock: ReturnType<typeof createMockAnnotationsManager>
+    ) {
+      await act(async () => {
+        render(
+          <CreateAnnotationForm
+            onClose={vi.fn()}
+            annotations={mock.annotations}
+            tabs={createMockTabsManager()}
+            login={createMockLogin()}
+            bibleData={createMockBibleData()}
+            toast={vi.fn()}
+          />,
+          container
+        );
+        await flushLazyLoad();
+      });
+    }
+
+    const select = () =>
+      container.querySelector<HTMLSelectElement>(
+        ".sb-annotation-destination select"
+      );
+
+    it("offers the user's own notes and each branding they can write for", async () => {
+      const mock = createMockAnnotationsManager(createAnnotation(), {
+        isNewDraft: true,
+        brandings: [grace],
+      });
+      await renderForm(mock);
+
+      expect(container.textContent).toContain("Save to");
+      expect(
+        [...select()!.options].map((option) => [option.value, option.text])
+      ).toEqual([
+        ["", "Your notes"],
+        [grace.recordName, "Grace Church"],
+      ]);
+      expect(select()!.value).toBe("");
+
+      await act(async () => {
+        select()!.value = grace.recordName;
+        select()!.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+
+      expect(mock.setEditingRecordName).toHaveBeenCalledWith(grace.recordName);
+      expect(select()!.value).toBe(grace.recordName);
+    });
+
+    it("starts on the branding the note was started for", async () => {
+      const mock = createMockAnnotationsManager(createAnnotation(), {
+        isNewDraft: true,
+        brandings: [grace],
+        recordName: grace.recordName,
+      });
+      await renderForm(mock);
+
+      expect(select()!.value).toBe(grace.recordName);
+    });
+
+    it("isn't offered to someone on no branding's team", async () => {
+      const mock = createMockAnnotationsManager(createAnnotation(), {
+        isNewDraft: true,
+      });
+      await renderForm(mock);
+
+      expect(select()).toBeNull();
+    });
+
+    it("isn't offered for a reply or a note that's already saved", async () => {
+      const reply = createMockAnnotationsManager(
+        createAnnotation({
+          data: { type: "comment", html: "", replyTo: "parent" },
+        }),
+        { isNewDraft: true, brandings: [grace] }
+      );
+      Object.assign(reply.annotations, {
+        visibleAnnotationsForChapter: () => [],
+      });
+      await renderForm(reply);
+      expect(select()).toBeNull();
+
+      const saved = createMockAnnotationsManager(createAnnotation(), {
+        brandings: [grace],
+      });
+      await renderForm(saved);
+      expect(select()).toBeNull();
     });
   });
 

@@ -533,7 +533,8 @@ export interface CustomizationsManager {
   editingCustomization: Signal<SeedBibleCustomization | null>;
   /** The variant id the variant editor settings page should show. */
   editingVariantId: Signal<string | null>;
-  load: () => Promise<void>;
+  /** Resolves to whether the list was read. */
+  load: () => Promise<boolean>;
   /** Loads a customization by its `{recordName}.{id}` locator into `linkedCustomization`. */
   loadByLocator: (locator: string) => Promise<void>;
   /**
@@ -1500,12 +1501,12 @@ export function createCustomizationsManager(
     return [];
   };
 
-  const load = async () => {
+  const load = async (): Promise<boolean> => {
     const userId = login.userId.value;
     if (!userId) {
       customizations.value = [];
       studioRoles.value = {};
-      return;
+      return false;
     }
 
     isLoading.value = true;
@@ -1535,8 +1536,10 @@ export function createCustomizationsManager(
       studioRoles.value = Object.fromEntries(
         studios.map((studio) => [studio.studioId, studio.role])
       );
+      return true;
     } catch (error) {
       console.error("Failed to load customizations:", error);
+      return false;
     } finally {
       isLoading.value = false;
     }

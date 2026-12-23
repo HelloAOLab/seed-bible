@@ -19,11 +19,14 @@ import {
   hasFilters,
   passageFilterSet,
   ITEM_SOURCES,
+  ITEM_TYPES,
   itemSource,
+  itemType,
   NO_FILTERS,
   type ItemFilters,
   type ItemFlag,
   type ItemSource,
+  type ItemType,
   type PassageQuery,
 } from "./itemFilterRules";
 
@@ -47,6 +50,19 @@ function sourceLabel(t: TFunction, source: ItemSource): string {
       return t("custom-content-source-manual", {
         defaultValue: "Added by hand",
       });
+  }
+}
+
+function typeLabel(t: TFunction, type: ItemType): string {
+  switch (type) {
+    case "article":
+      return t("custom-content-type-article", { defaultValue: "Article" });
+    case "video":
+      return t("custom-content-type-video", { defaultValue: "Video" });
+    case "audio":
+      return t("custom-content-type-audio", { defaultValue: "Audio" });
+    case "note":
+      return t("custom-content-note-kind", { defaultValue: "Note" });
   }
 }
 
@@ -87,6 +103,8 @@ export function ContentItemFilters(props: {
   categories: ContentCategory[];
   /** Every item in the library, for the counts beside each choice. */
   items: readonly ContentItem[];
+  /** How many notes the library has, for the count beside Note. */
+  noteCount: number;
   passage: PassageQuery;
 }) {
   const { filters, onChange, categories, items } = props;
@@ -112,6 +130,11 @@ export function ContentItemFilters(props: {
       name: t("custom-content-other", { defaultValue: "Other" }),
     },
   ];
+  const typeCount = (type: ItemType) =>
+    type === "note"
+      ? props.noteCount
+      : items.filter((item) => itemType(item) === type).length;
+
   const flags: ItemFlag[] = contentFeatures.aiSuggestions
     ? ["no_image", "ai_failed", "suggested_category"]
     : ["no_image"];
@@ -164,6 +187,32 @@ export function ContentItemFilters(props: {
         id={chipsId}
         className={`sb-ccl-filter-chips${chipsShown.value ? " sb-ccl-filter-chips-shown" : ""}`}
       >
+        <FilterChip
+          label={t("custom-content-filter-type", { defaultValue: "Type" })}
+          summary={summary(
+            ITEM_TYPES.filter((type) => filters.types.has(type)).map((type) =>
+              typeLabel(t, type)
+            )
+          )}
+          onClear={() => set({ types: new Set() })}
+        >
+          {ITEM_TYPES.map((type) => (
+            <Checkbox
+              key={type}
+              className="sb-ccl-filter-choice"
+              checked={filters.types.has(type)}
+              onToggled={(on) =>
+                set({ types: toggled(filters.types, type, on) })
+              }
+              label={
+                <span className="sb-ccl-filter-choice-text">
+                  <span>{typeLabel(t, type)}</span>
+                  <span className="sb-ccl-filter-count">{typeCount(type)}</span>
+                </span>
+              }
+            />
+          ))}
+        </FilterChip>
         <FilterChip
           label={t("custom-content-category", { defaultValue: "Category" })}
           summary={summary(

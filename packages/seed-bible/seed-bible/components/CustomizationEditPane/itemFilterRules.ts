@@ -3,6 +3,9 @@ import type { TranslationBook } from "../../managers/FreeUseBibleAPI";
 import { UNCATEGORIZED_ID } from "../../managers/CustomContentManager";
 import { parsePassages } from "../../managers/customContent/passages";
 import type { ContentItem } from "../../managers/customContent/schema";
+import type { Annotation } from "../../managers/annotationSchema";
+import { annotationPlainText } from "../../managers/YourContentManager";
+import { resolveLinkMedia } from "../../managers/resolveLinkMedia";
 
 /** Where an item came from: an import of each kind, or the item form. */
 export type ItemSource = "site" | "playlist" | "feed" | "links" | "manual";
@@ -15,6 +18,47 @@ export const ITEM_SOURCES: readonly ItemSource[] = [
   "manual",
 ];
 
+/** What a row of the content table is: one of the branding's notes, or a link to a video, audio or anything else. */
+export type ItemType = "article" | "video" | "audio" | "note";
+
+export const ITEM_TYPES: readonly ItemType[] = [
+  "article",
+  "video",
+  "audio",
+  "note",
+];
+
+// A podcast episode imported from a feed can link straight to its audio.
+const AUDIO_FILE_EXTENSIONS = [
+  ".mp3",
+  ".m4a",
+  ".aac",
+  ".wav",
+  ".opus",
+  ".flac",
+  ".oga",
+];
+
+/**
+ * What a link is, from where it leads: a video site or file is a video (as
+ * Discover plays it), an audio file is audio, and any other page an article.
+ */
+export function itemType(item: ContentItem): Exclude<ItemType, "note"> {
+  const media = item.mediaUrl ?? item.url;
+  if (resolveLinkMedia(media).kind !== "link") {
+    return "video";
+  }
+  let path = "";
+  try {
+    path = new URL(media).pathname.toLowerCase();
+  } catch {
+    // Not a full address: nothing to tell it by.
+  }
+  return AUDIO_FILE_EXTENSIONS.some((extension) => path.endsWith(extension))
+    ? "audio"
+    : "article";
+}
+
 /** Things an owner may want to find and fix. */
 export type ItemFlag = "no_image" | "ai_failed" | "suggested_category";
 
@@ -25,6 +69,7 @@ export type ItemFlag = "no_image" | "ai_failed" | "suggested_category";
  */
 export interface ItemFilters {
   search: string;
+  types: ReadonlySet<ItemType>;
   /** Category ids, or {@link UNCATEGORIZED_ID} for items with none. */
   categories: ReadonlySet<string>;
   /** Passages typed by the owner, e.g. "John; Romans 5-8". */
@@ -37,6 +82,7 @@ export interface ItemFilters {
 
 export const NO_FILTERS: ItemFilters = {
   search: "",
+  types: new Set(),
   categories: new Set(),
   passage: "",
   noPassages: false,
@@ -48,6 +94,7 @@ export const NO_FILTERS: ItemFilters = {
 export function hasFilters(filters: ItemFilters): boolean {
   return (
     filters.search.trim() !== "" ||
+    filters.types.size > 0 ||
     filters.categories.size > 0 ||
     filters.passage.trim() !== "" ||
     filters.noPassages ||
@@ -73,6 +120,7 @@ export function countChipFilters(
   passage: PassageQuery
 ): number {
   return [
+    filters.types.size > 0,
     filters.categories.size > 0,
     passageFilterSet(filters, passage),
     filters.sources.size > 0,
@@ -176,6 +224,9 @@ export function matchesItemFilters(
   ) {
     return false;
   }
+  if (filters.types.size > 0 && !filters.types.has(itemType(item))) {
+    return false;
+  }
   if (
     filters.categories.size > 0 &&
     !filters.categories.has(mainCategory(item, context.categories))
@@ -203,6 +254,43 @@ export function matchesItemFilters(
         : flag === "ai_failed"
           ? item.classification?.status === "failed"
           : (item.classification?.suggestedCategories?.length ?? 0) > 0
+    )
+  );
+}
+
+/**
+ * Whether one of the branding's notes passes the filters. A note has no
+ * category, source or problem to fix, and always has a passage, so any of
+ * those filters leaves notes out, as does a type filter without notes in it.
+ */
+export function matchesNoteFilters(
+  note: Annotation,
+  filters: ItemFilters,
+  context: { passage: PassageQuery }
+): boolean {
+  const search = filters.search.trim().toLocaleLowerCase();
+  if (
+    search &&
+    !annotationPlainText(note).toLocaleLowerCase().includes(search)
+  ) {
+    return false;
+  }
+  if (
+    (filters.types.size > 0 && !filters.types.has("note")) ||
+    filters.categories.size > 0 ||
+    filters.noPassages ||
+    filters.sources.size > 0 ||
+    filters.flags.size > 0
+  ) {
+    return false;
+  }
+  return (
+    context.passage.ranges.length === 0 ||
+    context.passage.ranges.some(
+      (range) =>
+        range.book === note.bookId &&
+        note.chapterNumber >= range.from &&
+        note.chapterNumber <= range.to
     )
   );
 }

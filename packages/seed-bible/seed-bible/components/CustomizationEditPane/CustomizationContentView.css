@@ -196,6 +196,20 @@
   overflow-wrap: anywhere;
 }
 
+/* A note's category cell: notes have no category, so it says what the row is. */
+.sb-ccl-note-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25em;
+  font-size: var(--sb-font-size-12);
+  color: color-mix(in srgb, var(--sb-font-color), transparent 35%);
+}
+
+.sb-ccl-note-kind-icon {
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- icon size */
+  font-size: 18px;
+}
+
 .sb-ccl-item-refs {
   display: flex;
   flex-wrap: wrap;

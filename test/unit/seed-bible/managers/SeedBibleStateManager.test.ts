@@ -15,6 +15,7 @@ import {
   CUSTOMIZATION_MARKER,
   type SeedBibleCustomization,
 } from "@packages/seed-bible/seed-bible/managers/CustomizationsManager";
+import { BRANDING_ANNOTATION_MARKER } from "@packages/seed-bible/seed-bible/managers/annotationSchema";
 import { DISCOVER_PANE_ID } from "@packages/seed-bible/seed-bible/components/Discover/DiscoverPane";
 import { READING_PLANS_PANE_ID } from "@packages/seed-bible/seed-bible/managers/BibleToolsManager";
 import { YOUR_CONTENT_PANE_ID } from "@packages/seed-bible/seed-bible/components/YourContentPane/YourContentPane";
@@ -6218,5 +6219,192 @@ describe("a friend's full profile", () => {
     expect(state.friendProfileUserId.value).toBe(ADA);
     expect(paneIds(state)).toContain(FRIEND_PROFILE_PANE_ID);
     expect(paneIds(state)).not.toContain(READING_PLANS_PANE_ID);
+  });
+});
+
+describe("a Custom Branding's notes", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    jsdom.reconfigure({ url: "https://example.com" });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const LIBRARY = "seedbible-content-1";
+  const BRANDING: SeedBibleCustomization = {
+    id: "branding-1",
+    name: "Grace Church",
+    contentRecordName: LIBRARY,
+    variants: ["light-theme", "dark-theme"].map((id) => ({
+      id,
+      name: id,
+      baseTheme: id === "light-theme" ? "light" : "dark",
+      themes: {},
+      highlightColors: {},
+      createdAt: 1,
+      updatedAt: 1,
+    })),
+    defaultVariantId: "light-theme",
+    logoUrl: null,
+    createdAt: 1,
+    updatedAt: 1,
+    extensionSettings: {},
+    extensionSettingDefaults: {},
+    extensionSensitiveProxies: {},
+  };
+
+  /**
+   * Signs in as a member of BRANDING's team, with the records server
+   * answering its reads. `failFirst` makes the first read of the user's
+   * brandings fail, as it does offline.
+   */
+  async function signIn(state: SeedBibleState, { failFirst = false } = {}) {
+    let fail = failFirst;
+    vi.spyOn(state.os, "listStudios").mockResolvedValue({
+      success: true,
+      studios: [],
+    } as never);
+    vi.spyOn(state.os, "listAllDataByMarker").mockImplementation(
+      async (_recordName, marker) => {
+        if (marker !== CUSTOMIZATION_MARKER) {
+          return { success: true, items: [] } as never;
+        }
+        if (fail) {
+          fail = false;
+          throw new Error("offline");
+        }
+        return {
+          success: true,
+          items: [{ address: BRANDING.id, data: BRANDING }],
+        } as never;
+      }
+    );
+    vi.spyOn(state.os, "listDataByMarker").mockResolvedValue({
+      success: true,
+      items: [],
+    } as never);
+    vi.spyOn(state.os, "getData").mockResolvedValue({
+      success: false,
+      errorCode: "data_not_found",
+      errorMessage: "Data not found",
+    } as never);
+    state.os.sessionKey.value = formatV1SessionKey(
+      "user-1",
+      "session-1",
+      "secret-1",
+      Date.now() + 60 * 60 * 1000
+    );
+    await waitFor(() => state.login.userId.value === "user-1");
+  }
+
+  it("lets a team member edit the branding's notes as soon as they view it", async () => {
+    const state = await createState();
+    await signIn(state);
+
+    state.customizations.editingCustomization.value = BRANDING;
+
+    await waitForCondition(() =>
+      state.annotations.canEditBrandingNotes(LIBRARY)
+    );
+  });
+
+  it("tries the list of brandings again when a new note starts after it failed to load", async () => {
+    const state = await createState();
+    await signIn(state, { failFirst: true });
+
+    state.customizations.editingCustomization.value = BRANDING;
+    await waitForCondition(() => !state.customizations.isLoading.value);
+    await Promise.resolve();
+    expect(state.annotations.brandings.value).toEqual([]);
+
+    await state.annotations.createNewAnnotation();
+
+    await waitForCondition(
+      () => state.annotations.brandings.value.length === 1
+    );
+    expect(state.annotations.brandings.value).toEqual([
+      { recordName: LIBRARY, name: "Grace Church" },
+    ]);
+  });
+
+  it("closes the branding editor once New note opens a note for its library", async () => {
+    const state = await createState();
+    await signIn(state);
+    state.customizations.customizations.value = [BRANDING];
+    state.openCustomizationEditor(BRANDING.id);
+    await Promise.resolve();
+
+    state.createLibraryAnnotation();
+    // Until the note opens (here, once the sign-in check settles), the editor
+    // stays: if no note opens, there's nothing to close it for.
+    expect(state.customizationEditorId.value).toBe(BRANDING.id);
+    await waitForCondition(
+      () => state.annotations.isDraftingNewAnnotation.value
+    );
+
+    expect(state.customizationEditorId.value).toBeNull();
+    expect(state.annotations.editingRecordName.value).toBe(LIBRARY);
+  });
+
+  const NOTE = {
+    id: "annotation_1",
+    bookId: "EXO",
+    chapterNumber: 2,
+    verseNumber: 3,
+    data: { type: "comment" as const, html: "<p>All things</p>" },
+  };
+
+  it("opens one of the library's notes in the reader, and goes back to the library once it's saved", async () => {
+    const state = await createState();
+    await signIn(state);
+    const recordData = vi
+      .spyOn(state.os, "recordData")
+      .mockResolvedValue({ success: true } as never);
+    state.customizations.customizations.value = [BRANDING];
+    state.openCustomizationEditor(BRANDING.id);
+    await Promise.resolve();
+    const tab = state.tabs.tabs.value[0]!;
+    const selectChapter = vi
+      .spyOn(tab.readingState, "selectTranslationAndChapter")
+      .mockResolvedValue(undefined);
+
+    state.editLibraryAnnotation(NOTE);
+
+    expect(state.customizationEditorId.value).toBeNull();
+    expect(state.annotations.editingAnnotation.value?.id).toBe(NOTE.id);
+    expect(state.annotations.editingRecordName.value).toBe(LIBRARY);
+    // The reader goes to the note's passage, which the editor covered.
+    expect(selectChapter).toHaveBeenCalledWith(expect.any(String), "EXO", 2, {
+      scrollToVerse: 3,
+    });
+
+    await state.annotations.saveEditingAnnotation();
+
+    expect(recordData).toHaveBeenCalledWith(
+      LIBRARY,
+      NOTE.id,
+      expect.anything(),
+      expect.anything()
+    );
+    expect(state.customizationEditorId.value).toBe(BRANDING.id);
+    expect(state.customizationEditorSection.value).toBe("content");
+  });
+
+  it("deletes one of the library's notes, then reads its notes again", async () => {
+    const state = await createState();
+    await signIn(state);
+    const eraseData = vi
+      .spyOn(state.os, "eraseData")
+      .mockResolvedValue({ success: true } as never);
+    await state.customContent.openLibrary(LIBRARY);
+    const listAll = vi.mocked(state.os.listAllDataByMarker);
+    listAll.mockClear();
+
+    await state.deleteLibraryAnnotation(NOTE);
+
+    expect(eraseData).toHaveBeenCalledWith(LIBRARY, NOTE.id);
+    expect(listAll).toHaveBeenCalledWith(LIBRARY, BRANDING_ANNOTATION_MARKER);
   });
 });

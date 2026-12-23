@@ -1,5 +1,7 @@
 import {
+  itemType,
   matchesItemFilters,
+  matchesNoteFilters,
   NO_FILTERS,
   parsePassageQuery,
   type ItemFilters,
@@ -8,6 +10,7 @@ import type {
   ContentItem,
   ContentReference,
 } from "@packages/seed-bible/seed-bible/managers/customContent/schema";
+import type { Annotation } from "@packages/seed-bible/seed-bible/managers/annotationSchema";
 
 function item(overrides: Partial<ContentItem> = {}): ContentItem {
   return {
@@ -147,5 +150,100 @@ describe("content item filters", () => {
     expect(matches(byHand, { sources, flags: new Set(["no_image"]) })).toBe(
       true
     );
+  });
+});
+
+describe("item types", () => {
+  it("tells videos, audio and other pages apart by where they lead", () => {
+    expect(
+      itemType(item({ url: "https://www.youtube.com/watch?v=abc123" }))
+    ).toBe("video");
+    expect(itemType(item({ url: "https://example.org/sermon.mp4" }))).toBe(
+      "video"
+    );
+    expect(itemType(item({ url: "https://example.org/episode-12.MP3" }))).toBe(
+      "audio"
+    );
+    expect(itemType(item({ url: "https://example.org/sermons/grace" }))).toBe(
+      "article"
+    );
+    expect(itemType(item({ url: "not a url" }))).toBe("article");
+  });
+
+  it("goes by the video embedded in a page, when there is one", () => {
+    expect(
+      itemType(
+        item({
+          url: "https://example.org/sermons/grace",
+          mediaUrl: "https://vimeo.com/123456",
+        })
+      )
+    ).toBe("video");
+  });
+
+  it("keeps only the chosen types", () => {
+    const filters = {
+      ...NO_FILTERS,
+      types: new Set(["video" as const, "note" as const]),
+    };
+    const context = {
+      passage: parsePassageQuery("", undefined),
+      categories: new Set<string>(),
+    };
+    expect(
+      matchesItemFilters(
+        item({ url: "https://youtu.be/abc123" }),
+        filters,
+        context
+      )
+    ).toBe(true);
+    expect(
+      matchesItemFilters(
+        item({ url: "https://example.org/sermons/grace" }),
+        filters,
+        context
+      )
+    ).toBe(false);
+  });
+});
+
+describe("note filters", () => {
+  const note: Annotation = {
+    id: "annotation_1",
+    bookId: "JHN",
+    chapterNumber: 3,
+    verseNumber: 16,
+    data: { type: "comment", html: "<p>For God so <b>loved</b> the world</p>" },
+  };
+  const matches = (filters: Partial<ItemFilters>) => {
+    const all = { ...NO_FILTERS, ...filters };
+    return matchesNoteFilters(note, all, {
+      passage: parsePassageQuery(all.passage, undefined),
+    });
+  };
+
+  it("finds a note by the words in it, not its markup", () => {
+    expect(matches({ search: "so loved" })).toBe(true);
+    expect(matches({ search: "<b>" })).toBe(false);
+  });
+
+  it("finds a note on a chapter the passage filter covers", () => {
+    expect(matches({ passage: "John" })).toBe(true);
+    expect(matches({ passage: "John 1-3" })).toBe(true);
+    expect(matches({ passage: "John 4" })).toBe(false);
+    expect(matches({ passage: "Romans" })).toBe(false);
+  });
+
+  it("keeps notes when Note is among the chosen types, and only then", () => {
+    expect(matches({ types: new Set(["note"]) })).toBe(true);
+    expect(matches({ types: new Set(["note", "video"]) })).toBe(true);
+    expect(matches({ types: new Set(["video", "article"]) })).toBe(false);
+  });
+
+  it("leaves notes out of filters only items can match", () => {
+    expect(matches({ categories: new Set(["cat_1"]) })).toBe(false);
+    expect(matches({ noPassages: true })).toBe(false);
+    expect(matches({ sources: new Set(["manual"]) })).toBe(false);
+    expect(matches({ flags: new Set(["no_image"]) })).toBe(false);
   });
 });
