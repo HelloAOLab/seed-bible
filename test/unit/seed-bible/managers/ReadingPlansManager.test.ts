@@ -5,6 +5,7 @@ import { FRIEND_READ_TIMEOUT_MS } from "@packages/seed-bible/seed-bible/managers
 import { listAllByAddress } from "@packages/seed-bible/seed-bible/managers/OsManager";
 import { CasualOSManager } from "@packages/seed-bible/seed-bible/managers";
 import {
+  planSchedulePosition,
   CadenceSchema,
   DEFAULT_CADENCE_OPTIONS,
   PlanReadingSchema,
@@ -815,6 +816,58 @@ describe("cadenceDurationDays", () => {
     expect(
       cadenceDurationDays({ segments: [{ type: "skip", days: 2 }] }, 5)
     ).toBe(0);
+  });
+});
+
+describe("planSchedulePosition", () => {
+  const plan = (
+    cadenceIds: string[],
+    sessions: number,
+    defaultId?: string
+  ) => ({
+    cadenceOptions: DEFAULT_CADENCE_OPTIONS.filter((o) =>
+      cadenceIds.includes(o.id)
+    ),
+    defaultCadenceId: defaultId ?? null,
+    sessions: Array.from({ length: sessions }, (_, i) => ({
+      id: `s${i}`,
+      readings: [],
+    })),
+  });
+  const year = plan(["once-daily"], 365);
+
+  it("is nearly three months into a year plan begun on October 1st", () => {
+    expect(planSchedulePosition(year, "2026-10-01", "2026-12-23")).toEqual({
+      status: "active",
+      day: 84,
+      totalDays: 365,
+    });
+  });
+
+  it("covers the first and last days, and the days either side", () => {
+    const at = (today: string) =>
+      planSchedulePosition(year, "2026-10-01", today);
+    expect(at("2026-09-30")).toMatchObject({ status: "upcoming", day: 0 });
+    expect(at("2026-10-01")).toMatchObject({ status: "active", day: 1 });
+    expect(at("2027-09-30")).toMatchObject({ status: "active", day: 365 });
+    expect(at("2027-10-01")).toMatchObject({ status: "finished", day: 365 });
+  });
+
+  it("follows the plan's default pace", () => {
+    expect(
+      planSchedulePosition(
+        plan(["once-daily", "twice-daily"], 10, "twice-daily"),
+        "2026-10-01",
+        "2026-10-02"
+      )
+    ).toEqual({ status: "active", day: 2, totalDays: 5 });
+  });
+
+  it("is null for an empty plan or a date that isn't real", () => {
+    expect(
+      planSchedulePosition(plan(["once-daily"], 0), "2026-10-01", "2026-10-02")
+    ).toBeNull();
+    expect(planSchedulePosition(year, "2026-13-45", "2026-12-23")).toBeNull();
   });
 });
 

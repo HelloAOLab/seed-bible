@@ -81,25 +81,40 @@ export async function loadLibraryCollections(
     }
   }
 
-  const readingPlans: ReadingPlanMetadata[] = [];
-  for (const [entries, status] of [
-    [publishedPlans, "complete"],
-    [draftPlans, "draft"],
-  ] as const) {
-    for (const entry of entries) {
-      const parsed = ReadingPlanMetadataSchema.safeParse(entry.data);
-      if (!parsed.success) {
-        console.warn("Skipping invalid library reading plan:", entry.address);
-        continue;
-      }
-      readingPlans.push({ ...parsed.data, status });
-    }
-  }
-
   return {
     playlists: newestFirst(playlists),
-    readingPlans: newestFirst(readingPlans),
+    readingPlans: newestFirst([
+      ...parsePlans(publishedPlans, "complete"),
+      ...parsePlans(draftPlans, "draft"),
+    ]),
   };
+}
+
+function parsePlans(
+  entries: Awaited<ReturnType<ContentRecordStore["listByMarker"]>>,
+  status: ReadingPlanMetadata["status"]
+): ReadingPlanMetadata[] {
+  return entries.flatMap((entry) => {
+    const parsed = ReadingPlanMetadataSchema.safeParse(entry.data);
+    if (!parsed.success) {
+      console.warn("Skipping invalid library reading plan:", entry.address);
+      return [];
+    }
+    return [{ ...parsed.data, status }];
+  });
+}
+
+/** Just the library's published reading plans, most recently changed first. */
+export async function loadPublishedLibraryReadingPlans(
+  store: ContentRecordStore,
+  recordName: string
+): Promise<ReadingPlanMetadata[]> {
+  return newestFirst(
+    parsePlans(
+      await store.listByMarker(recordName, PUBLIC_READING_PLAN_METADATA_MARKER),
+      "complete"
+    )
+  );
 }
 
 async function readEntry(

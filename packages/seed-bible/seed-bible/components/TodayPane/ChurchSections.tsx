@@ -14,6 +14,7 @@ import type {
 import {
   formatReadingPlanId,
   latestReadingPlanProgress,
+  planSchedulePosition,
   type ReadingPlan,
   type ReadingPlanProgress,
 } from "../../managers/ReadingPlansManager";
@@ -497,7 +498,10 @@ export function ReadingPlanSection(props: {
   context: ChurchSectionContext;
 }) {
   const { section, context } = props;
-  const { t } = useI18n();
+  const { t, language } = useI18n();
+  // Moves the shared progress on at midnight while Today stays open.
+  const { tick } = useTimeContext();
+  void tick;
   const plan = planFor(section, context.sources)?.value ?? null;
   const editing = context.mode === "edit";
   if (!plan && !editing) {
@@ -513,6 +517,10 @@ export function ReadingPlanSection(props: {
       )
     : null;
   const percent = progress ? Math.round(progress.percentComplete * 100) : null;
+  const schedule =
+    plan && section.startDate
+      ? planSchedulePosition(plan, section.startDate, localDateKey(new Date()))
+      : null;
   return (
     <section className="sb-today-titled-section sb-today-reading-plan">
       <div className="sb-today-titled-section-header">
@@ -549,7 +557,58 @@ export function ReadingPlanSection(props: {
                 {plan.description}
               </p>
             )}
-            {percent !== null && (
+            {schedule && section.startDate && (
+              <>
+                <p className="sb-today-reading-plan-status">
+                  {schedule.status === "upcoming"
+                    ? t("today-reading-plan-starts", {
+                        date: new Intl.DateTimeFormat(language, {
+                          dateStyle: "long",
+                          timeZone: "UTC",
+                        }).format(new Date(section.startDate)),
+                        defaultValue: "Starts {{date}}",
+                      })
+                    : schedule.status === "finished"
+                      ? t("today-reading-plan-finished", {
+                          defaultValue: "This plan has finished",
+                        })
+                      : t("plan-day-of", {
+                          day: schedule.day,
+                          total: schedule.totalDays,
+                          defaultValue: "Day {{day}} of {{total}}",
+                        })}
+                </p>
+                {schedule.status !== "upcoming" && (
+                  <div
+                    className="sb-today-reading-plan-progress"
+                    role="progressbar"
+                    aria-valuemin={0}
+                    aria-valuemax={schedule.totalDays}
+                    aria-valuenow={schedule.day}
+                    aria-label={t("plan-day-of", {
+                      day: schedule.day,
+                      total: schedule.totalDays,
+                      defaultValue: "Day {{day}} of {{total}}",
+                    })}
+                  >
+                    <span
+                      style={{
+                        width: `${(schedule.day / schedule.totalDays) * 100}%`,
+                      }}
+                    />
+                  </div>
+                )}
+                {percent !== null && (
+                  <p className="sb-today-reading-plan-status">
+                    {t("today-reading-plan-own-progress", {
+                      percent,
+                      defaultValue: "You've read {{percent}}%",
+                    })}
+                  </p>
+                )}
+              </>
+            )}
+            {!schedule && percent !== null && (
               <div
                 className="sb-today-reading-plan-progress"
                 role="progressbar"

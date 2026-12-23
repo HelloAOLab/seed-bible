@@ -675,6 +675,46 @@ export function effectiveCadence(
   return plan.cadenceOptions[0]?.cadence ?? null;
 }
 
+/** Where a group reading a plan together is on a given day. */
+export interface PlanSchedulePosition {
+  status: "upcoming" | "active" | "finished";
+  /** 1-based calendar day of the plan: 0 before it starts, `totalDays` once finished. */
+  day: number;
+  totalDays: number;
+}
+
+/**
+ * How far a group that began `plan` on `startDate` should be on `today` (both
+ * `YYYY-MM-DD`), reading at the plan's default cadence. Skip days count, so
+ * it's the calendar that moves it on, not anyone's own reading. Null when the
+ * plan has no schedule to follow or a date isn't real.
+ */
+export function planSchedulePosition(
+  plan: Pick<ReadingPlan, "cadenceOptions" | "defaultCadenceId" | "sessions">,
+  startDate: string,
+  today: string
+): PlanSchedulePosition | null {
+  const cadence = (
+    plan.cadenceOptions.find((o) => o.id === plan.defaultCadenceId) ??
+    plan.cadenceOptions[0]
+  )?.cadence;
+  const totalDays = cadence
+    ? cadenceDurationDays(cadence, plan.sessions.length)
+    : 0;
+  // Date-only strings parse as UTC midnight, so this is exact in any zone.
+  const day =
+    Math.round((Date.parse(today) - Date.parse(startDate)) / MS_PER_DAY) + 1;
+  if (totalDays === 0 || Number.isNaN(day)) {
+    return null;
+  }
+  if (day < 1) {
+    return { status: "upcoming", day: 0, totalDays };
+  }
+  return day > totalDays
+    ? { status: "finished", day: totalDays, totalDays }
+    : { status: "active", day, totalDays };
+}
+
 /**
  * Generates the first `count` calendar slots for a cadence, one slot per session,
  * in order. Returns fewer than `count` only if the cadence never reads (all skips).

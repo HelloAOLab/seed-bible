@@ -1,12 +1,15 @@
 import "./TodayLayoutEditor.css";
 import { useSignal } from "@preact/signals";
 import type { ComponentChildren } from "preact";
-import { useRef } from "preact/hooks";
+import { useEffect, useRef } from "preact/hooks";
 import { v4 as uuid } from "uuid";
 import { useI18n, type I18nHook } from "../../i18n/I18nManager";
 import { parseWebsiteUrl } from "../../managers/customizationModel";
 import type { SeedBibleCustomization } from "../../managers/customizationModel";
-import { getReadingPlanLocator } from "../../managers/ReadingPlansManager";
+import {
+  getReadingPlanLocator,
+  type ReadingPlanMetadata,
+} from "../../managers/ReadingPlansManager";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import {
   CHURCH_GROUP_ID,
@@ -1164,9 +1167,43 @@ function ReadingPlanSettings(props: {
 }) {
   const { section, update } = props;
   const { t } = useI18n();
-  const plans = props.state.readingPlans.userReadingPlans.value.filter(
-    (plan) => plan.status === "complete"
-  );
+  const { customContent, customizations } = props.state;
+  const libraryRecord =
+    customizations.editingCustomization.value?.contentRecordName;
+  const libraryPlans = useSignal<readonly ReadingPlanMetadata[]>([]);
+  const libraryStatus = useSignal<"loading" | "ready" | "error">("loading");
+  useEffect(() => {
+    libraryPlans.value = [];
+    if (!libraryRecord) {
+      libraryStatus.value = "ready";
+      return;
+    }
+    let current = true;
+    libraryStatus.value = "loading";
+    customContent.listPublishedReadingPlans(libraryRecord).then(
+      (loaded) => {
+        if (current) {
+          libraryPlans.value = loaded;
+          libraryStatus.value = "ready";
+        }
+      },
+      (error) => {
+        console.error("Failed to load the library's reading plans:", error);
+        if (current) {
+          libraryStatus.value = "error";
+        }
+      }
+    );
+    return () => {
+      current = false;
+    };
+  }, [libraryRecord]);
+  const plans = [
+    ...libraryPlans.value,
+    ...props.state.readingPlans.userReadingPlans.value.filter(
+      (plan) => plan.status === "complete"
+    ),
+  ];
   const options = plans.map((plan) => ({
     locator: getReadingPlanLocator(plan),
     title:
@@ -1216,14 +1253,35 @@ function ReadingPlanSettings(props: {
           </option>
         ))}
       </SelectField>
-      {options.length === 0 && (
-        <p className="sb-today-editor-note">
-          {t("today-editor-plan-empty", {
+      {libraryStatus.value === "error" && (
+        <p className="sb-today-editor-note" role="alert">
+          {t("today-editor-plan-library-failed", {
             defaultValue:
-              "You haven't published a reading plan yet. Make one in Reading plans, then pick it here.",
+              "Your content library's reading plans couldn't be loaded.",
           })}
         </p>
       )}
+      {libraryStatus.value === "ready" && options.length === 0 && (
+        <p className="sb-today-editor-note">
+          {t("today-editor-plan-empty", {
+            defaultValue:
+              "You haven't published a reading plan yet. Make one in your content library, then pick it here.",
+          })}
+        </p>
+      )}
+      <TextField
+        label={t("today-editor-plan-start-date", {
+          defaultValue: "Start date",
+        })}
+        hint={t("today-editor-plan-start-date-hint", {
+          defaultValue:
+            "The day everyone begins the plan together. Today then shows everyone which day of the plan it is.",
+        })}
+        optional
+        type="date"
+        value={section.startDate ?? ""}
+        onValueInput={(startDate) => update({ startDate })}
+      />
     </>
   );
 }

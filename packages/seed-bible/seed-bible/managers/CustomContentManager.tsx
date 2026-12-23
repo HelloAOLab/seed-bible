@@ -20,6 +20,7 @@ import {
   deleteLibraryPlaylist,
   deleteLibraryReadingPlan,
   loadLibraryCollections,
+  loadPublishedLibraryReadingPlans,
   setLibraryPlaylistFeatured,
   setLibraryPlaylistPassages,
   setLibraryPlaylistPublished,
@@ -422,6 +423,10 @@ export interface CustomContentManager {
   collectionsStatus: ReadonlySignal<"loading" | "ready" | "error">;
   /** Reads the open library's playlists and reading plans again. */
   reloadCollections: () => Promise<void>;
+  /** A library's published reading plans, without opening it for editing. */
+  listPublishedReadingPlans: (
+    recordName: string
+  ) => Promise<ReadingPlanMetadata[]>;
   /** Publishes a playlist, or takes it back to a draft only the owner can open. */
   setPlaylistPublished: (id: string, published: boolean) => Promise<void>;
   deletePlaylist: (id: string) => Promise<void>;
@@ -2966,6 +2971,8 @@ export function createCustomContentManager(deps: {
     readingPlans,
     collectionsStatus,
     reloadCollections,
+    listPublishedReadingPlans: (record) =>
+      loadPublishedLibraryReadingPlans(store, record),
     setPlaylistPublished,
     deletePlaylist,
     setReadingPlanPublished,

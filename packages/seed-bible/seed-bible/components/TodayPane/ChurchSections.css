@@ -230,6 +230,11 @@
   overflow: hidden;
 }
 
+.sb-today-reading-plan-status {
+  margin: 0;
+  font-size: var(--sb-font-size-13);
+}
+
 .sb-today-reading-plan-progress {
   height: 0.375rem;
   border-radius: var(--sb-radius-full);

@@ -95,11 +95,18 @@ describe("Today screen editor", () => {
 
   function renderEditor(
     todayLayout?: TodayLayout,
-    plans: ReadingPlanMetadata[] = []
+    plans: ReadingPlanMetadata[] = [],
+    listPublishedReadingPlans?: () => Promise<ReadingPlanMetadata[]>
   ) {
-    state = createCustomizationEditorState(branding(todayLayout), {
-      section: "today",
-    });
+    state = createCustomizationEditorState(
+      {
+        ...branding(todayLayout),
+        ...(listPublishedReadingPlans
+          ? { contentRecordName: "seedbible-content-1" }
+          : {}),
+      },
+      { section: "today" }
+    );
     // As in the app, Today shows the draft while the editor is open.
     const screen = todayScreenPropsStub({
       today: todayStub({ bookNames: signal(new Map<string, string>()) }),
@@ -109,7 +116,10 @@ describe("Today screen editor", () => {
     });
     Object.assign(state, {
       getTodayScreenProps: () => screen,
-      customContent: { activeLibrary: signal(null) },
+      customContent: {
+        activeLibrary: signal(null),
+        listPublishedReadingPlans,
+      },
       readingPlans: { userReadingPlans: signal(plans) },
     });
     act(() => {
@@ -456,6 +466,83 @@ describe("Today screen editor", () => {
         section: { id: "p1", type: "readingPlan", planLocator: "rec.lent" },
       })
     );
+  });
+
+  const planLayout: TodayLayout = [
+    {
+      type: "churchGroup",
+      collapsible: true,
+      sections: [{ id: "p1", type: "readingPlan", planLocator: "rec.lent" }],
+    },
+  ];
+
+  it("offers the content library's published plans", async () => {
+    renderEditor([...planLayout], [plan("lent", "Forty days of Lent")], () =>
+      Promise.resolve([
+        {
+          ...plan("year", "Bible in a Year"),
+          recordName: "seedbible-content-1",
+        },
+      ])
+    );
+    edit("Featured reading plan");
+    await act(async () => {});
+    const select = fieldByLabel<HTMLSelectElement>("Plan");
+    expect(Array.from(select.options).map((o) => o.textContent)).toEqual([
+      "Choose a plan",
+      "Bible in a Year",
+      "Forty days of Lent",
+    ]);
+    choose(select, "seedbible-content-1.year");
+    expect(flattenTodayLayout(draftLayout())).toContainEqual(
+      expect.objectContaining({
+        section: expect.objectContaining({
+          planLocator: "seedbible-content-1.year",
+        }),
+      })
+    );
+  });
+
+  it("says so when the library's plans can't be loaded", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    renderEditor(
+      [
+        {
+          type: "churchGroup",
+          collapsible: true,
+          sections: [{ id: "p1", type: "readingPlan" }],
+        },
+      ],
+      [],
+      () => Promise.reject(new Error("offline"))
+    );
+    edit("Featured reading plan");
+    await act(async () => {});
+    expect(document.body.textContent).toContain(
+      "Your content library's reading plans couldn't be loaded."
+    );
+    expect(document.body.textContent).not.toContain("You haven't published");
+  });
+
+  it("sets and clears the day the church began the plan", () => {
+    renderEditor([...planLayout], [plan("lent", "Forty days of Lent")]);
+    edit("Featured reading plan");
+    const startDate = () =>
+      flattenTodayLayout(draftLayout()).flatMap((slot) =>
+        slot.kind === "church" && slot.section.type === "readingPlan"
+          ? [slot.section.startDate]
+          : []
+      );
+    const type = (value: string) =>
+      act(() => {
+        const input = fieldByLabel<HTMLInputElement>("Start date");
+        input.value = value;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    type("2026-10-01");
+    expect(startDate()).toEqual(["2026-10-01"]);
+    type("");
+    expect(startDate()).toEqual([undefined]);
   });
 
   it("picks the church group by its heading and edits it", () => {

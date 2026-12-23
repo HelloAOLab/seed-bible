@@ -115,6 +115,8 @@ const readingPlanSchema = z.object({
   heading: headingSchema,
   /** The plan's `recordName.address`; absent until the owner picks one. */
   planLocator: z.string().min(1).max(400).optional().catch(undefined),
+  /** The day the church began the plan together; absent shows no shared progress. */
+  startDate: dateSchema,
 });
 
 const churchSectionSchema = z.discriminatedUnion("type", [

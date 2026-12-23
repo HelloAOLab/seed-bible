@@ -4,10 +4,13 @@
 
 ### ✨ Added
 
+- Set a start date for the featured reading plan on a Custom Branding's Today screen, so everyone sees which day of the plan it is, such as "Day 84 of 365".
+
 ### 🔧 Changed
 
 ### 🐛 Fixed
 
+- Pick reading plans from a Custom Branding's content library for its featured reading plan, instead of only ones from your own account.
 - Link previews for a Custom Branding describe it by its own name instead of Seed Bible's.
 - The tutorial invitation no longer says "the" twice for a Custom Branding whose name starts with "The".
 - Fix a page jumping back to the top if you scroll while it's still loading. ([#2485](https://github.com/HelloAOLab/seed-bible/pull/2485))
