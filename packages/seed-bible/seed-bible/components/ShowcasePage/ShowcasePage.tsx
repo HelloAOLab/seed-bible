@@ -27,6 +27,10 @@ import type {
   ShowcasePassage,
 } from "../../managers/customContent/importApi";
 import { LIGHT_THEME } from "../../managers/ThemeManager";
+import {
+  getContrastRatio,
+  toHexColor,
+} from "../../managers/customizationModel";
 import { getReadingPlanLocator } from "../../managers/ReadingPlansManager";
 import { createShowcaseTodayDemo } from "../../managers/ShowcaseTodayDemo";
 import { TodayPane } from "../TodayPane/TodayPane";
@@ -222,6 +226,7 @@ export function ShowcasePage({
               {data.contact && (
                 <figcaption className="sb-showcase-note-signature">
                   <ShowcaseSignature
+                    state={state}
                     contact={data.contact}
                     pictureUrl={showcase.contactPicture.value}
                   />
@@ -373,9 +378,9 @@ function ShowcaseLetter({
         <div className="sb-showcase-letter-text">{note || showcaseLead(t)}</div>
         {contact && (
           <div className="sb-showcase-note-signature">
-            {contact.signatureUrl && <LetterInkFilter />}
             <ShowcaseSignature
               isLetter
+              state={state}
               contact={contact}
               pictureUrl={showcase.contactPicture.value}
             />
@@ -455,28 +460,33 @@ function LetterInkFilter() {
  * letter, the signature takes the place of their profile picture.
  */
 function ShowcaseSignature({
+  state,
   contact,
   pictureUrl,
   isLetter = false,
 }: {
+  state: SeedBibleState;
   contact: ShowcaseContact;
   pictureUrl: string | null;
   isLetter?: boolean;
 }) {
+  const failedUrl = useSignal<string | null>(null);
+  const signatureUrl =
+    contact.signatureUrl === failedUrl.value ? null : contact.signatureUrl;
   return (
     <>
-      {contact.signatureUrl && (
-        <img
-          className="sb-showcase-note-ink"
-          src={contact.signatureUrl}
-          style={
-            isLetter ? { filter: `url(#${LETTER_INK_FILTER_ID})` } : undefined
-          }
-          alt=""
+      {signatureUrl && (
+        <ShowcaseInk
+          state={state}
+          url={signatureUrl}
+          isLetter={isLetter}
+          onFail={() => {
+            failedUrl.value = signatureUrl;
+          }}
         />
       )}
       <div className="sb-showcase-note-signer">
-        {contact.userId && !(isLetter && contact.signatureUrl) && (
+        {contact.userId && !(isLetter && signatureUrl) && (
           <ProfileAvatar
             className="sb-showcase-note-avatar"
             pictureUrl={pictureUrl}
@@ -491,6 +501,63 @@ function ShowcaseSignature({
           )}
         </div>
       </div>
+    </>
+  );
+}
+
+/**
+ * The image of the contact's signature, which is dark ink on a transparent
+ * background: turned light when the page behind it is dark, or painted in the
+ * theme's text color in a letter.
+ */
+function ShowcaseInk({
+  state,
+  url,
+  isLetter,
+  onFail,
+}: {
+  state: SeedBibleState;
+  url: string;
+  isLetter: boolean;
+  onFail: () => void;
+}) {
+  const image = useRef<HTMLImageElement>(null);
+  useEffect(() => {
+    // One the server drew may have failed before this could hear of it.
+    // Loading it again reports the failure, and is harmless if it's fine.
+    const img = image.current;
+    if (img?.complete && img.naturalWidth === 0) {
+      img.src = url;
+    }
+  }, [url]);
+
+  // A branding can put a dark background on the light base theme, so the
+  // color itself is measured.
+  const theme =
+    state.customizations.activeResolvedTheme.value ??
+    state.theme.currentTheme.value;
+  const background = toHexColor(theme.variables.background);
+  const isDark =
+    background &&
+    getContrastRatio(background, "#ffffff") >
+      getContrastRatio(background, "#000000");
+  return (
+    <>
+      {isLetter && <LetterInkFilter />}
+      <img
+        ref={image}
+        className="sb-showcase-note-ink"
+        src={url}
+        alt=""
+        style={
+          isLetter
+            ? { filter: `url(#${LETTER_INK_FILTER_ID})` }
+            : background
+              ? { "--sb-showcase-ink-invert": isDark ? "1" : "0" }
+              : undefined
+        }
+        onError={onFail}
+      />
     </>
   );
 }

@@ -114,6 +114,8 @@ function createState(
   options: {
     isMobile?: boolean;
     customization?: SeedBibleCustomization | null;
+    /** The page's background color, in the branding's theme. */
+    background?: string;
     /** The records the page can read, by `{recordName}/{address}`. */
     records?: Record<string, unknown>;
   } = {}
@@ -179,6 +181,9 @@ function createState(
         pickedVariantId.value = id;
       },
       activeLogoUrl,
+      activeResolvedTheme: signal({
+        variables: { background: options.background ?? "#f8fafc" },
+      }),
       initialCustomizationLoadSettled: signal(true),
     },
     getTodayScreenProps: () => todayScreen,
@@ -378,6 +383,36 @@ describe("ShowcasePage", () => {
       expect(pictures()).toEqual(["https://cdn.test/signature.png"]);
     });
 
+    it("shows the profile picture when the signature doesn't load", async () => {
+      await show(
+        createState(() =>
+          Response.json(
+            letter({
+              contact: {
+                name: "Craig Bradley",
+                email: null,
+                userId: "user_craig",
+                signatureUrl: "https://cdn.test/signature.png",
+              },
+            })
+          )
+        )
+      );
+
+      act(() => {
+        container
+          .querySelector('img[src="https://cdn.test/signature.png"]')!
+          .dispatchEvent(new Event("error"));
+      });
+
+      expect(
+        container.querySelector('img[src="https://cdn.test/signature.png"]')
+      ).toBeNull();
+      expect(
+        container.querySelector(".sb-showcase-letter .sb-showcase-note-avatar")
+      ).not.toBeNull();
+    });
+
     it("jumps to the preview when the device asks for less motion", async () => {
       await show(createState(() => Response.json(letter())));
       const behaviors: unknown[] = [];
@@ -480,6 +515,52 @@ describe("ShowcasePage", () => {
       expect(
         container.querySelector('button[aria-label^="Switch to"]')
       ).toBeNull();
+    });
+  });
+
+  describe("signature image", () => {
+    const contact = {
+      name: "Craig Bradley",
+      email: null,
+      signatureUrl: "https://cdn.test/signature.png",
+    };
+    const ink = () =>
+      container.querySelector<HTMLImageElement>(
+        '.sb-showcase-note img[src="https://cdn.test/signature.png"]'
+      );
+
+    it.each([
+      ["#f8fafc", "0"],
+      ["#0b1a3a", "1"],
+      ["rgb(11, 26, 58)", "1"],
+      // Can't be measured, so the base theme decides.
+      ["transparent", ""],
+    ])(
+      "on a %s background, inverts the ink by '%s'",
+      async (background, by) => {
+        await show(
+          createState(() => Response.json(showcaseBody({ contact })), {
+            background,
+          })
+        );
+
+        expect(ink()!.style.getPropertyValue("--sb-showcase-ink-invert")).toBe(
+          by
+        );
+      }
+    );
+
+    it("leaves out one that doesn't load", async () => {
+      await show(createState(() => Response.json(showcaseBody({ contact }))));
+
+      act(() => {
+        ink()!.dispatchEvent(new Event("error"));
+      });
+
+      expect(ink()).toBeNull();
+      expect(
+        container.querySelector(".sb-showcase-note figcaption")?.textContent
+      ).toBe("Craig Bradley");
     });
   });
 
