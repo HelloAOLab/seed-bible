@@ -79,21 +79,172 @@
   white-space: pre-line;
 }
 
+/* Lines up with the note's text, inside its card's padding. */
 .sb-showcase-note-signature {
+  margin-top: 1rem;
+  padding-inline: 1.5rem;
+  text-align: start;
+}
+
+/* Dark ink on a transparent background, so a dark page turns it light.
+   Losing its color first keeps blue ink from turning orange. The page sets
+   the variable from its background, or leaves it to the base theme when that
+   can't be measured. */
+.sb-showcase-note-ink {
+  display: block;
+  height: 3rem;
+  max-width: 100%;
+  margin-bottom: 0.5rem;
+  object-fit: contain;
+  filter: grayscale(
+      var(--sb-showcase-ink-invert, var(--sb-toolbar-icon-invert))
+    )
+    invert(var(--sb-showcase-ink-invert, var(--sb-toolbar-icon-invert)));
+}
+
+.sb-showcase-note-signer {
   display: flex;
   align-items: center;
-  justify-content: center;
   gap: 0.75rem;
 }
 
+.sb-showcase-note-name {
+  font-weight: 600;
+}
+
+.sb-showcase-note-title {
+  font-size: var(--sb-font-size-14);
+  opacity: 0.8;
+}
+
 .sb-showcase-note-avatar {
+  flex-shrink: 0;
   --sb-profile-avatar-size: 3rem;
   --sb-profile-avatar-font-size: var(--sb-font-size-18);
 }
 
-.sb-showcase-note figcaption {
-  margin-top: 0.75rem;
+/* The first screen, when the page opens with a letter. */
+.sb-showcase-letter {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  overflow-wrap: anywhere;
+}
+
+.sb-showcase-letter .sb-showcase-header {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+}
+
+.sb-showcase-letter .sb-showcase-logo,
+.sb-showcase-scheme {
+  flex-shrink: 0;
+}
+
+.sb-showcase-scheme {
+  margin-inline-start: auto;
+}
+
+.sb-showcase-letter-body {
+  --sb-showcase-letter-text-size: var(--sb-font-size-20);
+
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 39rem;
+  margin: 0 auto;
+  padding: clamp(1.5rem, 8vh, 6rem) 1.5rem 2rem;
+  font-size: var(--sb-showcase-letter-text-size);
+  text-align: start;
+}
+
+.sb-showcase-letter-eyebrow {
+  margin: 0 0 1.5rem;
+  color: var(--sb-primary-color);
+  font-size: var(--sb-font-size-18);
   font-weight: 600;
+}
+
+.sb-showcase-letter-heading {
+  margin: 0 0 2rem;
+  font-family: var(--sb-book-title-font-family);
+  font-size: clamp(var(--sb-font-size-24), 7.7vw, 3rem);
+  font-weight: 600;
+  line-height: 1.15;
+}
+
+.sb-showcase-letter-text {
+  line-height: 1.4;
+  white-space: pre-line;
+}
+
+.sb-showcase-letter .sb-showcase-note-signature {
+  margin-top: 2rem;
+  padding-inline: 0;
+}
+
+.sb-showcase-letter-ink-filter {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+
+.sb-showcase-letter .sb-showcase-note-ink {
+  height: 3.375rem;
+}
+
+.sb-showcase-letter .sb-showcase-note-name {
+  font-weight: 700;
+}
+
+.sb-showcase-letter .sb-showcase-note-title {
+  font-size: var(--sb-font-size-18);
+}
+
+/* Sticks to the bottom of the screen while a letter taller than it is read,
+   so there's always a sign of the preview below. */
+.sb-showcase-letter-more {
+  position: sticky;
+  bottom: max(1.25rem, env(safe-area-inset-bottom));
+  align-self: center;
+  margin: auto 0 1.25rem;
+}
+
+/* No outline, only quiet text. The page's own color behind it, fading out at
+   the edges, keeps it readable over the letter while it's stuck there. */
+.sb-showcase-letter-more.sb-button {
+  --sb-button-color: color-mix(
+    in srgb,
+    var(--sb-font-color) 70%,
+    var(--sb-background)
+  );
+
+  background: var(--sb-background);
+  box-shadow: 0 0 0.5rem var(--sb-background);
+}
+
+@media (hover: hover) {
+  /* Outweighs the ghost button's own hover fill, which would draw a pill. */
+  .sb-showcase-letter .sb-showcase-letter-more.sb-button:hover {
+    --sb-button-color: var(--sb-font-color);
+
+    background: var(--sb-background);
+  }
+}
+
+@media (min-width: 601px) {
+  .sb-showcase-letter-body {
+    --sb-showcase-letter-text-size: var(--sb-font-size-24);
+  }
+
+  .sb-showcase-letter-eyebrow,
+  .sb-showcase-letter .sb-showcase-note-title {
+    font-size: var(--sb-font-size-20);
+  }
+
+  .sb-showcase-letter .sb-showcase-note-ink {
+    height: 3.875rem;
+  }
 }
 
 .sb-showcase-section {

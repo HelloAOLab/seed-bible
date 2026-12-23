@@ -4,6 +4,8 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import * as z from "zod/v4";
 import {
+  MAX_SHOWCASE_CONTACT_TITLE_LENGTH,
+  MAX_SHOWCASE_NOTE_HEADING_LENGTH,
   MAX_SHOWCASE_NOTE_LENGTH,
   type Showcase,
   type ShowcaseFields,
@@ -22,16 +24,26 @@ import {
 import { buildShowcasePath } from "../../../packages/seed-bible/seed-bible/managers/ShowcasePath";
 import {
   BrandingEditError,
+  MAX_LOGO_BYTES,
   SEED_BIBLE_ORIGIN,
   shareLink,
   type LocatedCustomization,
 } from "./branding";
-import { fail, type BrandingService } from "./branding-service";
+import { fail, unwrap, type BrandingService } from "./branding-service";
+import { loadImage } from "./images";
 import type { RecordsClient } from "./seed-bible-records";
 import { runStructured } from "./branding-tools";
 
 /** The translation a passage opens in when the branding names none. */
 const FALLBACK_TRANSLATION = "BSB";
+
+/** No JPEG: it can't be transparent, so its paper would show as a box. */
+const SIGNATURE_MIME_TYPES = [
+  "image/png",
+  "image/webp",
+  "image/gif",
+  "image/svg+xml",
+] as const;
 
 /**
  * The link that opens a sample's showcase page; the showcase names its
@@ -171,6 +183,35 @@ async function contactProfileName(
   return (profile.success && profile.data.name?.trim()) || null;
 }
 
+/**
+ * Uploads the signature image `source` names (an http(s) URL, or base64
+ * data) and returns its address. It's the user's own rather than the
+ * sample's, so it goes in their files, not in the studio the ministry
+ * takes over when it claims the sample.
+ */
+async function uploadSignature(
+  context: ShowcaseContext,
+  source: string
+): Promise<string> {
+  const text = source.trim();
+  const image = await loadImage(
+    /^https?:\/\//i.test(text) ? { url: text } : { base64: text },
+    {
+      maxBytes: MAX_LOGO_BYTES,
+      allowedTypes: SIGNATURE_MIME_TYPES,
+      fetchImpl: context.fetchImpl,
+    }
+  );
+  const { client, userId } = context.service;
+  return unwrap(
+    // Public, since the ministry sees it signed out.
+    await client.uploadFile(userId, image.bytes, image.mimeType, [
+      "publicRead",
+    ]),
+    "upload the signature"
+  ).url;
+}
+
 /** A featured playlist's page, opened in the sample's branding. */
 function playlistLink(locator: string, located: LocatedCustomization): string {
   const branding = new URL(
@@ -197,6 +238,7 @@ const showcaseOutputSchema = {
     ),
   brandingId: z.string(),
   preparedFor: z.string(),
+  noteHeading: z.string().nullable(),
   note: z.string().nullable(),
   contact: z
     .object({
@@ -206,6 +248,11 @@ const showcaseOutputSchema = {
         .string()
         .nullable()
         .describe("Whose profile picture the page shows beside the note."),
+      title: z.string().nullable().describe("Shown under their name."),
+      signatureUrl: z
+        .string()
+        .nullable()
+        .describe("The image of their signature, shown above their name."),
     })
     .nullable(),
   passage: z.string().nullable().describe("The passage its reader opens at."),
@@ -221,6 +268,7 @@ function describeShowcase(located: LocatedCustomization, showcase: Showcase) {
     showcaseLink: showcaseLink(showcase.token),
     brandingId: located.customization.id,
     preparedFor: showcase.preparedFor,
+    noteHeading: showcase.noteHeading,
     note: showcase.note,
     contact: showcase.contact,
     passage: showcase.passage?.label ?? null,
@@ -231,12 +279,25 @@ function describeShowcase(located: LocatedCustomization, showcase: Showcase) {
   };
 }
 
+const NO_SHOWCASE_YET =
+  "This sample has no showcase yet. Make one with createBrandingShowcase.";
+
 const showcaseInput = {
   brandingId: z
     .string()
     .min(1)
     .describe(
       'The sample’s id (from listCustomBrandings), e.g. "customization_…". Its exact name also works.'
+    ),
+  noteHeading: z
+    .string()
+    .trim()
+    .min(1)
+    .max(MAX_SHOWCASE_NOTE_HEADING_LENGTH)
+    .nullable()
+    .optional()
+    .describe(
+      `The heading over the note, usually a greeting, e.g. "Dear Groundwork team," (at most ${MAX_SHOWCASE_NOTE_HEADING_LENGTH} characters). With one, the page opens as a letter: the heading, the note and the contact’s signature fill the first screen, in place of the usual headline, so don’t repeat the heading in the note. null goes back to the headline.`
     ),
   note: z
     .string()
@@ -253,7 +314,7 @@ const showcaseInput = {
     .nullable()
     .optional()
     .describe(
-      "Who the ministry can ask questions: the user’s name, as the note is signed. null removes the contact."
+      "Who the ministry can ask questions: the user’s name, as the note is signed. Changing only the name keeps the contact’s email, picture, title and signature, so when it’s a different person, pass theirs too, or null to remove each. null removes the contact."
     ),
   contactEmail: z
     .email()
@@ -270,7 +331,25 @@ const showcaseInput = {
     .nullable()
     .optional()
     .describe(
-      "The contact’s Seed Bible user ID, so the page shows their profile picture (or their initials) beside the note, as it is when someone visits. Usually the user’s own, from getSeedBibleAccount. Without contactName, the note is signed with their profile’s name. null removes the picture."
+      "The contact’s Seed Bible user ID, so the page shows their profile picture (or their initials) beside the note, as it is when someone visits. Usually the user’s own, from getSeedBibleAccount. Without contactName, the note is signed with their profile’s name. Changing it to a different account starts the contact over: the previous person’s name, email, title and signature come off unless you pass new ones. In a letter (see noteHeading) with a contactSignature, the signature shows instead. null removes the picture."
+    ),
+  contactTitle: z
+    .string()
+    .trim()
+    .min(1)
+    .max(MAX_SHOWCASE_CONTACT_TITLE_LENGTH)
+    .nullable()
+    .optional()
+    .describe(
+      `The contact’s title, shown under their name where the note is signed, e.g. "Executive Director at AO Lab" (at most ${MAX_SHOWCASE_CONTACT_TITLE_LENGTH} characters). null removes it.`
+    ),
+  contactSignature: z
+    .string()
+    .min(1)
+    .nullable()
+    .optional()
+    .describe(
+      "An image of the contact’s signature, shown above their name where the note is signed: a public https URL, or the image as base64 (a data: URL works too). It’s uploaded to the user’s own files, not the sample’s. Dark ink on a transparent background, cropped close to the ink; the page draws it light on dark themes. PNG, WebP, GIF or SVG, up to 5 MB. Only one the user gave you for this. null takes it off the page; the image stays in the user’s files."
     ),
   passage: z
     .string()
@@ -293,54 +372,88 @@ const showcaseInput = {
 };
 
 type ShowcaseInput = {
+  noteHeading?: string | null;
   note?: string | null;
   contactName?: string | null;
   contactEmail?: string | null;
   contactUserId?: string | null;
+  contactTitle?: string | null;
+  contactSignature?: string | null;
   passage?: string | null;
   playlist?: string | null;
 };
 
+interface ShowcaseContext {
+  service: BrandingService;
+  located: LocatedCustomization;
+  fetchImpl?: typeof fetch;
+}
+
+function changesContact(input: ShowcaseInput): boolean {
+  return [
+    input.contactName,
+    input.contactEmail,
+    input.contactUserId,
+    input.contactTitle,
+    input.contactSignature,
+  ].some((value) => value !== undefined);
+}
+
 async function fieldsFrom(
-  client: RecordsClient,
+  context: ShowcaseContext,
   input: ShowcaseInput,
-  located: LocatedCustomization,
   current: Showcase | null
 ): Promise<ShowcaseFields> {
+  const { located } = context;
+  const { client } = context.service;
   const fields: ShowcaseFields = {};
+  if (input.noteHeading !== undefined) {
+    fields.noteHeading = input.noteHeading;
+  }
   if (input.note !== undefined) {
     fields.note = input.note;
   }
   if (input.contactName === null) {
     fields.contact = null;
-  } else if (
-    input.contactName !== undefined ||
-    input.contactEmail !== undefined ||
-    input.contactUserId !== undefined
-  ) {
+  } else if (changesContact(input)) {
+    // Another account is another person, who mustn't be given the previous
+    // one's signature, or their name, title or email.
+    const isSomeoneElse =
+      !!input.contactUserId &&
+      !!current?.contact?.userId &&
+      input.contactUserId !== current.contact.userId;
+    const kept = isSomeoneElse ? null : current?.contact;
     const email =
       input.contactEmail === undefined
-        ? (current?.contact?.email ?? null)
+        ? (kept?.email ?? null)
         : input.contactEmail;
     const userId =
       input.contactUserId === undefined
-        ? (current?.contact?.userId ?? null)
+        ? (kept?.userId ?? null)
         : input.contactUserId;
     const profileName = input.contactUserId
       ? await contactProfileName(client, input.contactUserId)
       : null;
     const name =
       input.contactName === undefined
-        ? (current?.contact?.name ?? profileName)
+        ? (kept?.name ?? profileName)
         : input.contactName;
-    if (!name && (email || userId)) {
+    const title =
+      input.contactTitle === undefined
+        ? (kept?.title ?? null)
+        : input.contactTitle;
+    const signatureUrl =
+      input.contactSignature === undefined
+        ? (kept?.signatureUrl ?? null)
+        : null;
+    if (!name && (email || userId || title || input.contactSignature)) {
       throw new BrandingEditError(
         userId
           ? "That account’s profile has no name to sign the note with. Pass contactName too."
-          : "A contact email needs a contactName to go with it."
+          : "A contact’s email, title or signature needs a contactName to go with it."
       );
     }
-    fields.contact = name ? { name, email, userId } : null;
+    fields.contact = name ? { name, email, userId, title, signatureUrl } : null;
   }
   if (input.passage !== undefined) {
     fields.passage =
@@ -357,6 +470,13 @@ async function fieldsFrom(
         ? null
         : await featuredPlaylist(client, input.playlist);
   }
+  if (fields.contact && input.contactSignature) {
+    // Last, so an input refused above doesn't leave a stray file.
+    fields.contact.signatureUrl = await uploadSignature(
+      context,
+      input.contactSignature
+    );
+  }
   return fields;
 }
 
@@ -364,10 +484,11 @@ export function registerShowcaseTools(
   server: McpServer,
   options: {
     service: BrandingService;
+    fetchImpl?: typeof fetch;
     importService?: { client: ContentImportService; sessionKey: string };
   }
 ) {
-  const { service } = options;
+  const { service, fetchImpl } = options;
 
   /** The sample `brandingId` names, if the user can make or change its showcase. */
   const editableSample = async (brandingId: string) => {
@@ -405,13 +526,22 @@ export function registerShowcaseTools(
           input.brandingId
         );
         const c = located.customization;
+        if (
+          input.contactSignature &&
+          (await client.getStudioShowcase(sessionKey, located.recordName))
+        ) {
+          // Before uploading, so the refusal doesn't leave a stray file.
+          throw new BrandingEditError(
+            "This sample already has a showcase. Change it instead, with updateBrandingShowcase."
+          );
+        }
         const showcase = await client.createShowcase(
           sessionKey,
           located.recordName,
           {
             brandingId: c.id,
             preparedFor: c.sample!.preparedFor,
-            ...(await fieldsFrom(service.client, input, located, null)),
+            ...(await fieldsFrom({ service, located, fetchImpl }, input, null)),
           }
         );
         return describeShowcase(located, showcase);
@@ -422,7 +552,7 @@ export function registerShowcaseTools(
     "updateBrandingShowcase",
     {
       description:
-        "Change a sample’s showcase page: its note, contact, passage or featured playlist. Only the fields you pass change; null removes one. Its link stays the same. Pass only brandingId to get the page’s link and what it shows.",
+        "Change a sample’s showcase page: its note heading, note, contact, passage or featured playlist. Only the fields you pass change, except that a different contactUserId replaces the whole contact; null removes one. Its link stays the same. Pass only brandingId to get the page’s link and what it shows.",
       inputSchema: showcaseInput,
       outputSchema: showcaseOutputSchema,
       annotations: { idempotentHint: true },
@@ -433,10 +563,13 @@ export function registerShowcaseTools(
           input.brandingId
         );
         const changes: ShowcaseInput = {
+          noteHeading: input.noteHeading,
           note: input.note,
           contactName: input.contactName,
           contactEmail: input.contactEmail,
           contactUserId: input.contactUserId,
+          contactTitle: input.contactTitle,
+          contactSignature: input.contactSignature,
           passage: input.passage,
           playlist: input.playlist,
         };
@@ -446,22 +579,20 @@ export function registerShowcaseTools(
             located.recordName
           );
           if (!current) {
-            throw new BrandingEditError(
-              "This sample has no showcase yet. Make one with createBrandingShowcase."
-            );
+            throw new BrandingEditError(NO_SHOWCASE_YET);
           }
           return describeShowcase(located, current);
         }
-        const current =
-          changes.contactName !== undefined ||
-          changes.contactEmail !== undefined ||
-          changes.contactUserId !== undefined
-            ? await client.getStudioShowcase(sessionKey, located.recordName)
-            : null;
+        const current = changesContact(changes)
+          ? await client.getStudioShowcase(sessionKey, located.recordName)
+          : null;
+        if (changes.contactSignature && !current) {
+          throw new BrandingEditError(NO_SHOWCASE_YET);
+        }
         const showcase = await client.updateShowcase(
           sessionKey,
           located.recordName,
-          await fieldsFrom(service.client, changes, located, current)
+          await fieldsFrom({ service, located, fetchImpl }, changes, current)
         );
         return describeShowcase(located, showcase);
       })
