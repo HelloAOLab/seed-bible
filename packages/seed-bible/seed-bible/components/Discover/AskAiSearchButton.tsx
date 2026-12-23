@@ -17,8 +17,10 @@ export function AskAiSearchButton(props: {
   chats: ChatsManager;
   openChatPanel: () => void;
   query: string;
+  /** Runs once the question is in the agent's chat, to empty the search box. */
+  onAsked: () => void;
 }) {
-  const { chats, openChatPanel, query } = props;
+  const { chats, openChatPanel, query, onAsked } = props;
   const { t } = useI18n();
   const providers = chats.providers.value;
   const [firstProvider] = providers;
@@ -27,14 +29,16 @@ export function AskAiSearchButton(props: {
   }
 
   const label = t("ask-ai", { defaultValue: "Ask AI" });
-  const ask = (providerId: string) =>
-    askAi({
+  const ask = (providerId: string) => {
+    const asked = askAi({
       chats,
       openChat: openChatPanel,
       providerId,
       text: query.trim(),
       send: true,
     });
+    if (asked) onAsked();
+  };
 
   if (providers.length === 1) {
     return (

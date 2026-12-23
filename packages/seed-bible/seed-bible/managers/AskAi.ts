@@ -50,7 +50,7 @@ function findLocalChatForProvider(
  * compose field for the person to add to, or with `send`, sends it. Reuses an
  * existing thread with that agent when possible so follow-up questions keep
  * conversation context. No-ops when the provider is gone or a chat cannot be
- * created.
+ * created. Returns whether a chat took the text.
  */
 export function askAi(options: {
   chats: ChatsManager;
@@ -58,10 +58,10 @@ export function askAi(options: {
   providerId: string;
   text: string;
   send?: boolean;
-}) {
+}): boolean {
   const { chats, openChat, providerId, text, send = false } = options;
   if (!chats.providers.value.some((entry) => entry.id === providerId)) {
-    return;
+    return false;
   }
 
   if (!send && chats.composerDraft) {
@@ -74,7 +74,7 @@ export function askAi(options: {
     findLocalChatForProvider(chats, providerId, send) ??
     chats.createLocalSession?.();
   if (!chat) {
-    return;
+    return false;
   }
   chat.addParticipant(providerId);
   if (send) {
@@ -82,4 +82,5 @@ export function askAi(options: {
   }
   chats.selectChat(chat.id);
   openChat?.();
+  return true;
 }

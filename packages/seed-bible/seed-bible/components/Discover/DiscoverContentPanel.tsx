@@ -540,6 +540,7 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
               chats={state.chats}
               openChatPanel={state.sidebar.openChatPanel}
               query={search.query.value}
+              onAsked={() => search.setQuery("")}
             />
           }
         />

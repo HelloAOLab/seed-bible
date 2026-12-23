@@ -306,6 +306,44 @@ describe("DiscoverPopup", () => {
       expect(outgoing(state)).toBe("why did Jesus weep");
     });
 
+    it("empties the search box of a panel that stays open behind the chat", async () => {
+      stubViewport(DESKTOP);
+      const state = await createTestSeedBibleState();
+      act(() => state.app.applyViewport());
+      act(() => {
+        state.chats.registerProvider(agent("a", "Apologist"));
+        state.chats.registerProvider(agent("b", "Bonfire"));
+        render(
+          <DiscoverContentPanel
+            variant="compact"
+            tab={state.app.selectedTab.value}
+            state={state}
+          />,
+          container
+        );
+      });
+      const box = container.querySelector<HTMLInputElement>(
+        ".sb-search-bar-input"
+      )!;
+      box.value = "why did Jesus weep";
+      act(() => {
+        box.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+
+      act(() => {
+        container
+          .querySelector<HTMLButtonElement>('button[aria-label="Ask AI"]')!
+          .click();
+      });
+      expect(box.value).toBe("why did Jesus weep");
+      act(() => agentItems()[0]!.click());
+
+      expect(outgoing(state)).toBe("why did Jesus weep");
+      expect(box.value).toBe("");
+      expect(container.querySelector(".sb-search-results")).toBeNull();
+      expect(agentItems()).toEqual([]);
+    });
+
     it("continues the latest chat with that agent, but not one other agents are in", async () => {
       const state = await openPopup();
       act(() => void state.chats.registerProvider(agent("a", "Apologist")));
