@@ -118,6 +118,7 @@ function createState(
     background?: string;
     /** The records the page can read, by `{recordName}/{address}`. */
     records?: Record<string, unknown>;
+    getVerseOfTheDay?: () => Promise<null>;
   } = {}
 ) {
   const records = options.records ?? {};
@@ -164,7 +165,7 @@ function createState(
             },
           ],
         }) as never,
-      getVerseOfTheDay: async () => null,
+      getVerseOfTheDay: options.getVerseOfTheDay ?? (async () => null),
       translationBooks: signal(new Map()),
     }),
   });
@@ -748,6 +749,50 @@ describe("ShowcasePage", () => {
       );
     } finally {
       open.mockRestore();
+    }
+  });
+
+  it("keeps Today hidden until its verse has arrived, so nothing on it moves", async () => {
+    let arrive!: (verse: null) => void;
+    const verse = new Promise<null>((resolve) => {
+      arrive = resolve;
+    });
+    await show(createState(undefined, { getVerseOfTheDay: () => verse }));
+    const isHidden = () =>
+      container.querySelector(".sb-showcase-today-screen-loading") !== null;
+    expect(isHidden()).toBe(true);
+
+    await act(async () => {
+      arrive(null);
+    });
+    await vi.waitFor(() => expect(isHidden()).toBe(false));
+  });
+
+  it("shows Today anyway when its verse takes too long", async () => {
+    vi.useFakeTimers();
+    try {
+      const { state, showcase } = createState(undefined, {
+        getVerseOfTheDay: () => new Promise(() => {}),
+      });
+      await act(async () => {
+        render(<ShowcasePage state={state} showcase={showcase} />, container);
+      });
+      const pass = (ms: number) =>
+        act(async () => {
+          await vi.advanceTimersByTimeAsync(ms);
+        });
+      // The showcase arrives and Today mounts, which starts its time limit.
+      await pass(0);
+      await pass(2000);
+      const screen = container.querySelector(".sb-showcase-today-screen")!;
+      const isHidden = () =>
+        screen.classList.contains("sb-showcase-today-screen-loading");
+      expect(isHidden()).toBe(true);
+
+      await pass(1000);
+      expect(isHidden()).toBe(false);
+    } finally {
+      vi.useRealTimers();
     }
   });
 

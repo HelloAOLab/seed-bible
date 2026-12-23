@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import {
   acceptLanguageRedirect,
+  blockOnAppStylesheets,
   legacyReadingUrlRedirect,
   showcaseLinkRedirect,
   sharedPageQueryRedirect,
@@ -16,10 +17,31 @@ import {
   makeChapter,
   makeUrl,
 } from "../seed-bible/managers/testUtils/mockBibleApiData";
+import { makeStylesheetsNonBlocking } from "../../../script/lib/inlineCriticalCss";
 import { buildChapterUrl } from "../../../script/lib/sitemap";
 import { resetSsrTranslationsCacheForTests } from "../../../standalone/ssrTranslationsCache";
 import { resetSsrApiResponseCacheForTests } from "../../../standalone/ssrApiResponseCache";
 import i18n from "i18next";
+
+describe("blockOnAppStylesheets", () => {
+  it("undoes the build's non-blocking load for the app's own stylesheets only", () => {
+    const built = makeStylesheetsNonBlocking(
+      '<link rel="stylesheet" crossorigin href="https://assets.test/assets/index-abc.css">'
+    );
+    expect(built).toContain('rel="preload"');
+    const font =
+      '<link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Roboto" onload="this.onload=null;this.rel=\'stylesheet\'" />';
+    const fontFile =
+      '<link rel="preload" as="font" type="font/woff2" href="/font.woff2" />';
+
+    const html = blockOnAppStylesheets(`${font}${fontFile}${built}`);
+
+    expect(html).toContain(`${font}${fontFile}`);
+    expect(html.slice(font.length + fontFile.length)).toMatch(
+      /^<link rel="stylesheet" crossorigin href="https:\/\/assets\.test\/assets\/index-abc\.css">/
+    );
+  });
+});
 
 describe("showcaseLinkRedirect", () => {
   it("sends an old showcase link to the showcase's own page", () => {
@@ -733,6 +755,7 @@ describe("render() server-rendered meta tags", () => {
     '<link rel="apple-touch-icon" href="/standalone/img/apple-touch-icon.png" />',
     '<style id="sb-theme-styles"><!-- THEME_STYLE_TAG --></style>',
     '<script type="application/json" id="sb-theme-presets"><!-- THEME_PRESETS_JSON --></script>',
+    `<link rel="preload" as="style" href="/assets/index.css" onload="this.onload=null;this.rel='stylesheet'">`,
     "<!-- META -->",
     '</head><body><script type="application/json" id="app-config"><!-- CONFIG_JSON --></script>',
     '<script type="application/json" id="app-seed-data"><!-- SEED_JSON --></script>',
@@ -1746,6 +1769,39 @@ describe("render() server-rendered meta tags", () => {
       );
       expect(result.html).toContain(`class="sb-showcase"`);
       expect(result.html).not.toContain(`class="sb-main-content"`);
+    });
+
+    // Its CSS isn't inlined like the reader's, so painting before it arrives
+    // would show the page unstyled and then jump.
+    it("waits for the stylesheet on a showcase page, but not on a reading page", async () => {
+      const showcase = await renderShowcase(() =>
+        Response.json(showcaseBody())
+      );
+      expect(showcase.html).toContain(
+        '<link rel="stylesheet" href="/assets/index.css">'
+      );
+
+      jsdom.reconfigure({ url: "http://ssr.local/" });
+      const reader = await renderResult(
+        "/en/AAB/genesis/1?useFreeBibleAPI=true"
+      );
+      expect(reader.html).toContain(
+        '<link rel="preload" as="style" href="/assets/index.css"'
+      );
+    });
+
+    // Suspending on the branding would wrap the styles in marker comments,
+    // and hydration then moves the font's stylesheet, dropping the font.
+    it("has the branding before drawing, so its font isn't inside suspense markers", async () => {
+      const { html } = await renderShowcase(() =>
+        Response.json(showcaseBody())
+      );
+      const app = html.slice(html.indexOf('<div id="app">'));
+
+      expect(app).toMatch(
+        /^<div id="app"><div[^>]*class="sb-app-root[^>]*><link rel="stylesheet" href="https:\/\/fonts\.googleapis\.com\//
+      );
+      expect(app).not.toContain("<!--$s");
     });
 
     it("draws the whole showcase on the server and sends its record with the page", async () => {

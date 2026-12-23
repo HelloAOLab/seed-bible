@@ -95,6 +95,8 @@ export function ShowcaseDesktopPreview({
   const closeButton = useRef<HTMLButtonElement>(null);
   /** The shrunken screen's scale and full height; null at full size. */
   const shrunk = useSignal<{ scale: number; height: number } | null>(null);
+  /** Until the first measurement, the stylesheet works out the shrunken size. */
+  const isMeasured = useSignal(false);
   const isOpen = useSignal(false);
   const view = useRef<View>({ x: 0, y: 0, zoom: 1 });
   const fitZoom = useRef(1);
@@ -134,6 +136,7 @@ export function ShowcaseDesktopPreview({
       }
     };
     measure();
+    isMeasured.value = true;
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(measure);
     observer.observe(boxEl);
@@ -288,6 +291,7 @@ export function ShowcaseDesktopPreview({
       className={[
         "sb-showcase-preview",
         enabled && "sb-showcase-preview-desktop",
+        enabled && !isMeasured.value && "sb-showcase-preview-unmeasured",
         isShrunk && "sb-showcase-preview-shrunk",
         picture && "sb-showcase-preview-picture",
       ]

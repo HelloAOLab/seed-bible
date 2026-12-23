@@ -1189,6 +1189,11 @@ describe("client hydration with a showcase link", () => {
     const comparable = (markup: string) => {
       const page = new DOMParser().parseFromString(markup, "text/html");
       page.querySelector(todayBox)?.replaceChildren();
+      // The stylesheet sizes the previews until the browser has measured
+      // them, on purpose: the server can't.
+      for (const preview of page.querySelectorAll(".sb-showcase-preview")) {
+        preview.classList.remove("sb-showcase-preview-unmeasured");
+      }
       return page.body.innerHTML.replace(/<!--\/?\$s-->/g, "");
     };
     expect(comparable(container.innerHTML)).toBe(comparable(beforeHtml));

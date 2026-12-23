@@ -332,6 +332,9 @@ export function ShowcasePage({
   );
 }
 
+/** Today shows its own placeholders if its content takes longer than this. */
+const TODAY_LOAD_LIMIT_MS = 2500;
+
 /** What the page says for its maker, above their note or in place of one. */
 function showcaseLead(t: ReturnType<typeof useI18n>["t"]): string {
   return t("showcase-lead", {
@@ -607,7 +610,7 @@ function ShowcaseToday(props: {
             "When someone signs in, Today greets them with where they left off, the verse of the day and what their friends are reading, along with everything you put there: announcements, new teaching and your reading plans.",
         })}
       </p>
-      <div className="sb-showcase-frames">
+      <div className="sb-showcase-frames sb-showcase-frames-today">
         <ShowcaseDeviceSwitch device={device} />
         {/* One tree for both, with the screen in the same place, so
             switching devices keeps the screen (and its made-up reading)
@@ -801,9 +804,32 @@ function ShowcaseTodayScreen({
     });
     // Made once: the made-up reading would otherwise start over.
   }, []);
-  useEffect(() => demo.dispose, [demo]);
+  // Shown once its verse and book names are in, so nothing on it moves as
+  // they arrive.
+  const isShown = useSignal(false);
+  useEffect(() => {
+    const show = () => {
+      isShown.value = true;
+    };
+    const giveUp = setTimeout(show, TODAY_LOAD_LIMIT_MS);
+    void demo.whenLoaded().then(show);
+    return () => {
+      clearTimeout(giveUp);
+      demo.dispose();
+    };
+  }, [demo]);
 
-  return <TodayPane {...demo.props} isMobile={isMobile} />;
+  return (
+    <div
+      className={
+        isShown.value
+          ? "sb-showcase-today-screen"
+          : "sb-showcase-today-screen sb-showcase-today-screen-loading"
+      }
+    >
+      <TodayPane {...demo.props} isMobile={isMobile} />
+    </div>
+  );
 }
 
 function ShowcaseTogether({
