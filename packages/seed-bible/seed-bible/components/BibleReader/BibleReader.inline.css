@@ -1509,12 +1509,18 @@
        the negative margins keep the cards where they'd otherwise sit. The
        bottom of the column can start below the pane while the chapter
        heading is on screen; once the column reaches its end, scrolling
-       carries on to the page, which brings it up into view. */
+       carries on to the page, which brings it up into view. Near the end of
+       the chapter it gets shorter rather than being pushed up off the top
+       of the pane (`usePublishPaneHeight`), so it stays pinned and ends
+       where the text does, clear of what's below the chapter. */
     align-self: flex-start;
     position: sticky;
     top: 0;
     box-sizing: border-box;
-    max-height: var(--sb-reader-pane-height, 100dvh);
+    max-height: var(
+      --sb-side-column-max-height,
+      var(--sb-reader-pane-height, 100dvh)
+    );
     margin: -1rem -0.5rem 0;
     padding: 1rem 0.5rem var(--sb-reader-bottom-inset, 6rem);
     overflow-y: auto;
