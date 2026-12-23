@@ -5,7 +5,7 @@ import type { PlaylistItemData } from "./playlistSchema";
 export interface PlaylistStepVideoOptions {
   discover: Pick<
     DiscoverManager,
-    "inlineVideo" | "playInline" | "closeInlineVideo"
+    "inlineVideo" | "inlineVideoTabId" | "playInline" | "closeInlineVideo"
   >;
   /** The step playing now. */
   currentItem: ReadonlySignal<PlaylistItemData | null>;
@@ -16,7 +16,19 @@ export interface PlaylistStepVideoOptions {
    * an effect, so a signal it reads makes it look again.
    */
   tabId: () => string | null;
+  /** The id of the tab the reader has selected. Read inside an effect too. */
+  selectedTabId: () => string | null;
 }
+
+/**
+ * What became of the playing step's video:
+ * - `wanted`: not shown yet, because its tab isn't known, or because its tab
+ *   is in the background while the player holds something else;
+ * - `showing`: in the player;
+ * - `taken`: another tab's playlist put its own step's video in the player;
+ * - `dismissed`: the reader closed it, or put a video of their own there.
+ */
+type StepVideoStatus = "wanted" | "showing" | "taken" | "dismissed";
 
 /**
  * Shows a playing scripture step's video in the reader's inline player, paused
@@ -24,15 +36,22 @@ export interface PlaylistStepVideoOptions {
  * the step for one without a video closes it, and so does the returned
  * function (playback stopping), but only while the player still shows the
  * video put there: one the reader opened from Discover since is theirs.
+ *
+ * Every tab playing a playlist runs one of these, and they share the one
+ * player, which goes to the selected tab's playlist. A playlist in a
+ * background tab only takes the player when it's empty or still holds that
+ * playlist's own video. One whose video another playlist took gets it back
+ * when its tab is selected again; one whose video the reader closed or
+ * replaced doesn't, until it reaches another step.
  */
 export function startPlaylistStepVideo(
   options: PlaylistStepVideoOptions
 ): () => void {
   const { discover } = options;
   let shown: DiscoverInlineVideo | null = null;
-  // The step, video and tab last shown, so the step's video isn't opened
-  // again (after the reader closed it) while the step stays the same.
-  let shownFor: string | null = null;
+  // The step, video and tab the status is about; a new one starts over.
+  let stepKey: string | null = null;
+  let status: StepVideoStatus = "wanted";
 
   const closeShown = () => {
     if (shown && discover.inlineVideo.peek() === shown) {
@@ -47,7 +66,7 @@ export function startPlaylistStepVideo(
     const step = item?.type === "bible-verse" ? item : null;
     const video = step?.video;
     if (!step || !video) {
-      shownFor = null;
+      stepKey = null;
       untracked(closeShown);
       return;
     }
@@ -56,10 +75,29 @@ export function startPlaylistStepVideo(
       return;
     }
     const key = JSON.stringify([index, video.url, tabId]);
-    if (key === shownFor) {
+    if (key !== stepKey) {
+      stepKey = key;
+      status = "wanted";
+    }
+    const selected = options.selectedTabId() === tabId;
+    const inPlayer = discover.inlineVideo.value;
+    const playerTab = discover.inlineVideoTabId.value;
+
+    if (status === "showing") {
+      if (inPlayer === shown && playerTab === tabId) {
+        return;
+      }
+      status = inPlayer?.fromPlaylist ? "taken" : "dismissed";
+      shown = null;
+    }
+    if (status === "dismissed") {
       return;
     }
-    shownFor = key;
+    if (!selected && (status === "taken" || (inPlayer && inPlayer !== shown))) {
+      return;
+    }
+
+    status = "showing";
     untracked(() => {
       discover.playInline(
         {

@@ -3994,6 +3994,7 @@ export function createPlaylistManager(
         currentItem: playingState.currentItem,
         currentIndex: playingState.currentIndex,
         tabId: () => findTab()?.id ?? null,
+        selectedTabId: () => tabs.selectedTabId.value,
       });
 
       // Reports a `playlist_finished` event the first time *this client's
