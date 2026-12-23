@@ -452,7 +452,6 @@
 
 .share-btn {
   border: none;
-  font-size: var(--sb-font-size-18);
   height: 1.5rem;
   width: 1.5rem;
   background: transparent;
@@ -460,6 +459,12 @@
   padding: 0.1875rem;
   color: var(--sb-font-color);
   cursor: pointer;
+}
+
+.share-btn .material-symbols-outlined {
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- icon size, not a text size */
+  font-size: 1.125rem;
+  line-height: 1;
 }
 
 .share-btn:active {

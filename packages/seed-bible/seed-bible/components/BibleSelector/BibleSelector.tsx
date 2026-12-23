@@ -13,7 +13,7 @@ import {
   FiltersIcon,
   AddIcon,
   MinusIcon,
-  ShareIcon,
+  MaterialIcon,
   SbTabsIcon,
 } from "../../components/icons";
 import type { Translation } from "../../managers/FreeUseBibleAPI";
@@ -37,6 +37,7 @@ import {
   buildReadingUrl,
   parseReadingPath,
 } from "../../managers/ReadingUrlPath";
+import { EMBED_CUSTOMIZATION_QUERY_PARAM } from "../../managers/EmbedMode";
 import { readInjectedConfig } from "../../app/appConfig";
 import {
   formatBytes,
@@ -53,6 +54,8 @@ import { Button } from "../Button/Button";
 import { Select } from "../Select/Select";
 import { TextInput } from "../TextField/TextField";
 import { IconButton } from "../IconButton/IconButton";
+import { CustomizableIcon } from "../CustomizableIcon/CustomizableIcon";
+import { openLinkShareModal } from "../ShareModal/openLinkShareModal";
 
 /**
  * CSS-only spotlight: the huge translucent box-shadow dims everything around
@@ -1772,9 +1775,18 @@ const TranslationRowActions = (props: {
     props;
   const { t } = useI18n();
 
-  const shareTranslatation = async (props: { translation: Translation }) => {
-    const { translation } = props;
+  const shareTranslation = () => {
     const current = new URL(location.href);
+    // The picker being open (`?selector=open`), a live session, open panes and
+    // the like are the sharer's own page state. Only the Custom Branding goes
+    // along with the link.
+    const customization = current.searchParams.get(
+      EMBED_CUSTOMIZATION_QUERY_PARAM
+    );
+    current.search = "";
+    if (customization) {
+      current.searchParams.set(EMBED_CUSTOMIZATION_QUERY_PARAM, customization);
+    }
     const { basePath } = readInjectedConfig();
     const parsed = parseReadingPath(current.pathname, basePath);
     // The translation is a path segment now, so setting `?translation=` next
@@ -1801,13 +1813,25 @@ const TranslationRowActions = (props: {
         bibleLanguageToUiLocale(translation.language) ??
         undefined,
     });
-    navigator.clipboard.writeText(toShareableUrl(url).href);
 
-    app.toast(
-      t("copied-translation-share-link", {
+    openLinkShareModal({
+      id: `share-translation-${translation.id}`,
+      modals: bibleSelectorState.modals,
+      app,
+      url: toShareableUrl(url).href,
+      title: translation.name,
+      kind: "translation",
+      copyTitle: t("share-copy-translation-link", {
+        defaultValue: "Copy translation link",
+      }),
+      copiedMessage: t("copied-translation-share-link", {
         defaultValue: "Copied translation share link",
-      })
-    );
+      }),
+      copyFailedMessage: t("copy-failed", {
+        defaultValue: "Couldn't copy to your clipboard.",
+      }),
+      hideSession: true,
+    });
   };
 
   return (
@@ -1819,15 +1843,21 @@ const TranslationRowActions = (props: {
         app={app}
         tourStepId={tourStepId}
       />
-      <button
-        onClick={(e) => {
-          e.stopPropagation();
-          shareTranslatation({ translation });
-        }}
-        class="share-btn flex-center"
-      >
-        <ShareIcon height={18} width={22} />
-      </button>
+      <TooltipTrigger>
+        <button
+          type="button"
+          class="share-btn flex-center"
+          aria-label={t("share", { defaultValue: "Share" })}
+          onClick={(e: MouseEvent) => {
+            e.stopPropagation();
+            shareTranslation();
+          }}
+        >
+          <CustomizableIcon id="share">
+            <MaterialIcon aria-hidden="true">share</MaterialIcon>
+          </CustomizableIcon>
+        </button>
+      </TooltipTrigger>
     </>
   );
 };

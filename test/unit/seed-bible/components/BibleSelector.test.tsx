@@ -2334,13 +2334,16 @@ describe("BibleSelector sharing translations", () => {
 
     act(() => {
       render(
-        <BibleSelector
-          isOpen={true}
-          onClose={vi.fn()}
-          selectorState={selectorState}
-          bibleDataManager={bibleDataManager}
-          app={state.app}
-        />,
+        withWindows(
+          state,
+          <BibleSelector
+            isOpen={true}
+            onClose={vi.fn()}
+            selectorState={selectorState}
+            bibleDataManager={bibleDataManager}
+            app={state.app}
+          />
+        ),
         container
       );
     });
@@ -2355,24 +2358,80 @@ describe("BibleSelector sharing translations", () => {
 
     await waitFor(() => Boolean(container.querySelector(".share-btn")));
 
-    return { selectorState, bibleDataManager };
+    return { state, selectorState, bibleDataManager };
   }
+
+  const shareAction = (label: string) =>
+    Array.from(
+      document.body.querySelectorAll<HTMLButtonElement>(".sb-share-action")
+    ).find((button) => button.textContent?.includes(label));
+
+  async function openShareSheet() {
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>(".share-btn")!.click();
+    });
+  }
+
+  async function copyFromShareSheet() {
+    await openShareSheet();
+    await act(async () => {
+      shareAction("Copy translation link")!.click();
+    });
+    return new URL(setClipboard.mock.calls[0]![0] as string);
+  }
+
+  it("opens the share sheet without copying or offering a session", async () => {
+    await openTranslationModalWithGroup("AAB", "English");
+    await openShareSheet();
+
+    expect(setClipboard).not.toHaveBeenCalled();
+    expect(shareAction("Copy translation link")).toBeDefined();
+    expect(shareAction("session")).toBeUndefined();
+    await waitFor(() =>
+      Boolean(document.body.querySelector(".sb-session-qr-code img"))
+    );
+    expect(
+      document.body
+        .querySelector(".sb-session-qr-code img")
+        ?.getAttribute("alt")
+    ).toBe("QR code to open this translation");
+  });
+
+  it("closes the sheet and says so once the link is copied", async () => {
+    const { state } = await openTranslationModalWithGroup("AAB", "English");
+    const toast = vi.spyOn(state.app, "toast");
+    await copyFromShareSheet();
+
+    expect(shareAction("Copy translation link")).toBeUndefined();
+    expect(toast).toHaveBeenCalledWith("Copied translation share link");
+  });
+
+  it("says so when the link can't be copied", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { state } = await openTranslationModalWithGroup("AAB", "English");
+    const toast = vi.spyOn(state.app, "toast");
+    setClipboard.mockRejectedValueOnce(new Error("denied"));
+    await copyFromShareSheet();
+
+    expect(toast).toHaveBeenCalledWith("Couldn't copy to your clipboard.");
+    logged.mockRestore();
+  });
+
+  it("leaves the sharer's page state out of the link but keeps the Custom Branding", async () => {
+    await openTranslationModalWithGroup("AAB", "English");
+    jsdom.reconfigure({
+      url: "https://seedbible.org/en/NIV/luke/2?selector=open&sessionId=live&customization=rec.brand",
+    });
+
+    const copiedUrl = await copyFromShareSheet();
+    expect(copiedUrl.pathname).toBe("/en/AAB/luke/2");
+    expect(copiedUrl.search).toBe("?customization=rec.brand");
+  });
 
   it("clicking share on a default-endpoint translation copies a URL naming it in the path", async () => {
     await openTranslationModalWithGroup("AAB", "English");
 
-    const shareButton = container.querySelector(
-      ".share-btn"
-    ) as HTMLButtonElement | null;
-    expect(shareButton).not.toBeNull();
-
-    act(() => {
-      shareButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    });
-
-    await waitFor(() => setClipboard.mock.calls.length > 0);
-
-    const copiedUrl = new URL(setClipboard.mock.calls[0]![0] as string);
+    const copiedUrl = await copyFromShareSheet();
     expect(copiedUrl.hostname).toBe("seedbible.org");
     expect(copiedUrl.pathname).toBe("/en/AAB/genesis/1");
     expect(copiedUrl.searchParams.has("translation")).toBe(false);
@@ -2387,15 +2446,7 @@ describe("BibleSelector sharing translations", () => {
 
     await openTranslationModalWithGroup("AAB", "English");
 
-    act(() => {
-      container
-        .querySelector(".share-btn")
-        ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    });
-
-    await waitFor(() => setClipboard.mock.calls.length > 0);
-
-    const copiedUrl = new URL(setClipboard.mock.calls[0]![0] as string);
+    const copiedUrl = await copyFromShareSheet();
     // AAB, the translation whose row was clicked — and the reader's position
     // is carried over rather than reset.
     expect(copiedUrl.pathname).toBe("/en/AAB/exodus/2");
@@ -2406,18 +2457,7 @@ describe("BibleSelector sharing translations", () => {
     const customEndpoint = `${EXAMPLE_API_ENDPOINT}/`;
     await openTranslationModalWithGroup("CST", "Klingon", customEndpoint);
 
-    const shareButton = container.querySelector(
-      ".share-btn"
-    ) as HTMLButtonElement | null;
-    expect(shareButton).not.toBeNull();
-
-    act(() => {
-      shareButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    });
-
-    await waitFor(() => setClipboard.mock.calls.length > 0);
-
-    const copiedUrl = new URL(setClipboard.mock.calls[0]![0] as string);
+    const copiedUrl = await copyFromShareSheet();
     expect(copiedUrl.hostname).toBe("seedbible.org");
     // The whole books.json URL is one path segment, so its slashes stay
     // encoded rather than splitting the path into extra segments.

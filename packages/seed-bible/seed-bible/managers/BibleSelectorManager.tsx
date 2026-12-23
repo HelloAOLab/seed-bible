@@ -273,6 +273,8 @@ export interface BibleSelectorState {
   handleTranslationAddition: () => void;
   openTabs: () => void;
   saves: SavesManager;
+  /** Where the selector opens windows of its own, such as a share sheet. */
+  modals: ModalManager;
   /** Opens "About the Apocrypha"; it closes when the selector does. */
   openApocryphaInfo: () => void;
 }
@@ -1192,6 +1194,7 @@ export function createBibleSelectorState(
     handleTranslationAddition,
     openTabs,
     saves,
+    modals,
     openApocryphaInfo: () => openApocryphaInfo(modals),
   };
 }
