@@ -4,8 +4,15 @@ import { useCallback, useRef } from "preact/hooks";
 const LANE_ITEMS =
   ".sb-dcp-sections > * > .sb-discover-list > *, .sb-annotation-groups > *";
 
-/** The space below each card, the same as between cards in a single column. */
-const LANE_GAP_PX = 4;
+/** The height of a lane's rows; matches `DiscoverContentPanel.css`. */
+const LANE_ROW_PX = 4;
+
+/**
+ * The least space below a card, and below a group of notes: the same as
+ * between them in a single column.
+ */
+const CARD_GAP_PX = 4;
+const NOTES_GAP_PX = 8;
 
 /**
  * Stacks the Discover popup's cards in two lanes that don't depend on each
@@ -13,7 +20,7 @@ const LANE_GAP_PX = 4;
  * side. Plain grid rows would leave a hole beside the open card, and CSS
  * columns would move cards from one side to the other.
  *
- * `DiscoverContentPanel.css` gives a two-lane list rows of 1px and sends its
+ * `DiscoverContentPanel.css` gives a two-lane list short rows and sends its
  * cards left and right in turn; this tells each card how many of those rows it
  * takes up. Every card gets the count, since whether its list has lanes also
  * depends on the sections around it. Elsewhere the count has no effect.
@@ -31,7 +38,10 @@ export function useCardLanes() {
     const measure = (items: readonly HTMLElement[]) => {
       const heights = items.map((item) => item.getBoundingClientRect().height);
       items.forEach((item, index) => {
-        const span = `span ${Math.ceil(heights[index]!) + LANE_GAP_PX}`;
+        const gap = item.classList.contains("sb-annotation-group")
+          ? NOTES_GAP_PX
+          : CARD_GAP_PX;
+        const span = `span ${Math.ceil((heights[index]! + gap) / LANE_ROW_PX)}`;
         if (item.style.gridRowEnd !== span) item.style.gridRowEnd = span;
       });
     };
