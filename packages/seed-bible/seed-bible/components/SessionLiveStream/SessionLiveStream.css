@@ -1,0 +1,118 @@
+.sb-session-live-stream {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+/* Looks like a video waiting to be played: the stream's picture (or a wash
+   of the live color without one), a "Live" badge and a play button. */
+.sb-session-live-stream-poster {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 16 / 9;
+  width: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: none;
+  border-radius: var(--sb-radius-lg);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--sb-live-color), transparent 70%),
+    color-mix(in srgb, var(--sb-live-color), transparent 88%)
+  );
+  color: var(--sb-live-font-color);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.sb-session-live-stream-poster:focus-visible {
+  outline: 3px solid
+    color-mix(in srgb, var(--sb-primary-color), transparent 40%);
+  outline-offset: 2px;
+}
+
+.sb-session-live-stream-image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.sb-session-live-stream-badge {
+  position: absolute;
+  top: 0.5rem;
+  left: 0.5rem;
+  padding: 0.125rem 0.375rem;
+  border-radius: var(--sb-radius-sm);
+  background-color: var(--sb-live-color);
+  color: var(--sb-live-font-color);
+  font-size: var(--sb-font-size-11);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.sb-session-live-stream-play,
+.sb-session-live-stream-playing {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--sb-live-color);
+  color: var(--sb-live-font-color);
+  box-shadow: var(--sb-shadow-raised);
+}
+
+.sb-session-live-stream-play {
+  width: 3.25rem;
+  height: 3.25rem;
+  border-radius: var(--sb-radius-full);
+  transition: transform var(--sb-duration-fast) ease;
+}
+
+.sb-session-live-stream-play .material-symbols-outlined {
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- icon size */
+  font-size: 2rem;
+}
+
+.sb-session-live-stream-poster:hover .sb-session-live-stream-play {
+  transform: scale(1.06);
+}
+
+.sb-session-live-stream-playing {
+  gap: 0.375rem;
+  padding: 0.375rem 0.75rem;
+  border-radius: var(--sb-radius-full);
+  font-size: var(--sb-font-size-13);
+  font-weight: 600;
+}
+
+.sb-session-live-stream-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-width: 0;
+}
+
+.sb-session-live-stream-eyebrow {
+  font-size: var(--sb-font-size-12);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--sb-live-color);
+}
+
+.sb-session-live-stream-title {
+  font-size: var(--sb-font-size-15);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sb-session-live-stream-play {
+    transition: none;
+  }
+}

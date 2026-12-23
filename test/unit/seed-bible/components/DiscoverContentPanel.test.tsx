@@ -440,6 +440,68 @@ describe("DiscoverContentPanel", () => {
     expect(container.textContent).toContain("Exodus 5:3");
   });
 
+  it("features a shared session's livestream above everything else, and plays it in the reader", () => {
+    const tab = createMockTab({
+      discoveredCrossReferences: RESULTS_FIXTURE,
+      showSharedSessionHint: true,
+    });
+    const sharedTab = {
+      ...tab,
+      sharedSession: {
+        options: signal({
+          title: "Sunday service",
+          streamUrl: "https://www.youtube.com/live/abc123",
+          thumbnailUrl: null,
+        }),
+      },
+    } as unknown as ReaderTab;
+    const state = createMockState();
+
+    act(() => {
+      render(
+        <DiscoverContentPanel
+          variant="compact"
+          tab={sharedTab}
+          state={state}
+        />,
+        container
+      );
+    });
+
+    const feature = container.querySelector(".sb-session-live-stream");
+    expect(feature?.textContent).toContain("Sunday service");
+    // First in the panel, before the shared-session hint and the results.
+    expect(
+      feature!.compareDocumentPosition(
+        container.querySelector(".sb-dcp-session-hint")!
+      ) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(container.textContent).toContain("Exodus 5:3");
+
+    act(() => {
+      container
+        .querySelector<HTMLButtonElement>(".sb-session-live-stream-poster")!
+        .click();
+    });
+    expect(state.discover.inlineVideo.value?.url).toBe(
+      "https://www.youtube.com/live/abc123"
+    );
+  });
+
+  it("features nothing for a tab that isn't in a shared session", () => {
+    act(() => {
+      render(
+        <DiscoverContentPanel
+          variant="compact"
+          tab={createMockTab({ discoveredCrossReferences: RESULTS_FIXTURE })}
+          state={createMockState()}
+        />,
+        container
+      );
+    });
+    expect(container.querySelector(".sb-session-live-stream")).toBeNull();
+  });
+
   it("hides the notes section when the chapter has no notes", () => {
     const tab = createMockTab({ discoveredCrossReferences: RESULTS_FIXTURE });
     const state = createMockState({ annotationsForChapter: [] });

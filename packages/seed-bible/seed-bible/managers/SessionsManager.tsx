@@ -282,6 +282,8 @@ export interface SessionOptions {
   title: string | null;
   /** A link to a livestream that goes with the session, e.g. a YouTube live. */
   streamUrl: string | null;
+  /** A picture for the livestream, shown where it's featured. */
+  thumbnailUrl: string | null;
   /**
    * The `recordName.id` locator of the Custom Branding the session was
    * started for. Join links carry it so joiners see that branding.
@@ -761,6 +763,20 @@ const PUBLISH_DEBOUNCE_MS = 150;
  */
 const RANGE_PUBLISH_DEBOUNCE_MS = 500;
 
+/** What describes a session to the people in it, which can change while it runs. */
+const SESSION_DETAIL_OPTIONS = ["title", "streamUrl", "thumbnailUrl"] as const;
+
+export type SessionDetails = Pick<
+  SessionOptions,
+  (typeof SESSION_DETAIL_OPTIONS)[number]
+>;
+
+/** The options stored as plain text, which is how each is read and written. */
+const SESSION_TEXT_OPTIONS = [
+  ...SESSION_DETAIL_OPTIONS,
+  "customization",
+] as const;
+
 const DEFAULT_SESSION_OPTIONS: SessionOptions = {
   allowedNavigators: null,
   allowedDecorators: null,
@@ -774,6 +790,7 @@ const DEFAULT_SESSION_OPTIONS: SessionOptions = {
   viewingAreaVisibility: "auto",
   title: null,
   streamUrl: null,
+  thumbnailUrl: null,
   customization: null,
 };
 
@@ -885,6 +902,7 @@ function getSessionOptionsFromMap(
     followMode: parseFollowMode(optionsMap.get("followMode")),
     title: toStringOrNull(optionsMap.get("title")),
     streamUrl: toStringOrNull(optionsMap.get("streamUrl")),
+    thumbnailUrl: toStringOrNull(optionsMap.get("thumbnailUrl")),
     customization: toStringOrNull(optionsMap.get("customization")),
   };
 }
@@ -922,6 +940,7 @@ function sessionOptionsMatch(
     left.followMode === right.followMode &&
     left.title === right.title &&
     left.streamUrl === right.streamUrl &&
+    left.thumbnailUrl === right.thumbnailUrl &&
     left.customization === right.customization
   );
 }
@@ -1509,7 +1528,7 @@ async function createBibleReadingSession(
           defaultOptions.verseSelectionEffectVisibility
         );
       }
-      for (const key of ["title", "streamUrl", "customization"] as const) {
+      for (const key of SESSION_TEXT_OPTIONS) {
         if (optionsMap.get(key) === undefined && defaultOptions[key]) {
           optionsMap.set(key, defaultOptions[key]);
         }
@@ -3179,6 +3198,10 @@ async function createBibleReadingSession(
         typeof newOptions.streamUrl === "undefined"
           ? currentOptions.streamUrl
           : newOptions.streamUrl,
+      thumbnailUrl:
+        typeof newOptions.thumbnailUrl === "undefined"
+          ? currentOptions.thumbnailUrl
+          : newOptions.thumbnailUrl,
       customization:
         typeof newOptions.customization === "undefined"
           ? currentOptions.customization
@@ -3261,7 +3284,7 @@ async function createBibleReadingSession(
         optionsMap.set("followMode", nextOptions.followMode);
       }
 
-      for (const key of ["title", "streamUrl", "customization"] as const) {
+      for (const key of SESSION_TEXT_OPTIONS) {
         if (currentOptions[key] !== nextOptions[key]) {
           optionsMap.set(key, nextOptions[key]);
         }
@@ -3795,10 +3818,7 @@ export interface SessionsManager {
    * joining it. For a session this device has open, use its `updateOptions`
    * instead.
    */
-  updateSessionDetails: (
-    id: string,
-    details: Pick<SessionOptions, "title" | "streamUrl">
-  ) => Promise<void>;
+  updateSessionDetails: (id: string, details: SessionDetails) => Promise<void>;
 }
 
 export function createSessionsManager(
@@ -3871,17 +3891,14 @@ export function createSessionsManager(
     );
   };
 
-  const updateSessionDetails = async (
-    id: string,
-    details: Pick<SessionOptions, "title" | "streamUrl">
-  ) => {
+  const updateSessionDetails = async (id: string, details: SessionDetails) => {
     const document = await os.getSharedDocument(null, id, "session_data", {
       timeoutMs: 10000,
     });
     try {
       const optionsMap = document.getMap<SessionOptionValue>("options");
       document.transact(() => {
-        for (const key of ["title", "streamUrl"] as const) {
+        for (const key of SESSION_DETAIL_OPTIONS) {
           if (toStringOrNull(optionsMap.get(key)) !== details[key]) {
             optionsMap.set(key, details[key]);
           }

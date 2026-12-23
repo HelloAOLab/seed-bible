@@ -317,3 +317,10 @@
   color: var(--sb-font-color);
   opacity: 0.6;
 }
+
+/* ── The shared session's livestream, featured above everything else ── */
+
+.sb-dcp-live-stream {
+  flex-shrink: 0;
+  margin-bottom: 0.75rem;
+}

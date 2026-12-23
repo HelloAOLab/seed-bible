@@ -34,36 +34,7 @@ import {
 import { BottomSheet } from "../BottomSheet/BottomSheet";
 import { Button } from "../Button/Button";
 import { IconButton } from "../IconButton/IconButton";
-
-/**
- * Opens the livestream the host linked to the session, when there is one.
- */
-function SessionStreamLink({
-  session,
-  className,
-}: {
-  session: BibleReadingSession;
-  className?: string;
-}) {
-  const { t } = useI18n();
-  const streamUrl = session.options.value.streamUrl;
-  if (!streamUrl) {
-    return null;
-  }
-  return (
-    <Button
-      variant="ghost"
-      size="sm"
-      icon="live_tv"
-      className={className}
-      href={streamUrl}
-      target="_blank"
-      rel="noopener noreferrer"
-    >
-      {t("session-watch-stream", { defaultValue: "Watch the stream" })}
-    </Button>
-  );
-}
+import { SessionStreamButton } from "../SessionLiveStream/SessionLiveStream";
 
 /** How many avatars the compact stack shows before collapsing into a "+N" chip. */
 const MAX_STACK_AVATARS = 3;
@@ -150,9 +121,13 @@ export function MobileSessionParticipants({
           footer={
             <>
               <div className="sb-mobile-settings-sheet-divider" />
-              <SessionStreamLink
+              <SessionStreamButton
+                state={state}
                 session={session}
                 className="sb-session-participants-stream-link"
+                onPlay={() => {
+                  isSheetOpen.value = false;
+                }}
               />
               {isHost && (
                 <button
@@ -455,7 +430,8 @@ export function TabSessionParticipants({
       </div>
       <SessionParticipantList state={state} session={session} />
       <div className="sb-tab-participants-footer">
-        <SessionStreamLink
+        <SessionStreamButton
+          state={state}
           session={session}
           className="sb-tab-participants-link"
         />

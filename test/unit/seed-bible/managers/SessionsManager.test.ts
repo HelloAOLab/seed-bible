@@ -552,6 +552,7 @@ describe("SessionsManager", () => {
     await manager.updateSessionDetails("session-live", {
       title: "Sunday",
       streamUrl: "https://youtube.com/live/abc",
+      thumbnailUrl: "https://files.example/sunday.jpg",
     });
 
     expect(getSharedDocumentMock).toHaveBeenCalledWith(
@@ -563,6 +564,7 @@ describe("SessionsManager", () => {
     // Only what changed is written, and nothing else in the session.
     expect(mockOptionsMap.set.mock.calls).toEqual([
       ["streamUrl", "https://youtube.com/live/abc"],
+      ["thumbnailUrl", "https://files.example/sunday.jpg"],
     ]);
     expect(mockOptionsMap.get("hostUserId")).toBe("host-1");
     expect(mockDocument.unsubscribe).toHaveBeenCalled();
@@ -585,6 +587,7 @@ describe("SessionsManager", () => {
       manager.updateSessionDetails("session-live", {
         title: "Sunday",
         streamUrl: null,
+        thumbnailUrl: null,
       })
     ).rejects.toThrow("read only");
     expect(mockDocument.unsubscribe).toHaveBeenCalled();
@@ -620,6 +623,7 @@ describe("SessionsManager", () => {
       viewingAreaVisibility: "auto",
       title: null,
       streamUrl: null,
+      thumbnailUrl: null,
       customization: null,
     });
   });
@@ -638,6 +642,7 @@ describe("SessionsManager", () => {
       ...largeGroupSessionOptions(),
       title: "Sunday service",
       streamUrl: "https://youtube.com/live/abc",
+      thumbnailUrl: "https://files.example/sunday.jpg",
       customization: "studio-1.brand-1",
     });
 
@@ -654,6 +659,7 @@ describe("SessionsManager", () => {
       viewingAreaVisibility: "hosts-only",
       title: "Sunday service",
       streamUrl: "https://youtube.com/live/abc",
+      thumbnailUrl: "https://files.example/sunday.jpg",
       customization: "studio-1.brand-1",
     });
     // Written to the shared document, so everyone who joins gets them too.
@@ -934,6 +940,7 @@ describe("SessionsManager", () => {
       viewingAreaVisibility: "auto",
       title: null,
       streamUrl: null,
+      thumbnailUrl: null,
       customization: null,
     });
   });
@@ -974,6 +981,7 @@ describe("SessionsManager", () => {
       viewingAreaVisibility: "auto",
       title: null,
       streamUrl: null,
+      thumbnailUrl: null,
       customization: null,
     });
     expect(mockOptionsMap.set).not.toHaveBeenCalled();
@@ -1020,6 +1028,7 @@ describe("SessionsManager", () => {
       viewingAreaVisibility: "auto",
       title: null,
       streamUrl: null,
+      thumbnailUrl: null,
       customization: null,
     });
   });
@@ -1353,6 +1362,7 @@ describe("SessionsManager", () => {
       viewingAreaVisibility: "auto",
       title: null,
       streamUrl: null,
+      thumbnailUrl: null,
       customization: null,
     });
   });

@@ -728,6 +728,7 @@ describe("createSeedBibleState", () => {
           verseSelectionEffectVisibility: "hosts-only",
           title: "Sunday service",
           streamUrl: "https://youtube.com/live/abc",
+          thumbnailUrl: "https://files.example/sunday.jpg",
           customization: "studio-1.brand-1",
         })
       );
@@ -977,7 +978,7 @@ describe("createSeedBibleState", () => {
       title: "Sunday service",
       description: "Reading through John together",
       streamUrl: "https://youtube.com/live/abc",
-      thumbnailUrl: null,
+      thumbnailUrl: "https://files.example/sunday.jpg",
     };
 
     /** A session started for the branding, then closed on this device. */
@@ -1021,7 +1022,11 @@ describe("createSeedBibleState", () => {
       );
       expect(mockSessionsManager.updateSessionDetails).toHaveBeenCalledWith(
         "session-live",
-        { title: "Sunday service", streamUrl: "https://youtube.com/live/abc" }
+        {
+          title: "Sunday service",
+          streamUrl: "https://youtube.com/live/abc",
+          thumbnailUrl: "https://files.example/sunday.jpg",
+        }
       );
       await waitFor(() => toasts.includes("Changes saved"));
     });
@@ -1047,6 +1052,7 @@ describe("createSeedBibleState", () => {
       expect(session.updateOptions).toHaveBeenCalledWith({
         title: "Sunday service",
         streamUrl: "https://youtube.com/live/abc",
+        thumbnailUrl: "https://files.example/sunday.jpg",
       });
       expect(mockSessionsManager.updateSessionDetails).not.toHaveBeenCalled();
     });

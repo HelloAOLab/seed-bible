@@ -1,5 +1,6 @@
 import { TooltipTrigger } from "../TooltipTrigger/TooltipTrigger";
 import "./DiscoverContentPanel.css";
+import { SessionLiveStreamFeature } from "../SessionLiveStream/SessionLiveStream";
 import type { ComponentChildren } from "preact";
 import { useSignal, useSignalEffect } from "@preact/signals";
 import { useCallback, useEffect, useMemo, useRef } from "preact/hooks";
@@ -715,6 +716,13 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
 
   return panel(
     <>
+      {tab.sharedSession && (
+        <SessionLiveStreamFeature
+          state={state}
+          session={tab.sharedSession}
+          className="sb-dcp-live-stream"
+        />
+      )}
       {tab.readingState.showSharedSessionHint.value && (
         <SharedSessionHint
           onDismiss={() => tab.readingState.dismissSharedSessionHint()}

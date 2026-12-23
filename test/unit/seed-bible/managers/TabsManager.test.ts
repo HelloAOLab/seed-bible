@@ -246,6 +246,7 @@ function createMockSharedSession(
       viewingAreaVisibility: "auto",
       title: null,
       streamUrl: null,
+      thumbnailUrl: null,
       customization: null,
     }),
     updateOptions: vi.fn(),

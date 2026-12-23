@@ -3925,6 +3925,7 @@ export function createSeedBibleState(
       ...largeGroupSessionOptions(),
       title: details.title,
       streamUrl: details.streamUrl,
+      thumbnailUrl: details.thumbnailUrl,
       customization: locator,
     });
     const now = Date.now();
@@ -4035,6 +4036,7 @@ export function createSeedBibleState(
       const sessionDetails = {
         title: saved.title,
         streamUrl: saved.streamUrl,
+        thumbnailUrl: saved.thumbnailUrl,
       };
       try {
         const open = tabs.tabs
