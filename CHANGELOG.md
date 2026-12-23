@@ -8,6 +8,8 @@
 
 ### 🐛 Fixed
 
+- Fix the page not scrolling when you swipe over a "Full entry" in Theographic's people, places and events in Discover. ([#2506](https://github.com/HelloAOLab/seed-bible/pull/2506))
+
 ### 🗑️ Removed
 
 ## v1.24.0 — 2026-12-21
