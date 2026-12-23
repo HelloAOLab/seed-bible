@@ -119,6 +119,11 @@ export interface TestHostOptions {
   answers?: { [M in SandboxMethod]?: TestAnswer<M> };
   /** The extension's id. Defaults to `"test-extension"`. */
   extensionId?: string;
+  /**
+   * What a link passed the extension, as `sb.app.launchState` in `main`.
+   * Defaults to none.
+   */
+  launchState?: string;
 }
 
 /** A call the extension made, after the permission check. */
@@ -616,6 +621,9 @@ export async function createTestHost(
       optional: [...optional],
       state,
       strings: currentStrings(),
+      ...(isBackground && options.launchState !== undefined
+        ? { launchState: options.launchState }
+        : {}),
     };
     await extension[SANDBOX_START_KEY](channel.port2, init);
   };

@@ -27,6 +27,44 @@ describe("createTestHost", () => {
     return host;
   }
 
+  it("passes launch state to main only, never to a view", async () => {
+    let fromMain: string | null | undefined;
+    let fromView: string | null | undefined;
+    const host = await start(
+      defineExtension({
+        main: (sb) => {
+          fromMain = sb.app.launchState;
+        },
+        views: {
+          v: ({ sb }) => {
+            fromView = sb.app.launchState;
+            return <p>view</p>;
+          },
+        },
+      }),
+      { launchState: '{"passage":"ROM.8"}' }
+    );
+    await host.ready;
+    await host.renderView("v");
+
+    expect(fromMain).toBe('{"passage":"ROM.8"}');
+    expect(fromView).toBeNull();
+  });
+
+  it("has no launch state unless one is given", async () => {
+    let fromMain: string | null | undefined;
+    const host = await start(
+      defineExtension({
+        main: (sb) => {
+          fromMain = sb.app.launchState;
+        },
+      })
+    );
+    await host.ready;
+
+    expect(fromMain).toBeNull();
+  });
+
   it("runs main and lets the test click its tools", async () => {
     const host = await start(
       defineExtension({

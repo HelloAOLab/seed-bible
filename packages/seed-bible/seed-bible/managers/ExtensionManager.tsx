@@ -41,6 +41,13 @@ import {
   saveProfileConfigValue,
   saveProfileConfigValues,
 } from "./ProfileConfigSync";
+import {
+  createLaunchStates,
+  LINK_VIA_PARAM,
+  removeParamsFromAddress,
+  WIDGET_LINK_VIA,
+} from "./ExtensionLaunchState";
+import { isExtensionSetUrl } from "./ExtensionSetUrl";
 import hash from "hash.js";
 import stringify from "@casual-simulation/fast-json-stable-stringify";
 import type {
@@ -49,6 +56,11 @@ import type {
 } from "./extensionSettingConstraints";
 
 const { sha256 } = hash;
+
+/** How long saved extensions wait for a link's extension set (see `waitForLinkedSet`). */
+const LINKED_SET_WAIT_MS = 2000;
+/** How long fetching an extension set may take before it's given up on. */
+const EXTENSION_SET_FETCH_TIMEOUT_MS = 15_000;
 
 export type CleanupFunction = () => void;
 export type ExtensionDependencies = Record<string, object>;
@@ -597,11 +609,41 @@ export interface ExtensionManagerOptions {
   sandboxStoragePushDelayMs?: number;
 
   /**
+   * How long saved extensions wait for the set an `?extensionSet=` link
+   * names before they start without it; for tests.
+   */
+  linkedSetWaitMs?: number;
+
+  /**
    * Tells which bundles were uploaded to Seed Bible's own storage, so their
    * uploader can be named instead of the storage's host (the app passes its
    * `CasualOSManager`).
    */
   fileRecords?: Pick<CasualOSManager, "getFileRecordName">;
+
+  /**
+   * Asks a signed-out user to sign in before a link installs an extension,
+   * so the install is saved to their account. Settles once they've signed
+   * in or closed the prompt; the install goes ahead either way.
+   */
+  requestSignIn?: () => Promise<unknown>;
+
+  /**
+   * Called when a link asks to add an extension from a website and this
+   * build can't (see `linkedExtensionsSupported`), so the user is told
+   * instead of nothing happening.
+   */
+  onLinkedExtensionsUnsupported?: () => void;
+
+  /**
+   * Shows an extension's page on the Extensions screen: after a widget link
+   * without launch state installs or starts it, so the user sees where it
+   * went.
+   */
+  openExtensionPage?: (extensionId: string) => void;
+
+  /** Records an analytics event (the app passes `captureEvent`). */
+  captureEvent?: (event: string, properties: Record<string, unknown>) => void;
 }
 
 /** What a running sandboxed extension may do, as Settings shows it. */
@@ -690,22 +732,7 @@ export function linkedExtensionsSupported(): boolean {
   return import.meta.env.MODE !== "native";
 }
 
-/**
- * Where an `ExtensionSet` may be fetched from: anywhere over HTTPS, or a
- * local development server (see `seed-bible-extension-scripts dev`).
- */
-export function isExtensionSetUrl(value: string): boolean {
-  try {
-    const url = new URL(value);
-    return (
-      url.protocol === "https:" ||
-      (url.protocol === "http:" &&
-        ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))
-    );
-  } catch {
-    return false;
-  }
-}
+export { isExtensionSetUrl };
 
 export function withResolvedMedia(
   meta: ExtensionMeta,
@@ -1220,6 +1247,65 @@ export function createExtensionManager(
    * seen in, so two sets that share an extension both still list it.
    */
   const discoveredIdsBySetUrl = new Map<string, Set<string>>();
+
+  // The page's address as it was opened: the set an `?extensionSet=` link
+  // names, and the launch state its `launch-<id>` parameters carry.
+  const openedHref =
+    typeof window === "undefined" || import.meta.env.SSR
+      ? null
+      : window.location.href;
+  const linkedSetUrl = openedHref
+    ? new URL(openedHref).searchParams.get("extensionSet")
+    : null;
+  const launchStates = createLaunchStates(openedHref);
+
+  /**
+   * The other ids a link may name an extension by: the id it declares, but
+   * only when it's in the set the link names, the same rule as for
+   * `autoinstall-<id>` (see `loadLinkedExtensionSet`).
+   */
+  const linkAliases = (extensionId: string): string[] => {
+    const declaredId = splitSourcedExtensionId(extensionId)?.declaredId;
+    return declaredId &&
+      linkedSetUrl !== null &&
+      discoveredIdsBySetUrl.get(linkedSetUrl)?.has(extensionId)
+      ? [declaredId]
+      : [];
+  };
+
+  // The set an `?extensionSet=` link names, fetched once per visit. Saved
+  // extensions wait for it before they start, so one that's in it as well
+  // (perhaps saved from another copy of the set) is known to be, and takes
+  // launch state the link names by its declared id.
+  let linkedSetDiscovery: Promise<ExtensionSet | null> | null = null;
+  const discoverLinkedSet = (): Promise<ExtensionSet | null> => {
+    if (!linkedSetUrl || !linkedExtensionsSupported()) {
+      return Promise.resolve(null);
+    }
+    linkedSetDiscovery ??= discoverExtensionSet(linkedSetUrl);
+    return linkedSetDiscovery;
+  };
+
+  /**
+   * Waits for the linked set, but not for long: any website can publish a
+   * link, and a server that never answers mustn't keep the user's own
+   * extensions from starting. One that starts first misses state the link
+   * names by its declared id, which `loadLinkedExtensionSet` then drops with
+   * a warning.
+   */
+  const waitForLinkedSet = async (): Promise<void> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      discoverLinkedSet(),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(
+          resolve,
+          options.linkedSetWaitMs ?? LINKED_SET_WAIT_MS
+        );
+      }),
+    ]);
+    clearTimeout(timer);
+  };
 
   const parseExtensionSources = (value: unknown): Record<string, string> => {
     if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -1861,6 +1947,11 @@ export function createExtensionManager(
             extensionId,
             title: translation.title,
             translations,
+            // Taken, so a restart later in this visit doesn't get it again.
+            launchState: launchStates.take(
+              extensionId,
+              linkAliases(extensionId)
+            ),
             granted,
             optional: manifest.optionalPermissions,
             requestPermissions,
@@ -2099,7 +2190,10 @@ export function createExtensionManager(
       return null;
     }
     try {
-      const response = await fetch(url, { credentials: "omit" });
+      const response = await fetch(url, {
+        credentials: "omit",
+        signal: AbortSignal.timeout?.(EXTENSION_SET_FETCH_TIMEOUT_MS),
+      });
       if (!response.ok) {
         console.error(
           `Failed to discover extension set at '${url}': ${response.status} ${response.statusText}`
@@ -2239,46 +2333,151 @@ export function createExtensionManager(
   };
 
   /**
+   * Drops, with a warning, the link's launch state that no extension can
+   * take: state named by an id that isn't installed, nor declared by an
+   * installed extension in the link's `set`.
+   */
+  const dropUnclaimedLaunchStates = async (
+    set: ExtensionSet | null,
+    reason: string
+  ) => {
+    const savedIds = await computeSavedExtensionIds();
+    const isInstalled = (id: string) =>
+      isSatisfiedDependency(id) || savedIds.has(id);
+    const idsNamedBy = (key: string) => [
+      key,
+      ...(set?.extensions ?? [])
+        .map((extension) => extension.meta.id)
+        .filter((id) => splitSourcedExtensionId(id)?.declaredId === key),
+    ];
+    launchStates.dropWhere((key) => !idsNamedBy(key).some(isInstalled), reason);
+  };
+
+  /**
    * `?extensionSet=<url>` lists a hosted set's extensions for this visit,
    * the way adding its URL in Settings does. Combined with
    * `autoinstall-<id>=true`, it offers to install that extension: for a
    * sandboxed one, that opens the consent dialog, never more. The link names
    * the set, so `<id>` may be the id an extension in it declares; elsewhere
    * only its full sourced id installs a third-party extension.
+   *
+   * A signed-out user is asked to sign in first (once per link), so what
+   * they install is saved to their account; the install goes ahead whatever
+   * they choose. The extension's `launch-<id>` state is handed to it when it
+   * starts (see `installSandboxedExtension`); state that can't be is dropped
+   * with a warning. A widget link without state opens the extension's page,
+   * so the user sees where it went. The link is then removed from the
+   * address, so a reload doesn't ask, install or count it again.
    */
   const loadLinkedExtensionSet = async () => {
-    if (typeof window === "undefined") {
+    if (!openedHref || !linkedSetUrl) {
       return;
     }
-    const url = new URL(window.location.href);
-    const setUrl = url.searchParams.get("extensionSet");
-    if (!setUrl) {
-      return;
-    }
+    const opened = new URL(openedHref);
+    const handledParams = ["extensionSet", LINK_VIA_PARAM];
     // Logged here rather than in `discoverExtensionSet`, which also runs for
     // every source remembered from the website on each start.
     if (!linkedExtensionsSupported()) {
       console.warn(
-        `Ignoring ?extensionSet=${setUrl}: this app can't install extensions from a link.`
+        `Ignoring ?extensionSet=${linkedSetUrl}: this app can't install extensions from a link.`
       );
+      options.onLinkedExtensionsUnsupported?.();
+      removeParamsFromAddress(handledParams);
       return;
     }
-    const set = await discoverExtensionSet(setUrl);
-    for (const extension of set?.extensions ?? []) {
-      const ids = [
-        extension.meta.id,
-        splitSourcedExtensionId(extension.meta.id)?.declaredId,
-      ];
+    const fromWidget =
+      opened.searchParams.get(LINK_VIA_PARAM) === WIDGET_LINK_VIA;
+    // An `autoinstall-<id>` naming an extension built into the app stays in
+    // the address: `loadDefaultExtensions` reads those for itself, perhaps
+    // after this has finished.
+    const builtInIds = new Set(
+      defaultExtensions?.extensions.map((extension) => extension.meta.id)
+    );
+    const isBuiltInOverride = (key: string) =>
+      builtInIds.has(key.slice("autoinstall-".length));
+    const set = await discoverLinkedSet();
+    if (!set) {
+      await dropUnclaimedLaunchStates(
+        null,
+        "the extension set the link names couldn't be loaded."
+      );
+      // Its `autoinstall-<id>`s could only name extensions in it.
+      removeParamsFromAddress([
+        ...handledParams,
+        ...[...opened.searchParams.keys()].filter(
+          (key) => key.startsWith("autoinstall-") && !isBuiltInOverride(key)
+        ),
+      ]);
+      return;
+    }
+    let askedToSignIn = false;
+    for (const extension of set.extensions) {
+      const extensionId = extension.meta.id;
+      const declaredId = splitSourcedExtensionId(extensionId)?.declaredId;
+      const aliases = declaredId ? [declaredId] : [];
+      const autoinstallParams = [extensionId, ...aliases]
+        .map((id) => `autoinstall-${id}`)
+        .filter((key) => opened.searchParams.get(key) === "true");
+      if (autoinstallParams.length === 0) {
+        continue;
+      }
+      handledParams.push(
+        ...autoinstallParams.filter((key) => !isBuiltInOverride(key))
+      );
       if (
-        ids.some((id) => url.searchParams.get(`autoinstall-${id}`) === "true")
+        !askedToSignIn &&
+        options.requestSignIn &&
+        !login.userId.peek() &&
+        !isSatisfiedDependency(extensionId) &&
+        !readPersistedExtensionIds().has(extensionId)
       ) {
-        await loadExtension(extension);
+        askedToSignIn = true;
+        await options.requestSignIn().catch((err: unknown) => {
+          console.warn("Signing in before installing failed:", err);
+        });
+      }
+      // After signing in, so one saved to their account from another
+      // device counts as installed.
+      const alreadyInstalled =
+        isSatisfiedDependency(extensionId) ||
+        (await computeSavedExtensionIds()).has(extensionId);
+      if (fromWidget) {
+        options.captureEvent?.("extension_widget_link_opened", {
+          extension_id: extensionId,
+          already_installed: alreadyInstalled,
+        });
+      }
+      const installed = await loadExtension(extension);
+      if (!installed) {
+        launchStates.drop(extensionId, aliases, "it wasn't installed.");
+        continue;
+      }
+      // An installed extension starts as soon as it loads, taking its state;
+      // any still waiting was missed by a copy that was already running.
+      launchStates.drop(
+        extensionId,
+        aliases,
+        "it was already running, so it couldn't receive it."
+      );
+      if (fromWidget && !alreadyInstalled) {
+        options.captureEvent?.("extension_widget_install_completed", {
+          extension_id: extensionId,
+        });
+      }
+      if (fromWidget && !launchStates.wasGiven(extensionId, aliases)) {
+        options.openExtensionPage?.(extensionId);
       }
     }
+    await dropUnclaimedLaunchStates(
+      set,
+      "the link doesn't install it, and it isn't installed."
+    );
+    removeParamsFromAddress(handledParams);
   };
 
   const loadSavedExtensions = async () => {
     if (scopedTargetIds !== null) {
+      await waitForLinkedSet();
       await reconcileInstalledExtensions(scopedTargetIds, {
         extensionSetUrls: scopedExtensionSetUrls,
         scope: declineScope ?? undefined,
@@ -2286,7 +2485,7 @@ export function createExtensionManager(
       return;
     }
     const savedIds = await computeSavedExtensionIds();
-    await rediscoverSavedSources(savedIds);
+    await Promise.all([rediscoverSavedSources(savedIds), waitForLinkedSet()]);
 
     const promises: Promise<boolean>[] = [];
     for (const id of savedIds) {
@@ -2316,6 +2515,10 @@ export function createExtensionManager(
     }
   };
 
+  // The page's link is handled once per visit, however many times the
+  // defaults load (they load again when a customization is cleared).
+  let linkedLoad: Promise<void> | null = null;
+
   /**
    * Loads the default set of extensions specified in bot tags, then re-loads any
    * extensions the user previously installed (persisted in local storage).
@@ -2332,7 +2535,25 @@ export function createExtensionManager(
    * default-extension reconciliation this set governs.
    */
   const loadDefaultExtensions = async () => {
-    void loadLinkedExtensionSet();
+    if (linkedLoad) {
+      await loadDefaultAndSavedExtensions();
+      return;
+    }
+    linkedLoad = loadLinkedExtensionSet();
+    const loading = loadDefaultAndSavedExtensions();
+    // Launch state no extension has taken by the time the link's and the
+    // saved extensions have started never will be: its extension isn't
+    // installed, or didn't start. Dropped, so a reload doesn't replay it.
+    void Promise.allSettled([linkedLoad, loading]).then(() =>
+      launchStates.dropWhere(
+        () => true,
+        "no extension that could receive it started."
+      )
+    );
+    await loading;
+  };
+
+  const loadDefaultAndSavedExtensions = async () => {
     if (!defaultExtensions) {
       console.warn("No available extensions found in bot tags.");
       return;
@@ -2343,6 +2564,7 @@ export function createExtensionManager(
       // Only make the catalog known; the customization decides what installs.
       await loadExtensionSet(defaultExtensions, () => false);
       skippedDefaultLoad = true;
+      await waitForLinkedSet();
       await reconcileInstalledExtensions(scopedTargetIds, {
         extensionSetUrls: scopedExtensionSetUrls,
         scope: declineScope ?? undefined,
