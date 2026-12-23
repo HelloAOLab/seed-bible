@@ -2094,70 +2094,197 @@ describe("createExtensionManager", () => {
     expect(getProfileInstalled(login)).toEqual(["ext.local-only"]);
   });
 
-  describe("signing in on a new device that auto-installed an extension", () => {
-    const signInOnNewDevice = async (config: Record<string, unknown>) => {
-      const translations = { en: { title: "Auto", description: "Auto" } };
-      const defaultExtensions: ExtensionSet = {
-        id: "set.new-device",
-        extensions: [
-          {
-            import: importModule("pkg://auto"),
-            meta: { id: "ext.auto", translations, autoinstall: true },
-          },
-          {
-            import: importModule("pkg://chosen"),
-            meta: { id: "ext.chosen", translations },
-          },
-        ],
-      };
-      mockExtensionModule("pkg://auto");
-      mockExtensionModule("pkg://chosen");
+  describe("keeping a device and an account in step", () => {
+    const translations = { en: { title: "Ext", description: "Ext" } };
+    const auto = {
+      import: importModule("pkg://auto"),
+      meta: { id: "ext.auto", translations, autoinstall: true },
+    };
+    const auto2 = {
+      import: importModule("pkg://auto2"),
+      meta: { id: "ext.auto2", translations, autoinstall: true },
+    };
+    const chosen = {
+      import: importModule("pkg://chosen"),
+      meta: { id: "ext.chosen", translations },
+    };
+    const defaultExtensions: ExtensionSet = {
+      id: "set.in-step",
+      extensions: [auto, auto2, chosen],
+    };
+    const LONG_AGO = 1_000;
+
+    const openApp = async () => {
+      for (const id of ["ext.auto", "ext.auto2", "ext.chosen"]) {
+        ExtensionInitalizer.getInstance().unregisterExtension(id);
+      }
       const manager = createExtensionManager(login, { defaultExtensions });
       await manager.loadDefaultExtensions();
-      expect(
-        manager.getExtensions().find((e) => e.id === "ext.auto")?.installed
-      ).toBe(true);
-
+      return manager;
+    };
+    const signIn = async (config: Record<string, unknown>) => {
       login.userId.value = "user-1";
       login.profile.value = { name: "Test", config } as unknown as UserProfile;
-    };
-    const deviceInstalled = () =>
-      JSON.parse(localStorage.getItem("sb-installed-extensions") ?? "[]");
-
-    it("doesn't put it back in an account it was uninstalled from", async () => {
-      await signInOnNewDevice({
-        installedExtensions: [],
-        installedExtensionsMeta: { installedAtMs: {}, updatedAtMs: 1 },
-        autoinstallHandledExtensions: ["ext.auto"],
-      });
-
-      await waitForCondition(() => !deviceInstalled().includes("ext.auto"));
-      expect(getProfileInstalled(login)).toEqual([]);
-    });
-
-    it("keeps an extension the account got after this device was first used", async () => {
-      const installedAtMs = Date.now() + 60_000;
-      await signInOnNewDevice({
-        installedExtensions: ["ext.chosen"],
-        installedExtensionsMeta: {
-          installedAtMs: { "ext.chosen": installedAtMs },
-          updatedAtMs: installedAtMs,
-        },
-        autoinstallHandledExtensions: ["ext.auto"],
-      });
-
-      await waitForCondition(() => !deviceInstalled().includes("ext.auto"));
-      expect(deviceInstalled()).toEqual(["ext.chosen"]);
-      expect(getProfileInstalled(login)).toEqual(["ext.chosen"]);
-    });
-
-    it("adds it to an account that never had it", async () => {
-      await signInOnNewDevice({ autoinstallHandledExtensions: ["ext.other"] });
-
-      await waitForCondition(() =>
-        ((getProfileInstalled(login) ?? []) as string[]).includes("ext.auto")
+      await waitForCondition(
+        () =>
+          JSON.stringify(onDevice()) === JSON.stringify(inAccount()) &&
+          onDevice().length > 0
       );
-      expect(deviceInstalled()).toEqual(["ext.auto"]);
+    };
+    const account = (
+      installed: string[],
+      handled: string[],
+      meta: Partial<InstalledExtensionsMeta> = {}
+    ) => ({
+      installedExtensions: installed,
+      installedExtensionsMeta: {
+        installedAtMs: Object.fromEntries(
+          installed.map((id) => [id, LONG_AGO])
+        ),
+        updatedAtMs: LONG_AGO,
+        ...meta,
+      },
+      autoinstallHandledExtensions: handled,
+    });
+    const onDevice = () =>
+      (
+        JSON.parse(
+          localStorage.getItem("sb-installed-extensions") ?? "[]"
+        ) as string[]
+      ).sort();
+    const inAccount = () =>
+      [...((getProfileInstalled(login) ?? []) as string[])].sort();
+
+    beforeEach(() => {
+      mockExtensionModule("pkg://auto");
+      mockExtensionModule("pkg://auto2");
+      mockExtensionModule("pkg://chosen");
+    });
+
+    it("keeps an extension the account got long ago when a new device signs in", async () => {
+      await openApp();
+      await signIn(account(["ext.auto", "ext.chosen"], ["ext.auto"]));
+
+      expect(inAccount()).toEqual(["ext.auto", "ext.auto2", "ext.chosen"]);
+    });
+
+    it("keeps the account's other extensions when one was uninstalled before signing in", async () => {
+      const manager = await openApp();
+      manager.unloadExtension("ext.auto2");
+      await signIn(account(["ext.auto", "ext.chosen"], ["ext.auto"]));
+
+      expect(inAccount()).toEqual(["ext.auto", "ext.chosen"]);
+    });
+
+    it("doesn't put an auto-installed extension back in an account that uninstalled it", async () => {
+      await openApp();
+      await signIn(account(["ext.auto2"], ["ext.auto", "ext.auto2"]));
+
+      expect(inAccount()).toEqual(["ext.auto2"]);
+    });
+
+    it("lets an account's recorded uninstall win over a later automatic install", async () => {
+      await openApp();
+      await signIn(
+        account(["ext.auto2"], ["ext.auto", "ext.auto2"], {
+          uninstalledAtMs: { "ext.auto": LONG_AGO },
+        })
+      );
+
+      expect(inAccount()).toEqual(["ext.auto2"]);
+    });
+
+    it("keeps an extension the user installed again by hand before signing in", async () => {
+      const manager = await openApp();
+      manager.unloadExtension("ext.auto");
+      await manager.loadExtension(auto);
+      await signIn(account(["ext.auto2"], ["ext.auto", "ext.auto2"]));
+
+      expect(inAccount()).toEqual(["ext.auto", "ext.auto2"]);
+    });
+
+    it("starts a new account with everything on the device, not only what was installed by hand", async () => {
+      const manager = await openApp();
+      await manager.loadExtension(chosen);
+      await signIn({ ...login.localConfig.value });
+
+      expect(inAccount()).toEqual(["ext.auto", "ext.auto2", "ext.chosen"]);
+      await openApp();
+      expect(onDevice()).toEqual(["ext.auto", "ext.auto2", "ext.chosen"]);
+    });
+
+    it("starts a new account without what was uninstalled on the device", async () => {
+      const manager = await openApp();
+      manager.unloadExtension("ext.auto");
+      await signIn({ ...login.localConfig.value });
+      await openApp();
+
+      expect(inAccount()).toEqual(["ext.auto2"]);
+      expect(onDevice()).toEqual(["ext.auto2"]);
+    });
+
+    it("brings another device's automatic install to a device that's already signed in", async () => {
+      const deviceMeta = {
+        installedAtMs: { "ext.chosen": LONG_AGO },
+        updatedAtMs: LONG_AGO * 5,
+      };
+      localStorage.setItem("sb-installed-extensions", '["ext.chosen"]');
+      localStorage.setItem(
+        "sb-installed-extensions-meta",
+        JSON.stringify(deviceMeta)
+      );
+      login = createTestLogin({
+        userId: "user-1",
+        profile: {
+          name: "Test",
+          config: account(
+            ["ext.auto", "ext.auto2", "ext.chosen"],
+            ["ext.auto", "ext.auto2"]
+          ),
+        } as unknown as UserProfile,
+      });
+      await openApp();
+
+      expect(inAccount()).toEqual(["ext.auto", "ext.auto2", "ext.chosen"]);
+      expect(onDevice()).toEqual(["ext.auto", "ext.auto2", "ext.chosen"]);
+    });
+
+    it("keeps what the device had when the account hears of it only on the next visit", async () => {
+      await openApp();
+      login = createTestLogin({
+        userId: "user-1",
+        profile: {
+          name: "Test",
+          config: account([], []),
+        } as unknown as UserProfile,
+      });
+      await openApp();
+
+      expect(inAccount()).toEqual(["ext.auto", "ext.auto2"]);
+    });
+
+    it("trusts the device's own list while signed out, not the older app's partial copy of it", async () => {
+      localStorage.setItem(
+        "sb-installed-extensions",
+        '["ext.auto","ext.chosen"]'
+      );
+      localStorage.setItem(
+        "sb-autoinstall-handled-extensions",
+        '["ext.auto","ext.auto2"]'
+      );
+      login = createTestLogin({
+        localConfig: account(
+          ["ext.auto2", "ext.chosen"],
+          ["ext.auto", "ext.auto2"]
+        ),
+      });
+      await openApp();
+
+      expect(onDevice()).toEqual(["ext.auto", "ext.chosen"]);
+      expect(login.localConfig.value.installedExtensions).toEqual([
+        "ext.auto",
+        "ext.chosen",
+      ]);
     });
   });
 
@@ -2837,6 +2964,7 @@ describe("mergeInstalledExtensionIds()", () => {
     overrides: Partial<InstalledExtensionsMeta> = {}
   ): InstalledExtensionsMeta => ({
     installedAtMs: {},
+    uninstalledAtMs: {},
     updatedAtMs: 0,
     ...overrides,
   });
@@ -2885,17 +3013,19 @@ describe("mergeInstalledExtensionIds()", () => {
     expect(result.localMeta.installedAtMs["ext.a"]).toBe(100);
   });
 
-  it("infers a local-only extension was uninstalled elsewhere when the profile was updated after it was installed locally (core #1454 repro)", () => {
-    // Device A installs X, device B's stale local cache still has it, but
-    // device A already uninstalled X from the profile after B's cached copy
-    // was installed — the profile's `updatedAtMs` (300) is newer than B's
-    // recorded install time for X (100), and the profile doesn't have X.
+  const installedAt = (id: string, atMs: number) => ({
+    ids: new Set([id]),
+    meta: meta({ installedAtMs: { [id]: atMs }, updatedAtMs: atMs }),
+  });
+  const uninstalledAt = (id: string, atMs: number) => ({
+    ids: new Set<string>(),
+    meta: meta({ uninstalledAtMs: { [id]: atMs }, updatedAtMs: atMs }),
+  });
+
+  it("removes an extension the account uninstalled after this device got it (core #1454 repro)", () => {
     const result = mergeInstalledExtensionIds(
-      {
-        ids: new Set(["ext.x"]),
-        meta: meta({ installedAtMs: { "ext.x": 100 }, updatedAtMs: 100 }),
-      },
-      { ids: new Set(), meta: meta({ updatedAtMs: 300 }) },
+      installedAt("ext.x", 100),
+      uninstalledAt("ext.x", 300),
       400
     );
 
@@ -2903,18 +3033,61 @@ describe("mergeInstalledExtensionIds()", () => {
     expect(result.localMeta.installedAtMs["ext.x"]).toBeUndefined();
   });
 
-  it("infers a profile-only extension was uninstalled locally when local was updated after it was installed on the profile (symmetric case)", () => {
+  it("removes an extension this device uninstalled after the account got it, and passes the uninstall on to other devices", () => {
     const result = mergeInstalledExtensionIds(
-      { ids: new Set(), meta: meta({ updatedAtMs: 300 }) },
+      uninstalledAt("ext.x", 300),
+      installedAt("ext.x", 100),
+      400
+    );
+    expect([...result.ids]).toEqual([]);
+
+    const otherDevice = mergeInstalledExtensionIds(
+      installedAt("ext.x", 100),
+      { ids: result.ids, meta: result.profileMeta },
+      500
+    );
+    expect([...otherDevice.ids]).toEqual([]);
+  });
+
+  it("keeps an extension that was installed again after the uninstall", () => {
+    const local = mergeInstalledExtensionIds(
+      installedAt("ext.x", 300),
+      uninstalledAt("ext.x", 100),
+      400
+    );
+    const profile = mergeInstalledExtensionIds(
+      uninstalledAt("ext.x", 100),
+      installedAt("ext.x", 300),
+      400
+    );
+
+    expect([...local.ids]).toEqual(["ext.x"]);
+    expect([...profile.ids]).toEqual(["ext.x"]);
+  });
+
+  it("does not treat a newer change on the other side as an uninstall", () => {
+    const newer = { ids: new Set<string>(), meta: meta({ updatedAtMs: 300 }) };
+
+    expect([
+      ...mergeInstalledExtensionIds(installedAt("ext.x", 100), newer, 400).ids,
+    ]).toEqual(["ext.x"]);
+    expect([
+      ...mergeInstalledExtensionIds(newer, installedAt("ext.x", 100), 400).ids,
+    ]).toEqual(["ext.x"]);
+  });
+
+  it("recognizes an account's uninstall from before uninstall times were recorded", () => {
+    const result = mergeInstalledExtensionIds(
+      installedAt("ext.x", 100),
       {
-        ids: new Set(["ext.x"]),
-        meta: meta({ installedAtMs: { "ext.x": 100 }, updatedAtMs: 100 }),
+        ids: new Set(),
+        meta: meta({ updatedAtMs: 300 }),
+        handledIds: new Set(["ext.x"]),
       },
       400
     );
 
     expect([...result.ids]).toEqual([]);
-    expect(result.profileMeta.installedAtMs["ext.x"]).toBeUndefined();
   });
 
   it("does not infer a deletion for an ID with no recorded install time, even if the other side was updated more recently", () => {
