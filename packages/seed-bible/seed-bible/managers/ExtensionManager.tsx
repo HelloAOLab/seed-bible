@@ -825,6 +825,12 @@ export interface MergedInstalledExtensions {
   profileMeta: InstalledExtensionsMeta;
 }
 
+/**
+ * Why an extension is being installed, when it isn't the user pressing
+ * Install. `link` still counts as the user asking for it.
+ */
+type InstallReason = "automatic" | "link";
+
 const recordInstall = (
   meta: InstalledExtensionsMeta,
   id: string,
@@ -1278,12 +1284,13 @@ export function createExtensionManager(
   };
 
   /**
-   * Records that the extension with the given ID has been installed.
-   * `automatic` means the user didn't ask for it.
+   * Records that the extension with the given ID has been installed. A link
+   * renews one that's already here, so it wins over an earlier uninstall on
+   * the account the way a new install does.
    */
   const persistInstalledExtensionId = (
     id: string,
-    automatic = false
+    reason?: InstallReason
   ): void | Promise<void> => {
     const now = Date.now();
     const discoveredAt = discoveredSetUrlById.get(id);
@@ -1293,11 +1300,11 @@ export function createExtensionManager(
       );
     }
     const ids = readPersistedExtensionIds();
-    if (!ids.has(id)) {
+    if (!ids.has(id) || reason === "link") {
       ids.add(id);
       writePersistedExtensionIds(ids);
       const localMeta = readPersistedExtensionsMeta();
-      recordInstall(localMeta, id, automatic ? 0 : now);
+      recordInstall(localMeta, id, reason === "automatic" ? 0 : now);
       writePersistedExtensionsMeta(localMeta);
     }
 
@@ -1930,7 +1937,7 @@ export function createExtensionManager(
   const loadExtension = async (
     uploaded: Extension,
     installStack: Set<string> = new Set(),
-    options?: { persist?: boolean; automatic?: boolean }
+    options?: { persist?: boolean; reason?: InstallReason }
   ) => {
     const sourced = withSourcedId(uploaded);
     if (!sourced) {
@@ -2046,7 +2053,7 @@ export function createExtensionManager(
     try {
       const result = await installationPromise;
       if (result && options?.persist !== false) {
-        await persistInstalledExtensionId(extensionId, options?.automatic);
+        await persistInstalledExtensionId(extensionId, options?.reason);
       }
       return result;
     } finally {
@@ -2059,13 +2066,13 @@ export function createExtensionManager(
    * Loads the extensions from the given extension set.
    * @param set The extension set to load.
    * @param filter The filter function to determine which extensions within the set should be loaded. By default, all extensions in the set will be loaded.
-   * @param isAutomatic Whether an extension is being installed without the user asking for it.
+   * @param getReason Why an extension is being installed, if not by the user pressing Install.
    * @returns A map of the id of each extension that matched `filter` to whether its install succeeded.
    */
   const loadExtensionSet = async (
     set: ExtensionSet,
     filter: (ext: Extension) => boolean = () => true,
-    isAutomatic: (ext: Extension) => boolean = () => false
+    getReason: (ext: Extension) => InstallReason | undefined = () => undefined
   ): Promise<Map<string, boolean>> => {
     set = withSourcedIds(set);
     trackExtensionSet(set);
@@ -2082,7 +2089,7 @@ export function createExtensionManager(
       }
       idsAndPromises.push([
         ext.meta.id,
-        loadExtension(ext, undefined, { automatic: isAutomatic(ext) }),
+        loadExtension(ext, undefined, { reason: getReason(ext) }),
       ]);
     }
 
@@ -2300,9 +2307,31 @@ export function createExtensionManager(
       if (
         ids.some((id) => url.searchParams.get(`autoinstall-${id}`) === "true")
       ) {
-        await loadExtension(extension);
+        await loadExtension(extension, undefined, { reason: "link" });
       }
     }
+  };
+
+  /**
+   * Merges the "autoinstall handled" IDs of the device and the account. Only
+   * call this after `computeSavedExtensionIds`: an extension only this device
+   * has would otherwise look like one the account had uninstalled.
+   */
+  const syncHandledExtensionIds = (): Set<string> => {
+    const localHandledIds = readPersistedHandledExtensionIds();
+    const profileHandledIds = readProfileHandledExtensionIds();
+    const alreadyHandledIds = new Set([
+      ...localHandledIds,
+      ...profileHandledIds,
+    ]);
+
+    if (alreadyHandledIds.size !== localHandledIds.size) {
+      writePersistedHandledExtensionIds(alreadyHandledIds);
+    }
+    if (alreadyHandledIds.size !== profileHandledIds.size) {
+      writeProfileHandledExtensionIds(alreadyHandledIds);
+    }
+    return alreadyHandledIds;
   };
 
   const loadSavedExtensions = async () => {
@@ -2314,6 +2343,7 @@ export function createExtensionManager(
       return;
     }
     const savedIds = await computeSavedExtensionIds();
+    syncHandledExtensionIds();
     await rediscoverSavedSources(savedIds);
 
     const promises: Promise<boolean>[] = [];
@@ -2378,22 +2408,8 @@ export function createExtensionManager(
       return;
     }
 
-    // Merged before the handled sets below are: an extension only this device
-    // has would otherwise look like one the account had uninstalled.
     await computeSavedExtensionIds();
-    const localHandledIds = readPersistedHandledExtensionIds();
-    const profileHandledIds = readProfileHandledExtensionIds();
-    const alreadyHandledIds = new Set([
-      ...localHandledIds,
-      ...profileHandledIds,
-    ]);
-
-    if (alreadyHandledIds.size !== localHandledIds.size) {
-      writePersistedHandledExtensionIds(alreadyHandledIds);
-    }
-    if (alreadyHandledIds.size !== profileHandledIds.size) {
-      writeProfileHandledExtensionIds(alreadyHandledIds);
-    }
+    const alreadyHandledIds = syncHandledExtensionIds();
 
     const url = new URL(window.location.href);
     const isUrlOverride = (ext: Extension) =>
@@ -2409,7 +2425,7 @@ export function createExtensionManager(
     const results = await loadExtensionSet(
       defaultExtensions,
       (ext) => isUrlOverride(ext) || isEligibleForAutoinstall(ext),
-      (ext) => !isUrlOverride(ext)
+      (ext) => (isUrlOverride(ext) ? "link" : "automatic")
     );
 
     const newlyHandledIds = defaultExtensions.extensions

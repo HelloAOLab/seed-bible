@@ -2295,16 +2295,62 @@ describe("createExtensionManager", () => {
       expect(inAccount()).toEqual(["ext.auto", "ext.auto2"]);
     });
 
-    it("keeps an extension installed from a link, even if the account had uninstalled it", async () => {
+    const openLink = async () => {
       window.history.replaceState({}, "", "/?autoinstall-ext.auto=true");
       try {
-        await openApp();
+        return await openApp();
       } finally {
         window.history.replaceState({}, "", "/");
       }
+    };
+
+    it("keeps an extension installed from a link, even if the account had uninstalled it", async () => {
+      await openLink();
       await signIn(account(["ext.auto2"], ["ext.auto", "ext.auto2"]));
 
       expect(inAccount()).toEqual(["ext.auto", "ext.auto2"]);
+    });
+
+    it("keeps an extension a link asked for when it was already installed automatically", async () => {
+      await openApp();
+      await openLink();
+      await signIn(account(["ext.auto2"], ["ext.auto", "ext.auto2"]));
+
+      expect(inAccount()).toEqual(["ext.auto", "ext.auto2"]);
+    });
+
+    it("lets a link win over an uninstall made after the extension was installed by hand", async () => {
+      localStorage.setItem("sb-installed-extensions", '["ext.auto"]');
+      localStorage.setItem(
+        "sb-installed-extensions-meta",
+        JSON.stringify({
+          installedAtMs: { "ext.auto": LONG_AGO },
+          updatedAtMs: LONG_AGO,
+        })
+      );
+      await openLink();
+      await signIn(
+        account(["ext.auto2"], ["ext.auto", "ext.auto2"], {
+          uninstalledAtMs: { "ext.auto": LONG_AGO * 2 },
+          updatedAtMs: LONG_AGO * 2,
+        })
+      );
+
+      expect(inAccount()).toEqual(["ext.auto", "ext.auto2"]);
+    });
+
+    it("tells the account about an earlier uninstall at sign-in, so another device doesn't install it", async () => {
+      const phone = await openApp();
+      phone.unloadExtension("ext.auto");
+      await signIn(account(["ext.auto2"], ["ext.auto2"]));
+
+      const profile = login.profile.value;
+      localStorage.clear();
+      login = createTestLogin({ userId: "user-1", profile });
+      await openApp();
+
+      expect(inAccount()).toEqual(["ext.auto2"]);
+      expect(onDevice()).toEqual(["ext.auto2"]);
     });
 
     it("lets a newer install on the account win over an uninstall made while signed out", async () => {
