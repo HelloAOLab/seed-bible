@@ -1,4 +1,4 @@
-import { computed, signal, type Signal } from "@preact/signals";
+import { batch, computed, signal, type Signal } from "@preact/signals";
 import { afterEach, describe, expect, it } from "vitest";
 import { createDiscoverManager } from "@packages/seed-bible/seed-bible/managers/DiscoverManager";
 import { createModalManager } from "@packages/seed-bible/seed-bible/managers/ModalManager";
@@ -41,16 +41,21 @@ function setup(
   const { discover, selectedTab } = app;
   const currentIndex = signal(0);
   const currentItem = computed(() => items[currentIndex.value] ?? null);
+  // Counts arrivals at a step, as moving to one does in a real playing state.
+  const stepVisit = signal(0);
   const tab = signal(tabId);
   // Stands in for the open tabs, which finding the playlist's tab reads.
   const openTabs = signal(0);
   const goTo = (index: number) => {
-    currentIndex.value = index;
+    batch(() => {
+      currentIndex.value = index;
+      stepVisit.value++;
+    });
   };
   const stop = startPlaylistStepVideo({
     discover,
     currentItem,
-    currentIndex,
+    stepVisit,
     tabId: () => {
       void openTabs.value;
       return tab.value;

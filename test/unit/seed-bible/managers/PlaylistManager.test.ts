@@ -3898,9 +3898,9 @@ describe("createPlaylistManager", () => {
   describe("a playing scripture step's video", () => {
     const VIDEO_URL = "https://www.youtube.com/watch?v=abc123";
     const OTHER_VIDEO_URL = "https://vimeo.com/76979871";
-    const videoStep = (url: string): PlaylistItemData => ({
+    const videoStep = (url: string, chapter = 1): PlaylistItemData => ({
       type: "bible-verse",
-      ref: { bookId: "GEN", chapter: 1 },
+      ref: { bookId: "GEN", chapter },
       video: { url },
     });
 
@@ -3938,6 +3938,69 @@ describe("createPlaylistManager", () => {
       await manager.playing.value!.next();
 
       expect(lastDiscover.inlineVideo.value).toBeNull();
+    });
+
+    /**
+     * Plays a queue of a step without a video, the step with one, and one
+     * more without, stands on the video step, and has the reader close it.
+     */
+    async function closeOnSecondStep(
+      third: PlaylistItemData = {
+        type: "bible-verse",
+        ref: { bookId: "GEN", chapter: 3 },
+      }
+    ) {
+      const manager = makeManager("user-1");
+      await flush();
+      manager.startPlaying(
+        makePlaylist({
+          items: [
+            { type: "bible-verse", ref: { bookId: "GEN", chapter: 1 } },
+            videoStep(VIDEO_URL, 2),
+            third,
+          ],
+        })
+      );
+      const playing = manager.playing.value!;
+      await playing.next();
+      expect(lastDiscover.inlineVideo.value?.url).toBe(VIDEO_URL);
+      lastDiscover.closeInlineVideo();
+      return playing;
+    }
+
+    it("stays closed while a queue edit moves its step down", async () => {
+      const playing = await closeOnSecondStep();
+
+      playing.reorderQueue(2, 0);
+
+      expect(playing.currentIndex.value).toBe(2);
+      expect(lastDiscover.inlineVideo.value).toBeNull();
+    });
+
+    it("stays closed while a queue edit moves its step up", async () => {
+      const playing = await closeOnSecondStep();
+
+      playing.removeFromQueue(0);
+
+      expect(playing.currentIndex.value).toBe(0);
+      expect(lastDiscover.inlineVideo.value).toBeNull();
+    });
+
+    it("comes back when the reader leaves its step and returns", async () => {
+      const playing = await closeOnSecondStep();
+
+      await playing.next();
+      await playing.previous();
+
+      expect(lastDiscover.inlineVideo.value?.url).toBe(VIDEO_URL);
+    });
+
+    it("comes back on the next step when that step is the same", async () => {
+      const playing = await closeOnSecondStep(videoStep(VIDEO_URL, 2));
+
+      await playing.next();
+
+      expect(lastDiscover.inlineVideo.value?.url).toBe(VIDEO_URL);
     });
 
     it("comes back to a tab's playlist when that tab is selected again", async () => {

@@ -859,6 +859,13 @@ export function createPlayingState(
    */
   const noteExpanded = signal(true);
   /**
+   * Goes up each time the reader arrives at a step: a different step, or the
+   * same one again through `moveToStep`. Not when a queue edit only shifts
+   * the step's index. What the reader closed on a step (its note, its video)
+   * comes back with each visit.
+   */
+  const stepVisit = signal(0);
+  /**
    * The passage a note's link took the reader to, while it's showing that
    * rather than the step's own (see `visitReference`), else null. Playback
    * carries on meanwhile; `returnToStep` or moving to any step brings the
@@ -882,6 +889,7 @@ export function createPlayingState(
     if (!jsonEqual(item, lastItem)) {
       lastItem = item;
       noteExpanded.value = true;
+      stepVisit.value++;
     }
   });
 
@@ -1141,7 +1149,10 @@ export function createPlayingState(
       currentIndex.value = index;
       detour.value = null;
       // Even onto an identical item, which the rearm effect can't tell apart.
+      // It's told this item is seen, so it doesn't count the visit again.
       noteExpanded.value = true;
+      lastItem = queue.peek()[index] ?? null;
+      stepVisit.value++;
     });
   };
 
@@ -1401,6 +1412,7 @@ export function createPlayingState(
     finishPromptShown: finishPromptShown as ReadonlySignal<boolean>,
     noteExpanded: noteExpanded as ReadonlySignal<boolean>,
     setNoteExpanded,
+    stepVisit: stepVisit as ReadonlySignal<number>,
     awayFromStep: awayFromStep as ReadonlySignal<boolean>,
     compareReadingStates: compareReadingStates as ReadonlySignal<
       readonly BibleReadingState[]
@@ -3992,7 +4004,7 @@ export function createPlaylistManager(
       const disposeStepVideo = startPlaylistStepVideo({
         discover,
         currentItem: playingState.currentItem,
-        currentIndex: playingState.currentIndex,
+        stepVisit: playingState.stepVisit,
         tabId: () => findTab()?.id ?? null,
         selectedTabId: () => tabs.selectedTabId.value,
       });

@@ -9,8 +9,12 @@ export interface PlaylistStepVideoOptions {
   >;
   /** The step playing now. */
   currentItem: ReadonlySignal<PlaylistItemData | null>;
-  /** Where that step is in the queue. */
-  currentIndex: ReadonlySignal<number>;
+  /**
+   * Goes up each time the reader arrives at a step (see
+   * `PlayingState.stepVisit`), so a video the reader closed stays closed
+   * while a queue edit merely moves the step, and comes back with a visit.
+   */
+  stepVisit: ReadonlySignal<number>;
   /**
    * The id of the tab playback is in, or null until it's found. Read inside
    * an effect, so a signal it reads makes it look again.
@@ -49,7 +53,7 @@ export function startPlaylistStepVideo(
 ): () => void {
   const { discover } = options;
   let shown: DiscoverInlineVideo | null = null;
-  // The step, video and tab the status is about; a new one starts over.
+  // The visit, video and tab the status is about; a new one starts over.
   let stepKey: string | null = null;
   let status: StepVideoStatus = "wanted";
 
@@ -62,7 +66,7 @@ export function startPlaylistStepVideo(
 
   const dispose = effect(() => {
     const item = options.currentItem.value;
-    const index = options.currentIndex.value;
+    const visit = options.stepVisit.value;
     const step = item?.type === "bible-verse" ? item : null;
     const video = step?.video;
     if (!step || !video) {
@@ -74,7 +78,7 @@ export function startPlaylistStepVideo(
     if (tabId == null) {
       return;
     }
-    const key = JSON.stringify([index, video.url, tabId]);
+    const key = JSON.stringify([visit, video.url, tabId]);
     if (key !== stepKey) {
       stepKey = key;
       status = "wanted";
