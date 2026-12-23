@@ -4,10 +4,6 @@
 
 ### ✨ Added
 
-- Ask an installed AI agent what you've typed in Discover's search box, from a new "Ask AI" button in the box.
-  - With several agents installed, you pick which one to ask.
-  - The chat opens with your text filled in, ready to send.
-
 ### 🔧 Changed
 
 ### 🐛 Fixed
