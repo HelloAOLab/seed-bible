@@ -695,10 +695,6 @@ export function toDiscoverResults(
 /**
  * Surfaces the Theographic dataset's people, places and events as discovered
  * content for the chapter being read.
- *
- * Their content types are registered `hiddenByDefault` (see `init.tsx`), so
- * they stay out of the discover panel's "All" view: a single chapter can name
- * dozens of entities, which would bury the reader's own notes.
  */
 export function createTheographicDiscoverProvider(
   deps: TheographicProviderDeps

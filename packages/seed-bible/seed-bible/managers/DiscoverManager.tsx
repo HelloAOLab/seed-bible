@@ -64,9 +64,9 @@ export interface DiscoverContentTypeDefinition {
   title: TranslatableTitle;
 
   /**
-   * Keeps this type out of the compact panel's "All" view until the reader
-   * picks its chip, and starts its section folded in the full Discover pane.
-   * For large datasets that would otherwise bury the reader's own notes.
+   * Keeps this type out of the "All" view, so it only shows once the reader
+   * picks its chip. A type that merely has a lot of results should use a high
+   * `priority` instead, so readers still find it under "All".
    */
   hiddenByDefault?: boolean;
 

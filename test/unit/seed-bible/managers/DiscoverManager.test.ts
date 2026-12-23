@@ -1062,24 +1062,24 @@ describe("retainSharedContentTypes", () => {
   const ids = (manager: ReturnType<typeof createDiscoverManager>) =>
     manager.contentTypes.value.map((type) => type.id);
 
-  it("adds the shared sections, people and the like hidden by default", () => {
+  it("adds the shared sections, people and the like last, and all of them under All", () => {
     const manager = createDiscoverManager({ modals: createModalManager() });
 
     manager.retainSharedContentTypes();
 
-    expect(manager.contentTypes.value).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ id: "person", hiddenByDefault: true }),
-        expect.objectContaining({ id: "place", hiddenByDefault: true }),
-        expect.objectContaining({ id: "event", hiddenByDefault: true }),
-        expect.objectContaining({ id: "video" }),
-        expect.objectContaining({ id: "website" }),
-      ])
-    );
+    expect(ids(manager)).toEqual([
+      "video",
+      "website",
+      "person",
+      "place",
+      "event",
+      "group",
+      "object",
+      "topic",
+    ]);
     expect(
-      manager.contentTypes.value.find((type) => type.id === "video")
-        ?.hiddenByDefault
-    ).toBeFalsy();
+      manager.contentTypes.value.filter((type) => type.hiddenByDefault)
+    ).toEqual([]);
   });
 
   it("keeps them until the last holder lets go", () => {
