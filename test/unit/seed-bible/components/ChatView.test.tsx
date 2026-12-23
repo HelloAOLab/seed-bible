@@ -2759,6 +2759,61 @@ describe("ChatView", () => {
         expect(composeInput().value).toBe("");
       });
 
+      it("sends only the question, keeping text that was already in the box or arrives meanwhile", async () => {
+        const chat = aiChat();
+        chat.unsentDraft.value = "John 11:35";
+        const state = await openWithQuestion(chat, signedInLogin());
+        expect(composeInput().value).toBe(`John 11:35\n\n${question.text}`);
+
+        act(() => {
+          state.chats.composerDraft.value = "John 11:36";
+        });
+        await flush();
+        confirmAiLimitsAcknowledgment(container);
+        await flush();
+
+        expect(chat.sendMessage).toHaveBeenCalledTimes(1);
+        expect(chat.sendMessage).toHaveBeenCalledWith(question);
+        expect(composeInput().value).toBe("John 11:35\n\nJohn 11:36");
+      });
+
+      it("keeps the earlier text and the question when the chat is closed without accepting", async () => {
+        const chat = aiChat();
+        chat.unsentDraft.value = "John 11:35";
+        await openWithQuestion(chat, signedInLogin());
+
+        await act(async () => render(null, container));
+
+        expect(chat.sendMessage).not.toHaveBeenCalled();
+        expect(chat.unsentDraft.value).toBe(`John 11:35\n\n${question.text}`);
+      });
+
+      it.each([
+        { isMobile: false, focused: true },
+        { isMobile: true, focused: false },
+      ])(
+        "moves focus to the message box of a chat that's already open, except on phones (phone: $isMobile)",
+        async ({ isMobile, focused }) => {
+          const chat = aiChat();
+          const state = createMockState({ login: acceptedLogin(), isMobile });
+          await act(async () => {
+            render(<ChatView chat={chat} state={state} />, container);
+          });
+          composeInput().blur();
+
+          act(() => {
+            state.chats.outgoingMessage.value = {
+              chatId: "chat-1",
+              text: question.text,
+            };
+          });
+          await flush();
+
+          expect(chat.sendMessage).toHaveBeenCalledWith(question);
+          expect(document.activeElement === composeInput()).toBe(focused);
+        }
+      );
+
       it("doesn't send it later if the chat was closed without accepting", async () => {
         const chat = aiChat();
         const login = signedInLogin();

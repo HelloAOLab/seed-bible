@@ -2092,6 +2092,44 @@ function createLocalChatSession(
     return Array.from(typing.values());
   });
 
+  const startJoining = (participantId: string) => {
+    providerJoins.delete(participantId);
+    const provider = chatProviders.value.find(
+      (entry) => entry.id === participantId
+    );
+    if (!provider?.onJoinChat) {
+      return;
+    }
+    const merged = chatContext.value;
+    const joining = provider.onJoinChat({
+      chatId,
+      messages: messages.value,
+      participants: participants.value,
+      instructions: merged.instructions,
+      tools: merged.tools,
+    });
+    if (joining) {
+      providerJoins.set(participantId, joining);
+    }
+  };
+
+  /**
+   * Waits for an agent that's still joining, trying once more if it couldn't,
+   * so a dropped connection doesn't leave it unreachable for the whole chat.
+   */
+  const waitUntilJoined = async (participantId: string) => {
+    const joining = providerJoins.get(participantId);
+    try {
+      await joining;
+    } catch {
+      // Another message may have started the new attempt already.
+      if (providerJoins.get(participantId) === joining) {
+        startJoining(participantId);
+      }
+      await providerJoins.get(participantId);
+    }
+  };
+
   const addLocalProviderParticipant = (participantId: string) => {
     const isKnownProvider = allProviderParticipants.value.some(
       (participant) => participant.id === participantId
@@ -2116,24 +2154,7 @@ function createLocalChatSession(
       participantId,
     ];
 
-    const provider = chatProviders.value.find(
-      (entry) => entry.id === participantId
-    );
-    if (provider?.onJoinChat) {
-      const merged = chatContext.value;
-      const joining = provider.onJoinChat({
-        chatId,
-        messages: messages.value,
-        participants: participants.value,
-        instructions: merged.instructions,
-        tools: merged.tools,
-      });
-      if (joining) {
-        providerJoins.set(participantId, joining);
-      } else {
-        providerJoins.delete(participantId);
-      }
-    }
+    startJoining(participantId);
   };
 
   const sendMessage = async (message: ChatMessageOptions) => {
@@ -2190,6 +2211,9 @@ function createLocalChatSession(
     );
 
     messages.value = [...messages.value, nextMessage];
+    // Kept from before any wait below, so a message sent meanwhile isn't taken
+    // for the one being answered.
+    const history = messages.value;
 
     for (const target of providerTargets) {
       void (async () => {
@@ -2205,14 +2229,16 @@ function createLocalChatSession(
         );
 
         try {
-          const joining = providerJoins.get(target.id);
-          if (joining) {
-            await joining;
+          if (providerJoins.has(target.id)) {
+            await waitUntilJoined(target.id);
+            if (!selectedProviderParticipantIds.value.includes(target.id)) {
+              return;
+            }
           }
           const merged = chatContext.value;
           const response = await provider.generateResponse({
             chatId,
-            messages: [...messages.value],
+            messages: [...history],
             participant: target,
             participants: participants.value,
             instructions: merged.instructions,
@@ -2339,6 +2365,7 @@ function createLocalChatSession(
       }
 
       selectedProviderParticipantIds.value = nextSelectedProviderParticipantIds;
+      providerJoins.delete(participantId);
       providerTypingParticipantIds.value =
         providerTypingParticipantIds.value.filter((id) => id !== participantId);
 
