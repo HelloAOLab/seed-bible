@@ -664,6 +664,10 @@ export function toDiscoverResults(
       },
       content: (
         <TheographicEntityCard
+          // Discover keys its list items by position, so without a key of its
+          // own one entry's card would inherit another's open state and
+          // details when the selection or chapter changes.
+          key={`${context.translationId}.${context.book}.${context.chapter}.${contentType}.${entry.id}`}
           contentType={contentType}
           entry={entry}
           description={description}

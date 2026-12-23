@@ -82,7 +82,13 @@
 /* The categories stack in one column, except in the popup, which has room
    to set them side by side: as many columns as fit, each category kept
    whole so its heading stays with its items. A lone category keeps the full
-   width rather than filling only the first column. */
+   width rather than filling only the first column.
+
+   A long category (more than 8 cards) would take a column to itself and jump
+   ahead of the ones before it, so it spans the popup instead and sets its own
+   cards side by side. A grid, not columns, so opening a card can't move the
+   others from one side to the other. Notes and friends' playlists aren't
+   counted: their items are grouped by verse and by friend. */
 .sb-dcp-sections {
   display: contents;
 }
@@ -96,6 +102,26 @@
 
 .sb-discover-content-panel--popup .sb-dcp-sections > * {
   break-inside: avoid;
+  /* Padding, because a margin is dropped where columns meet a spanning
+     category. */
+  margin-bottom: 0;
+  padding-bottom: 1rem;
+}
+
+.sb-discover-content-panel--popup
+  .sb-dcp-sections
+  > :has(> .sb-discover-list > :nth-child(9)) {
+  column-span: all;
+}
+
+.sb-discover-content-panel--popup
+  .sb-dcp-sections
+  > *
+  > .sb-discover-list:has(> :nth-child(9)) {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(20rem, 100%), 1fr));
+  column-gap: 1.25rem;
+  align-items: start;
 }
 
 /* The list scrolls, so it clips anything drawn past its edges. It reaches
