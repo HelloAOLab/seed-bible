@@ -290,6 +290,12 @@ export type ManagedBibleToolbarToolItem =
 
 /** Registerable reader toolbar tool definition. */
 export interface ManagedBibleToolbarTool extends BibleTool<BibleToolContext> {
+  /**
+   * Optional title for the current context, for a tool whose label depends on
+   * app state. `title` is still used where there is no context, such as
+   * `listToolbarTools()`.
+   */
+  getTitle?: (context: BibleToolContext) => TranslatableTitle;
   /** Whether the tool is controllable by the user. */
   isControllable?: boolean;
   /** Optional disabled predicate (boolean or signal). */
@@ -1130,6 +1136,27 @@ export function openReadingPlansPane(options: OpenReadingPlansPaneOptions) {
   });
 }
 
+const CHAT_TOOL_TITLE: TranslatableTitle = {
+  key: "chat",
+  defaultValue: "Chat",
+};
+
+/**
+ * With a single chat provider and no shared session, that provider is all the
+ * chat tool leads to, so the tool goes by its name. Open sessions are read
+ * from the tabs because `chats.chats` keeps a session's chat after it closes.
+ */
+function getChatToolTitle(context: BibleToolContext): TranslatableTitle {
+  const [provider, ...otherProviders] = context.chats.providers.value;
+  if (!provider || otherProviders.length > 0) {
+    return CHAT_TOOL_TITLE;
+  }
+  const hasOpenSharedSession = context.tabs.tabs.value.some(
+    (tab) => tab.sharedSession !== null
+  );
+  return hasOpenSharedSession ? CHAT_TOOL_TITLE : provider.name;
+}
+
 function getDefaultToolbarTools(
   branding?: BrandingConfig
 ): ManagedBibleToolbarTool[] {
@@ -1215,7 +1242,8 @@ function getDefaultToolbarTools(
     {
       id: "open-chat",
       priority: 120,
-      title: { key: "chat", defaultValue: "Chat" },
+      title: CHAT_TOOL_TITLE,
+      getTitle: getChatToolTitle,
       icon: () => (
         <CustomizableIcon id="chat">
           <MaterialIcon>chat_bubble_outline</MaterialIcon>
@@ -1869,7 +1897,7 @@ export function createBibleToolsManager(
     const tools = toolbarTools.value.map((tool) => ({
       id: tool.id,
       priority: resolveToolPriority(tool.priority, context),
-      title: tool.title,
+      title: tool.getTitle?.(context) ?? tool.title,
       icon: () => tool.icon(context),
       disabled: resolveToolPredicate(tool.isDisabled, context, false),
       visible: resolveToolVisibility(

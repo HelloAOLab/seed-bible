@@ -113,6 +113,10 @@
   white-space: nowrap;
   line-height: var(--sb-reader-toolbar-button-label-line-height);
   height: var(--sb-reader-toolbar-button-label-height);
+  /* The chat tool can carry a custom provider name of any length. */
+  max-width: 10rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .sb-reader-toolbar-unread-indicator {

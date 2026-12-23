@@ -6,6 +6,8 @@
 
 ### 🔧 Changed
 
+- The Chat button is now labeled with the chat provider's name, like "Apologist" or its custom name, when there's only one provider and no shared session is open.
+
 ### 🐛 Fixed
 
 - Link previews for a Custom Branding describe it by its own name instead of Seed Bible's.
