@@ -1338,6 +1338,7 @@ export function createSeedBibleState(
   const discover = createDiscoverManager({
     selectedTabId: () => tabs.selectedTabId.peek(),
     isCompactReader: () => isCompactReader.peek(),
+    closeDiscoverPopup: sidebar.closeSearchPanel,
     modals,
   });
   const search = createSearchManager();
