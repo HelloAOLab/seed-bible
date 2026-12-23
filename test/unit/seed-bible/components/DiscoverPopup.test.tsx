@@ -3,6 +3,7 @@ import { act } from "preact/test-utils";
 import { DiscoverPopup } from "@packages/seed-bible/seed-bible/components/Discover/DiscoverPopup";
 import { DiscoverContentPanel } from "@packages/seed-bible/seed-bible/components/Discover/DiscoverContentPanel";
 import { DISCOVER_PANE_ID } from "@packages/seed-bible/seed-bible/components/Discover/DiscoverPane";
+import type { ChatProvider } from "@packages/seed-bible/seed-bible/managers/ChatsManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import { createTestSeedBibleState } from "../testUtils/createTestSeedBibleState";
 import {
@@ -215,6 +216,90 @@ describe("DiscoverPopup", () => {
       expect(state.settings.settings.value.discoverContentPanelInline).toBe(
         true
       );
+    });
+  });
+
+  describe("asking an AI agent what's typed", () => {
+    const agent = (id: string, name: string): ChatProvider => ({
+      id,
+      name,
+      supportsSharedChats: false,
+      generateResponse: vi.fn(() => null),
+    });
+    const askButton = () =>
+      popup()?.querySelector<HTMLButtonElement>(
+        'button[aria-label="Ask AI"]'
+      ) ?? null;
+    const agentItems = () =>
+      Array.from(
+        document.querySelectorAll<HTMLButtonElement>(
+          '.sb-context-menu [role="menuitem"]'
+        )
+      );
+    const agentsInChat = (state: SeedBibleState) =>
+      state.chats.selectedChat.value?.participants.value
+        .filter((participant) => participant.isAI)
+        .map((participant) => participant.name);
+
+    it("offers nothing when no agent is installed", async () => {
+      await openPopup();
+      type("why did Jesus weep");
+
+      expect(askButton()).toBeNull();
+    });
+
+    it("appears once something is typed and an agent is installed, and goes when the agent does", async () => {
+      const state = await openPopup();
+      let uninstall!: () => void;
+      act(() => {
+        uninstall = state.chats.registerProvider(agent("a", "Apologist"));
+      });
+      expect(askButton()).toBeNull();
+
+      type("why did Jesus weep");
+      expect(askButton()).not.toBeNull();
+
+      act(() => uninstall());
+      expect(askButton()).toBeNull();
+    });
+
+    it("opens the only agent's chat with the search text waiting to be sent", async () => {
+      const state = await openPopup();
+      const apologist = agent("a", "Apologist");
+      act(() => void state.chats.registerProvider(apologist));
+      type("  why did Jesus weep ");
+
+      act(() => askButton()!.click());
+
+      expect(popup()).toBeNull();
+      expect(state.sidebar.isChatPanelOpen.value).toBe(true);
+      expect(agentsInChat(state)).toEqual(["Apologist"]);
+      expect(state.chats.composerDraft.value).toBe("why did Jesus weep");
+      expect(state.chats.selectedChat.value?.messages.value).toEqual([]);
+      expect(apologist.generateResponse).not.toHaveBeenCalled();
+    });
+
+    it("lists the agents when there are several, and opens the chosen one's chat", async () => {
+      const state = await openPopup();
+      act(() => {
+        state.chats.registerProvider(agent("a", "Apologist"));
+        state.chats.registerProvider(agent("b", "Bonfire"));
+      });
+      type("why did Jesus weep");
+
+      act(() => askButton()!.click());
+      expect(agentItems().map((item) => item.textContent)).toEqual([
+        "Apologist",
+        "Bonfire",
+      ]);
+      expect(state.sidebar.isChatPanelOpen.value).toBe(false);
+
+      act(() => agentItems()[1]!.click());
+
+      expect(popup()).toBeNull();
+      expect(state.sidebar.isChatPanelOpen.value).toBe(true);
+      expect(agentsInChat(state)).toEqual(["Bonfire"]);
+      expect(state.chats.composerDraft.value).toBe("why did Jesus weep");
     });
   });
 
