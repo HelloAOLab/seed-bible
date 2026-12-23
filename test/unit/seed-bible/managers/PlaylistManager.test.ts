@@ -509,6 +509,8 @@ describe("createPlaylistManager", () => {
   let lastChatsAddContext: Mock;
   let lastChatsRemoveContext: Mock;
   let lastAudioPlayback: ReturnType<typeof createAudioPlaybackManager>;
+  /** The Discover manager, holding the inline player, from the most recent `makeManager()` call. */
+  let lastDiscover: ReturnType<typeof createDiscoverManager>;
 
   const makeManager = (
     id: string | null = "user-1",
@@ -560,6 +562,7 @@ describe("createPlaylistManager", () => {
     lastNavigation = navigation;
     lastReadingExtensionManager = readingExtensionManager;
     const discover = createDiscoverManager({ modals: createModalManager() });
+    lastDiscover = discover;
     lastChatsAddContext = addContext;
     lastChatsRemoveContext = removeContext;
     const audioPlayback = createAudioPlaybackManager();
@@ -3890,6 +3893,76 @@ describe("createPlaylistManager", () => {
     manager.stopPlaying();
     expect(manager.playing.value).toBeNull();
     expect(manager.view.value).toBe("discover");
+  });
+
+  describe("a playing scripture step's video", () => {
+    const VIDEO_URL = "https://www.youtube.com/watch?v=abc123";
+    const OTHER_VIDEO_URL = "https://vimeo.com/76979871";
+    const videoStep = (url: string): PlaylistItemData => ({
+      type: "bible-verse",
+      ref: { bookId: "GEN", chapter: 1 },
+      video: { url },
+    });
+
+    it("is shown paused in the playlist's tab, and goes when playback stops", async () => {
+      const manager = makeManager("user-1");
+      await flush();
+
+      manager.startPlaying(makePlaylist({ items: [videoStep(VIDEO_URL)] }));
+
+      expect(lastDiscover.inlineVideo.value).toMatchObject({
+        url: VIDEO_URL,
+        fromPlaylist: true,
+      });
+      expect(lastDiscover.inlineVideoPaused.value).toBe(true);
+      expect(lastDiscover.inlineVideoTabId.value).toBe("tab-1");
+
+      manager.stopPlaying();
+
+      expect(lastDiscover.inlineVideo.value).toBeNull();
+    });
+
+    it("closes when playback moves on to a step without one", async () => {
+      const manager = makeManager("user-1");
+      await flush();
+      manager.startPlaying(
+        makePlaylist({
+          items: [
+            videoStep(VIDEO_URL),
+            { type: "bible-verse", ref: { bookId: "GEN", chapter: 2 } },
+          ],
+        })
+      );
+      expect(lastDiscover.inlineVideo.value?.url).toBe(VIDEO_URL);
+
+      await manager.playing.value!.next();
+
+      expect(lastDiscover.inlineVideo.value).toBeNull();
+    });
+
+    it("comes back to a tab's playlist when that tab is selected again", async () => {
+      const first = makeTab("tab-1", selectTranslationAndChapterMock);
+      const second = makeTab("tab-2", selectTranslationAndChapterMock);
+      const tabsManager = makeTabs(first);
+      tabsManager.tabs.value = [first, second];
+      const manager = makeManager("user-1", tabsManager);
+      await flush();
+
+      manager.startPlaying(
+        makePlaylist({ id: "a", items: [videoStep(VIDEO_URL)] })
+      );
+      tabsManager.selectedTabId.value = "tab-2";
+      manager.startPlaying(
+        makePlaylist({ id: "b", items: [videoStep(OTHER_VIDEO_URL)] })
+      );
+      expect(lastDiscover.inlineVideo.value?.url).toBe(OTHER_VIDEO_URL);
+      expect(lastDiscover.inlineVideoTabId.value).toBe("tab-2");
+
+      tabsManager.selectedTabId.value = "tab-1";
+
+      expect(lastDiscover.inlineVideo.value?.url).toBe(VIDEO_URL);
+      expect(lastDiscover.inlineVideoTabId.value).toBe("tab-1");
+    });
   });
 
   it("startPlaying expands a cross-chapter item into one queue item per chapter", async () => {
