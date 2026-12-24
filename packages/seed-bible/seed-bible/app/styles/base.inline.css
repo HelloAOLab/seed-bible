@@ -584,10 +584,12 @@ html:has(.sb-document-reader) {
 
   .sb-reader-mobile-body > .sb-inline-video-slot {
     position: fixed;
+  }
+}
 
-    @media (orientation: landscape) {
-      position: sticky;
-    }
+@media (orientation: landscape) {
+  html:has(.sb-document-reader) .sb-reader-mobile-body > .sb-inline-video-slot {
+    position: sticky;
   }
 }
 
