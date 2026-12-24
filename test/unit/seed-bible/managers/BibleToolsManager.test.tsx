@@ -1251,6 +1251,7 @@ describe("createBibleToolsManager", () => {
     it("does not reuse a shared chat or a local chat for a different agent", async () => {
       const sharedChat = {
         id: "shared-chat",
+        isShared: true,
         addParticipant: vi.fn(),
         participants: signal([
           { isSelf: true, isAI: false, isRemote: false },

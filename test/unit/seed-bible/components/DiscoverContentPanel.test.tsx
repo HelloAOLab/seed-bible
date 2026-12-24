@@ -18,6 +18,7 @@ import {
   createDiscoverManager,
   type DiscoverContentTypeDefinition,
 } from "@packages/seed-bible/seed-bible/managers/DiscoverManager";
+import { createMockChats } from "../testUtils/mockChats";
 import { createRealFriendContent } from "../testUtils/realFriendContent";
 import {
   createTestSeedBibleState,
@@ -225,6 +226,8 @@ function createMockState(
       activeReadingState: (tab: ReaderTab) => tab.readingState,
     },
     panes: { closeFullscreenPanes: vi.fn() },
+    sidebar: { openChatPanel: vi.fn() },
+    chats: createMockChats().chats,
     modals: overrides.modals ?? { openModal: vi.fn(), closeModal: vi.fn() },
     discover,
     bibleData: {
