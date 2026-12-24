@@ -110,7 +110,7 @@ function createContext(
       openTabInNewSlot: vi.fn(),
       closeSlot: vi.fn(),
     } as any,
-    tabs: {} as any,
+    tabs: { tabs: signal([]) } as any,
     toast: vi.fn(),
     chats: chats as any,
     features: {
@@ -1702,6 +1702,55 @@ describe("createBibleToolsManager", () => {
 
       expect(tool).toBeDefined();
       expect(tool?.visible.value).toBe(true);
+    });
+  });
+
+  describe("open-chat tool title", () => {
+    const CHAT_TITLE = { key: "chat", defaultValue: "Chat" };
+
+    function getChatTitle(context: BibleToolContext) {
+      return createBibleToolsManager(testBranding)
+        .getToolbarTools(context)
+        .find((t) => t.id === "open-chat")?.title;
+    }
+
+    it("is the provider's name when it's the only one", () => {
+      const chats = createMockChats({
+        providers: [{ id: "apologist", name: "Ask Grace" }],
+      });
+
+      expect(getChatTitle(createContext({ chats }))).toBe("Ask Grace");
+    });
+
+    it("is Chat when there are no providers or several", () => {
+      const chats = createMockChats();
+      const context = createContext({ chats });
+      expect(getChatTitle(context)).toEqual(CHAT_TITLE);
+
+      chats.providers.value = [
+        { id: "apologist", name: "Apologist" },
+        { id: "bonfire", name: "Bonfire" },
+      ];
+      expect(getChatTitle(context)).toEqual(CHAT_TITLE);
+    });
+
+    it("is Chat only while a shared session is open in any tab", () => {
+      const tabs = signal<{ sharedSession: unknown }[]>([
+        { sharedSession: null },
+        { sharedSession: { id: "session-1" } },
+      ]);
+      const context = createContext({
+        // A closed session's chat stays in the list.
+        chats: createMockChats({
+          providers: [{ id: "apologist", name: "Apologist" }],
+          chats: [{ id: "shared-chat", isShared: true }],
+        }),
+        tabs: { tabs } as unknown as BibleToolContext["tabs"],
+      });
+      expect(getChatTitle(context)).toEqual(CHAT_TITLE);
+
+      tabs.value = [{ sharedSession: null }];
+      expect(getChatTitle(context)).toBe("Apologist");
     });
   });
 
