@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { askAi } from "@packages/seed-bible/seed-bible/managers/AskAi";
 import { signal } from "@preact/signals";
 import {
   createChatsManager,
@@ -1810,6 +1811,202 @@ describe("createChatsManager", () => {
     expect(
       session.participants.value.find((p) => p.id === "provider-1")
     ).toBeUndefined();
+  });
+
+  it.each([true, false])(
+    "asks an agent outside a session's group chat, even while everyone else is away (send: %s)",
+    async (send) => {
+      const { loginManager } = createLoginManagerMock();
+      const chats = createChatsManager(loginManager, mockI18nManager);
+      chats.registerProvider({
+        id: "provider-1",
+        name: "Helper AI",
+        supportsSharedChats: true,
+        generateResponse: vi.fn(() => null),
+      });
+      const member = (id: string, isSelf: boolean) => ({
+        id,
+        userId: id,
+        connectionId: null,
+        name: id,
+        isSelf,
+        isAI: false as const,
+        isRemote: !isSelf,
+        isActive: isSelf,
+        visual: getUserAnimalVisual(id),
+      });
+      const { session } = createSharedSessionMock({
+        currentUserId: "user-a",
+        connectedUsers: [member("user-a", true), member("user-b", false)],
+      });
+      const groupChat = chats.createSharedSession(session);
+      groupChat.addParticipant("conn-user-a_provider-1");
+      await Promise.resolve();
+      expect(groupChat.participants.value.some((p) => p.isAI)).toBe(true);
+      expect(groupChat.participants.value.some((p) => p.isRemote)).toBe(false);
+
+      askAi({
+        chats,
+        providerId: "provider-1",
+        text: "A private question",
+        send,
+      });
+
+      expect(chats.selectedChat.value).not.toBeNull();
+      expect(chats.selectedChat.value?.id).not.toBe(groupChat.id);
+    }
+  );
+
+  it("waits for an agent to finish joining before asking it for a response", async () => {
+    const { loginManager } = createLoginManagerMock();
+    const chats = createChatsManager(loginManager, mockI18nManager);
+    let finishJoining!: () => void;
+    const generateResponse = vi.fn(() => null);
+    chats.registerProvider({
+      id: "provider-1",
+      name: "Helper AI",
+      supportsSharedChats: false,
+      generateResponse,
+      onJoinChat: () =>
+        new Promise<void>((resolve) => {
+          finishJoining = resolve;
+        }),
+    });
+    const session = chats.createLocalSession();
+
+    session.addParticipant("provider-1");
+    await session.sendMessage({ type: "text", text: "Hello" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(session.messages.value).toHaveLength(1);
+    expect(generateResponse).not.toHaveBeenCalled();
+
+    finishJoining();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(generateResponse).toHaveBeenCalledTimes(1);
+  });
+
+  it("says so in the chat when an agent asked right away couldn't join", async () => {
+    const { loginManager } = createLoginManagerMock();
+    const chats = createChatsManager(loginManager, mockI18nManager);
+    const generateResponse = vi.fn(() => null);
+    chats.registerProvider({
+      id: "provider-1",
+      name: "Helper AI",
+      supportsSharedChats: false,
+      generateResponse,
+      onJoinChat: () => Promise.reject(new Error("offline")),
+    });
+    const session = chats.createLocalSession();
+
+    session.addParticipant("provider-1");
+    await session.sendMessage({ type: "text", text: "Hello" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(generateResponse).not.toHaveBeenCalled();
+    expect(session.messages.value).toHaveLength(2);
+    expect(session.messages.value[1]?.authors).toEqual(["provider-1"]);
+    expect(session.typingParticipants.value).toEqual([]);
+  });
+
+  describe("an agent that sets up before it can answer", () => {
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+    /** A chat with one agent, whose joining the test finishes or fails. */
+    function joiningChat() {
+      const { loginManager } = createLoginManagerMock();
+      const chats = createChatsManager(loginManager, mockI18nManager);
+      const joins: { finish: () => void; fail: () => void }[] = [];
+      const asked: string[] = [];
+      chats.registerProvider({
+        id: "provider-1",
+        name: "Helper AI",
+        supportsSharedChats: false,
+        onJoinChat: () =>
+          new Promise<void>((resolve, reject) => {
+            joins.push({
+              finish: resolve,
+              fail: () => reject(new Error("offline")),
+            });
+          }),
+        // Answers only the last message, as Bonfire does.
+        generateResponse: ({ messages }) => {
+          const last = messages.at(-1);
+          const text = last?.type === "text" ? last.text : "";
+          asked.push(text);
+          return { type: "text", text: `Answer to ${text}` };
+        },
+      });
+      const session = chats.createLocalSession();
+      session.addParticipant("provider-1");
+      const say = async (text: string) => {
+        await session.sendMessage({ type: "text", text });
+        await settle();
+      };
+      const texts = () =>
+        session.messages.value.map((m) => (m.type === "text" ? m.text : ""));
+      return { session, joins, asked, say, texts };
+    }
+
+    it("tries to join again for a later message once an earlier try has failed", async () => {
+      const { joins, asked, say, texts } = joiningChat();
+      await say("one");
+      joins[0]!.fail();
+      await settle();
+      joins[1]!.fail();
+      await settle();
+      expect(asked).toEqual([]);
+      expect(texts()).toHaveLength(2);
+
+      await say("two");
+      expect(joins).toHaveLength(3);
+      joins[2]!.finish();
+      await settle();
+
+      expect(asked).toEqual(["two"]);
+      expect(texts().at(-1)).toBe("Answer to two");
+
+      await say("three");
+      expect(joins).toHaveLength(3);
+      expect(asked).toEqual(["two", "three"]);
+    });
+
+    it("shares one new try between messages that were waiting on the failed one", async () => {
+      const { joins, asked, say } = joiningChat();
+      await say("one");
+      await say("two");
+      joins[0]!.fail();
+      await settle();
+      expect(joins).toHaveLength(2);
+
+      joins[1]!.finish();
+      await settle();
+      expect(asked).toEqual(["one", "two"]);
+    });
+
+    it("asks each message sent while it was joining, once", async () => {
+      const { joins, asked, say } = joiningChat();
+      await say("one");
+      await say("two");
+      joins[0]!.finish();
+      await settle();
+
+      expect(asked).toEqual(["one", "two"]);
+    });
+
+    it.each(["finish", "fail"] as const)(
+      "isn't asked if it's removed before its joining ends (%s)",
+      async (outcome) => {
+        const { session, joins, asked, say, texts } = joiningChat();
+        await say("one");
+        session.removeParticipant("provider-1");
+        joins[0]![outcome]();
+        await settle();
+
+        expect(joins).toHaveLength(1);
+        expect(asked).toEqual([]);
+        expect(texts()).toEqual(["one"]);
+      }
+    );
   });
 
   it("addParticipant()/removeParticipant() call onJoinChat() and onLeaveChat() for shared chats", async () => {

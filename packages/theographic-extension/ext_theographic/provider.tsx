@@ -664,6 +664,10 @@ export function toDiscoverResults(
       },
       content: (
         <TheographicEntityCard
+          // Discover keys its list items by position, so without a key of its
+          // own one entry's card would inherit another's open state and
+          // details when the selection or chapter changes.
+          key={`${context.translationId}.${context.book}.${context.chapter}.${contentType}.${entry.id}`}
           contentType={contentType}
           entry={entry}
           description={description}
@@ -695,10 +699,6 @@ export function toDiscoverResults(
 /**
  * Surfaces the Theographic dataset's people, places and events as discovered
  * content for the chapter being read.
- *
- * Their content types are registered `hiddenByDefault` (see `init.tsx`), so
- * they stay out of the discover panel's "All" view: a single chapter can name
- * dozens of entities, which would bury the reader's own notes.
  */
 export function createTheographicDiscoverProvider(
   deps: TheographicProviderDeps

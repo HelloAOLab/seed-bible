@@ -1,4 +1,4 @@
-import { signal } from "@preact/signals";
+import { computed, signal } from "@preact/signals";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { ShowcasePage } from "@packages/seed-bible/seed-bible/components/ShowcasePage/ShowcasePage";
@@ -114,8 +114,11 @@ function createState(
   options: {
     isMobile?: boolean;
     customization?: SeedBibleCustomization | null;
+    /** The page's background color, in the branding's theme. */
+    background?: string;
     /** The records the page can read, by `{recordName}/{address}`. */
     records?: Record<string, unknown>;
+    getVerseOfTheDay?: () => Promise<null>;
   } = {}
 ) {
   const records = options.records ?? {};
@@ -162,14 +165,26 @@ function createState(
             },
           ],
         }) as never,
-      getVerseOfTheDay: async () => null,
+      getVerseOfTheDay: options.getVerseOfTheDay ?? (async () => null),
       translationBooks: signal(new Map()),
     }),
+  });
+  const pickedVariantId = signal<string | null>(null);
+  const activeVariant = computed(() => {
+    const variants = activeCustomization.value?.variants ?? [];
+    return variants.find((v) => v.id === pickedVariantId.value) ?? variants[0];
   });
   const state = {
     customizations: {
       activeCustomization,
+      activeVariant,
+      selectActiveVariant: async (id: string) => {
+        pickedVariantId.value = id;
+      },
       activeLogoUrl,
+      activeResolvedTheme: signal({
+        variables: { background: options.background ?? "#f8fafc" },
+      }),
       initialCustomizationLoadSettled: signal(true),
     },
     getTodayScreenProps: () => todayScreen,
@@ -226,7 +241,9 @@ describe("ShowcasePage", () => {
     expect(text).toContain(
       "Pastor Dan, we built this from your sermons on John."
     );
-    expect(text).toContain("— Craig");
+    expect(
+      container.querySelector(".sb-showcase-note figcaption")?.textContent
+    ).toBe("Craig");
     expect(container.querySelector("img")?.getAttribute("src")).toBe(
       "https://cdn.test/grace.png"
     );
@@ -259,6 +276,293 @@ describe("ShowcasePage", () => {
     expect(signature.querySelector("img")?.getAttribute("src")).toBe(
       "https://cdn.test/craig.jpg"
     );
+  });
+
+  it("lays out only the note's signature as a signature", async () => {
+    await show(createState());
+
+    expect(
+      [...container.querySelectorAll(".sb-showcase-note-signature")].map(
+        (el) => el.textContent
+      )
+    ).toEqual(["Craig"]);
+  });
+
+  it("signs the note with a signature, then the name, then the title", async () => {
+    const contact = {
+      name: "Craig Bradley",
+      email: null,
+      title: "Executive Director at AO Lab",
+      signatureUrl: "https://cdn.test/signature.png",
+    };
+    await show(createState(() => Response.json(showcaseBody({ contact }))));
+
+    const signature = container.querySelector(".sb-showcase-note figcaption")!;
+    expect(signature.firstElementChild?.getAttribute("src")).toBe(
+      "https://cdn.test/signature.png"
+    );
+    expect(signature.textContent).toBe(
+      "Craig BradleyExecutive Director at AO Lab"
+    );
+    expect(
+      container.querySelector(".sb-showcase-footer")?.textContent
+    ).toContain("Questions? Talk to Craig Bradley");
+    expect(
+      container.querySelector(".sb-showcase-footer")?.textContent
+    ).not.toContain("Executive Director");
+  });
+
+  describe("with a note heading", () => {
+    const letter = (overrides: Record<string, unknown> = {}) =>
+      showcaseBody({ noteHeading: "Dear Grace team,", ...overrides });
+    const variant = (id: string, baseTheme: string) => ({
+      id,
+      name: id,
+      baseTheme,
+      themes: {},
+      highlightColors: {},
+      createdAt: 1,
+      updatedAt: 1,
+    });
+
+    it("opens as a signed letter in place of the headline", async () => {
+      await show(createState(() => Response.json(letter())));
+
+      expect(container.querySelector("h1")?.textContent).toBe(
+        "Dear Grace team,"
+      );
+      const text = container.textContent!;
+      expect(text).toContain("A private preview for Grace Fellowship");
+      expect(text).not.toContain("Meet the");
+      expect(text).not.toContain("We set up Seed Bible");
+      expect(
+        text.split("Pastor Dan, we built this from your sermons on John.")
+      ).toHaveLength(2);
+      expect(
+        container.querySelector(".sb-showcase-letter")!.textContent
+      ).toMatch(/sermons on John\.Craig/);
+      expect(frames()).toHaveLength(2);
+    });
+
+    it("says what the page is when there's no note", async () => {
+      await show(createState(() => Response.json(letter({ note: null }))));
+
+      expect(container.querySelector("h1")?.textContent).toBe(
+        "Dear Grace team,"
+      );
+      expect(container.textContent).toContain("We set up Seed Bible");
+    });
+
+    it("shows the signature in place of the profile picture", async () => {
+      const contact = {
+        name: "Craig Bradley",
+        email: null,
+        userId: "user_craig",
+        signatureUrl: null as string | null,
+      };
+      const records = {
+        "user_craig/profile": {
+          name: "Craig",
+          pictureUrl: "https://cdn.test/craig.jpg",
+        },
+      };
+      const pictures = () =>
+        [...container.querySelectorAll(".sb-showcase-letter section img")].map(
+          (img) => img.getAttribute("src")
+        );
+
+      await show(
+        createState(() => Response.json(letter({ contact })), { records })
+      );
+      expect(pictures()).toEqual(["https://cdn.test/craig.jpg"]);
+
+      act(() => render(null, container));
+      contact.signatureUrl = "https://cdn.test/signature.png";
+      await show(
+        createState(() => Response.json(letter({ contact })), { records })
+      );
+      expect(pictures()).toEqual(["https://cdn.test/signature.png"]);
+    });
+
+    it("shows the profile picture when the signature doesn't load", async () => {
+      await show(
+        createState(() =>
+          Response.json(
+            letter({
+              contact: {
+                name: "Craig Bradley",
+                email: null,
+                userId: "user_craig",
+                signatureUrl: "https://cdn.test/signature.png",
+              },
+            })
+          )
+        )
+      );
+
+      act(() => {
+        container
+          .querySelector('img[src="https://cdn.test/signature.png"]')!
+          .dispatchEvent(new Event("error"));
+      });
+
+      expect(
+        container.querySelector('img[src="https://cdn.test/signature.png"]')
+      ).toBeNull();
+      expect(
+        container.querySelector(".sb-showcase-letter .sb-showcase-note-avatar")
+      ).not.toBeNull();
+    });
+
+    it("jumps to the preview when the device asks for less motion", async () => {
+      await show(createState(() => Response.json(letter())));
+      const behaviors: unknown[] = [];
+      const original = Element.prototype.scrollIntoView;
+      Element.prototype.scrollIntoView = (options) => {
+        behaviors.push((options as ScrollIntoViewOptions).behavior);
+      };
+      let reduce = false;
+      vi.stubGlobal("matchMedia", (query: string) => ({
+        matches: reduce && query === "(prefers-reduced-motion: reduce)",
+      }));
+      try {
+        const prompt = [...container.querySelectorAll("button")].find((b) =>
+          b.textContent?.includes("See it below")
+        )!;
+        act(() => prompt.click());
+        reduce = true;
+        act(() => prompt.click());
+      } finally {
+        Element.prototype.scrollIntoView = original;
+        vi.unstubAllGlobals();
+      }
+
+      expect(behaviors).toEqual(["smooth", "auto"]);
+    });
+
+    it("doesn't count a Christmas theme as a light look", async () => {
+      await show(
+        createState(() => Response.json(letter()), {
+          customization: sampleBranding({
+            variants: [variant("night", "dark"), variant("xmas", "christmas")],
+            defaultVariantId: "xmas",
+            defaultDarkVariantId: "night",
+          }),
+        })
+      );
+
+      expect(
+        container.querySelector('button[aria-label^="Switch to"]')
+      ).toBeNull();
+    });
+
+    it("scrolls to the preview from the prompt under the letter", async () => {
+      await show(createState(() => Response.json(letter())));
+      const scrolledTo: Element[] = [];
+      const original = Element.prototype.scrollIntoView;
+      Element.prototype.scrollIntoView = function (this: Element) {
+        scrolledTo.push(this);
+      };
+      try {
+        const prompt = [...container.querySelectorAll("button")].find((b) =>
+          b.textContent?.includes("See it below")
+        )!;
+        act(() => prompt.click());
+      } finally {
+        Element.prototype.scrollIntoView = original;
+      }
+
+      expect(scrolledTo).toHaveLength(1);
+      expect(scrolledTo[0]!.querySelector("h2")?.textContent).toBe(
+        "Where your people start their day"
+      );
+    });
+
+    it("switches between the sample's light and dark looks", async () => {
+      await show(
+        createState(() => Response.json(letter()), {
+          customization: sampleBranding({
+            variants: [variant("day", "light"), variant("night", "dark")],
+            defaultVariantId: "day",
+            defaultLightVariantId: "day",
+            defaultDarkVariantId: "night",
+          }),
+        })
+      );
+      const press = (label: string) =>
+        act(() =>
+          container
+            .querySelector<HTMLElement>(`button[aria-label="${label}"]`)!
+            .click()
+        );
+
+      press("Switch to dark");
+      press("Switch to light");
+      expect(
+        container.querySelector('button[aria-label="Switch to dark"]')
+      ).not.toBeNull();
+    });
+
+    it("has no look to switch to when the sample only has one", async () => {
+      await show(
+        createState(() => Response.json(letter()), {
+          customization: sampleBranding({
+            variants: [variant("day", "light")],
+            defaultVariantId: "day",
+          }),
+        })
+      );
+
+      expect(
+        container.querySelector('button[aria-label^="Switch to"]')
+      ).toBeNull();
+    });
+  });
+
+  describe("signature image", () => {
+    const contact = {
+      name: "Craig Bradley",
+      email: null,
+      signatureUrl: "https://cdn.test/signature.png",
+    };
+    const ink = () =>
+      container.querySelector<HTMLImageElement>(
+        '.sb-showcase-note img[src="https://cdn.test/signature.png"]'
+      );
+
+    it.each([
+      ["#f8fafc", "0"],
+      ["#0b1a3a", "1"],
+      ["rgb(11, 26, 58)", "1"],
+      // Can't be measured, so the base theme decides.
+      ["transparent", ""],
+    ])(
+      "on a %s background, inverts the ink by '%s'",
+      async (background, by) => {
+        await show(
+          createState(() => Response.json(showcaseBody({ contact })), {
+            background,
+          })
+        );
+
+        expect(ink()!.style.getPropertyValue("--sb-showcase-ink-invert")).toBe(
+          by
+        );
+      }
+    );
+
+    it("leaves out one that doesn't load", async () => {
+      await show(createState(() => Response.json(showcaseBody({ contact }))));
+
+      act(() => {
+        ink()!.dispatchEvent(new Event("error"));
+      });
+
+      expect(ink()).toBeNull();
+      expect(
+        container.querySelector(".sb-showcase-note figcaption")?.textContent
+      ).toBe("Craig Bradley");
+    });
   });
 
   it("shows the contact's initials when their profile has no picture", async () => {
@@ -445,6 +749,50 @@ describe("ShowcasePage", () => {
       );
     } finally {
       open.mockRestore();
+    }
+  });
+
+  it("keeps Today hidden until its verse has arrived, so nothing on it moves", async () => {
+    let arrive!: (verse: null) => void;
+    const verse = new Promise<null>((resolve) => {
+      arrive = resolve;
+    });
+    await show(createState(undefined, { getVerseOfTheDay: () => verse }));
+    const isHidden = () =>
+      container.querySelector(".sb-showcase-today-screen-loading") !== null;
+    expect(isHidden()).toBe(true);
+
+    await act(async () => {
+      arrive(null);
+    });
+    await vi.waitFor(() => expect(isHidden()).toBe(false));
+  });
+
+  it("shows Today anyway when its verse takes too long", async () => {
+    vi.useFakeTimers();
+    try {
+      const { state, showcase } = createState(undefined, {
+        getVerseOfTheDay: () => new Promise(() => {}),
+      });
+      await act(async () => {
+        render(<ShowcasePage state={state} showcase={showcase} />, container);
+      });
+      const pass = (ms: number) =>
+        act(async () => {
+          await vi.advanceTimersByTimeAsync(ms);
+        });
+      // The showcase arrives and Today mounts, which starts its time limit.
+      await pass(0);
+      await pass(2000);
+      const screen = container.querySelector(".sb-showcase-today-screen")!;
+      const isHidden = () =>
+        screen.classList.contains("sb-showcase-today-screen-loading");
+      expect(isHidden()).toBe(true);
+
+      await pass(1000);
+      expect(isHidden()).toBe(false);
+    } finally {
+      vi.useRealTimers();
     }
   });
 

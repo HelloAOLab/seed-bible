@@ -5,8 +5,19 @@ import { DiscoverContentPanel } from "@packages/seed-bible/seed-bible/components
 import { DISCOVER_PANE_ID } from "@packages/seed-bible/seed-bible/components/Discover/DiscoverPane";
 import { openDiscoverNotes } from "@packages/seed-bible/seed-bible/managers/compactDiscoverPanel";
 import type { Annotation } from "@packages/seed-bible/seed-bible/managers/AnnotationsManager";
+import type { ChatProvider } from "@packages/seed-bible/seed-bible/managers/ChatsManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
-import { createTestSeedBibleState } from "../testUtils/createTestSeedBibleState";
+import {
+  createTestSeedBibleState,
+  type CreateTestSeedBibleStateOptions,
+} from "../testUtils/createTestSeedBibleState";
+import {
+  aabBooks,
+  createResponse,
+  makeChapter,
+  makeUrl,
+  translations,
+} from "../managers/testUtils/mockBibleApiData";
 import {
   restoreViewport,
   SIDEWAYS_PHONE,
@@ -62,9 +73,12 @@ describe("DiscoverPopup", () => {
    * registered, so the test doesn't depend on the built-in ones reaching the
    * verse index.
    */
-  async function openPopup(providers: Provider[] = []) {
+  async function openPopup(
+    providers: Provider[] = [],
+    options?: CreateTestSeedBibleStateOptions
+  ) {
     stubViewport(DESKTOP);
-    const state = await createTestSeedBibleState();
+    const state = await createTestSeedBibleState(options);
     act(() => state.app.applyViewport());
     for (const provider of state.discover.providers.peek()) {
       state.discover.registerDiscoverProvider(provider)();
@@ -220,6 +234,155 @@ describe("DiscoverPopup", () => {
     });
   });
 
+  describe("asking an AI agent what's typed", () => {
+    const agent = (id: string, name: string): ChatProvider => ({
+      id,
+      name,
+      supportsSharedChats: false,
+      generateResponse: vi.fn(() => null),
+    });
+    const askButton = () =>
+      popup()?.querySelector<HTMLButtonElement>(
+        'button[aria-label="Ask AI"]'
+      ) ?? null;
+    const agentItems = () =>
+      Array.from(
+        document.querySelectorAll<HTMLButtonElement>(
+          '.sb-context-menu [role="menuitem"]'
+        )
+      );
+    /** What's about to be sent in the open chat. ChatView does the sending. */
+    const outgoing = (state: SeedBibleState) => {
+      const message = state.chats.outgoingMessage.value;
+      return message?.chatId === state.chats.selectedChat.value?.id
+        ? message?.text
+        : null;
+    };
+    const agentsInChat = (state: SeedBibleState) =>
+      state.chats.selectedChat.value?.participants.value
+        .filter((participant) => participant.isAI)
+        .map((participant) => participant.name);
+
+    it("offers nothing when no agent is installed", async () => {
+      await openPopup();
+      type("why did Jesus weep");
+
+      expect(askButton()).toBeNull();
+    });
+
+    it("appears once something is typed and an agent is installed, and goes when the agent does", async () => {
+      const state = await openPopup();
+      let uninstall!: () => void;
+      act(() => {
+        uninstall = state.chats.registerProvider(agent("a", "Apologist"));
+      });
+      expect(askButton()).toBeNull();
+
+      type("why did Jesus weep");
+      expect(askButton()).not.toBeNull();
+
+      act(() => uninstall());
+      expect(askButton()).toBeNull();
+    });
+
+    it("opens the only agent's chat with the search text on its way", async () => {
+      const state = await openPopup();
+      act(() => void state.chats.registerProvider(agent("a", "Apologist")));
+      type("  why did Jesus weep ");
+
+      act(() => askButton()!.click());
+
+      expect(popup()).toBeNull();
+      expect(state.sidebar.isChatPanelOpen.value).toBe(true);
+      expect(agentsInChat(state)).toEqual(["Apologist"]);
+      expect(outgoing(state)).toBe("why did Jesus weep");
+    });
+
+    it("lists the agents when there are several, and opens the chosen one's chat", async () => {
+      const state = await openPopup();
+      act(() => {
+        state.chats.registerProvider(agent("a", "Apologist"));
+        state.chats.registerProvider(agent("b", "Bonfire"));
+      });
+      type("why did Jesus weep");
+
+      act(() => askButton()!.click());
+      expect(agentItems().map((item) => item.textContent)).toEqual([
+        "Apologist",
+        "Bonfire",
+      ]);
+      expect(state.sidebar.isChatPanelOpen.value).toBe(false);
+
+      act(() => agentItems()[1]!.click());
+
+      expect(popup()).toBeNull();
+      expect(state.sidebar.isChatPanelOpen.value).toBe(true);
+      expect(agentsInChat(state)).toEqual(["Bonfire"]);
+      expect(outgoing(state)).toBe("why did Jesus weep");
+    });
+
+    it("empties the search box of a panel that stays open behind the chat", async () => {
+      stubViewport(DESKTOP);
+      const state = await createTestSeedBibleState();
+      act(() => state.app.applyViewport());
+      act(() => {
+        state.chats.registerProvider(agent("a", "Apologist"));
+        state.chats.registerProvider(agent("b", "Bonfire"));
+        render(
+          <DiscoverContentPanel
+            variant="compact"
+            tab={state.app.selectedTab.value}
+            state={state}
+          />,
+          container
+        );
+      });
+      const box = container.querySelector<HTMLInputElement>(
+        ".sb-search-bar-input"
+      )!;
+      box.value = "why did Jesus weep";
+      act(() => {
+        box.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+
+      act(() => {
+        container
+          .querySelector<HTMLButtonElement>('button[aria-label="Ask AI"]')!
+          .click();
+      });
+      expect(box.value).toBe("why did Jesus weep");
+      act(() => agentItems()[0]!.click());
+
+      expect(outgoing(state)).toBe("why did Jesus weep");
+      expect(box.value).toBe("");
+      expect(container.querySelector(".sb-search-results")).toBeNull();
+      expect(agentItems()).toEqual([]);
+    });
+
+    it("continues the latest chat with that agent, but not one other agents are in", async () => {
+      const state = await openPopup();
+      act(() => void state.chats.registerProvider(agent("a", "Apologist")));
+      const own = state.chats.createLocalSession();
+      own.addParticipant("a");
+      type("why did Jesus weep");
+      act(() => askButton()!.click());
+      expect(state.chats.selectedChat.value?.id).toBe(own.id);
+
+      act(() => {
+        state.chats.registerProvider(agent("b", "Bonfire"));
+        own.addParticipant("b");
+        state.app.toggleDiscoverSearch();
+      });
+      type("who was Lazarus");
+      act(() => askButton()!.click());
+      act(() => agentItems()[0]!.click());
+
+      expect(state.chats.selectedChat.value?.id).not.toBe(own.id);
+      expect(agentsInChat(state)).toEqual(["Apologist"]);
+      expect(outgoing(state)).toBe("who was Lazarus");
+    });
+  });
+
   it("steps aside once the reader moves to another chapter behind it", async () => {
     const state = await openPopup();
     const tab = state.app.selectedTab.value!;
@@ -229,6 +392,175 @@ describe("DiscoverPopup", () => {
         tab.readingState.chapterNumber.peek() + 1;
     });
 
+    expect(popup()).toBeNull();
+  });
+
+  describe("where the reader also moves by itself", () => {
+    // Tabs and the open chapter are remembered from one test to the next.
+    const forget = () => {
+      localStorage.clear();
+      window.history.replaceState(null, "", "/");
+    };
+    beforeEach(forget);
+    afterEach(forget);
+
+    /** The app asks the private API endpoint by default. */
+    const url = (path: string) => makeUrl(path, "https://vmfnri.helloao.org");
+    const withBible = () => ({
+      responses: {
+        [url("/api/available_translations.json")]: createResponse(translations),
+        [url("/api/AAB/books.json")]: createResponse(aabBooks),
+        [url("/api/AAB/GEN/1.json")]: createResponse(
+          makeChapter(aabBooks, "GEN", 1)
+        ),
+        [url("/api/AAB/EXO/2.json")]: createResponse(
+          makeChapter(aabBooks, "EXO", 2)
+        ),
+      },
+    });
+
+    const shareSession = async (state: SeedBibleState) => {
+      await act(async () => {
+        const shared = state.tabs.createDetachedReadingState({
+          initialTranslationId: "AAB",
+          initialBookId: "GEN",
+          initialChapterNumber: 1,
+          isShared: true,
+        });
+        shared.turnOnDiscoveredContent();
+        state.app.selectTab(state.tabs.addTab(shared).id);
+      });
+      act(() => state.sidebar.openSearchPanel());
+    };
+
+    const playPlaylist = async (state: SeedBibleState) => {
+      await act(async () => {
+        state.playlists.startPlaying(
+          {
+            id: "p",
+            title: "P",
+            description: null,
+            items: [
+              { bookId: "EXO", chapter: 2 },
+              { bookId: "GEN", chapter: 1 },
+            ].map((ref) => ({
+              type: "bible-verse" as const,
+              translationId: "AAB",
+              ref,
+            })),
+          },
+          0,
+          { history: false }
+        );
+      });
+      const { bookId } = state.app.selectedTab.value!.readingState;
+      await waitFor(() => bookId.peek() === "EXO");
+      // Starting playback opens its player, which the popup steps aside for.
+      await nextFrames();
+      act(() => state.sidebar.openSearchPanel());
+    };
+
+    /** The popup reacts to the reader on the next frame. */
+    const nextFrames = () =>
+      act(async () => {
+        for (let i = 0; i < 2; i++) {
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+        }
+      });
+
+    const moveToNextChapter = (state: SeedBibleState) => {
+      const { chapterNumber } = state.app.selectedTab.value!.readingState;
+      chapterNumber.value = chapterNumber.peek() + 1;
+    };
+
+    it("stays open with its search when someone else in a shared session changes chapter", async () => {
+      const state = await openPopup([], withBible());
+      await shareSession(state);
+      type("john");
+
+      act(() => moveToNextChapter(state));
+      await nextFrames();
+
+      expect(popup()).not.toBeNull();
+      expect(input().value).toBe("john");
+    });
+
+    it("stays open with its search when a playlist moves on to another chapter", async () => {
+      const state = await openPopup([], withBible());
+      await playPlaylist(state);
+      type("john");
+
+      await act(async () => {
+        await state.playlists.playing.value!.next();
+      });
+      const { bookId } = state.app.selectedTab.value!.readingState;
+      await waitFor(() => bookId.peek() === "GEN");
+      await nextFrames();
+
+      expect(popup()).not.toBeNull();
+      expect(input().value).toBe("john");
+    });
+
+    it.each([
+      ["a shared session", shareSession],
+      ["a playing playlist", playPlaylist],
+    ])(
+      "steps aside in %s when a card in it moves the reader",
+      async (_where, enter) => {
+        let state: SeedBibleState | null = null;
+        state = await openPopup(
+          [
+            {
+              id: "cards",
+              title: "Cards",
+              description: "",
+              discover: ({ book, chapter }) => [
+                {
+                  type: "content",
+                  title: "Go to the next chapter",
+                  description: "",
+                  reference: { book, chapter },
+                  onClick: () => moveToNextChapter(state!),
+                },
+              ],
+            },
+          ],
+          withBible()
+        );
+        await enter(state);
+        const card = () =>
+          container.querySelector<HTMLElement>(
+            ".sb-discover-popup .sb-discover-item--clickable"
+          );
+        await waitFor(() => card() !== null);
+        await nextFrames();
+        expect(popup()).not.toBeNull();
+
+        act(() => card()!.click());
+
+        await waitFor(() => popup() === null);
+      }
+    );
+  });
+
+  it("steps aside for a video that plays in the reader, even one already playing", async () => {
+    const state = await openPopup();
+    // What a click on a video's card runs.
+    const openVideo = () =>
+      act(() =>
+        state.discover.openMedia({
+          title: "Four Jewish Feasts",
+          media: { url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" },
+        })
+      );
+
+    openVideo();
+    expect(popup()).toBeNull();
+    expect(state.discover.inlineVideo.value?.title).toBe("Four Jewish Feasts");
+
+    act(() => state.app.toggleDiscoverSearch());
+    expect(popup()).not.toBeNull();
+    openVideo();
     expect(popup()).toBeNull();
   });
 

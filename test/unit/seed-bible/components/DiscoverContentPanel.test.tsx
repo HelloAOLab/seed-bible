@@ -1,3 +1,4 @@
+import { SHARED_CONTENT_TYPE_DEFINITIONS } from "@packages/seed-bible/seed-bible/managers/DiscoverSharedContentTypes";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { batch, signal, type Signal } from "@preact/signals";
@@ -18,6 +19,7 @@ import {
   createDiscoverManager,
   type DiscoverContentTypeDefinition,
 } from "@packages/seed-bible/seed-bible/managers/DiscoverManager";
+import { createMockChats } from "../testUtils/mockChats";
 import { createRealFriendContent } from "../testUtils/realFriendContent";
 import {
   createTestSeedBibleState,
@@ -69,7 +71,7 @@ function createAnnotation(overrides: Partial<Annotation> = {}): Annotation {
 }
 /** One Theographic result as the provider builds it. */
 function theographicResult(
-  contentType: "person_profile" | "place_profile" | "event",
+  contentType: string,
   title: string,
   verses: number[]
 ) {
@@ -227,6 +229,8 @@ function createMockState(
       activeReadingState: (tab: ReaderTab) => tab.readingState,
     },
     panes: { closeFullscreenPanes: vi.fn() },
+    sidebar: { openChatPanel: vi.fn() },
+    chats: createMockChats().chats,
     modals: overrides.modals ?? { openModal: vi.fn(), closeModal: vi.fn() },
     discover,
     bibleData: {
@@ -3114,8 +3118,8 @@ describe("DiscoverContentPanel", () => {
   });
 
   describe("registered content types", () => {
-    // The three an extension like Theographic registers: hidden from "All",
-    // and each result's `content` is the whole card.
+    // Kept out of "All", as a content library's owner can choose for a
+    // category; each result's `content` is the whole card.
     const HIDDEN_TYPES: DiscoverContentTypeDefinition[] = [
       {
         id: "person_profile",
@@ -3177,7 +3181,45 @@ describe("DiscoverContentPanel", () => {
       expect(chipLabels()).toEqual(["All", "Notes", "People", "Places"]);
     });
 
-    it("keeps people and places out of the 'All' view", () => {
+    it("shows a content library's items, people, places and events together under 'All', the long lists last", () => {
+      const tab = createMockTab({
+        discoveredContent: [
+          {
+            providerId: "theographic",
+            results: [
+              theographicResult("person", "Aaron", [14, 27]),
+              theographicResult("place", "Egypt", [19]),
+              theographicResult("event", "Exodus", [20]),
+            ],
+          },
+          {
+            providerId: "library",
+            results: [theographicResult("library", "Sermon", [1])],
+          },
+        ],
+      });
+      renderPanel(tab, [
+        { id: "library", title: "Sermons", layout: "custom", priority: 100 },
+        ...SHARED_CONTENT_TYPE_DEFINITIONS.map((definition) => ({
+          ...definition,
+          layout: "custom" as const,
+        })),
+      ]);
+
+      expect(getChip("All").getAttribute("aria-selected")).toBe("true");
+      const text = container.querySelector(".sb-dcp-sections")!.textContent!;
+      const positions = [
+        "A helpful note.",
+        "Sermon card",
+        "Aaron card",
+        "Egypt card",
+        "Exodus card",
+      ].map((content) => text.indexOf(content));
+      expect(positions).not.toContain(-1);
+      expect(positions).toEqual([...positions].sort((a, b) => a - b));
+    });
+
+    it("keeps a type registered as hidden by default out of the 'All' view", () => {
       renderPanel(createMockTab({ discoveredContent: THEOGRAPHIC_FIXTURE }));
 
       expect(container.textContent).toContain("A helpful note.");

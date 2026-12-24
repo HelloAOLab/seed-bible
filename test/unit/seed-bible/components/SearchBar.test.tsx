@@ -1,4 +1,4 @@
-import { render } from "preact";
+import { render, type ComponentChildren } from "preact";
 import { act } from "preact/test-utils";
 import { useState } from "preact/hooks";
 import { SearchBar } from "@packages/seed-bible/seed-bible/components/SearchBar/SearchBar";
@@ -25,6 +25,7 @@ describe("SearchBar", () => {
   function Screen(props: {
     onInput?: (value: string) => void;
     inputRef?: { current: HTMLInputElement | null };
+    actions?: ComponentChildren;
   }) {
     const [value, setValue] = useState("");
     return (
@@ -36,6 +37,7 @@ describe("SearchBar", () => {
         }}
         placeholder="Search..."
         inputRef={props.inputRef}
+        actions={props.actions}
       />
     );
   }
@@ -87,6 +89,23 @@ describe("SearchBar", () => {
     expect(input().value).toBe("");
     expect(clear()).toBeNull();
     expect(document.activeElement).toBe(input());
+  });
+
+  it("shows its actions only once there's something typed to act on", () => {
+    act(() =>
+      render(<Screen actions={<button type="button">Ask</button>} />, container)
+    );
+    const labels = () =>
+      Array.from(container.querySelectorAll("button")).map(
+        (button) => button.getAttribute("aria-label") ?? button.textContent
+      );
+    expect(labels()).toEqual([]);
+
+    type("   ");
+    expect(labels()).toEqual(["Clear search"]);
+
+    type("psalm");
+    expect(labels()).toEqual(["Ask", "Clear search"]);
   });
 
   it("hands the input to a callback ref too", () => {

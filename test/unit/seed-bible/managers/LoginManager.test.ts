@@ -1455,6 +1455,41 @@ describe("createLoginManager", () => {
       expect(localStorage.getItem("connectionKey")).toBe("connection-key-2");
     });
 
+    it("doesn't leave the last session's connection key behind when the new one won't fit", async () => {
+      createLoginManager({ os });
+      os.sessionKey.value = SESSION_KEY;
+      os.connectionKey.value = "connection-key-1";
+      await waitFor(
+        () => localStorage.getItem("connectionKey") === "connection-key-1"
+      );
+
+      const originalSetItem = Storage.prototype.setItem;
+      const saves = vi
+        .spyOn(Storage.prototype, "setItem")
+        .mockImplementation(function (
+          this: Storage,
+          key: string,
+          value: string
+        ) {
+          if (key === "connectionKey") {
+            throw new DOMException("Storage is full", "QuotaExceededError");
+          }
+          return originalSetItem.call(this, key, value);
+        });
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      try {
+        os.sessionKey.value = REFRESHED_SESSION_KEY;
+        os.connectionKey.value = "connection-key-2";
+
+        expect(localStorage.getItem("sessionKey")).toBe(REFRESHED_SESSION_KEY);
+        expect(localStorage.getItem("connectionKey")).toBeNull();
+      } finally {
+        saves.mockRestore();
+        warn.mockRestore();
+      }
+    });
+
     it("clears the persisted keys on logout", async () => {
       const manager = createAuthenticatedManager();
 

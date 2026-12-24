@@ -58,6 +58,17 @@ describe("TutorialPrompt", () => {
     });
   });
 
+  it.each([
+    ["The Chapel", "Chapel Bible"],
+    ["The Chapel Bible", "Chapel Bible"],
+    ["Theology Hub", "Theology Hub Bible"],
+  ])('says "the" once for a ministry named %s', async (name, shown) => {
+    expect(await textFor(name)).toEqual({
+      title: `Welcome to the ${shown}. Would you like a tutorial?`,
+      body: `A guided tour is available to help you learn the ins and outs of the ${shown}.`,
+    });
+  });
+
   it("doesn't add a second Bible to a name that already ends in one", async () => {
     expect(await textFor("Grace Fellowship Bible")).toEqual({
       title:

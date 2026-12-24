@@ -10,8 +10,14 @@ import {
   ALL_HIGHLIGHTS_MARKER,
 } from "./friendContentMarkers";
 import type { CasualOSManager, ListedDataItem } from "./OsManager";
+import type { LocalStorageKey } from "../app/localStorage";
 
 /** Bumped if the markers change again, so the pass runs once more. */
+interface BackfillStorage {
+  getItem: (key: LocalStorageKey) => string | null;
+  setItem: (key: LocalStorageKey, value: string) => void;
+}
+
 const DONE_KEY_PREFIX = "seed-bible:whole-content-markers:v1:";
 
 /** How many records are re-marked at once. */
@@ -81,10 +87,10 @@ function missingMarkers(item: ListedDataItem): string[] | null {
 export async function backfillWholeContentMarkers(
   os: Pick<CasualOSManager, "listAllData" | "getData" | "recordData">,
   userId: string,
-  storage: Pick<Storage, "getItem" | "setItem"> | null
+  storage: BackfillStorage
 ): Promise<BackfillResult> {
-  const doneKey = `${DONE_KEY_PREFIX}${userId}`;
-  if (storage?.getItem(doneKey)) {
+  const doneKey: LocalStorageKey = `${DONE_KEY_PREFIX}${userId}`;
+  if (storage.getItem(doneKey)) {
     return { updated: 0, failed: 0, skipped: true };
   }
 
@@ -137,7 +143,7 @@ export async function backfillWholeContentMarkers(
   }
 
   if (failed === 0) {
-    storage?.setItem(doneKey, String(Date.now()));
+    storage.setItem(doneKey, String(Date.now()));
   }
   return { updated, failed, skipped: false };
 }
@@ -150,14 +156,13 @@ export const BACKFILL_DELAY_MS = 10_000;
  * after they do. Signing out or switching account before then cancels it.
  * A pass already running isn't stopped, so signing back in while it works
  * doesn't start a second one for the same account.
- * `storage` may throw (storage blocked), and then the pass runs without
- * remembering it finished, so it runs again next time. Returns a function
- * that stops watching.
+ * If `storage` is blocked, the pass can't remember it finished, so it runs
+ * again next time. Returns a function that stops watching.
  */
 export function scheduleWholeContentMarkersBackfill(
   os: Pick<CasualOSManager, "listAllData" | "getData" | "recordData">,
   userId: ReadonlySignal<string | null>,
-  storage: () => Pick<Storage, "getItem" | "setItem">
+  storage: BackfillStorage
 ): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const running = new Set<string>();
@@ -172,13 +177,7 @@ export function scheduleWholeContentMarkersBackfill(
         return;
       }
       running.add(signedIn);
-      let store: Pick<Storage, "getItem" | "setItem"> | null = null;
-      try {
-        store = storage();
-      } catch {
-        // Blocked: the pass still runs.
-      }
-      backfillWholeContentMarkers(os, signedIn, store)
+      backfillWholeContentMarkers(os, signedIn, storage)
         .then(
           (result) => {
             if (!result.skipped) {
