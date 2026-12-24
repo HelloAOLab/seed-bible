@@ -99,7 +99,7 @@ describe("getUserLastReading", () => {
       to: 100,
     });
 
-    expect(result).toEqual({ bookId: "JHN", chapter: 3 });
+    expect(result).toEqual({ bookId: "JHN", chapter: 3, end: 90 });
   });
 
   it("keeps the earlier event when a later one has a smaller end time", async () => {
@@ -115,7 +115,7 @@ describe("getUserLastReading", () => {
       to: 100,
     });
 
-    expect(result).toEqual({ bookId: "JHN", chapter: 3 });
+    expect(result).toEqual({ bookId: "JHN", chapter: 3, end: 90 });
   });
 
   it("returns the single event when there is exactly one", async () => {
@@ -128,7 +128,7 @@ describe("getUserLastReading", () => {
       to: 100,
     });
 
-    expect(result).toEqual({ bookId: "PSA", chapter: 23 });
+    expect(result).toEqual({ bookId: "PSA", chapter: 23, end: 42 });
   });
 
   it("queries the fetcher with the user id and the span bounds", async () => {

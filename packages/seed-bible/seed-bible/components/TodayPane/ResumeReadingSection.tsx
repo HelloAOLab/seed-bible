@@ -16,8 +16,8 @@ export const ResumeReadingSection = (props: {
   const state = readingHistory.value;
   // A resume position only exists in the `ready` state; anything else renders a
   // placeholder rather than dereferencing a value that isn't there yet. That
-  // keeps a returning user on the personalized layout (never Welcome) while
-  // their reading history is fetched.
+  // keeps a returning user on the personalized layout (never Welcome) when
+  // this device doesn't remember their place and it has to be fetched.
   const lastReading = state.status === "ready" ? state.lastReading : undefined;
 
   if (!lastReading) {
@@ -37,13 +37,18 @@ export const ResumeReadingSection = (props: {
     );
   }
 
+  const bookName =
+    bookNames.value.get(lastReading.bookId) ??
+    lastReading.bookName ??
+    lastReading.bookId;
+
   return (
     <div className="sb-today-resume-card">
       <span>
         {t("resume-reading", { defaultValue: "CONTINUE WHERE YOU LEFT OFF" })}
       </span>
       <h1>
-        {`${bookNames.value.get(lastReading.bookId) ?? lastReading.bookId} `}
+        {`${bookName} `}
         <span>{lastReading.chapter}</span>
       </h1>
       <button

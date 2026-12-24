@@ -4773,6 +4773,7 @@ export function createSeedBibleState(
     language: i18n.language,
     leaveTodayPage: () => tabs.leaveStaticPage({ push: true }),
     currentReadingState,
+    lastRecordedReading: readingHistory.lastRecorded,
     friendReads,
   });
 

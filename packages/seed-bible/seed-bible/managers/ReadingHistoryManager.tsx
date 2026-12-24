@@ -1,3 +1,4 @@
+import { signal, type ReadonlySignal } from "@preact/signals";
 import { debounce } from "es-toolkit";
 import type { LoginManager } from "../managers/LoginManager";
 import type {
@@ -49,6 +50,12 @@ export interface ReadingEvent {
    */
   end: number;
 }
+
+/** Where a stretch of reading or listening just recorded ended up. */
+export type RecordedReading = Pick<
+  ReadingEvent,
+  "userId" | "bookId" | "chapter" | "end"
+>;
 
 let readingHistoryDocs: Record<string, Promise<SharedDocument>> = {};
 
@@ -1268,6 +1275,12 @@ export interface ReadingHistoryManager {
     endTime: number
   ) => Promise<Iterable<ReadingEvent>>;
 
+  /**
+   * The stretch most recently recorded on this device since the page loaded,
+   * set as it's recorded rather than once it's saved. Null until there is one.
+   */
+  lastRecorded: ReadonlySignal<RecordedReading | null>;
+
   /** Replays anything the server hasn't got yet. */
   sync: ReadingHistorySyncManager;
 
@@ -1289,6 +1302,7 @@ export function createReadingHistoryManager(
   options: CreateReadingHistoryManagerOptions = {}
 ): ReadingHistoryManager {
   const store = resolveStore(options.store);
+  const lastRecorded = signal<RecordedReading | null>(null);
 
   const sync = createReadingHistorySyncManager({
     login,
@@ -1317,6 +1331,8 @@ export function createReadingHistoryManager(
       // User is not logged in, so we can't save reading history
       return;
     }
+
+    lastRecorded.value = { userId, bookId, chapter, end: endTimeSeconds };
 
     let result: SaveReadingHistorySpanResult;
     try {
@@ -1413,6 +1429,7 @@ export function createReadingHistoryManager(
     saveReadingHistory: saveReadingHistoryForCurrentUser,
     saveReadingSpan: saveReadingSpanForCurrentUser,
     getReadingEvents: getReadingEventsForCurrentUser,
+    lastRecorded,
     sync,
     dispose: () => sync.dispose(),
   };

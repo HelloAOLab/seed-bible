@@ -1513,6 +1513,26 @@ describe("ReadingHistoryManager", () => {
       manager.dispose();
     });
 
+    it("reports what was just recorded, without waiting for it to be saved", async () => {
+      vi.spyOn(os, "getSharedDocument").mockRejectedValue(
+        new Error("no connection")
+      );
+      const manager = createReadingHistoryManager(os, login, { store });
+      const noon = NOON_MS / 1000;
+      expect(manager.lastRecorded.value).toBeNull();
+
+      manager.saveReadingSpan("JHN", 3, noon, noon + 5);
+
+      expect(manager.lastRecorded.value).toEqual({
+        userId: "user-1",
+        bookId: "JHN",
+        chapter: 3,
+        end: noon + 5,
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      manager.dispose();
+    });
+
     it("does not write anything when nobody is signed in", async () => {
       const getSharedDocument = vi
         .spyOn(os, "getSharedDocument")
@@ -1525,6 +1545,7 @@ describe("ReadingHistoryManager", () => {
 
       expect(getSharedDocument).not.toHaveBeenCalled();
       expect(await store.listPending("user-1")).toEqual([]);
+      expect(manager.lastRecorded.value).toBeNull();
 
       manager.dispose();
     });
