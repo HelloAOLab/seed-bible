@@ -256,7 +256,8 @@ function MainContent(props: {
   const { state } = props;
   const { isRtl } = useI18n();
   const { renderedAsWebKit } = useAppConfig();
-  const webkitClass = isWebKit(renderedAsWebKit) ? "is-webkit" : "";
+  const webkit = isWebKit(renderedAsWebKit);
+  const webkitClass = webkit ? "is-webkit" : "";
   const appDirection = isRtl ? "rtl" : "ltr";
   const { theme, selector } = state;
   const isMinimalEmbed = state.app.isMinimalEmbed.value;
@@ -297,7 +298,7 @@ function MainContent(props: {
   return (
     <>
       <div
-        className={`sb-app-root ${webkitClass}${
+        className={`sb-app-root sb-app-shell ${webkitClass}${
           isCompactEmbed ? " sb-embed-minimal" : ""
         }`}
         dir={appDirection}
@@ -305,11 +306,6 @@ function MainContent(props: {
           if (!e.defaultPrevented) {
             closeContextMenus();
           }
-        }}
-        style={{
-          display: "flex",
-          height: "100dvh",
-          overflow: "hidden",
         }}
       >
         {resourceDependencies}
@@ -319,7 +315,10 @@ function MainContent(props: {
           {/* A fullscreen pane (Today, Profile…) covers the reader without
               hiding it, so its controls would otherwise still take Tab focus. */}
           <main className="sb-main-content" inert={fullscreenPane !== null}>
-            <TabsLayout state={state} />
+            <TabsLayout
+              state={state}
+              scrollPage={webkit && state.app.isMobile.value && !isCompactEmbed}
+            />
           </main>
           {sidePane && <SidePane state={state} pane={sidePane} />}
           <div className="sb-pane-side-ghost-host" />

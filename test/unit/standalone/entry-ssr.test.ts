@@ -1418,6 +1418,23 @@ describe("render() server-rendered meta tags", () => {
     expect(html).toContain('data-sb-app-layout="mobile">');
   });
 
+  it("uses page scrolling for mobile WebKit and keeps compact embeds self-contained", async () => {
+    const path = "/en/AAB/genesis/1?useFreeBibleAPI=true";
+    const phone = { renderedAsMobile: true };
+    const ua = vi.spyOn(navigator, "userAgent", "get");
+    try {
+      ua.mockReturnValue("iPhone AppleWebKit/605.1.15");
+      expect(await renderHtml(path, phone)).toContain("sb-document-reader");
+      expect(await renderHtml(path + "&embed=minimal", phone)).not.toContain(
+        "sb-document-reader"
+      );
+      ua.mockReturnValue("Android AppleWebKit/537.36 Chrome/120");
+      expect(await renderHtml(path, phone)).not.toContain("sb-document-reader");
+    } finally {
+      ua.mockRestore();
+    }
+  });
+
   it("still emits the real canonical URL when the chapter fails to load", async () => {
     // Regression for `<link rel="canonical" href="/">` on every SSR'd page.
     // Genesis 2 is a real chapter the fixture has no response for, so the

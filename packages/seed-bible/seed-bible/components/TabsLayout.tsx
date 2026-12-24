@@ -15,7 +15,7 @@ import { type ToolsManager } from "../managers/BibleToolsManager";
 import { batch, effect } from "@preact/signals";
 import { useI18n } from "../i18n/I18nManager";
 import { translateTitle } from "../app/utils";
-import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { hasOpenModalLayer } from "./useModalFocus";
 import {
   alignVerseToReaderTop,
@@ -29,10 +29,9 @@ import {
   playlistEditorScriptureStep,
 } from "./PlaylistEditor/PlaylistEditorWorkspace";
 
-interface TabSlotReaderProps {
+interface TabSlotReaderProps extends TabsLayoutProps {
   slot: TabSlot;
   tab: ReaderTab;
-  state: SeedBibleState;
 }
 
 // How close (in px) the mobile reader must be to the end of the chapter before
@@ -171,43 +170,12 @@ export function TabSlotReader(props: TabSlotReaderProps) {
   // Its siblings contain preview verses with the same verse numbers.
   const [panel, setPanel] = useState<HTMLDivElement | null>(null);
   const editingPlaylistHere = isPlaylistEditorTab(state, tab);
-  const scrollPage =
-    isCompactReader &&
-    !isMinimalEmbed &&
-    !editingPlaylistHere &&
-    typeof window !== "undefined" &&
-    // iOS exposes standalone even when a Home Screen link opens in Safari.
-    typeof (navigator as Navigator & { standalone?: boolean }).standalone ===
-      "boolean";
-  const scroller = panel && scrollPage ? document.documentElement : panel;
-
-  // Memoised: a fresh function each render makes Preact detach and re-attach
-  // the ref, which re-runs the scroll-restore effect below and yanks a partly
-  // scrolled chapter back to its saved offset.
-  const slotScrollerRefCallback = useCallback(
-    (element: HTMLDivElement | null) => {
-      if (!isCompactReader) {
-        setPanel(element);
-      }
-    },
-    [isCompactReader]
-  );
-
-  const currentScrollerRefCallback = useCallback(
-    (element: HTMLDivElement | null) => {
-      if (isCompactReader) {
-        // Set the layout before child layout effects find their scroll target.
-        if (scrollPage) {
-          document.documentElement.classList.toggle(
-            "sb-ios-reader-scroll",
-            element !== null
-          );
-        }
-        setPanel(element);
-      }
-    },
-    [isCompactReader, scrollPage]
-  );
+  const scrollPage = props.scrollPage && !editingPlaylistHere;
+  // readerViewport uses null for the page. On the page the document owns
+  // the offset, but window emits scroll events.
+  const container = scrollPage ? null : panel;
+  const scroller = panel && (container ?? document.documentElement);
+  const scrollTarget = panel && (container ?? window);
 
   // Triggered by the *position* changing, not by `chapterData` arriving:
   // `applyPosition` has already set `scrollPosition` (zero for every ordinary
@@ -308,7 +276,7 @@ export function TabSlotReader(props: TabSlotReaderProps) {
         const verseBox = targetVerse.getBoundingClientRect();
         scroller.scrollTop +=
           verseBox.top -
-          (scrollPage ? 0 : scroller.getBoundingClientRect().top) -
+          (container?.getBoundingClientRect().top ?? 0) -
           (scroller.clientHeight - verseBox.height) / 2;
         batch(() => {
           readingState.scrollToVerse.value = null;
@@ -321,12 +289,12 @@ export function TabSlotReader(props: TabSlotReaderProps) {
       cancelAnimationFrame(frame);
       dispose();
     };
-  }, [panel, scroller, scrollPage, readingState]);
+  }, [panel, scroller, container, readingState]);
 
   // Keep the verse being read aloud on screen. Reads `chapterData` without
   // subscribing: new content alone must not replay an earlier request.
   useEffect(() => {
-    if (!panel || !scroller) {
+    if (!panel) {
       return;
     }
 
@@ -344,7 +312,7 @@ export function TabSlotReader(props: TabSlotReaderProps) {
           `.sb-verse[data-verse-number="${request.verse}"]`
         );
         if (verse instanceof HTMLElement) {
-          revealReadAlongVerse(verse, scrollPage ? null : scroller);
+          revealReadAlongVerse(verse, container);
         }
       });
     });
@@ -353,7 +321,7 @@ export function TabSlotReader(props: TabSlotReaderProps) {
       cancelAnimationFrame(frame);
       dispose();
     };
-  }, [panel, scroller, scrollPage, readingState]);
+  }, [panel, container, readingState]);
 
   // Keep up with someone this reader is following. A new token is a new
   // request, so resuming follow jumps back even when the verse number has
@@ -361,7 +329,7 @@ export function TabSlotReader(props: TabSlotReaderProps) {
   // before the chapter has loaded has to run once the verses exist.
   useEffect(() => {
     const session = tab.sharedSession;
-    if (!panel || !scroller || !session?.followScroll) {
+    if (!panel || !session?.followScroll) {
       return;
     }
 
@@ -384,7 +352,7 @@ export function TabSlotReader(props: TabSlotReaderProps) {
             `.sb-verse[data-verse-number="${verseNumber}"]`
           );
           if (verse instanceof HTMLElement) {
-            alignVerseToReaderTop(verse, scrollPage ? null : scroller);
+            alignVerseToReaderTop(verse, container);
             appliedToken = token;
           }
         });
@@ -395,14 +363,14 @@ export function TabSlotReader(props: TabSlotReaderProps) {
       cancelAnimationFrame(frame);
       dispose();
     };
-  }, [panel, scroller, scrollPage, tab.sharedSession, readingState]);
+  }, [panel, container, tab.sharedSession, readingState]);
 
   // Hand scrolls update follow (the anchor, or letting go). Scrolls this
   // reader starts itself are ignored — otherwise catching up to someone
   // would count as walking away from them.
   useEffect(() => {
     const session = tab.sharedSession;
-    if (!panel || !scroller || !session?.noteFollowScroll) {
+    if (!panel || !scrollTarget || !session?.noteFollowScroll) {
       return;
     }
 
@@ -467,12 +435,11 @@ export function TabSlotReader(props: TabSlotReaderProps) {
     };
 
     const onPointerDown = (event: PointerEvent) => {
-      if (event.target === scroller) {
+      if (event.target === panel) {
         arm();
       }
     };
 
-    const scrollTarget = scrollPage ? window : scroller;
     panel.addEventListener("wheel", arm, { passive: true });
     panel.addEventListener("touchmove", arm, { passive: true });
     panel.addEventListener("pointerdown", onPointerDown);
@@ -491,26 +458,26 @@ export function TabSlotReader(props: TabSlotReaderProps) {
       scrollTarget.removeEventListener("scroll", onScroll);
       window.removeEventListener("keydown", onKey);
     };
-  }, [panel, scroller, scrollPage, tab.sharedSession]);
+  }, [panel, scrollTarget, tab.sharedSession]);
 
   // Tabbing or arrowing onto something hidden behind the header or toolbar
   // brings it into view. Mouse focus is left alone, so clicking never scrolls.
   useEffect(() => {
-    if (!panel || !scroller) return;
+    if (!panel) return;
     const handleFocusIn = (event: FocusEvent) => {
       const target = event.target;
       if (!(target instanceof HTMLElement)) return;
       if (!target.matches(":focus-visible")) return;
-      revealFocusedElement(target, scrollPage ? null : scroller);
+      revealFocusedElement(target, container);
     };
     panel.addEventListener("focusin", handleFocusIn);
     return () => panel.removeEventListener("focusin", handleFocusIn);
-  }, [panel, scroller, scrollPage]);
+  }, [panel, container]);
 
   // Record where the reader has scrolled to, and drive the mobile chrome. Pure
   // observation — this effect never writes `scrollTop`.
   useEffect(() => {
-    if (!scroller) {
+    if (!scroller || !scrollTarget) {
       return;
     }
 
@@ -553,13 +520,12 @@ export function TabSlotReader(props: TabSlotReaderProps) {
       lastScrollTopRef.current = scrollTop;
     };
 
-    const target = scrollPage ? window : scroller;
-    target.addEventListener("scroll", handleScroll, { passive: true });
+    scrollTarget.addEventListener("scroll", handleScroll, { passive: true });
 
     return () => {
-      target.removeEventListener("scroll", handleScroll);
+      scrollTarget.removeEventListener("scroll", handleScroll);
     };
-  }, [scroller, scrollPage, isCompactReader, readingState, state, tab]);
+  }, [scroller, scrollTarget, isCompactReader, readingState, state, tab]);
 
   const currentChapterValue = readingState.chapterData.value;
   // Reading `.value` here subscribes this component to playback position, which
@@ -1076,7 +1042,7 @@ export function TabSlotReader(props: TabSlotReaderProps) {
         onOpenAllSettings: openAllSettings,
         swipeViewportRef,
         swipeTrackRef,
-        currentScrollerRefCallback,
+        currentScrollerRefCallback: setPanel,
       }
     : undefined;
 
@@ -1091,7 +1057,7 @@ export function TabSlotReader(props: TabSlotReaderProps) {
   const reader = (
     <div
       className={`sb-pane-reader${isCompactReader ? " sb-pane-reader-mobile" : ""}`}
-      ref={slotScrollerRefCallback}
+      ref={isCompactReader ? undefined : setPanel}
     >
       <BibleReader
         currentSlot={slot}
@@ -1133,7 +1099,13 @@ export function TabSlotReader(props: TabSlotReaderProps) {
       </PlaylistEditorWorkspace>
     );
   }
-  return <div className="sb-pane-reader-outer">{reader}</div>;
+  return (
+    <div
+      className={`sb-pane-reader-outer${scrollPage ? " sb-document-reader" : ""}`}
+    >
+      {reader}
+    </div>
+  );
 }
 
 function EmptySlotToolbar({
@@ -1249,6 +1221,7 @@ interface AttachedResizeDragState {
 
 interface TabsLayoutProps {
   state: SeedBibleState;
+  scrollPage?: boolean;
 }
 
 export function TabsLayout(props: TabsLayoutProps) {
@@ -1386,7 +1359,12 @@ export function TabsLayout(props: TabsLayoutProps) {
           onClick={() => app.selectSlot(slot.id)}
         >
           {slot.tab ? (
-            <TabSlotReader slot={slot} tab={slot.tab} state={state} />
+            <TabSlotReader
+              slot={slot}
+              tab={slot.tab}
+              state={state}
+              scrollPage={props.scrollPage}
+            />
           ) : (
             <EmptySlotToolbar
               toolsManager={toolsManager}

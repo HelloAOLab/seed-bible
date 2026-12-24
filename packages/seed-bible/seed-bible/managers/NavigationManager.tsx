@@ -229,19 +229,18 @@ export function createNavigationManager(
             currentUrl.value = destination;
           }
         }
-        // By default the browser moves focus to the page body once an
-        // intercepted navigation finishes. In-page URL writes happen while the
-        // reader is being used (the scroll offset is saved as you scroll), so
-        // that would drop keyboard focus — and a Shift+Arrow verse selection
-        // with it. Focus stays where the user left it.
-        // Saving the reader offset replaces this same URL after scrolling
-        // stops. WebKit otherwise scrolls the document back to the top.
-        const sameEntry =
-          event.navigationType === "replace" &&
-          destination.href === window.location.href;
+        // The reader owns its position across history writes (including
+        // saving the offset and opening a pane). WebKit otherwise scrolls
+        // to zero and clears keyboard focus. Leave anchors and Back/Forward
+        // to the browser.
         event.intercept({
           focusReset: "manual",
-          ...(sameEntry ? { scroll: "manual" as const } : {}),
+          scroll:
+            event.destination.sameDocument &&
+            !event.hashChange &&
+            event.navigationType !== "traverse"
+              ? "manual"
+              : "after-transition",
         });
       };
       window.navigation.addEventListener("navigate", onNavigate);

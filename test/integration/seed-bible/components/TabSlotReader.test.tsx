@@ -378,7 +378,8 @@ function renderTabSlotReader(
   slot: TabSlot,
   readingState: BibleReadingState,
   state: SeedBibleState,
-  container: HTMLDivElement
+  container: HTMLDivElement,
+  scrollPage = false
 ) {
   // Mirrors production (TabsLayout renders `<TabSlotReader tab={slot.tab} />`)
   // so components that read `currentSlot.tab` (e.g. DiscoverContentPanel via
@@ -392,7 +393,15 @@ function renderTabSlotReader(
   };
   slot.tab = tab;
   act(() => {
-    render(<TabSlotReader tab={tab} state={state} slot={slot} />, container);
+    render(
+      <TabSlotReader
+        tab={tab}
+        state={state}
+        slot={slot}
+        scrollPage={scrollPage}
+      />,
+      container
+    );
   });
 }
 
@@ -517,9 +526,10 @@ describe("TabSlotReader integration", () => {
       act(() => target.click());
     };
 
-    tap("-book");
     tap("-translation");
-    expect(state.selector.setOpen).toHaveBeenCalledTimes(2);
+    expect(state.selector.selectingTranslation.value).toBe(true);
+    tap("-book");
+    expect(state.selector.selectingTranslation.value).toBe(false);
     expect(panel.scrollTo).not.toHaveBeenCalled();
 
     for (const suffix of ["", "-text", "-title", "-actions"]) {
@@ -529,50 +539,30 @@ describe("TabSlotReader integration", () => {
     expect(panel.scrollTo).toHaveBeenCalledWith({ top: 0, behavior: "smooth" });
   });
 
-  it.each([true, false])(
-    "tracks the iOS document offset with standalone=%s",
-    (standalone) => {
-      const { slot, readingState } = createFixture();
-      const root = document.documentElement;
+  it("restores and tracks the page when the chapter has no inner scrollbar", () => {
+    const { slot, readingState } = createFixture();
+    const root = document.documentElement;
+    try {
       readingState.scrollPosition.value = 180;
-      vi.stubGlobal("navigator", { ...navigator, standalone });
-      try {
-        renderTabSlotReader(slot, readingState, createMobileState(), container);
-        const panel = container.querySelector<HTMLElement>(
-          ".sb-reader-swipe-panel-current"
-        )!;
-        expect(root.classList.contains("sb-ios-reader-scroll")).toBe(true);
-        const scrollTo = vi.fn();
-        const previous = root.scrollTo;
-        root.scrollTo = scrollTo;
-        try {
-          container
-            .querySelector<HTMLElement>(".sb-bible-reader-mobile-header-text")!
-            .click();
-          expect(scrollTo).toHaveBeenCalledWith(
-            expect.objectContaining({ top: 0 })
-          );
-        } finally {
-          root.scrollTo = previous;
-        }
-        expect(root.scrollTop).toBe(180);
-        expect(panel.scrollTop).toBe(0);
-
-        for (const offset of [400, 0, 230, 0]) {
-          act(() => {
-            root.scrollTop = offset;
-            window.dispatchEvent(new Event("scroll"));
-          });
-          expect(readingState.scrollPosition.value).toBe(offset);
-        }
-        act(() => render(null, container));
-        expect(root.classList.contains("sb-ios-reader-scroll")).toBe(false);
-      } finally {
-        root.scrollTop = 0;
-        vi.unstubAllGlobals();
+      renderTabSlotReader(
+        slot,
+        readingState,
+        createMobileState(),
+        container,
+        true
+      );
+      expect(root.scrollTop).toBe(180);
+      for (const offset of [400, 0]) {
+        act(() => {
+          root.scrollTop = offset;
+          window.dispatchEvent(new Event("scroll"));
+        });
+        expect(readingState.scrollPosition.value).toBe(offset);
       }
+    } finally {
+      root.scrollTop = 0;
     }
-  );
+  });
 
   it("restores slot scroll position in non-mobile layout", () => {
     const { slot, readingState } = createFixture();

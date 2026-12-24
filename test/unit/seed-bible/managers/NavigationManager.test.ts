@@ -562,7 +562,7 @@ describe("createNavigationManager history state", () => {
         ): boolean => {
           let intercepted = false;
           const event = Object.assign(new Event("navigate"), {
-            destination: { url, getState: () => undefined },
+            destination: { url, sameDocument: true, getState: () => undefined },
             navigationType,
             downloadRequest: null,
             canIntercept,
@@ -646,8 +646,10 @@ describe("createNavigationManager history state", () => {
       expect(api.interceptOptions).toEqual([
         { focusReset: "manual", scroll: "manual" },
       ]);
-      api.dispatch(new URL("/genesis/2", url).href, "replace");
-      expect(api.interceptOptions[1]).toEqual({ focusReset: "manual" });
+      api.dispatch(new URL("/today", url).href, "push");
+      expect(api.interceptOptions[1]?.scroll).toBe("manual");
+      api.dispatch(url, "traverse");
+      expect(api.interceptOptions[2]?.scroll).toBe("after-transition");
 
       navigation.dispose();
       api.remove();
