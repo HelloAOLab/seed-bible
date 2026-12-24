@@ -163,20 +163,32 @@ export function SessionUserAvatar({
   role,
   roleLabel,
   elsewherePassage,
+  title: titleOverride,
+  onClick,
 }: {
   user: ConnectedSessionUser;
   role?: SessionRole | null;
   roleLabel?: string;
   /** Set when they're reading away from the group: where they are instead. */
   elsewherePassage?: string;
+  /** Tooltip to show instead of their name, role and passage. */
+  title?: string;
+  /**
+   * For an avatar inside another button, which can't hold a button of its
+   * own. The same action must also be reachable by keyboard somewhere else.
+   */
+  onClick?: () => void;
 }) {
   const { t } = useI18n();
-  const title = [getUserDisplayName(user, t), roleLabel, elsewherePassage]
-    .filter(Boolean)
-    .join(" · ");
+  const title =
+    titleOverride ??
+    [getUserDisplayName(user, t), roleLabel, elsewherePassage]
+      .filter(Boolean)
+      .join(" · ");
   return (
     <span
       className={`sb-tab-user${elsewherePassage ? " sb-tab-user-away" : ""}`}
+      onClick={onClick}
     >
       <Avatar
         imageUrl={user.profile?.pictureUrl ?? null}

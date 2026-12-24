@@ -4,6 +4,8 @@
 
 ### ✨ Added
 
+- Go to where someone is reading in a shared session by clicking their picture in the participant list or on the session's tab. Only your own reader moves.
+
 ### 🔧 Changed
 
 - Install Apologist, an AI you can chat with, and Seed Bible Default Content, which adds videos and more to Discover, for everyone automatically. You can uninstall either one in Settings. ([#2508](https://github.com/HelloAOLab/seed-bible/pull/2508))

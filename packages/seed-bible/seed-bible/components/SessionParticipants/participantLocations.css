@@ -1,3 +1,27 @@
 .sb-ask-come-back {
   flex-shrink: 0;
 }
+
+.sb-participant-avatar-button {
+  flex-shrink: 0;
+  display: inline-flex;
+  padding: 0;
+  border: none;
+  border-radius: var(--sb-radius-full);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.sb-participant-avatar-button:focus-visible {
+  outline: 2px solid var(--sb-primary-color);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .sb-participant-avatar-button:hover .sb-tab-user-icon {
+    box-shadow: 0 0 0 2px
+      color-mix(in srgb, var(--sb-primary-color), transparent 40%);
+  }
+}

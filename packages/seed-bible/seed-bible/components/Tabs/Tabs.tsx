@@ -36,6 +36,7 @@ import {
   AskToComeBackButton,
   getParticipantLocation,
 } from "../SessionParticipants/participantLocations";
+import { goToParticipantPlace } from "../SessionParticipants/goToParticipantPlace";
 import {
   TabSessionParticipants,
   isTabParticipantsListExpanded,
@@ -1541,6 +1542,20 @@ function TabRow(props: TabRowProps) {
                           location.isElsewhere
                             ? (location.passage ?? undefined)
                             : undefined
+                        }
+                        // Left to bubble, so the tab's own click still closes
+                        // open menus. The participant list has the keyboard
+                        // way to do this.
+                        onClick={
+                          user.isSelf
+                            ? undefined
+                            : () =>
+                                void goToParticipantPlace(
+                                  state,
+                                  session,
+                                  user,
+                                  t
+                                )
                         }
                       />
                     );
