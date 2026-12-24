@@ -263,6 +263,46 @@ describe("createCommunityFeedPager", () => {
       );
     });
 
+    it("leaves out a gap that was skipped, so the older rows stay the same", async () => {
+      const noteTime = localMidnight(2016, 6, 10) + 12 * 60 * 60;
+      const activity = [
+        reading("in-the-gap", localMidnight(2019, 6, 10)),
+        note("ancient", noteTime),
+      ];
+      const getFeed = vi.fn<GetCommunityFeed>(async (span, options) =>
+        activity.filter(
+          (item) =>
+            item.time >= span.from &&
+            item.time <= span.to &&
+            (!options.notesOnly || item.type === "note")
+        )
+      );
+      const pager = createCommunityFeedPager(getFeed, NOW);
+      await settle(pager);
+      await pager.loadOlder(10, () => true);
+      expect(ids(pager.older.value)).toEqual(["ancient"]);
+
+      getFeed.mockClear();
+      pager.refresh(LATER);
+      // Queued behind the refresh, so it's done once this is.
+      await pager.loadOlder(0, () => true);
+
+      expect(ids(pager.older.value)).toEqual(["ancient"]);
+      const refreshed = getFeed.mock.calls
+        .filter(
+          ([span, options]) => !options.notesOnly && span.to < RECENT_FROM
+        )
+        .map(([span]) => span);
+      // The two empty years before the gap, then the years from the note back.
+      expect(refreshed).toEqual([
+        olderStretch(YEAR_2.from),
+        {
+          from: localMidnight(2013, 6, 11),
+          to: localMidnight(2016, 6, 11) - 1,
+        },
+      ]);
+    });
+
     it("keeps the older rows shown when their refresh fails", async () => {
       const consoleError = vi
         .spyOn(console, "error")
@@ -304,6 +344,43 @@ describe("createCommunityFeedPager", () => {
       expect(lookAheads).toBe(2);
     });
 
+    // Without the notes, two empty years look like the start of the history.
+    it.each([
+      {
+        failure: "were skipped",
+        readOlder: (): CommunityFeedItem[] => {
+          throw new SkippedFriendRead();
+        },
+      },
+      {
+        failure: "came back empty offline",
+        readOlder: (): CommunityFeedItem[] => [],
+      },
+    ])(
+      "offers older rows again once it finds an old note whose first reads $failure",
+      async ({ readOlder }) => {
+        const noteTime = localMidnight(2016, 6, 10) + 12 * 60 * 60;
+        let failing = true;
+        const getFeed = vi.fn<GetCommunityFeed>(async (span, options) => {
+          if (failing && !options.crossedPaths) return readOlder();
+          return noteTime >= span.from && noteTime <= span.to
+            ? [note("ancient", noteTime)]
+            : [];
+        });
+        const pager = createCommunityFeedPager(getFeed, NOW);
+        await settle(pager);
+        failing = false;
+        await pager.loadOlder(1, () => true);
+        expect(pager.mayHaveOlder.value).toBe(false);
+
+        pager.refresh(LATER);
+        await vi.waitFor(() => expect(pager.mayHaveOlder.value).toBe(true));
+
+        await pager.loadOlder(1, () => true);
+        expect(ids(pager.older.value)).toEqual(["ancient"]);
+      }
+    );
+
     it("asks nothing more while the first load is still running", () => {
       const getFeed = vi.fn<GetCommunityFeed>(() => new Promise(() => {}));
       const pager = createCommunityFeedPager(getFeed, NOW);
@@ -334,7 +411,7 @@ describe("createCommunityFeedPager", () => {
     expect(pager.mayHaveOlder.value).toBe(true);
   });
 
-  it("says there is nothing older once a whole year comes back empty", async () => {
+  it("says there is nothing older when no activity is found at all", async () => {
     const pager = createCommunityFeedPager(feedBySpan(new Map()), NOW);
     await settle(pager);
 

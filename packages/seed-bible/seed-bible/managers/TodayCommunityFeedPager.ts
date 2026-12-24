@@ -78,7 +78,7 @@ export interface CommunityFeedPager {
   /**
    * False once `MAX_EMPTY_YEARS` in a row come back without any activity and
    * no older note is known of, which is taken as the start of the community's
-   * history.
+   * history. True again if a refresh then finds an older note.
    */
   mayHaveOlder: ReadonlySignal<boolean>;
   /**
@@ -94,7 +94,7 @@ export interface CommunityFeedPager {
   ) => Promise<void>;
   /**
    * Asks again for everything loaded so far, for a feed being shown again
-   * after a while: the recent rows, and the older stretch "See more" reached.
+   * after a while: the recent rows, and the older years "See more" fetched.
    * The rows already there stay until the new ones have all arrived, then
    * are replaced in one go, so nothing blinks out meanwhile. False when the
    * recent window has moved on to a new day since the pager was made: the
@@ -143,6 +143,9 @@ export function createCommunityFeedPager(
   let refreshingOlder = false;
   // Everything before this instant is still unfetched.
   let olderBoundary = recentFrom;
+  // The older stretches fetched so far, newest first. Years that follow on
+  // from each other are one stretch; a skipped gap starts another.
+  const olderSpans: Timespan[] = [];
   let yearsLoaded = 0;
   let emptyYears = 0;
   let queue: Promise<void> = Promise.resolve();
@@ -178,7 +181,13 @@ export function createCommunityFeedPager(
         { from: 0, to: recentFrom - 1 },
         { crossedPaths: false, notesOnly: true }
       );
-      if (!disposed) olderNotes.value = items;
+      if (disposed) return;
+      olderNotes.value = items;
+      // The history may have been taken to end only because these notes
+      // couldn't be read at the time, which an offline read doesn't report.
+      if (items.some((note) => note.time < olderBoundary)) {
+        mayHaveOlder.value = true;
+      }
     } catch (error: unknown) {
       // The notes already there stand; the next refresh tries again.
       reportFailure("[CommunityFeedPager] Could not load older notes", error);
@@ -196,6 +205,9 @@ export function createCommunityFeedPager(
     );
     if (disposed) return;
     yearsLoaded++;
+    const lastSpan = olderSpans.at(-1);
+    if (lastSpan?.from === olderBoundary) lastSpan.from = from;
+    else olderSpans.push({ from, to: olderBoundary - 1 });
     olderBoundary = from;
     if (items.length > 0) {
       emptyYears = 0;
@@ -299,22 +311,25 @@ export function createCommunityFeedPager(
     return true;
   };
 
-  // One fetch for the whole older stretch loaded so far: a friend's notes are
-  // read once for all time anyway, and the recent refresh has just asked for
-  // them again, so this mostly adds the older years' reading history. In the
-  // queue, after any "See more" already under way, so the stretch it asks
-  // for is the one whose rows it replaces.
+  // One fetch for each older stretch loaded so far: a friend's notes are read
+  // once for all time anyway, and the recent refresh has just asked for them
+  // again, so this mostly adds the older years' reading history. A gap that
+  // was skipped stays skipped, or its reading would turn up only on coming
+  // back, at the cost of a read per member for every year of it. In the
+  // queue, after any "See more" already under way, so the stretches it asks
+  // for are the ones whose rows it replaces.
   const refreshOlder = () => {
     if (refreshingOlder) return;
     refreshingOlder = true;
     queue = queue.then(async () => {
       try {
-        if (disposed || olderBoundary >= recentFrom) return;
-        const items = await getCommunityFeed(
-          { from: olderBoundary, to: recentFrom - 1 },
-          { crossedPaths: false }
+        if (disposed || olderSpans.length === 0) return;
+        const stretches = await Promise.all(
+          olderSpans.map((span) =>
+            getCommunityFeed({ ...span }, { crossedPaths: false })
+          )
         );
-        if (!disposed) older.value = items;
+        if (!disposed) older.value = stretches.flat();
       } catch (error: unknown) {
         // The rows already shown stand; the next refresh tries again.
         reportFailure(
