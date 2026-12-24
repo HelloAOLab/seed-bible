@@ -2253,10 +2253,16 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
 
     // The session group bar also sits outside its host's box (on top of the
     // nav on mobile, on top of the toolbar on desktop), so it's added on too.
-    const groupBarHeight = (host: HTMLElement) => {
-      const bar = host.querySelector(":scope > .sb-session-group-bar");
-      return bar instanceof HTMLElement ? bar.offsetHeight : 0;
+    // While a link has the reader away from a playlist's step, the way back
+    // sits there instead, in a wrapper it shares with any group bar.
+    const findTopBars = (host: HTMLElement) => {
+      const bars = host.querySelector(
+        ":scope > .sb-session-group-bar, :scope > .sb-reader-top-bars"
+      );
+      return bars instanceof HTMLElement ? bars : null;
     };
+    const topBarsHeight = (host: HTMLElement) =>
+      findTopBars(host)?.offsetHeight ?? 0;
 
     // A playing passage's note sheet rides on top of the floating nav, outside
     // its box, so it's added on: a long note would otherwise cover the end of
@@ -2266,7 +2272,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       return (
         nav.offsetHeight +
         (noteSheet instanceof HTMLElement ? noteSheet.offsetHeight : 0) +
-        groupBarHeight(nav)
+        topBarsHeight(nav)
       );
     };
 
@@ -2288,7 +2294,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       }
       if (!(toolbar instanceof HTMLElement)) return;
 
-      let insetPx = toolbar.offsetHeight + groupBarHeight(toolbar);
+      let insetPx = toolbar.offsetHeight + topBarsHeight(toolbar);
       if (nav instanceof HTMLElement) {
         insetPx += navHeight(nav);
         write(insetPx, toolbar.offsetHeight);
@@ -2335,12 +2341,11 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
           const stack = toolbar.querySelector(".sb-pe-toolbar-stack");
           if (stack instanceof HTMLElement) observer.observe(stack);
           // The playlist editor's stack comes and goes with its step, and the
-          // desktop group bar with the session.
+          // desktop group bar with the session, and the way back to a
+          // playlist's step with a followed link.
           mutationObserver?.observe(toolbar, { childList: true });
-          const groupBar = toolbar.querySelector(
-            ":scope > .sb-session-group-bar"
-          );
-          if (groupBar instanceof HTMLElement) observer.observe(groupBar);
+          const topBars = findTopBars(toolbar);
+          if (topBars) observer.observe(topBars);
         }
         if (nav instanceof HTMLElement) {
           observer.observe(nav);
@@ -2348,8 +2353,8 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
           // as it collapses or its note loads.
           const noteSheet = nav.querySelector(".sb-scripture-note-sheet");
           if (noteSheet instanceof HTMLElement) observer.observe(noteSheet);
-          const groupBar = nav.querySelector(":scope > .sb-session-group-bar");
-          if (groupBar instanceof HTMLElement) observer.observe(groupBar);
+          const topBars = findTopBars(nav);
+          if (topBars) observer.observe(topBars);
           mutationObserver?.observe(nav, { childList: true });
         }
         mutationObserver?.observe(wrap, { childList: true });
@@ -3472,9 +3477,12 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
                 </>
               ) : (
                 <>
-                  {playingPlaylist.value && (
-                    <ScriptureNoteShowTab playing={playingPlaylist.value} />
-                  )}
+                  {/* The way back takes its spot while a link has the reader
+                      away from the step the note belongs to. */}
+                  {playingPlaylist.value &&
+                    !playingPlaylist.value.awayFromStep.value && (
+                      <ScriptureNoteShowTab playing={playingPlaylist.value} />
+                    )}
                   {audioPlayback.value &&
                     renderDesktopAudioControls(audioPlayback.value)}
                   {(() => {

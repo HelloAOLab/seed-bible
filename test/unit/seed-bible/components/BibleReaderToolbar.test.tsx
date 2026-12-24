@@ -6696,6 +6696,17 @@ describe("BibleReaderToolbar — a playing passage's hidden note on desktop", ()
     act(() => playing.setNoteExpanded(false));
     expect(showNote()?.textContent).toContain("Show note");
 
+    // The way back takes its spot while a link has the reader elsewhere.
+    await act(() => playing.visitReference({ book: "EXO", chapter: 3 }));
+    expect(container.querySelector(".sb-playlist-return-bar")).not.toBeNull();
+    expect(showNote()).toBeNull();
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>(".sb-playlist-return-bar")!
+        .click();
+    });
+    expect(showNote()?.textContent).toContain("Show note");
+
     act(() => showNote()!.click());
     expect(playing.noteExpanded.value).toBe(true);
     expect(showNote()).toBeNull();
@@ -7189,6 +7200,103 @@ describe("BibleReaderToolbar — away from the session group", () => {
       expect(container.querySelector(".sb-playlist-return-bar")).toBeNull();
       // The group bar is still there, as it was before the link.
       expect(container.querySelector(".sb-session-group-bar")).not.toBeNull();
+    }
+  );
+
+  it.each([
+    ["desktop", 1200, { following: "active" }],
+    ["a phone", MOBILE_VIEWPORT_WIDTH, { offeredAudio: true }],
+  ] as const)(
+    "reserves room below the chapter for the way back and the group bar on %s",
+    async (_label, width, options) => {
+      // jsdom does no layout and has no ResizeObserver: stand in for both. The
+      // toolbar (and the phone's nav) are 50px, each bar on top of them 40px.
+      const originalResizeObserver = globalThis.ResizeObserver;
+      const originalOffsetHeight = Object.getOwnPropertyDescriptor(
+        HTMLElement.prototype,
+        "offsetHeight"
+      )!;
+      const observers = new Set<{ callback: () => void; seen: Set<Element> }>();
+      globalThis.ResizeObserver = class {
+        private entry: { callback: () => void; seen: Set<Element> };
+        constructor(callback: () => void) {
+          this.entry = { callback, seen: new Set() };
+          observers.add(this.entry);
+        }
+        observe(element: Element) {
+          this.entry.seen.add(element);
+        }
+        unobserve(element: Element) {
+          this.entry.seen.delete(element);
+        }
+        disconnect() {
+          this.entry.seen.clear();
+        }
+      } as unknown as typeof ResizeObserver;
+      let barHeight = 40;
+      Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+        configurable: true,
+        get(this: HTMLElement) {
+          if (this.classList.contains("sb-reader-top-bars")) {
+            return this.children.length * barHeight;
+          }
+          if (this.classList.contains("sb-session-group-bar")) return barHeight;
+          if (
+            this.classList.contains("sb-reader-toolbar") ||
+            this.classList.contains("sb-reader-floating-nav")
+          ) {
+            return 50;
+          }
+          return 0;
+        },
+      });
+      const chrome = () =>
+        parseFloat(
+          document.documentElement.style.getPropertyValue(
+            "--sb-reader-bottom-chrome"
+          )
+        );
+
+      try {
+        const { state } = await renderInSession(width, false, options);
+        const hosts = container.querySelectorAll(
+          ".sb-reader-toolbar, .sb-reader-floating-nav"
+        ).length;
+        await waitFor(() => chrome() === hosts * 50 + 40);
+
+        await playAndFollowLink(state);
+        const stack = container.querySelector(".sb-reader-top-bars")!;
+        expect(stack.children).toHaveLength(2);
+        await waitFor(() => chrome() === hosts * 50 + 80);
+        expect(chrome()).toBe(hosts * 50 + 80);
+
+        // A long step name wrapping makes the bars taller on their own.
+        barHeight = 60;
+        await act(async () => {
+          for (const { callback, seen } of observers) {
+            if (seen.has(stack)) callback();
+          }
+        });
+        await waitFor(() => chrome() === hosts * 50 + 120);
+        expect(chrome()).toBe(hosts * 50 + 120);
+      } finally {
+        if (originalResizeObserver) {
+          globalThis.ResizeObserver = originalResizeObserver;
+        } else {
+          // @ts-expect-error -- restore absence; jsdom has no ResizeObserver
+          delete globalThis.ResizeObserver;
+        }
+        Object.defineProperty(
+          HTMLElement.prototype,
+          "offsetHeight",
+          originalOffsetHeight
+        );
+        for (const name of ["inset", "chrome", "tabs", "bars"]) {
+          document.documentElement.style.removeProperty(
+            `--sb-reader-bottom-${name}`
+          );
+        }
+      }
     }
   );
 
