@@ -4,6 +4,16 @@
 
 ### ✨ Added
 
+### 🔧 Changed
+
+### 🐛 Fixed
+
+### 🗑️ Removed
+
+## v1.25.0 — 2026-12-24
+
+### ✨ Added
+
 - Ask an AI agent your question straight from Discover's search box, with the new Ask AI button. ([#2507](https://github.com/HelloAOLab/seed-bible/pull/2507))
   - The agent's chat opens with your question already sent.
   - With several agents installed, you pick which one to ask.
@@ -39,8 +49,6 @@
 - Fix a page jumping back to the top if you scroll while it's still loading. ([#2485](https://github.com/HelloAOLab/seed-bible/pull/2485))
 - Fix a sample Bible's showcase page shifting around as it loads. ([#2485](https://github.com/HelloAOLab/seed-bible/pull/2485))
 - Fix the page not scrolling when you swipe over a "Full entry" in Theographic's people, places and events in Discover. ([#2506](https://github.com/HelloAOLab/seed-bible/pull/2506))
-
-### 🗑️ Removed
 
 ## v1.24.0 — 2026-12-21
 
