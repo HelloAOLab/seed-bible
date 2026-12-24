@@ -13,6 +13,7 @@ import { v4 as uuid } from "uuid";
 import { type TranscriptionManager } from "@seed-bible/transcription/transcriptionManager";
 import type { Pane } from "seed-bible/managers";
 import { pick } from "es-toolkit";
+import { safeLocalStorage } from "@packages/seed-bible/seed-bible/app/localStorage";
 
 const sendAnnouncement = (
   accessToken: string,
@@ -177,16 +178,20 @@ export function CreateTwitchPubState({
 }): TwitchPubState {
   /** manages twitch interface state */
   const interfaceEnabled = signal<boolean>(
-    window.localStorage?.interfaceEnabled === "true" || false
+    safeLocalStorage.getItem("interfaceEnabled") === "true"
   );
   const currentPage = signal<
     "login" | "authorization" | "interface" | "settings"
-  >(window.localStorage?.currentPage || "login");
+  >(
+    (safeLocalStorage.getItem("currentPage") as
+      | TwitchPubState["currentPage"]["value"]
+      | null) || "login"
+  );
   const currentPane = signal<Pane | null>(null);
   const loading = signal<boolean>(false);
   const uiHidden = signal<boolean>(false);
   const savedSettings = (() => {
-    const raw = window.localStorage.getItem("settings");
+    const raw = safeLocalStorage.getItem("settings");
     if (!raw) return null;
     try {
       return JSON.parse(raw);
@@ -211,14 +216,17 @@ export function CreateTwitchPubState({
   let navMsgTimeout: number | null = null;
 
   const deviceCode = signal<string | null>(
-    window.localStorage?.deviceCode || null
+    safeLocalStorage.getItem("deviceCode") || null
   );
+  // Undefined when nothing is saved, so `getUrl` leaves it out of the QR code.
+  const readSaved = (key: "broadcasterId" | "senderId" | "userAccessToken") =>
+    (safeLocalStorage.getItem(key) ?? undefined) as string;
   const twitchConfig = signal({
     clientId: signal<string>("cfjslv2429r70ek579iogr02vecn6d"),
     channelId: signal<string>("1455265905"),
-    broadcasterId: signal<string>(window.localStorage?.broadcasterId),
-    senderId: signal<string>(window.localStorage?.senderId),
-    userAccessToken: signal<string>(window.localStorage?.userAccessToken),
+    broadcasterId: signal<string>(readSaved("broadcasterId")),
+    senderId: signal<string>(readSaved("senderId")),
+    userAccessToken: signal<string>(readSaved("userAccessToken")),
   });
 
   const qrValue = signal<string>(getUrl(twitchConfig.value));
@@ -240,14 +248,14 @@ export function CreateTwitchPubState({
   };
 
   const resetState = () => {
-    window.localStorage.removeItem("clientId");
-    window.localStorage.removeItem("currentPage");
-    window.localStorage.removeItem("broadcasterId");
-    window.localStorage.removeItem("senderId");
-    window.localStorage.removeItem("userAccessToken");
-    window.localStorage.removeItem("deviceCode");
-    window.localStorage.removeItem("prevSeedBibleState");
-    window.localStorage.removeItem("prevHighlights");
+    safeLocalStorage.removeItem("clientId");
+    safeLocalStorage.removeItem("currentPage");
+    safeLocalStorage.removeItem("broadcasterId");
+    safeLocalStorage.removeItem("senderId");
+    safeLocalStorage.removeItem("userAccessToken");
+    safeLocalStorage.removeItem("deviceCode");
+    safeLocalStorage.removeItem("prevSeedBibleState");
+    safeLocalStorage.removeItem("prevHighlights");
     setCurrentPage("login");
   };
 
@@ -286,7 +294,7 @@ export function CreateTwitchPubState({
     if (!current) return;
 
     const { translationId, bookId, chapterNumber } = current;
-    const refInfo = window.localStorage.getItem("refInfo");
+    const refInfo = safeLocalStorage.getItem("refInfo");
     if (refInfo) {
       return;
     }
@@ -298,7 +306,7 @@ export function CreateTwitchPubState({
 
     const baseUrl =
       seedBibleState.bibleData.api.endpoint || "https://vmfnri.helloao.org";
-    const prevRaw = window.localStorage.getItem("prevSeedBibleState");
+    const prevRaw = safeLocalStorage.getItem("prevSeedBibleState");
     const prev = prevRaw ? JSON.parse(prevRaw) : null;
     if (
       !prev ||
@@ -318,7 +326,7 @@ export function CreateTwitchPubState({
       );
     }
 
-    window.localStorage.setItem(
+    safeLocalStorage.setItem(
       "prevSeedBibleState",
       JSON.stringify(
         pick(current, ["translationId", "bookId", "chapterNumber"])
@@ -351,10 +359,10 @@ export function CreateTwitchPubState({
           `${bookId}:${chapterNumber}:${Array.isArray(h.verse) ? h.verse.join("-") : h.verse}:${h.colorId}${h.customColor ? `:${h.customColor}` : ""}${h.customFontColor ? `:${h.customFontColor}` : ""}`
       ),
     });
-    const previous = window.localStorage.getItem("prevHighlights");
+    const previous = safeLocalStorage.getItem("prevHighlights");
     if (currentPayload === previous) return;
 
-    window.localStorage.setItem("prevHighlights", currentPayload);
+    safeLocalStorage.setItem("prevHighlights", currentPayload);
     rateLimiter("highlightsChanged", currentPayload);
   };
 
@@ -436,19 +444,19 @@ export function CreateTwitchPubState({
   });
 
   effect(() => {
-    window.localStorage.setItem("clientId", twitchConfig.value.clientId.value);
-    window.localStorage.setItem("currentPage", currentPage.value);
-    window.localStorage.setItem("deviceCode", deviceCode.value || "");
-    window.localStorage.setItem(
+    safeLocalStorage.setItem("clientId", twitchConfig.value.clientId.value);
+    safeLocalStorage.setItem("currentPage", currentPage.value);
+    safeLocalStorage.setItem("deviceCode", deviceCode.value || "");
+    safeLocalStorage.setItem(
       "userAccessToken",
       twitchConfig.value.userAccessToken.value
     );
-    window.localStorage.setItem("senderId", twitchConfig.value.senderId.value);
-    window.localStorage.setItem(
+    safeLocalStorage.setItem("senderId", twitchConfig.value.senderId.value);
+    safeLocalStorage.setItem(
       "broadcasterId",
       twitchConfig.value.broadcasterId.value
     );
-    window.localStorage.setItem(
+    safeLocalStorage.setItem(
       "settings",
       JSON.stringify({
         translation: settings.value.translation.value,
@@ -457,7 +465,7 @@ export function CreateTwitchPubState({
         announcementTimer: settings.value.announcementTimer.value,
       })
     );
-    window.localStorage.setItem(
+    safeLocalStorage.setItem(
       "interfaceEnabled",
       interfaceEnabled.value.toString()
     );
@@ -515,7 +523,7 @@ export function CreateTwitchPubState({
     if (selectedTab && book) {
       const { bookId, chapterNumber } = selectedTab.readingState;
 
-      window.localStorage.setItem("refInfo", JSON.stringify({ book, chapter }));
+      safeLocalStorage.setItem("refInfo", JSON.stringify({ book, chapter }));
 
       if (bookId.value !== book || chapterNumber.value !== Number(chapter)) {
         const existingTab = seedBibleState.tabs.tabs.value.find(
@@ -563,7 +571,7 @@ export function CreateTwitchPubState({
         );
       }
       setTimeout(() => {
-        window.localStorage.removeItem("refInfo");
+        safeLocalStorage.removeItem("refInfo");
       }, 2000);
     }
   }

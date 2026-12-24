@@ -709,7 +709,11 @@ export function createBibleMcpServer(
       service: content,
       fetchImpl: options.fetch,
     });
-    registerShowcaseTools(server, { service: brandings, importService });
+    registerShowcaseTools(server, {
+      service: brandings,
+      fetchImpl: options.fetch,
+      importService,
+    });
     registerSamplePrompt(server);
   }
 

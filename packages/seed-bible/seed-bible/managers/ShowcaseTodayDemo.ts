@@ -1,4 +1,4 @@
-import { computed, signal } from "@preact/signals";
+import { computed, effect, signal } from "@preact/signals";
 import type { BookmarkStripItem } from "../components/TodayPane/BookmarksSection";
 import type {
   TodayLogin,
@@ -16,6 +16,7 @@ import {
 } from "./TodayCommunityFeed";
 import { createCommunityFeedSession } from "./TodayCommunityFeedSession";
 import type { TodayManager } from "./TodayManager";
+import { resolveTodayLayout } from "./todayLayout";
 
 const SECONDS_PER_DAY = 24 * 60 * 60;
 /** How far back the made-up reading goes: enough to fill the timeline's recent months. */
@@ -201,7 +202,16 @@ export function createShowcaseTodayDemo(options: {
   >;
   /** Unix milliseconds; the made-up reading leads up to it. */
   now?: number;
-}): { props: TodayScreenProps; dispose: () => void } {
+}): {
+  props: TodayScreenProps;
+  /**
+   * Settles once what Today shows (the verse of the day, the books' names)
+   * has arrived or failed. Never rejects, but never settles if Today isn't
+   * drawn or a request hangs, so the caller needs a time limit.
+   */
+  whenLoaded: () => Promise<void>;
+  dispose: () => void;
+} {
   const { screen, passage, copy } = options;
   const nowSeconds = Math.floor((options.now ?? Date.now()) / 1000);
   const eventsByReader = showcaseDemoReadingEvents(passage, nowSeconds);
@@ -230,7 +240,7 @@ export function createShowcaseTodayDemo(options: {
   const translationBooks =
     signal<TodayManager["lastTranslationBooks"]["value"]>(null);
   let disposed = false;
-  void screen.today
+  const booksLoad = screen.today
     .getTranslationBooks(passage.translation)
     .then((books) => {
       if (!disposed) translationBooks.value = { books: books.books };
@@ -239,8 +249,30 @@ export function createShowcaseTodayDemo(options: {
       // Book ids stand in for names; the rest of Today still shows.
     });
 
+  const loads: Promise<unknown>[] = [booksLoad];
+  let verseAsked!: () => void;
+  const verseAskedFor = new Promise<void>((resolve) => {
+    verseAsked = resolve;
+  });
+
+  // Today draws no sections, so asks for no verse, while the branding may
+  // still change: a page another build rendered checks its copy again.
+  let brandingSettled!: () => void;
+  const brandingSettles = new Promise<void>((resolve) => {
+    brandingSettled = resolve;
+  });
+  const disposeBrandingWatch = effect(() => {
+    if (!screen.customizationPending.value) brandingSettled();
+  });
+
   const today: TodayManager = {
     ...screen.today,
+    getVerseOfTheDay: (date, translationId) => {
+      const load = screen.today.getVerseOfTheDay(date, translationId);
+      loads.push(load);
+      verseAsked();
+      return load;
+    },
     readingHistory: signal({
       status: "ready",
       lastReading: { bookId: passage.book, chapter: passage.chapter },
@@ -329,8 +361,17 @@ export function createShowcaseTodayDemo(options: {
       onClaimSample: undefined,
       church: { ...screen.church, ...options.church },
     },
+    whenLoaded: async () => {
+      await brandingSettles;
+      const showsVerse = resolveTodayLayout(
+        screen.customization.peek()?.todayLayout
+      ).some((entry) => entry.type === "verseOfTheDay" && !entry.hidden);
+      if (showsVerse) await verseAskedFor;
+      await Promise.allSettled(loads);
+    },
     dispose: () => {
       disposed = true;
+      disposeBrandingWatch();
       communityFeed.dispose();
     },
   };

@@ -334,6 +334,9 @@ describe("backfillWholeContentMarkers", () => {
   });
 });
 
+/** What `safeLocalStorage` does where the browser blocks site data. */
+const blockedStorage = { getItem: () => null, setItem: () => {} };
+
 describe("scheduleWholeContentMarkersBackfill", () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -356,7 +359,7 @@ describe("scheduleWholeContentMarkersBackfill", () => {
   function schedule(
     server: ReturnType<typeof ownRecord>,
     userId: Signal<string | null>,
-    storage: () => ReturnType<typeof memoryStorage> = memoryStorage
+    storage: ReturnType<typeof memoryStorage> = memoryStorage()
   ) {
     const stop = scheduleWholeContentMarkersBackfill(
       server.os,
@@ -424,9 +427,7 @@ describe("scheduleWholeContentMarkersBackfill", () => {
   it("still runs when storage is blocked, and runs again at the next sign-in", async () => {
     const server = unmarkedNote();
     const userId = signal<string | null>(ME);
-    schedule(server, userId, () => {
-      throw new Error("SecurityError: storage is blocked");
-    });
+    schedule(server, userId, blockedStorage);
 
     await vi.advanceTimersByTimeAsync(BACKFILL_DELAY_MS);
     await vi.waitFor(() =>
@@ -446,7 +447,7 @@ describe("scheduleWholeContentMarkersBackfill", () => {
     const server = unmarkedNote();
     const userId = signal<string | null>(ME);
     const storage = memoryStorage();
-    schedule(server, userId, () => storage);
+    schedule(server, userId, storage);
 
     await vi.advanceTimersByTimeAsync(BACKFILL_DELAY_MS);
     await vi.waitFor(() => expect(sweptRecords(server)).toEqual([ME]));
@@ -472,9 +473,7 @@ describe("scheduleWholeContentMarkersBackfill", () => {
     });
     const userId = signal<string | null>(ME);
     // Blocked storage, so a finished pass isn't remembered and could run again.
-    schedule(server, userId, () => {
-      throw new Error("SecurityError: storage is blocked");
-    });
+    schedule(server, userId, blockedStorage);
     await vi.advanceTimersByTimeAsync(BACKFILL_DELAY_MS);
     expect(sweptRecords(server)).toEqual([ME]);
 

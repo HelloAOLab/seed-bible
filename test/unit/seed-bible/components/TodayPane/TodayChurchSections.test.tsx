@@ -366,6 +366,40 @@ describe("Church sections on Today", () => {
     expect(text()).not.toContain("Christmas");
   });
 
+  it("hides a dismissed announcement even when browser storage is full", () => {
+    const layout: TodayLayout = [
+      {
+        type: "churchGroup",
+        collapsible: false,
+        sections: [
+          { id: "full", type: "announcement", title: "Storage-full notice" },
+        ],
+      },
+    ];
+    const saves = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(() => {
+        throw new DOMException("Storage is full", "QuotaExceededError");
+      });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    try {
+      setup(layout);
+      expect(text()).toContain("Storage-full notice");
+      act(() =>
+        container
+          .querySelector<HTMLButtonElement>(
+            "[aria-label='Dismiss announcement']"
+          )!
+          .click()
+      );
+      expect(text()).not.toContain("Storage-full notice");
+    } finally {
+      saves.mockRestore();
+      warn.mockRestore();
+    }
+  });
+
   it("lists the newest items of one category, opening each at its passage", () => {
     const props = setup([
       {

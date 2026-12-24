@@ -889,7 +889,14 @@ export function ChatView(props: ChatViewProps) {
   // Prefer the session draft so typed text survives ChatView unmounting when
   // the user clicks a verse (that closes the floating panel).
   const draft = chat.unsentDraft ?? localDraft;
-  const draftText = draft.value;
+  // A question from Discover's Ask AI, waiting for the AI-limits notice to be
+  // accepted. Kept apart from the draft it's shown with, so only the question
+  // is sent.
+  const heldQuestion = useSignal<string | null>(null);
+  const draftText =
+    heldQuestion.value === null
+      ? draft.value
+      : mergeComposerDraft(draft.value, heldQuestion.value);
   const cursorPosition = useSignal(0);
   const isSubmitting = useSignal(false);
   const submitError = useSignal<string | null>(null);
@@ -1019,7 +1026,8 @@ export function ChatView(props: ChatViewProps) {
 
   // Verse-toolbar Ask AI (and similar) stash text on `chats.composerDraft`.
   // Merge it into the local draft once, then clear the signal so a later
-  // chat switch doesn't replay the same prefill.
+  // chat switch doesn't replay the same prefill. The text is for the selected
+  // chat, which this one may be about to give way to.
   useEffect(() => {
     const composerDraft = state.chats?.composerDraft;
     if (!composerDraft) {
@@ -1027,7 +1035,8 @@ export function ChatView(props: ChatViewProps) {
     }
     return effect(() => {
       const value = composerDraft.value;
-      if (!value) {
+      const selectedChat = state.chats.selectedChat?.peek();
+      if (!value || (selectedChat && selectedChat.id !== chat.id)) {
         return;
       }
       const merged = mergeComposerDraft(draft.value, value);
@@ -1149,13 +1158,8 @@ export function ChatView(props: ChatViewProps) {
     }
   };
 
-  const handleSubmit = async (event: Event) => {
-    event.preventDefault();
-    const text = draft.value.trim();
-    if (!text || isSubmitting.value || needsAiLimitsAcknowledgment) {
-      return;
-    }
-
+  /** Sends `text`, or shows why it couldn't be. Returns whether it was sent. */
+  const sendText = async (text: string): Promise<boolean> => {
     isSubmitting.value = true;
     submitError.value = null;
     chat.setTypingStatus(false);
@@ -1165,6 +1169,73 @@ export function ChatView(props: ChatViewProps) {
         type: "text",
         text,
       });
+      return true;
+    } catch (error) {
+      submitError.value =
+        error instanceof Error
+          ? error.message
+          : t("unable-to-send-message", {
+              defaultValue: "Unable to send message.",
+            });
+      return false;
+    } finally {
+      isSubmitting.value = false;
+    }
+  };
+
+  // Sends what Discover's Ask AI left on `chats.outgoingMessage`. Until the
+  // AI-limits notice is out of the way the text waits in the message box,
+  // where it stays unsent, as part of the draft, if the chat is closed without
+  // accepting.
+  const outgoingMessage = state.chats?.outgoingMessage?.value ?? null;
+  const sendQuestion = async (text: string) => {
+    if (!(await sendText(text))) {
+      draft.value = mergeComposerDraft(draft.value, text);
+    }
+  };
+  const returnHeldQuestionToDraft = () => {
+    if (heldQuestion.peek() !== null) {
+      draft.value = mergeComposerDraft(draft.peek(), heldQuestion.peek()!);
+      heldQuestion.value = null;
+    }
+  };
+  useEffect(() => {
+    if (outgoingMessage?.chatId !== chat.id) {
+      return;
+    }
+    state.chats.outgoingMessage.value = null;
+    if (needsAiLimitsAcknowledgment) {
+      returnHeldQuestionToDraft();
+      heldQuestion.value = outgoingMessage.text;
+      return;
+    }
+    // The button that sent it is gone once Discover's search box empties, so a
+    // chat that was already open has to take the keyboard focus from it.
+    if (!state.app.isMobile.value) {
+      inputRef.current?.focus();
+    }
+    void sendQuestion(outgoingMessage.text);
+  }, [outgoingMessage, chat.id]);
+
+  useEffect(() => {
+    const question = heldQuestion.peek();
+    if (needsAiLimitsAcknowledgment || question === null) {
+      return;
+    }
+    heldQuestion.value = null;
+    void sendQuestion(question);
+  }, [needsAiLimitsAcknowledgment]);
+
+  useEffect(() => returnHeldQuestionToDraft, []);
+
+  const handleSubmit = async (event: Event) => {
+    event.preventDefault();
+    const text = draft.value.trim();
+    if (!text || isSubmitting.value || needsAiLimitsAcknowledgment) {
+      return;
+    }
+
+    if (await sendText(text)) {
       draft.value = "";
       chat.setTypingStatus(false);
       // Defer until Preact has cleared the textarea DOM value, otherwise
@@ -1177,15 +1248,6 @@ export function ChatView(props: ChatViewProps) {
           resizeComposeInput(input);
         }
       });
-    } catch (error) {
-      submitError.value =
-        error instanceof Error
-          ? error.message
-          : t("unable-to-send-message", {
-              defaultValue: "Unable to send message.",
-            });
-    } finally {
-      isSubmitting.value = false;
     }
   };
 
@@ -1647,7 +1709,7 @@ export function ChatView(props: ChatViewProps) {
               placeholder={t("type-a-message", {
                 defaultValue: "Type a message...",
               })}
-              value={draft.value}
+              value={draftText}
               onInput={(event) => {
                 const input = event.currentTarget as HTMLTextAreaElement;
                 draft.value = input.value;

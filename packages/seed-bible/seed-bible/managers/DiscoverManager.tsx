@@ -64,9 +64,9 @@ export interface DiscoverContentTypeDefinition {
   title: TranslatableTitle;
 
   /**
-   * Keeps this type out of the compact panel's "All" view until the reader
-   * picks its chip, and starts its section folded in the full Discover pane.
-   * For large datasets that would otherwise bury the reader's own notes.
+   * Keeps this type out of the "All" view, so it only shows once the reader
+   * picks its chip. A type that merely has a lot of results should use a high
+   * `priority` instead, so readers still find it under "All".
    */
   hiddenByDefault?: boolean;
 
@@ -378,8 +378,9 @@ export interface DiscoverManager {
    * Plays a video in the reader instead of a modal: beside the scripture on
    * wide screens and phones held sideways, above it on phones held upright.
    * Replaces whatever video was playing there. Playing the video that's
-   * already open from another tab moves it to that tab. On a phone it also
-   * closes the Discover pane, which would otherwise cover the player.
+   * already open from another tab moves it to that tab. It also closes the
+   * Discover popup, and on a phone the Discover pane, which would otherwise
+   * cover the player.
    */
   playInline: (video: DiscoverInlineVideo) => void;
   /** Closes the inline player. */
@@ -481,6 +482,8 @@ function registerById<T extends { id: string }>(
 export interface DiscoverManagerOptions {
   selectedTabId?: () => string | null;
   isCompactReader?: () => boolean;
+  /** Closes the desktop Discover popup, if it's open. */
+  closeDiscoverPopup?: () => void;
   /** Where media that doesn't play inline opens. */
   modals: Pick<ModalManager, "openModal">;
 }
@@ -594,6 +597,7 @@ export function createDiscoverManager(
       if (options.isCompactReader?.()) {
         view.value = null;
       }
+      options.closeDiscoverPopup?.();
       const tabId = options.selectedTabId?.() ?? null;
       const current = inlineVideo.peek();
       if (current?.id === video.id) {

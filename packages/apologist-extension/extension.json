@@ -1,5 +1,6 @@
 {
   "id": "ext_Apologist",
+  "autoinstall": true,
   "icon": "icon-square.svg",
   "settings": {
     "chatEnabled": {
