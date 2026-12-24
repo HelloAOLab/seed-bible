@@ -43,6 +43,7 @@ import { RecordsClient } from "./seed-bible-records";
 import { registerContentTools } from "./content-tools";
 import { registerPreviewTool } from "./preview";
 import { registerPlaylistTools } from "./playlist-tools";
+import { registerReadingPlanTools } from "./reading-plan-tools";
 import { registerSamplePrompt, SAMPLE_GUIDANCE } from "./sample-prompt";
 import { ContentService } from "./content-service";
 import { createContentImportClient } from "../../../packages/seed-bible/seed-bible/managers/customContent/importClient";
@@ -115,6 +116,7 @@ const ACCOUNT_INSTRUCTIONS =
   "createBrandingShowcase() makes a sample’s showcase page, the page the user sends the ministry, with a personal note and the reader open at a passage; updateBrandingShowcase() changes it. " +
   "A playlist is a series readers go through step by step: passages with notes, links and videos, and notes of their own. createPlaylist() makes one (with brandingId, in that branding’s content library, as a draft), updatePlaylist() changes its title, description and cover and applies a list of step changes (add, update, move, delete) in one save, with step numbers from before the call and ifUnchangedSince to refuse it if the playlist changed since you read it; send all the changes you mean to make in one call, publishPlaylist() publishes a library’s draft, and listPlaylists() and getPlaylist() show them with their share links. " +
   "To feature a ministry’s sermon series on a sample’s showcase, make it a playlist in the sample’s library, publish it, and pass its shareLink as the showcase’s playlist. " +
+  "A reading plan is read over days, with each reader’s progress kept: sessions (one sitting’s reading each) made of the same kinds of steps as a playlist. createReadingPlan() makes one (with brandingId, in that branding’s content library, as a draft), updateReadingPlan() changes its details, paces, sessions and readings in one save, publishReadingPlan() publishes a draft, deleteReadingPlan() deletes one for good, only with confirm: true after the user agrees, and listReadingPlans() and getReadingPlan() show them with their share links. " +
   "Share a branding’s link (from listCustomBrandings) so people can open Seed Bible with it applied. " +
   "A shared branding’s Managers can give it its own domain, such as bible.church.org: getCustomBrandingDomain() shows how its setup stands and the DNS records to add at the domain’s DNS provider, setCustomBrandingDomain() adds, changes or removes it, and checkCustomBrandingDomain() asks for its DNS records to be checked now. " +
   "A branding can have a content library: links (sermons, videos, articles) tied to Bible passages, which readers find beside those passages. " +
@@ -705,6 +707,11 @@ export function createBibleMcpServer(
     registerContentTools(server, { service: content });
     registerPreviewTool(server, { service: content });
     registerPlaylistTools(server, {
+      apiBase,
+      service: content,
+      fetchImpl: options.fetch,
+    });
+    registerReadingPlanTools(server, {
       apiBase,
       service: content,
       fetchImpl: options.fetch,

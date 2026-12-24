@@ -18,8 +18,9 @@ import {
 } from "../../../packages/seed-bible/seed-bible/managers/customContent/passages";
 import {
   buildSharedPagePath,
-  parsePlaylistPagePath,
   parseRecordLocator,
+  parseSharedPagePath,
+  type SharedPageKind,
 } from "../../../packages/seed-bible/seed-bible/managers/SharedPagePath";
 import { buildShowcasePath } from "../../../packages/seed-bible/seed-bible/managers/ShowcasePath";
 import {
@@ -93,10 +94,13 @@ export function showcasePassage(
 }
 
 /**
- * The `{recordName}.{address}` locator of the playlist `text` names: a
- * playlist's link (`…/en/playlist/{locator}/…`) or the locator itself.
+ * The `{recordName}.{address}` locator of the playlist or reading plan
+ * `text` names: its link (`…/en/playlist/{locator}/…`) or the locator itself.
  */
-export function playlistLocatorFrom(text: string): string | null {
+export function sharedLocatorFrom(
+  kind: SharedPageKind,
+  text: string
+): string | null {
   const trimmed = text.trim();
   let locator = trimmed;
   if (/^https?:\/\//i.test(trimmed)) {
@@ -106,10 +110,10 @@ export function playlistLocatorFrom(text: string): string | null {
     } catch {
       return null;
     }
+    const page = parseSharedPagePath(url.pathname, "");
+    // Older links name it in a parameter called the same as its kind.
     locator =
-      parsePlaylistPagePath(url.pathname, "")?.locator ??
-      url.searchParams.get("playlist") ??
-      "";
+      page?.kind === kind ? page.locator : (url.searchParams.get(kind) ?? "");
   }
   return parseRecordLocator(locator) ? locator : null;
 }
@@ -129,7 +133,7 @@ async function featuredPlaylist(
   client: RecordsClient,
   text: string
 ): Promise<string> {
-  const locator = playlistLocatorFrom(text);
+  const locator = sharedLocatorFrom("playlist", text);
   const parts = locator ? parseRecordLocator(locator) : null;
   if (!locator || !parts) {
     throw new BrandingEditError(
