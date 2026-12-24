@@ -120,6 +120,15 @@ function visibleReaderBox(root: HTMLElement): Box | null {
   });
 }
 
+/** The on-screen box of the reader's inline video player, if one is showing. */
+function videoPlayerBox(root: HTMLElement, frame: Box): Box | null {
+  for (const slot of root.querySelectorAll(".sb-inline-video-slot")) {
+    const box = intersect(toBox(slot.getBoundingClientRect()), frame);
+    if (box) return box;
+  }
+  return null;
+}
+
 /**
  * Screen boxes of the verses an item covers, in reading order. A whole-chapter
  * item has no verses, so it points at the chapter's heading instead.
@@ -173,6 +182,10 @@ function fitsFrame(
  * corner with no pointer, which is also where it waits while the passage is
  * scrolled out of view, or — with `pointAtPassage` false — while the reader
  * is showing some other passage.
+ *
+ * It never covers the inline video player. A player stuck above the text
+ * column takes its strip out of the reader, along with the verses scrolled
+ * under it; a player beside the column rules out any spot overlapping it.
  */
 function placePopover(
   root: HTMLElement,
@@ -180,15 +193,8 @@ function placePopover(
   measured: { w: number; h: number } | null,
   pointAtPassage: boolean
 ): Placement | null {
-  const frame = visibleReaderBox(root);
-  if (!frame) return null;
-  const size = { w: frame.right - frame.left, h: frame.bottom - frame.top };
-  const relative = (box: Box): Rect => ({
-    top: box.top - frame.top,
-    left: box.left - frame.left,
-    width: box.right - box.left,
-    height: box.bottom - box.top,
-  });
+  const visibleFrame = visibleReaderBox(root);
+  if (!visibleFrame) return null;
 
   const rtl = getComputedStyle(root).direction === "rtl";
   // Targets span the text column's full width, not just the passage's own
@@ -197,6 +203,42 @@ function placePopover(
   const column = root
     .querySelector(".sb-chapter-content")
     ?.getBoundingClientRect();
+
+  const player = videoPlayerBox(root, visibleFrame);
+  const playerAbove =
+    !!player &&
+    !!column &&
+    column.width > 0 &&
+    player.left <= column.left &&
+    player.right >= column.right &&
+    player.bottom < visibleFrame.bottom;
+  const frame: Box = playerAbove
+    ? { ...visibleFrame, top: player.bottom }
+    : visibleFrame;
+  const obstacle = playerAbove ? null : player;
+  const size = { w: frame.right - frame.left, h: frame.bottom - frame.top };
+  const relative = (box: Box): Rect => ({
+    top: box.top - frame.top,
+    left: box.left - frame.left,
+    width: box.right - box.left,
+    height: box.bottom - box.top,
+  });
+  const clearOfPlayer = (style: Record<string, string>, height: number) => {
+    if (!obstacle) return true;
+    const top = frame.top + parseFloat(style.top ?? "0");
+    const left = frame.left + parseFloat(style.left ?? "0");
+    return !intersect(
+      {
+        top,
+        left,
+        right: left + parseFloat(style.width ?? "0"),
+        bottom: top + height,
+      },
+      obstacle
+    );
+  };
+  const guessedHeight = measured?.h || 180;
+
   const acrossColumn = (box: Box): Box | null =>
     column && column.width > 0
       ? intersect({ ...box, left: column.left, right: column.right }, frame)
@@ -220,7 +262,8 @@ function placePopover(
         layout.style,
         { w: parseFloat(layout.style.width ?? "0"), h: measured?.h ?? 0 },
         size
-      );
+      ) &&
+      clearOfPlayer(layout.style, guessedHeight);
 
     const side = rtl ? "left" : "right";
     const beside = computePopover(rect, side, size, measured, POPOVER_GAP);
@@ -240,7 +283,7 @@ function placePopover(
         { w: measured?.w ?? 0, h: height },
         POPOVER_GAP
       );
-      if (under.side === "bottom") {
+      if (under.side === "bottom" && clearOfPlayer(under.style, height)) {
         return {
           frame,
           ...under,
@@ -256,16 +299,16 @@ function placePopover(
   }
 
   const width = Math.min(300, Math.max(0, size.w - DOCK_INSET * 2));
-  return {
-    frame,
-    side: null,
-    arrowStyle: {},
-    style: {
-      top: `${Math.max(DOCK_INSET, size.h - (measured?.h ?? 0) - DOCK_INSET)}px`,
-      left: `${rtl ? DOCK_INSET : Math.max(DOCK_INSET, size.w - width - DOCK_INSET)}px`,
-      width: `${width}px`,
-    },
-  };
+  const top = `${Math.max(DOCK_INSET, size.h - (measured?.h ?? 0) - DOCK_INSET)}px`;
+  const startCorner = `${DOCK_INSET}px`;
+  const endCorner = `${Math.max(DOCK_INSET, size.w - width - DOCK_INSET)}px`;
+  const corners = [
+    rtl ? startCorner : endCorner,
+    rtl ? endCorner : startCorner,
+  ].map((left) => ({ top, left, width: `${width}px` }));
+  const docked =
+    corners.find((style) => clearOfPlayer(style, guessedHeight)) ?? corners[0]!;
+  return { frame, side: null, arrowStyle: {}, style: docked };
 }
 
 /**
@@ -383,7 +426,9 @@ function ScriptureNotePopoverBody(props: {
     // too), when the chapter loads after the step changes, and when fonts or
     // images reflow the text: a resize of the reader or its content covers
     // the last ones, and a mutation catches a chapter swapped for another of
-    // the same size.
+    // the same size. The video player, which the popover keeps clear of, is
+    // watched too: a mutation catches it opening or closing, and a resize of
+    // it alone moves nothing else in the reader.
     const root = readerRef.current;
     const resizes =
       root && typeof ResizeObserver !== "undefined"
@@ -395,9 +440,21 @@ function ScriptureNotePopoverBody(props: {
         resizes.observe(child);
       }
     }
+    let watchedPlayer: Element | null = null;
+    const watchPlayer = () => {
+      const slot = root?.querySelector(".sb-inline-video-slot") ?? null;
+      if (!resizes || slot === watchedPlayer) return;
+      if (watchedPlayer) resizes.unobserve(watchedPlayer);
+      if (slot) resizes.observe(slot);
+      watchedPlayer = slot;
+    };
+    watchPlayer();
     const mutations =
       root && typeof MutationObserver !== "undefined"
-        ? new MutationObserver(schedule)
+        ? new MutationObserver(() => {
+            watchPlayer();
+            schedule();
+          })
         : null;
     mutations?.observe(root!, { childList: true, subtree: true });
     window.addEventListener("resize", schedule);

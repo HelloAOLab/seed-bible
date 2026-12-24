@@ -152,6 +152,19 @@
   padding-bottom: 1rem;
 }
 
+/* Follows a scripture step's name when it has a video, as light as the note
+   title before it (see PlaylistItemNoteTag) so the passage still reads first. */
+.sb-playlist-step-video-tag {
+  flex-shrink: 0;
+  display: inline-flex;
+  opacity: 0.75;
+
+  & .material-symbols-outlined {
+    /* stylelint-disable-next-line seed-bible/use-design-tokens -- icon size, not a text size */
+    font-size: 18px;
+  }
+}
+
 /* A step's time estimate, at the end of its row. */
 .sb-playlist-page-item-minutes {
   flex-shrink: 0;

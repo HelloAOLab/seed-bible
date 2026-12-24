@@ -26,6 +26,7 @@ import type {
 } from "./BibleReadingExtensionManager";
 import {
   AIPlaylistItemSchema,
+  applyAiPlaylistItemEdit,
   convertToAiPlaylistItem,
   convertToPlaylistItem,
   generateFunctionTool,
@@ -73,7 +74,12 @@ import {
   type SharedPageSeed,
 } from "./SharedPageLoader";
 import type { LoadedCustomizationLookup } from "./customizationLookup";
-import { carryOverLinkPreview, createLinkPreviewLoader } from "./linkPreview";
+import {
+  carryOverLinkPreview,
+  createLinkPreviewLoader,
+  withLinkPreview,
+} from "./linkPreview";
+import { startPlaylistStepVideo } from "./playlistStepVideo";
 import { toShareableUrl } from "../app/publicLinks";
 import { isContentLibraryRecord, playlistMarker } from "./customContent/schema";
 import { contentStoreFor } from "./customContent/osStore";
@@ -105,17 +111,16 @@ function clonePlaylist(playlist: Playlist): Playlist {
 
 /**
  * Fields the unsaved-changes prompt cares about: name, description, cover, items.
- * Link previews are left out — they are fetched, not edited, so one filling in
- * after the editor opens isn't a change the author needs to be asked about.
+ * Link and video previews are left out — they are fetched, not edited, so one
+ * filling in after the editor opens isn't a change the author needs to be
+ * asked about.
  */
 function playlistEditorState(playlist: Playlist): string {
   return JSON.stringify({
     title: playlist.title ?? null,
     description: playlist.description ?? null,
     heroImageUrl: playlist.heroImageUrl ?? null,
-    items: playlist.items.map((item) =>
-      item.type === "link" ? { ...item, preview: undefined } : item
-    ),
+    items: playlist.items.map((item) => withLinkPreview(item, undefined)),
   });
 }
 
@@ -641,7 +646,7 @@ export function expandCrossChapterItem(
     return [item];
   }
 
-  const { ref, translationId, note, noteTitle } = item;
+  const { ref, translationId, note, noteTitle, video } = item;
   const endChapter = ref.endChapter;
   if (
     endChapter == null ||
@@ -658,10 +663,11 @@ export function expandCrossChapterItem(
       items.push({
         type: "bible-verse",
         translationId,
-        // The note is about the whole passage, so it shows once, where the
-        // passage starts, rather than again on every chapter of it.
+        // The note and video are about the whole passage, so they show once,
+        // where the passage starts, rather than again on every chapter of it.
         ...(note != null ? { note } : {}),
         ...(noteTitle != null ? { noteTitle } : {}),
+        ...(video != null ? { video } : {}),
         ref:
           ref.verse != null
             ? {
@@ -853,6 +859,13 @@ export function createPlayingState(
    */
   const noteExpanded = signal(true);
   /**
+   * Goes up each time the reader arrives at a step: a different step, or the
+   * same one again through `moveToStep`. Not when a queue edit only shifts
+   * the step's index. What the reader closed on a step (its note, its video)
+   * comes back with each visit.
+   */
+  const stepVisit = signal(0);
+  /**
    * The passage a note's link took the reader to, while it's showing that
    * rather than the step's own (see `visitReference`), else null. Playback
    * carries on meanwhile; `returnToStep` or moving to any step brings the
@@ -876,6 +889,7 @@ export function createPlayingState(
     if (!jsonEqual(item, lastItem)) {
       lastItem = item;
       noteExpanded.value = true;
+      stepVisit.value++;
     }
   });
 
@@ -1135,7 +1149,10 @@ export function createPlayingState(
       currentIndex.value = index;
       detour.value = null;
       // Even onto an identical item, which the rearm effect can't tell apart.
+      // It's told this item is seen, so it doesn't count the visit again.
       noteExpanded.value = true;
+      lastItem = queue.peek()[index] ?? null;
+      stepVisit.value++;
     });
   };
 
@@ -1395,6 +1412,7 @@ export function createPlayingState(
     finishPromptShown: finishPromptShown as ReadonlySignal<boolean>,
     noteExpanded: noteExpanded as ReadonlySignal<boolean>,
     setNoteExpanded,
+    stepVisit: stepVisit as ReadonlySignal<number>,
     awayFromStep: awayFromStep as ReadonlySignal<boolean>,
     compareReadingStates: compareReadingStates as ReadonlySignal<
       readonly BibleReadingState[]
@@ -1611,23 +1629,30 @@ export function createPlaylistManager(
    * swaps it in. Matches by object identity, so an item edited or removed
    * while the fetch was in flight is left alone.
    */
-  const requestEditingItemPreview = (item: PlaylistItemData) => {
+  const requestEditingItemPreview = (
+    item: PlaylistItemData,
+    replaces?: PlaylistItemData
+  ) => {
     // A video step still waiting for its link has nothing to preview.
     if (item.type === "link" && !URL.canParse(item.url)) {
       return;
     }
-    linkPreviews.request(item, (original, previewed) => {
-      const current = editingPlaylist.peek();
-      if (!current) {
-        return;
-      }
-      editingPlaylist.value = {
-        ...current,
-        items: current.items.map((existing) =>
-          existing === original ? previewed : existing
-        ),
-      };
-    });
+    linkPreviews.request(
+      item,
+      (original, previewed) => {
+        const current = editingPlaylist.peek();
+        if (!current) {
+          return;
+        }
+        editingPlaylist.value = {
+          ...current,
+          items: current.items.map((existing) =>
+            existing === original ? previewed : existing
+          ),
+        };
+      },
+      replaces
+    );
   };
 
   /**
@@ -2702,7 +2727,7 @@ export function createPlaylistManager(
     });
     // Links saved before previews existed, or whose preview missed the save
     // cutoff, get one now so the next save stores it.
-    draft.items.forEach(requestEditingItemPreview);
+    draft.items.forEach((item) => requestEditingItemPreview(item));
   };
 
   /**
@@ -2890,14 +2915,15 @@ export function createPlaylistManager(
     if (index < 0 || index >= current.items.length) {
       return `error: index out of range (0-${current.items.length - 1})`;
     }
-    const updated = carryOverLinkPreview(current.items[index], item);
+    const previous = current.items[index];
+    const updated = carryOverLinkPreview(previous, item);
     editingPlaylist.value = {
       ...current,
       items: current.items.map((existing, i) =>
         i === index ? updated : existing
       ),
     };
-    requestEditingItemPreview(updated);
+    requestEditingItemPreview(updated, previous);
     return "success";
   };
 
@@ -3983,6 +4009,14 @@ export function createPlaylistManager(
         }
       });
 
+      const disposeStepVideo = startPlaylistStepVideo({
+        discover,
+        currentItem: playingState.currentItem,
+        stepVisit: playingState.stepVisit,
+        tabId: () => findTab()?.id ?? null,
+        selectedTabId: () => tabs.selectedTabId.value,
+      });
+
       // Reports a `playlist_finished` event the first time *this client's
       // own* forward navigation reaches the last item in the queue. Hooked
       // onto `next()` itself rather than a reactive effect on `currentIndex`,
@@ -4181,6 +4215,7 @@ export function createPlaylistManager(
           disposeOut();
           disposeIn();
           disposeStepUrl();
+          disposeStepVideo();
           playingState.dispose();
           // Its Done stops this playback; with the playback gone some other
           // way (stopped, or by a session peer) it would stop the wrong one.
@@ -4878,7 +4913,10 @@ export function createPlaylistManager(
         try {
           return updateEditingPlaylistItem(
             args.index,
-            convertToPlaylistItem(args)
+            applyAiPlaylistItemEdit(
+              editingPlaylist.peek()?.items[args.index],
+              convertToPlaylistItem(args)
+            )
           );
         } catch (err) {
           return `error: ${err instanceof Error ? err.message : String(err)}`;

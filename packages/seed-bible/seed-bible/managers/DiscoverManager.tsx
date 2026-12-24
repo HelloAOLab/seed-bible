@@ -279,6 +279,22 @@ export interface DiscoverInlineVideo {
   url: string;
   /** Shown under the title, e.g. "Bible Project". */
   author?: string;
+  /**
+   * Part of a playing playlist's step rather than picked from Discover, so
+   * it shows even in a reader that doesn't show Discover's library (a
+   * minimal embed).
+   */
+  fromPlaylist?: boolean;
+}
+
+export interface PlayInlineOptions {
+  /** The tab whose reader shows the video; the selected tab when left out. */
+  tabId?: string | null;
+  /**
+   * Opens the player ready but paused, waiting for a press. A video that's
+   * already open is left playing or paused as it is.
+   */
+  paused?: boolean;
 }
 
 export interface DiscoverManager {
@@ -380,9 +396,9 @@ export interface DiscoverManager {
    * Replaces whatever video was playing there. Playing the video that's
    * already open from another tab moves it to that tab. It also closes the
    * Discover popup, and on a phone the Discover pane, which would otherwise
-   * cover the player.
+   * cover the player, unless the video opens paused.
    */
-  playInline: (video: DiscoverInlineVideo) => void;
+  playInline: (video: DiscoverInlineVideo, options?: PlayInlineOptions) => void;
   /** Closes the inline player. */
   closeInlineVideo: () => void;
   /**
@@ -592,24 +608,42 @@ export function createDiscoverManager(
     return entry;
   }
 
-  function playInline(video: DiscoverInlineVideo): void {
+  function playInline(
+    video: DiscoverInlineVideo,
+    playOptions: PlayInlineOptions = {}
+  ): void {
+    const { paused = false } = playOptions;
     batch(() => {
-      if (options.isCompactReader?.()) {
-        view.value = null;
+      // A paused video waits for the reader, so it doesn't take the screen.
+      if (!paused) {
+        options.closeDiscoverPopup?.();
+        if (options.isCompactReader?.()) {
+          view.value = null;
+        }
       }
-      options.closeDiscoverPopup?.();
-      const tabId = options.selectedTabId?.() ?? null;
+      const tabId =
+        playOptions.tabId !== undefined
+          ? playOptions.tabId
+          : (options.selectedTabId?.() ?? null);
       const current = inlineVideo.peek();
       if (current?.id === video.id) {
         // The same video can be listed by two sources under different titles:
         // show the one just clicked. The player is keyed on the id and the
         // start count, so this doesn't reload it.
-        if (current.title !== video.title || current.author !== video.author) {
+        if (
+          current.title !== video.title ||
+          current.author !== video.author ||
+          current.fromPlaylist !== video.fromPlaylist
+        ) {
           inlineVideo.value = video;
+        }
+        const moved = tabId !== inlineVideoTabId.peek();
+        if (paused) {
+          if (moved) inlineVideoTabId.value = tabId;
+          return;
         }
         // Played again from another tab's Discover panel it moves there, and
         // tapped again while paused it plays; playing already, it's left be.
-        const moved = tabId !== inlineVideoTabId.peek();
         if (!moved && !inlineVideoPaused.peek()) return;
         inlineVideoTabId.value = tabId;
         inlineVideoPaused.value = false;
@@ -618,7 +652,7 @@ export function createDiscoverManager(
       }
       inlineVideoTabId.value = tabId;
       inlineVideo.value = video;
-      inlineVideoPaused.value = false;
+      inlineVideoPaused.value = paused;
       inlineVideoStarts.value = inlineVideoStarts.peek() + 1;
     });
   }

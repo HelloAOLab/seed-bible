@@ -1,5 +1,6 @@
 import "../Discover/DiscoverPane.css";
 import "./PlaylistOverview.css";
+import "../visuallyHidden.inline.css";
 import type { ComponentChild, ComponentChildren } from "preact";
 import { useI18n } from "../../i18n/I18nManager";
 import type { PlaylistItemData } from "../../managers/PlaylistManager";
@@ -173,8 +174,10 @@ export function PlaylistStepIcon(props: { item: PlaylistItemData }) {
 
 /**
  * What a row of steps shows for one: its icon, name (with any note's title),
- * and its time estimate at the row's end. A titled compare step's note title
- * is its name, so it isn't repeated after it.
+ * a mark when a scripture step has a video, and its time estimate at the
+ * row's end. A titled compare step's note title is its name, so it isn't
+ * repeated after it. The video mark sits outside the name, so a long name cut
+ * short doesn't take it along.
  */
 export function PlaylistOverviewItemContent(props: {
   item: PlaylistItemData;
@@ -193,6 +196,14 @@ export function PlaylistOverviewItemContent(props: {
         {name}
         {name !== compareTitle ? <PlaylistItemNoteTag item={item} /> : null}
       </span>
+      {item.type === "bible-verse" && item.video ? (
+        <span className="sb-playlist-step-video-tag">
+          <MaterialIcon aria-hidden="true">smart_display</MaterialIcon>
+          <span className="sb-visually-hidden">
+            {t("playlist-step-has-video", { defaultValue: "Has a video" })}
+          </span>
+        </span>
+      ) : null}
       <span className="sb-playlist-page-item-minutes">
         {t("playlist-editor-minutes", {
           minutes: playlistStepMinutes(item),

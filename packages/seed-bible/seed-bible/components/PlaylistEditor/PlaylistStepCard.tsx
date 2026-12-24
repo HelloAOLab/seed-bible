@@ -1,16 +1,13 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
 import { useI18n } from "../../i18n/I18nManager";
 import type { TranslationBook } from "../../managers/FreeUseBibleAPI";
 import type {
   PlaylistItemData,
   PlaylistManager,
 } from "../../managers/PlaylistManager";
-import { resolveLinkMedia } from "../../managers/resolveLinkMedia";
-import { safeImageUrl } from "../../managers/safeImageUrl";
 import type { ScriptureChapterLoader } from "../PlaylistItemInlinePreview/PlaylistItemInlinePreview";
 import { TextInput } from "../TextField/TextField";
-import { PeIcon } from "./editorControls";
+import { LinkUrlInput } from "./LinkUrlInput";
 import { PlaylistNoteComposer } from "./PlaylistNoteComposer";
 import { playlistStepKind, playlistStepKindName } from "./playlistSteps";
 
@@ -222,32 +219,12 @@ function QuestionCard(props: { ctx: StepCardContext; item: HtmlItem }) {
   );
 }
 
-/** How long typing in the link field waits before the step takes the link. */
-const LINK_COMMIT_DELAY_MS = 400;
-
 function LinkCard(props: { ctx: StepCardContext; item: LinkItem }) {
   const { ctx, item } = props;
   const { t } = useI18n();
   const kind = playlistStepKind(item);
-  const [url, setUrl] = useState(item.url);
-  const commitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(
-    () => () => {
-      if (commitTimer.current) clearTimeout(commitTimer.current);
-    },
-    []
-  );
   const update = (changes: Partial<LinkItem>) =>
     ctx.playlists.updateEditingPlaylistItem(ctx.index, { ...item, ...changes });
-
-  const trimmed = url.trim();
-  const parses = URL.canParse(trimmed);
-  const isVideo = parses && kind === "video" && trimmed === item.url;
-  const media = parses ? resolveLinkMedia(trimmed) : null;
-  const looksRight =
-    parses &&
-    (kind !== "video" || media?.kind === "embed" || media?.kind === "video");
-  const thumb = safeImageUrl(item.preview?.imageUrl);
   const linkId = `sb-pe-link-${ctx.index}`;
 
   return (
@@ -278,66 +255,19 @@ function LinkCard(props: { ctx: StepCardContext; item: LinkItem }) {
         }
         htmlFor={linkId}
       >
-        <TextInput
+        <LinkUrlInput
           id={linkId}
-          type="url"
-          value={url}
-          invalid={!!trimmed && !looksRight}
-          aria-describedby={
-            [
-              kind === "video" ? hintIdFor(linkId) : undefined,
-              trimmed && !looksRight ? `${linkId}-error` : undefined,
-            ]
-              .filter(Boolean)
-              .join(" ") || undefined
-          }
-          placeholder={t("playlist-editor-video-link-placeholder", {
-            defaultValue: "https://youtube.com/watch?v=…",
-          })}
-          onValueInput={(value) => {
-            setUrl(value);
-            if (commitTimer.current) clearTimeout(commitTimer.current);
-            commitTimer.current = setTimeout(() => {
-              const next = value.trim();
-              if (next !== item.url) {
-                // The old link's preview doesn't describe the new one.
-                update({ url: next, preview: undefined });
-              }
-            }, LINK_COMMIT_DELAY_MS);
+          url={item.url}
+          preview={item.preview}
+          video={kind === "video"}
+          describedBy={kind === "video" ? hintIdFor(linkId) : undefined}
+          onCommit={(next) => {
+            if (next !== item.url) {
+              // The old link's preview doesn't describe the new one.
+              update({ url: next, preview: undefined });
+            }
           }}
         />
-        {trimmed && looksRight ? (
-          <div className="sb-pe-link-check">
-            <span
-              className="sb-pe-link-thumb"
-              style={thumb ? { backgroundImage: `url("${thumb}")` } : undefined}
-            >
-              <PeIcon name="play" />
-            </span>
-            {/* What the link is: its title and who made it, once the preview
-                is in; until then, the link itself. */}
-            <span className="sb-pe-link-check-text">
-              <span className="sb-pe-link-check-title" dir="auto">
-                {(isVideo && item.preview?.title) || trimmed}
-              </span>
-              {isVideo && item.preview?.author ? (
-                <span className="sb-pe-link-check-url" dir="auto">
-                  {item.preview.author}
-                </span>
-              ) : null}
-            </span>
-          </div>
-        ) : trimmed ? (
-          <p id={`${linkId}-error`} className="sb-pe-error" role="alert">
-            {kind === "video"
-              ? t("playlist-editor-video-link-invalid", {
-                  defaultValue: "That isn't a YouTube or Vimeo link.",
-                })
-              : t("playlist-editor-link-invalid", {
-                  defaultValue: "That isn't a web address.",
-                })}
-          </p>
-        ) : null}
       </Field>
     </>
   );

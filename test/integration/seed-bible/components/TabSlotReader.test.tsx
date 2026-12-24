@@ -574,8 +574,8 @@ describe("TabSlotReader integration", () => {
 
   /**
    * Runs `renderReader` with a stand-in layout (jsdom has none): the reader
-   * shows 400px from 100px down the window, and verse 1 is 40px tall, 700px
-   * down. Returns every non-zero `scrollTop` the reader set, and whether
+   * shows 400px from 100px down the window, the phone header covers its top
+   * 48px, and verse 1 is 40px tall, 700px down. Returns every non-zero `scrollTop` the reader set, and whether
    * anything called `scrollIntoView`, which would also scroll the page
    * around the reader (a showcase page around its reader frame).
    */
@@ -588,12 +588,18 @@ describe("TabSlotReader integration", () => {
       });
     const isVerse = (element: HTMLElement) =>
       element.matches('[data-verse-number="1"]');
+    const isMobileHeader = (element: HTMLElement) =>
+      element.matches(".sb-bible-reader-mobile-header");
     const boxSpy = vi
       .spyOn(HTMLElement.prototype, "getBoundingClientRect")
       .mockImplementation(function (this: HTMLElement) {
-        return isVerse(this)
-          ? ({ top: 700, height: 40 } as DOMRect)
-          : ({ top: 100, height: 400 } as DOMRect);
+        if (isVerse(this)) {
+          return { top: 700, height: 40, bottom: 740 } as DOMRect;
+        }
+        if (isMobileHeader(this)) {
+          return { top: 100, height: 48, bottom: 148 } as DOMRect;
+        }
+        return { top: 100, height: 400, bottom: 500 } as DOMRect;
       });
     const heightSpy = vi
       .spyOn(HTMLElement.prototype, "clientHeight", "get")
@@ -624,11 +630,16 @@ describe("TabSlotReader integration", () => {
     return { scrolled, scrollIntoView };
   }
 
-  /** Verse 1 centred in the reader: 600px down, less (400 - 40) / 2. */
+  /**
+   * Verse 1 centred in the part of the reader that can be seen: 420px on a
+   * desktop (600px down, less (400 - 40) / 2), and 396px on a phone, where
+   * that part starts below the header (552px down, less (352 - 40) / 2).
+   */
   function expectVerseCentredInReader(
-    result: ReturnType<typeof captureVerseScroll>
+    result: ReturnType<typeof captureVerseScroll>,
+    scrollTop: number
   ) {
-    expect(result.scrolled.map(({ top }) => top)).toEqual([420]);
+    expect(result.scrolled.map(({ top }) => top)).toEqual([scrollTop]);
     expect(
       result.scrolled[0]!.element.querySelector('[data-verse-number="1"]')
     ).not.toBeNull();
@@ -644,7 +655,7 @@ describe("TabSlotReader integration", () => {
       renderTabSlotReader(slot, readingState, state, container)
     );
 
-    expectVerseCentredInReader(result);
+    expectVerseCentredInReader(result, 420);
     expect(readingState.scrollToVerse.value).toBeNull();
   });
 
@@ -663,7 +674,7 @@ describe("TabSlotReader integration", () => {
       renderTabSlotReader(slot, readingState, state, container)
     );
 
-    expectVerseCentredInReader(result);
+    expectVerseCentredInReader(result, 396);
     expect(readingState.scrollToVerse.value).toBeNull();
   });
 

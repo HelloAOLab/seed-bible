@@ -4191,6 +4191,34 @@ describe("BibleReader", () => {
     expect(section()).toBeNull();
   });
 
+  it("shows a playing playlist step's video in a partner site's embed, but not Discover's", () => {
+    const { discover } = renderReaderWithFeaturedContent({
+      compact: false,
+      embed: "minimal",
+      featured: () => [],
+    });
+    const player = () => container.querySelector(".sb-inline-video");
+    const video = {
+      id: "video-1",
+      title: "Creation",
+      url: "https://www.youtube.com/watch?v=abc123",
+    };
+
+    act(() => discover.playInline(video));
+    expect(player()).toBeNull();
+
+    act(() =>
+      discover.playInline(
+        { ...video, id: "video-2", fromPlaylist: true },
+        { tabId: "tab-1", paused: true }
+      )
+    );
+    expect(player()?.textContent).toContain("Creation");
+    // Paused: the player waits for a press.
+    const src = new URL(player()!.querySelector("iframe")!.src);
+    expect(src.searchParams.get("autoplay")).not.toBe("1");
+  });
+
   it("shows featured content in a showcase page's frame, and plays its videos there", () => {
     const { section, item } = renderReaderWithFeaturedContent({
       compact: false,
@@ -8034,7 +8062,7 @@ describe("BibleReader", () => {
     readingState.scrollToVerse.value = 1;
 
     // jsdom does no layout: the reader shows 400px from 100px down the
-    // window, and verse 1 is 40px tall, 700px down.
+    // window, under a header 50px tall, and verse 1 is 40px tall, 700px down.
     const rafSpy = vi
       .spyOn(window, "requestAnimationFrame")
       .mockImplementation((callback: FrameRequestCallback) => {
@@ -8044,13 +8072,14 @@ describe("BibleReader", () => {
     const boxSpy = vi
       .spyOn(HTMLElement.prototype, "getBoundingClientRect")
       .mockImplementation(function (this: HTMLElement) {
-        const top = this.matches('[data-verse-number="1"]') ? 700 : 100;
-        const height = this.matches('[data-verse-number="1"]') ? 40 : 400;
-        return { top, height } as DOMRect;
+        if (this.matches('[data-verse-number="1"]')) {
+          return { top: 700, bottom: 740, height: 40 } as DOMRect;
+        }
+        if (this.matches(".sb-bible-reader-mobile-header")) {
+          return { top: 100, bottom: 150, height: 50 } as DOMRect;
+        }
+        return { top: 100, bottom: 500, height: 400 } as DOMRect;
       });
-    const heightSpy = vi
-      .spyOn(HTMLElement.prototype, "clientHeight", "get")
-      .mockReturnValue(400);
     const scrolled: { element: HTMLElement; top: number }[] = [];
     const scrollTopSpy = vi
       .spyOn(HTMLElement.prototype, "scrollTop", "set")
@@ -8074,21 +8103,169 @@ describe("BibleReader", () => {
     } finally {
       rafSpy.mockRestore();
       boxSpy.mockRestore();
-      heightSpy.mockRestore();
       scrollTopSpy.mockRestore();
       delete (HTMLElement.prototype as { scrollIntoView?: unknown })
         .scrollIntoView;
     }
 
-    // 600px further down than the reader's top, less half of what's left
-    // around the verse: (400 - 40) / 2.
+    // Centred in the 350px between the header and the reader's bottom: the
+    // verse lands (350 - 40) / 2 below the header, at 305, so 395px of scroll.
     const verseScroll = scrolled.filter(({ top }) => top !== 0);
-    expect(verseScroll.map(({ top }) => top)).toEqual([420]);
+    expect(verseScroll.map(({ top }) => top)).toEqual([395]);
     expect(
       verseScroll[0]!.element.querySelector('[data-verse-number="1"]')
     ).not.toBeNull();
     expect(scrollIntoView).not.toHaveBeenCalled();
     expect(readingState.scrollToVerse.value).toBeNull();
+  });
+
+  describe("a requested verse while a video player opens over the chapter", () => {
+    /** Resize observers that report only when a test says something resized. */
+    class ManualResizeObserver {
+      static all: ManualResizeObserver[] = [];
+      readonly targets = new Set<Element>();
+      constructor(private readonly callback: ResizeObserverCallback) {
+        ManualResizeObserver.all.push(this);
+      }
+      observe(target: Element) {
+        this.targets.add(target);
+      }
+      unobserve(target: Element) {
+        this.targets.delete(target);
+      }
+      disconnect() {
+        this.targets.clear();
+      }
+      static resize(target: Element) {
+        for (const observer of ManualResizeObserver.all) {
+          if (observer.targets.has(target)) {
+            observer.callback(
+              [
+                {
+                  target,
+                  contentRect: target.getBoundingClientRect(),
+                } as unknown as ResizeObserverEntry,
+              ],
+              observer as unknown as ResizeObserver
+            );
+          }
+        }
+      }
+    }
+
+    /**
+     * jsdom does no layout, so this lays the phone reader out by hand: it
+     * shows 400px from 100px down the window under a 50px header, and verse 1
+     * starts 600px into the chapter, below whatever room is kept for the
+     * player.
+     */
+    let playerRoom = 0;
+    let boxSpy: ReturnType<typeof vi.spyOn>;
+
+    const scroller = () =>
+      container.querySelector<HTMLElement>(".sb-reader-swipe-panel-current")!;
+    const verseBox = () =>
+      scroller()
+        .querySelector<HTMLElement>('[data-verse-number="1"]')!
+        .getBoundingClientRect();
+
+    function openPlayer() {
+      const slot = document.createElement("div");
+      slot.className = "sb-inline-video-slot";
+      container.querySelector(".sb-bible-reader")!.appendChild(slot);
+      playerRoom = 260;
+    }
+
+    function renderAtVerse() {
+      const { slot, selectorState, readingState, chapterData } =
+        createFixture();
+      chapterData.value = {
+        ...chapterData.value!,
+        nextChapterApiLink: null,
+        previousChapterApiLink: null,
+      };
+      readingState.scrollToVerse.value = 1;
+      const rafSpy = vi
+        .spyOn(window, "requestAnimationFrame")
+        .mockImplementation((callback: FrameRequestCallback) => {
+          callback(0);
+          return 0;
+        });
+      try {
+        renderMobileReader(
+          { slot, selectorState, readingState },
+          createMobileState(),
+          container
+        );
+      } finally {
+        rafSpy.mockRestore();
+      }
+    }
+
+    beforeEach(() => {
+      playerRoom = 0;
+      ManualResizeObserver.all = [];
+      vi.stubGlobal("ResizeObserver", ManualResizeObserver);
+      boxSpy = vi
+        .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+        .mockImplementation(function (this: HTMLElement) {
+          const box = (top: number, bottom: number) =>
+            ({
+              top,
+              bottom,
+              height: bottom - top,
+              left: 0,
+              right: 400,
+              width: 400,
+            }) as DOMRect;
+          if (this.matches('[data-verse-number="1"]')) {
+            const top = 100 + playerRoom + 600 - scroller().scrollTop;
+            return box(top, top + 40);
+          }
+          if (this.matches(".sb-bible-reader-mobile-header")) {
+            return box(100, 150);
+          }
+          if (this.matches(".sb-inline-video-slot")) {
+            return box(100, 360);
+          }
+          return box(100, 500);
+        });
+    });
+
+    afterEach(() => {
+      boxSpy.mockRestore();
+      vi.unstubAllGlobals();
+    });
+
+    it("centres it again once the player has taken its room, between the player and the reader's bottom", () => {
+      renderAtVerse();
+      expect(verseBox().top).toBe(305);
+
+      // The player opens, and the chapter moves down to make room for it,
+      // which would leave the verse past the bottom of the reader.
+      act(() => {
+        openPlayer();
+        ManualResizeObserver.resize(scroller());
+      });
+
+      // Centred in the 140px between the player (ending at 360) and the
+      // reader's bottom.
+      expect(verseBox().top).toBe(410);
+      expect(verseBox().bottom).toBeLessThanOrEqual(500);
+    });
+
+    it("lets go of it once the reader touches the chapter", () => {
+      renderAtVerse();
+      const centred = scroller().scrollTop;
+
+      act(() => {
+        scroller().dispatchEvent(new Event("touchstart"));
+        openPlayer();
+        ManualResizeObserver.resize(scroller());
+      });
+
+      expect(scroller().scrollTop).toBe(centred);
+    });
   });
 
   it("does not update readingState.scrollPosition when reading state points at a different chapter", () => {

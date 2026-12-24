@@ -1797,6 +1797,204 @@ describe("a scripture step's note sheet (phone)", () => {
     expect(header().textContent).toContain("Add note");
     expect(container.querySelector(".sb-pe-note-sheet-body")).toBeNull();
   });
+
+  describe("its video row", () => {
+    const VIDEO_URL = "https://www.youtube.com/watch?v=abc123";
+    const videoHeader = () =>
+      container.querySelector(
+        ".sb-pe-step-video-row .sb-scripture-note-sheet-header"
+      )!;
+    const videoBox = () =>
+      container.querySelector<HTMLInputElement>("#sb-pe-note-sheet-video");
+    const noteTitleBox = () =>
+      container.querySelector("#sb-pe-note-sheet-title");
+
+    it("sits under the note's row, and gives the step a video", async () => {
+      openSheet({ type: "bible-verse", ref: { bookId: "GEN", chapter: 1 } });
+      expect(header().textContent).toContain("Add note");
+      expect(videoHeader().textContent).toContain("Add video");
+
+      click(videoHeader());
+      expect(noteTitleBox()).toBeNull();
+      type(videoBox(), VIDEO_URL);
+
+      await act(async () => {
+        await waitFor(
+          () => (item() as { video?: { url: string } }).video?.url === VIDEO_URL
+        );
+      });
+      expect(videoHeader().textContent).toContain(VIDEO_URL);
+      expect(header().textContent).toContain("Add note");
+    });
+
+    it("opens one row at a time", () => {
+      openSheet({ type: "bible-verse", ref: { bookId: "GEN", chapter: 1 } });
+
+      click(header());
+      expect(noteTitleBox()).not.toBeNull();
+
+      click(videoHeader());
+      expect(noteTitleBox()).toBeNull();
+      expect(videoBox()).not.toBeNull();
+
+      click(header());
+      expect(videoBox()).toBeNull();
+      expect(noteTitleBox()).not.toBeNull();
+    });
+
+    it("shows the video's title once its preview is in, beside the note's", () => {
+      openSheet({
+        type: "bible-verse",
+        ref: { bookId: "GEN", chapter: 1 },
+        noteTitle: "Light",
+        note: "<p>God speaks.</p>",
+        video: { url: VIDEO_URL, preview: { title: "Creation" } },
+      });
+
+      expect(header().textContent).toContain("Light");
+      expect(videoHeader().textContent).toContain("Creation");
+    });
+
+    it("says when a link isn't a video, and the step keeps none", () => {
+      openSheet({
+        type: "bible-verse",
+        ref: { bookId: "GEN", chapter: 1 },
+        video: { url: VIDEO_URL },
+      });
+      click(videoHeader());
+
+      vi.useFakeTimers();
+      try {
+        type(videoBox(), "https://example.com/article");
+        expect(container.textContent).toContain(
+          "That isn't a YouTube or Vimeo link."
+        );
+        act(() => {
+          vi.advanceTimersByTime(1000);
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+
+      expect(item()).toEqual({
+        type: "bible-verse",
+        ref: { bookId: "GEN", chapter: 1 },
+      });
+    });
+
+    it("takes the video away when the link is cleared", async () => {
+      openSheet({
+        type: "bible-verse",
+        ref: { bookId: "GEN", chapter: 1 },
+        video: { url: VIDEO_URL },
+      });
+      click(videoHeader());
+
+      type(videoBox(), "");
+
+      await act(async () => {
+        await waitFor(() => !(item() as { video?: unknown }).video);
+      });
+      expect(videoHeader().textContent).toContain("Add video");
+    });
+
+    it("has Remove video, which leaves the note alone", () => {
+      openSheet({
+        type: "bible-verse",
+        ref: { bookId: "GEN", chapter: 1 },
+        note: "<p>God speaks.</p>",
+        video: { url: VIDEO_URL },
+      });
+      click(videoHeader());
+
+      click(container.querySelector(".sb-pe-video-remove"));
+
+      expect(item()).toEqual({
+        type: "bible-verse",
+        ref: { bookId: "GEN", chapter: 1 },
+        note: "<p>God speaks.</p>",
+      });
+      expect(videoBox()).toBeNull();
+      expect(videoHeader().textContent).toContain("Add video");
+    });
+
+    describe("a link pasted just before the box goes", () => {
+      // The step takes a typed link only once typing pauses; fake time keeps
+      // that pause from ever ending here.
+      beforeEach(() => {
+        vi.useFakeTimers();
+      });
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      const stepVideo = () => (item() as { video?: { url: string } }).video;
+
+      it("is kept when the row is closed straight away", () => {
+        openSheet({ type: "bible-verse", ref: { bookId: "GEN", chapter: 1 } });
+        click(videoHeader());
+
+        type(videoBox(), VIDEO_URL);
+        click(videoHeader());
+
+        expect(videoBox()).toBeNull();
+        expect(stepVideo()).toEqual({ url: VIDEO_URL });
+        expect(videoHeader().textContent).toContain(VIDEO_URL);
+      });
+
+      it("is taken at once when the box loses focus, as pressing Save does", () => {
+        openSheet({ type: "bible-verse", ref: { bookId: "GEN", chapter: 1 } });
+        click(videoHeader());
+
+        type(videoBox(), VIDEO_URL);
+        act(() => {
+          videoBox()!.focus();
+          videoBox()!.blur();
+        });
+
+        expect(stepVideo()).toEqual({ url: VIDEO_URL });
+      });
+
+      it("doesn't put the video back after Remove video", () => {
+        openSheet({
+          type: "bible-verse",
+          ref: { bookId: "GEN", chapter: 1 },
+          video: { url: VIDEO_URL },
+        });
+        click(videoHeader());
+
+        type(videoBox(), "https://www.youtube.com/watch?v=other");
+        click(container.querySelector(".sb-pe-video-remove"));
+        act(() => {
+          vi.advanceTimersByTime(1000);
+        });
+
+        expect(stepVideo()).toBeUndefined();
+        expect(videoHeader().textContent).toContain("Add video");
+      });
+    });
+
+    it("is offered on a compare step too", async () => {
+      openSheet({
+        type: "bible-verse",
+        ref: { bookId: "GEN", chapter: 1 },
+        compare: { ref: { bookId: "JHN", chapter: 1 } },
+      });
+
+      click(videoHeader());
+      type(videoBox(), VIDEO_URL);
+
+      await act(async () => {
+        await waitFor(
+          () => (item() as { video?: { url: string } }).video?.url === VIDEO_URL
+        );
+      });
+      expect(item()).toMatchObject({
+        compare: { ref: { bookId: "JHN", chapter: 1 } },
+      });
+    });
+  });
 });
 
 describe("a link to another step in a note", () => {

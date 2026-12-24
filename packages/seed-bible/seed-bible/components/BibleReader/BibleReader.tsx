@@ -4717,8 +4717,13 @@ export function BibleReader(props: BibleReaderProps) {
   // a chapter it has nothing to do with (while that tab is off screen it's
   // paused; see inlineVideoAutoPause). The selected tab's reader has it only
   // when nothing recorded where it started.
+  const openInlineVideo = state?.discover.inlineVideo.value ?? null;
+  // A playlist step's video is the playlist's, not the library's, so it
+  // shows wherever the playlist plays.
   const playingInlineVideo =
-    state && showsLibrary ? state.discover.inlineVideo.value : null;
+    openInlineVideo && (showsLibrary || openInlineVideo.fromPlaylist)
+      ? openInlineVideo
+      : null;
   const inlineVideoHere = (() => {
     if (!state || !playingInlineVideo || currentSlot.tab == null) return false;
     const ownerTabId = state.discover.inlineVideoTabId.value;
