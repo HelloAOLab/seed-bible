@@ -80,9 +80,10 @@
 }
 
 /* The categories stack in one column, except in the popup, which has room
-   for two. Categories with a single card sit side by side there. The notes, a
-   category with more cards, and one with nothing to pair up with span the
-   popup and set their own cards side by side.
+   for two. Categories with a single card sit side by side there, so the last
+   of three in a row has a blank space beside it. The notes, a category with
+   more cards, and one with no single-card neighbor span the popup and set
+   their own cards side by side.
 
    A grid rather than CSS columns, which move whole categories across when a
    card opens, and let a scrolling box inside a card (a quoted verse) draw far
@@ -163,6 +164,9 @@
         > :is(.sb-discover-item-image, .sb-discover-item-video) {
           grid-column: 1;
           grid-row: 1 / span 3;
+          /* A video's box would stretch to match longer text, and take its
+             play button and running time off the picture. */
+          align-self: start;
         }
 
         .sb-discover-item-image {
