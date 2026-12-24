@@ -5,6 +5,8 @@ import {
   openTodayFeatured,
   openTodayPassage,
 } from "@packages/seed-bible/seed-bible/managers/TodayManager";
+import { hasCompactDiscoverPanel } from "@packages/seed-bible/seed-bible/managers/compactDiscoverPanel";
+import { PLAYLIST_READING_EXTENSION_ID } from "@packages/seed-bible/seed-bible/managers/playlistReadingExtensionId";
 import type { Annotation } from "@packages/seed-bible/seed-bible/managers/AnnotationsManager";
 import type { ReaderTab } from "@packages/seed-bible/seed-bible/managers/TabsManager";
 import { TABS_STORAGE_KEY } from "@packages/seed-bible/seed-bible/managers/TabsPersistence";
@@ -679,6 +681,61 @@ describe("Today pane wiring", () => {
       expect(
         selectedTab(state).readingState.discoverContentPanelInline.value
       ).toBe(false);
+    });
+
+    describe("while a playlist plays in the note's chapter", () => {
+      async function playingState(showContent: boolean) {
+        window.history.replaceState(null, "", "/en/AAB/exodus/2");
+        const state = await createTestSeedBibleState();
+        setDiscoverSettings(state, showContent);
+        const playingTab = selectedTab(state);
+        state.playlists.startPlaying(
+          {
+            id: "p",
+            title: "P",
+            description: null,
+            items: [
+              { type: "bible-verse", ref: { bookId: "EXO", chapter: 2 } },
+            ],
+          },
+          0,
+          { history: false, openItem: true }
+        );
+        expect(state.discover.view.value).toBe("play_playlist");
+        return { state, playingTab };
+      }
+
+      it("shows the note beside the text of a tab of its own, not in the playlist's, which has no panel", async () => {
+        const { state, playingTab } = await playingState(true);
+
+        openTodayAnnotationThread(state, state.today, reply);
+
+        const tab = selectedTab(state);
+        expect(tab.id).not.toBe(playingTab.id);
+        expect(hasCompactDiscoverPanel(state, playingTab)).toBe(false);
+        expect(hasCompactDiscoverPanel(state, tab)).toBe(true);
+        expect(tab.readingState.discoverContentPanelInline.value).toBe(true);
+        expect(state.discover.scrollToAnnotation.value?.tabId).toBe(tab.id);
+        expect(state.sidebar.isSearchPanelOpen.value).toBe(false);
+      });
+
+      it("opens the popup on the note when the compact panel is turned off, even with the player open", async () => {
+        const { state, playingTab } = await playingState(false);
+
+        openTodayAnnotationThread(state, state.today, reply);
+
+        expect(state.sidebar.isSearchPanelOpen.value).toBe(true);
+        // Not in the player's pane as well.
+        expect(state.discover.view.value).toBeNull();
+        expect(state.discover.scrollToAnnotation.value?.tabId).toBe(
+          selectedTab(state).id
+        );
+        expect(
+          playingTab.readingState.isExtensionEnabled(
+            PLAYLIST_READING_EXTENSION_ID
+          )
+        ).toBe(true);
+      });
     });
 
     it("opens full-screen Discover on a phone, even with the compact panel turned on", async () => {

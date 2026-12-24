@@ -4,9 +4,16 @@ import { useRef } from "preact/hooks";
 import { useI18n } from "../../i18n/I18nManager";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import type { ReaderTab } from "../../managers/TabsManager";
+import { allowsCompactDiscoverPanel } from "../../managers/compactDiscoverPanel";
 import { useModalLayer } from "../useModalFocus";
 import { useOverlayDismiss } from "../useOverlayDismiss";
 import { DiscoverContentPanel } from "./DiscoverContentPanel";
+
+/**
+ * How long after a click on one of the popup's cards a chapter change still
+ * counts as that click's doing: long enough to load the book list first.
+ */
+const CARD_CLICK_WINDOW_MS = 3000;
 
 /**
  * Discover over the reader on desktop: the selected tab's Discover panel in a
@@ -41,18 +48,41 @@ function DiscoverPopupDialog(props: {
   useModalLayer(dialogRef, { onEscape: close });
 
   // The popup covers the reader, so it steps aside once something in it has
-  // moved the reader to another chapter (a cross reference, a note's verse)
-  // or opened the Discover pane (Create).
-  const openedWith = useRef<{ at: string; discoverOpen: boolean } | null>(null);
+  // moved the reader to another chapter (a search result, a note's verse),
+  // started a video in the reader, or opened the Discover pane. The note
+  // editor is watched on its own, since it can take over a pane that's already
+  // open with the playlist player.
+  //
+  // In a shared session or a playing playlist the reader also moves by itself,
+  // which mustn't close the popup under someone using it. Extension cards move
+  // the reader without telling the popup, so there a chapter change only
+  // counts just after a click on a card.
+  const lastCardClickAt = useRef(-Infinity);
+  const lastSeen = useRef<{
+    at: string;
+    discoverOpen: boolean;
+    editingNote: boolean;
+    videoStarts: number;
+  } | null>(null);
   useSignalEffect(() => {
     const at = tab
       ? `${tab.readingState.bookId.value}:${tab.readingState.chapterNumber.value}`
       : "";
     const discoverOpen = state.app.isDiscoverOpen.value;
-    const opened = openedWith.current;
-    if (!opened) {
-      openedWith.current = { at, discoverOpen };
-    } else if (at !== opened.at || (discoverOpen && !opened.discoverOpen)) {
+    const editingNote = state.discover.view.value === "create_annotation";
+    const videoStarts = state.discover.inlineVideoStarts.value;
+    const last = lastSeen.current;
+    lastSeen.current = { at, discoverOpen, editingNote, videoStarts };
+    const movedFromPopup =
+      allowsCompactDiscoverPanel(tab) ||
+      performance.now() - lastCardClickAt.current < CARD_CLICK_WINDOW_MS;
+    if (
+      last &&
+      ((at !== last.at && movedFromPopup) ||
+        (discoverOpen && !last.discoverOpen) ||
+        (editingNote && !last.editingNote) ||
+        videoStarts !== last.videoStarts)
+    ) {
       close();
     }
   });
@@ -66,6 +96,11 @@ function DiscoverPopupDialog(props: {
         aria-modal="true"
         aria-label={t("discover", { defaultValue: "Discover" })}
         tabIndex={-1}
+        onClickCapture={(event) => {
+          if ((event.target as Element).closest(".sb-discover-item")) {
+            lastCardClickAt.current = performance.now();
+          }
+        }}
       >
         <DiscoverContentPanel
           variant="popup"

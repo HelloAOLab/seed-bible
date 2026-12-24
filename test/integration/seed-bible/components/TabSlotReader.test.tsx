@@ -246,10 +246,12 @@ function createBookmarksStub() {
 }
 
 function createMobileState(): SeedBibleState {
+  const isMobile = signal(true);
   const discover = createDiscoverManager({ modals: createModalManager() });
   return {
     app: {
-      isMobile: signal(true),
+      isMobile,
+      isCompactReader: isMobile,
       effectiveSlots: signal([{ id: "slot-1", tab: null }]),
       effectivePanes: signal([]),
       isDiscoverOpen: discover.isDiscoverOpen,
@@ -311,10 +313,12 @@ function createMobileState(): SeedBibleState {
 }
 
 function createDesktopState(): SeedBibleState {
+  const isMobile = signal(false);
   const discover = createDiscoverManager({ modals: createModalManager() });
   return {
     app: {
-      isMobile: signal(false),
+      isMobile,
+      isCompactReader: isMobile,
       effectiveSlots: signal([{ id: "slot-1", tab: null }]),
       effectivePanes: signal([]),
       isDiscoverOpen: discover.isDiscoverOpen,

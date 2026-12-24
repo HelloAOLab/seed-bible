@@ -147,6 +147,8 @@ function createMockTab(
         vi.fn().mockResolvedValue(undefined),
       decorateVerses: overrides.decorateVerses ?? vi.fn(() => "decoration-1"),
       discoverContentPanelInline: signal(true),
+      isShared: signal(false),
+      isExtensionEnabled: () => false,
       discoveredCrossReferences: signal(
         overrides.discoveredCrossReferences ?? []
       ),
@@ -3917,6 +3919,58 @@ describe("DiscoverContentPanel opening a note", () => {
       1,
       { scrollToVerse: 3 }
     );
+  });
+
+  it("closes the popup for a verse reference inside a note, even one in the chapter being read", async () => {
+    const tab = createMockTab();
+    const openVerseReference = vi.fn().mockResolvedValue(undefined);
+    const onClose = vi.fn();
+    const state = {
+      ...createMockState({
+        tab,
+        openVerseReference,
+        annotationsForChapter: [
+          createAnnotation({
+            verseNumber: 3,
+            data: {
+              type: "comment",
+              html: '<p>See <a class="sb-verse-reference-link" href="/read?book=GEN&chapter=1">Genesis 1:16</a></p>',
+            },
+          }),
+        ],
+      }),
+      settings: {
+        settings: signal({ discoveredContent: { showContent: true } }),
+      },
+    } as unknown as SeedBibleState;
+    act(() => {
+      render(
+        <DiscoverContentPanel
+          variant="popup"
+          tab={tab}
+          state={state}
+          onClose={onClose}
+        />,
+        container
+      );
+    });
+    // Drawn once the note's text has been sanitized.
+    const link = await vi.waitFor(() => {
+      const found = container.querySelector("a.sb-verse-reference-link");
+      expect(found).not.toBeNull();
+      return found!;
+    });
+
+    act(() => {
+      link.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true })
+      );
+    });
+
+    expect(openVerseReference).toHaveBeenCalledWith(
+      expect.objectContaining({ book: "GEN", chapter: 1, verse: 16 })
+    );
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it("leaves the compact panel in place, since it sits beside the text", () => {

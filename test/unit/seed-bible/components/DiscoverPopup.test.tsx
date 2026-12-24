@@ -3,9 +3,21 @@ import { act } from "preact/test-utils";
 import { DiscoverPopup } from "@packages/seed-bible/seed-bible/components/Discover/DiscoverPopup";
 import { DiscoverContentPanel } from "@packages/seed-bible/seed-bible/components/Discover/DiscoverContentPanel";
 import { DISCOVER_PANE_ID } from "@packages/seed-bible/seed-bible/components/Discover/DiscoverPane";
+import { openDiscoverNotes } from "@packages/seed-bible/seed-bible/managers/compactDiscoverPanel";
+import type { Annotation } from "@packages/seed-bible/seed-bible/managers/AnnotationsManager";
 import type { ChatProvider } from "@packages/seed-bible/seed-bible/managers/ChatsManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
-import { createTestSeedBibleState } from "../testUtils/createTestSeedBibleState";
+import {
+  createTestSeedBibleState,
+  type CreateTestSeedBibleStateOptions,
+} from "../testUtils/createTestSeedBibleState";
+import {
+  aabBooks,
+  createResponse,
+  makeChapter,
+  makeUrl,
+  translations,
+} from "../managers/testUtils/mockBibleApiData";
 import {
   restoreViewport,
   SIDEWAYS_PHONE,
@@ -61,9 +73,12 @@ describe("DiscoverPopup", () => {
    * registered, so the test doesn't depend on the built-in ones reaching the
    * verse index.
    */
-  async function openPopup(providers: Provider[] = []) {
+  async function openPopup(
+    providers: Provider[] = [],
+    options?: CreateTestSeedBibleStateOptions
+  ) {
     stubViewport(DESKTOP);
-    const state = await createTestSeedBibleState();
+    const state = await createTestSeedBibleState(options);
     act(() => state.app.applyViewport());
     for (const provider of state.discover.providers.peek()) {
       state.discover.registerDiscoverProvider(provider)();
@@ -380,6 +395,154 @@ describe("DiscoverPopup", () => {
     expect(popup()).toBeNull();
   });
 
+  describe("where the reader also moves by itself", () => {
+    // Tabs and the open chapter are remembered from one test to the next.
+    const forget = () => {
+      localStorage.clear();
+      window.history.replaceState(null, "", "/");
+    };
+    beforeEach(forget);
+    afterEach(forget);
+
+    /** The app asks the private API endpoint by default. */
+    const url = (path: string) => makeUrl(path, "https://vmfnri.helloao.org");
+    const withBible = () => ({
+      responses: {
+        [url("/api/available_translations.json")]: createResponse(translations),
+        [url("/api/AAB/books.json")]: createResponse(aabBooks),
+        [url("/api/AAB/GEN/1.json")]: createResponse(
+          makeChapter(aabBooks, "GEN", 1)
+        ),
+        [url("/api/AAB/EXO/2.json")]: createResponse(
+          makeChapter(aabBooks, "EXO", 2)
+        ),
+      },
+    });
+
+    const shareSession = async (state: SeedBibleState) => {
+      await act(async () => {
+        const shared = state.tabs.createDetachedReadingState({
+          initialTranslationId: "AAB",
+          initialBookId: "GEN",
+          initialChapterNumber: 1,
+          isShared: true,
+        });
+        shared.turnOnDiscoveredContent();
+        state.app.selectTab(state.tabs.addTab(shared).id);
+      });
+      act(() => state.sidebar.openSearchPanel());
+    };
+
+    const playPlaylist = async (state: SeedBibleState) => {
+      await act(async () => {
+        state.playlists.startPlaying(
+          {
+            id: "p",
+            title: "P",
+            description: null,
+            items: [
+              { bookId: "EXO", chapter: 2 },
+              { bookId: "GEN", chapter: 1 },
+            ].map((ref) => ({
+              type: "bible-verse" as const,
+              translationId: "AAB",
+              ref,
+            })),
+          },
+          0,
+          { history: false }
+        );
+      });
+      const { bookId } = state.app.selectedTab.value!.readingState;
+      await waitFor(() => bookId.peek() === "EXO");
+      // Starting playback opens its player, which the popup steps aside for.
+      await nextFrames();
+      act(() => state.sidebar.openSearchPanel());
+    };
+
+    /** The popup reacts to the reader on the next frame. */
+    const nextFrames = () =>
+      act(async () => {
+        for (let i = 0; i < 2; i++) {
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+        }
+      });
+
+    const moveToNextChapter = (state: SeedBibleState) => {
+      const { chapterNumber } = state.app.selectedTab.value!.readingState;
+      chapterNumber.value = chapterNumber.peek() + 1;
+    };
+
+    it("stays open with its search when someone else in a shared session changes chapter", async () => {
+      const state = await openPopup([], withBible());
+      await shareSession(state);
+      type("john");
+
+      act(() => moveToNextChapter(state));
+      await nextFrames();
+
+      expect(popup()).not.toBeNull();
+      expect(input().value).toBe("john");
+    });
+
+    it("stays open with its search when a playlist moves on to another chapter", async () => {
+      const state = await openPopup([], withBible());
+      await playPlaylist(state);
+      type("john");
+
+      await act(async () => {
+        await state.playlists.playing.value!.next();
+      });
+      const { bookId } = state.app.selectedTab.value!.readingState;
+      await waitFor(() => bookId.peek() === "GEN");
+      await nextFrames();
+
+      expect(popup()).not.toBeNull();
+      expect(input().value).toBe("john");
+    });
+
+    it.each([
+      ["a shared session", shareSession],
+      ["a playing playlist", playPlaylist],
+    ])(
+      "steps aside in %s when a card in it moves the reader",
+      async (_where, enter) => {
+        let state: SeedBibleState | null = null;
+        state = await openPopup(
+          [
+            {
+              id: "cards",
+              title: "Cards",
+              description: "",
+              discover: ({ book, chapter }) => [
+                {
+                  type: "content",
+                  title: "Go to the next chapter",
+                  description: "",
+                  reference: { book, chapter },
+                  onClick: () => moveToNextChapter(state!),
+                },
+              ],
+            },
+          ],
+          withBible()
+        );
+        await enter(state);
+        const card = () =>
+          container.querySelector<HTMLElement>(
+            ".sb-discover-popup .sb-discover-item--clickable"
+          );
+        await waitFor(() => card() !== null);
+        await nextFrames();
+        expect(popup()).not.toBeNull();
+
+        act(() => card()!.click());
+
+        await waitFor(() => popup() === null);
+      }
+    );
+  });
+
   it("steps aside for a video that plays in the reader, even one already playing", async () => {
     const state = await openPopup();
     // What a click on a video's card runs.
@@ -446,6 +609,115 @@ describe("DiscoverPopup", () => {
       expect(discoverPaneOpen(state)).toBe(false);
       expect(state.discover.view.value).toBeNull();
       expect(state.discover.scrollToAnnotation.value).toEqual(target);
+    });
+
+    it("opens a clicked note over a playing playlist, leaving the player open and playing", async () => {
+      const state = await desktopState();
+      await act(async () => {
+        state.playlists.startPlaying(playlist, 0, {
+          history: false,
+          openItem: true,
+        });
+      });
+
+      act(() => openDiscoverNotes(state));
+
+      expect(popup()).not.toBeNull();
+      expect(discoverPaneOpen(state)).toBe(true);
+      expect(state.discover.view.value).toBe("play_playlist");
+      expect(state.playlists.playing.value).not.toBeNull();
+    });
+
+    const note = {
+      id: "n",
+      bookId: "GEN",
+      chapterNumber: 1,
+      verseNumber: 1,
+      data: { type: "comment", html: "<p>A note</p>" },
+    } as Annotation;
+
+    it.each([
+      ["over a playing playlist", true],
+      ["with nothing playing", false],
+    ])("steps aside for the note editor %s", async (_when, playing) => {
+      const state = await desktopState();
+      if (playing) {
+        await act(async () => {
+          state.playlists.startPlaying(playlist, 0, {
+            history: false,
+            openItem: true,
+          });
+        });
+      }
+      act(() => openDiscoverNotes(state));
+      expect(popup()).not.toBeNull();
+
+      act(() => state.annotations.editAnnotation(note));
+
+      expect(state.discover.view.value).toBe("create_annotation");
+      // The popup checks on the next frame.
+      await waitFor(() => popup() === null);
+    });
+
+    it("opens notes only in the popup from a tab that isn't playing, and brings the player back with its tab", async () => {
+      const state = await desktopState();
+      const playingTab = state.app.selectedTab.value!;
+      await act(async () => {
+        state.playlists.startPlaying(playlist, 0, {
+          history: false,
+          openItem: true,
+        });
+      });
+      act(() => state.app.selectTab(state.tabs.addTab(undefined, {}).id));
+      expect(state.playlists.playing.value).toBeNull();
+
+      act(() => openDiscoverNotes(state));
+
+      expect(popup()).not.toBeNull();
+      expect(discoverPaneOpen(state)).toBe(false);
+
+      act(() => state.sidebar.closeSearchPanel());
+      act(() => state.app.selectTab(playingTab.id));
+      expect(state.playlists.playing.value).not.toBeNull();
+      expect(state.discover.view.value).toBe("play_playlist");
+      expect(discoverPaneOpen(state)).toBe(true);
+    });
+
+    it("steps aside for a video that starts in the reader", async () => {
+      const state = await desktopState();
+      act(() => state.app.toggleDiscoverSearch());
+      expect(popup()).not.toBeNull();
+
+      act(() =>
+        state.discover.openMedia({
+          title: "Overview",
+          media: { url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" },
+        })
+      );
+
+      expect(state.discover.inlineVideo.value).not.toBeNull();
+      // The popup checks on the next frame.
+      await waitFor(() => popup() === null);
+    });
+
+    it("doesn't offer to show the panel beside the text while a playlist plays, since it's never there", async () => {
+      const state = await desktopState();
+      const besideButton = () =>
+        popup()!.querySelector(
+          'button[aria-label="Show Discover beside the text"]'
+        );
+      act(() => {
+        state.app.selectedTab.value!.readingState.discoverContentPanelInline.value = false;
+        state.app.toggleDiscoverSearch();
+      });
+      expect(besideButton()).not.toBeNull();
+
+      await act(async () => {
+        state.playlists.startPlaying(playlist, 0, { history: false });
+      });
+      act(() => state.sidebar.openSearchPanel());
+
+      expect(besideButton()).toBeNull();
     });
 
     it("opens the popup from a link copied from a phone with Discover open", async () => {
