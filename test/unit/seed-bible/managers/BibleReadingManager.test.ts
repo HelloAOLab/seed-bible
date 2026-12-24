@@ -900,6 +900,34 @@ describe("createBibleReadingState", () => {
     expect(state.scrollToVerse.value).toBe(3);
   });
 
+  it("selectTranslationAndChapter() says which chapter it moves to, one the book has", async () => {
+    setWebResponses(createReadingManagerResponseMap());
+    const state = createBibleReadingState(createDataManager());
+    await waitForInitialLoad(state);
+    const moves: { bookId: string; chapterNumber: number }[] = [];
+
+    await state.selectTranslationAndChapter("AAB", "GEN", 999, {
+      onMove: (position) => moves.push(position),
+    });
+
+    expect(moves).toEqual([{ bookId: "GEN", chapterNumber: 1 }]);
+    expect(state.chapterNumber.value).toBe(1);
+  });
+
+  it("selectTranslationAndChapter() reports no move when the translation lacks the book", async () => {
+    const responses = createReadingManagerResponseMap();
+    responses[makeExampleUrl("/api/NIV/books.json")] = createResponse(nivBooks);
+    setWebResponses(responses);
+    const state = createBibleReadingState(createDataManager());
+    await waitForInitialLoad(state);
+    const onMove = vi.fn();
+
+    await state.selectTranslationAndChapter("NIV", "TOB", 3, { onMove });
+
+    expect(onMove).not.toHaveBeenCalled();
+    expect(state.bookId.value).toBe("GEN");
+  });
+
   it("selectTranslationAndChapter() updates scrollToVerse in the same batch as chapterData", async () => {
     setWebResponses(createReadingManagerResponseMap());
     const state = createBibleReadingState(createDataManager());

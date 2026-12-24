@@ -60,6 +60,7 @@ import {
   SessionGroupBar,
   isSessionGroupBarShown,
 } from "../SessionGroupBar/SessionGroupBar";
+import { PlaylistReturnBar } from "../PlaylistReturnBar/PlaylistReturnBar";
 import { playlistItemLabel } from "../playlistItemLabel";
 import {
   ScriptureNoteSheet,
@@ -1629,6 +1630,13 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
   const playingPlaylist = useComputed(
     () => props.state.playlists.playing.value
   );
+  // The playback whose reader a link took away from its step, offering the
+  // way back. Only the selected tab's playback is ever `playing`, so the bar
+  // never offers to move a reader that isn't on screen.
+  const returnBarPlaying = useComputed(() => {
+    const playing = playingPlaylist.value;
+    return playing?.awayFromStep.value ? playing : null;
+  });
   // Narration started in the tab in view and not yet stopped — playing, or
   // paused with its place kept. Its progress shows above the chapter pill on
   // mobile, or along the top of the toolbar on desktop.
@@ -2248,10 +2256,16 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
 
     // The session group bar also sits outside its host's box (on top of the
     // nav on mobile, on top of the toolbar on desktop), so it's added on too.
-    const groupBarHeight = (host: HTMLElement) => {
-      const bar = host.querySelector(":scope > .sb-session-group-bar");
-      return bar instanceof HTMLElement ? bar.offsetHeight : 0;
+    // While a link has the reader away from a playlist's step, the way back
+    // sits there instead, in a wrapper it shares with any group bar.
+    const findTopBars = (host: HTMLElement) => {
+      const bars = host.querySelector(
+        ":scope > .sb-session-group-bar, :scope > .sb-reader-top-bars"
+      );
+      return bars instanceof HTMLElement ? bars : null;
     };
+    const topBarsHeight = (host: HTMLElement) =>
+      findTopBars(host)?.offsetHeight ?? 0;
 
     // A playing passage's note sheet rides on top of the floating nav, outside
     // its box, so it's added on: a long note would otherwise cover the end of
@@ -2261,7 +2275,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       return (
         nav.offsetHeight +
         (noteSheet instanceof HTMLElement ? noteSheet.offsetHeight : 0) +
-        groupBarHeight(nav)
+        topBarsHeight(nav)
       );
     };
 
@@ -2283,7 +2297,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       }
       if (!(toolbar instanceof HTMLElement)) return;
 
-      let insetPx = toolbar.offsetHeight + groupBarHeight(toolbar);
+      let insetPx = toolbar.offsetHeight + topBarsHeight(toolbar);
       if (nav instanceof HTMLElement) {
         insetPx += navHeight(nav);
         write(insetPx, toolbar.offsetHeight);
@@ -2330,12 +2344,11 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
           const stack = toolbar.querySelector(".sb-pe-toolbar-stack");
           if (stack instanceof HTMLElement) observer.observe(stack);
           // The playlist editor's stack comes and goes with its step, and the
-          // desktop group bar with the session.
+          // desktop group bar with the session, and the way back to a
+          // playlist's step with a followed link.
           mutationObserver?.observe(toolbar, { childList: true });
-          const groupBar = toolbar.querySelector(
-            ":scope > .sb-session-group-bar"
-          );
-          if (groupBar instanceof HTMLElement) observer.observe(groupBar);
+          const topBars = findTopBars(toolbar);
+          if (topBars) observer.observe(topBars);
         }
         if (nav instanceof HTMLElement) {
           observer.observe(nav);
@@ -2343,8 +2356,8 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
           // as it collapses or its note loads.
           const noteSheet = nav.querySelector(".sb-scripture-note-sheet");
           if (noteSheet instanceof HTMLElement) observer.observe(noteSheet);
-          const groupBar = nav.querySelector(":scope > .sb-session-group-bar");
-          if (groupBar instanceof HTMLElement) observer.observe(groupBar);
+          const topBars = findTopBars(nav);
+          if (topBars) observer.observe(topBars);
           mutationObserver?.observe(nav, { childList: true });
         }
         mutationObserver?.observe(wrap, { childList: true });
@@ -3011,8 +3024,12 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
                   : null;
 
               const playing = playingPlaylist.value;
-              const prev = playing ? null : previousChapterTool.value;
-              const next = playing ? null : nextChapterTool.value;
+              // A link that took the reader away from the playlist's step
+              // hands the arrows back to chapters until they go back.
+              const away = !!playing?.awayFromStep.value;
+              const stepsInControl = !!playing && !away;
+              const prev = stepsInControl ? null : previousChapterTool.value;
+              const next = stepsInControl ? null : nextChapterTool.value;
               const selector = openSelectorTool.value;
               if (!audio && !prev && !next && !selector && !playing) {
                 return null;
@@ -3049,17 +3066,35 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
                     defaultValue: "Chapter navigation",
                   })}
                 >
-                  {playing && !showsGroupBar && (
+                  {playing && !showsGroupBar && !away && (
                     <ScriptureNoteSheet
                       playing={playing}
                       resolveBookName={resolveBookName}
                     />
                   )}
-                  {playing && sessionState.value && !showsGroupBar && (
+                  {playing && sessionState.value && !showsGroupBar && !away && (
                     <QuestionAnswersSheet
                       session={sessionState.value}
                       playing={playing}
                     />
+                  )}
+                  {returnBarPlaying.value && (
+                    // Under the group bar rather than in place of it: with
+                    // the arrows on chapters, it's the only way back.
+                    <div className="sb-reader-top-bars sb-reader-top-bars-mobile">
+                      {showsGroupBar && sessionState.value && (
+                        <SessionGroupBar
+                          session={sessionState.value}
+                          resolveBookName={resolveBookName}
+                          layout="mobile"
+                        />
+                      )}
+                      <PlaylistReturnBar
+                        playing={returnBarPlaying.value}
+                        resolveBookName={resolveBookName}
+                        layout="mobile"
+                      />
+                    </div>
                   )}
                   {!playing &&
                     !showsGroupBar &&
@@ -3082,13 +3117,15 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
                     })()}
                   {/* Shares the spot above the nav with the note sheets, so
                       only one of them is ever shown. */}
-                  {showsGroupBar && sessionState.value && (
-                    <SessionGroupBar
-                      session={sessionState.value}
-                      resolveBookName={resolveBookName}
-                      layout="mobile"
-                    />
-                  )}
+                  {showsGroupBar &&
+                    sessionState.value &&
+                    !returnBarPlaying.value && (
+                      <SessionGroupBar
+                        session={sessionState.value}
+                        resolveBookName={resolveBookName}
+                        layout="mobile"
+                      />
+                    )}
                   {audio && AudioIcon && (
                     <div className="sb-reader-floating-nav-play-wrap">
                       <button
@@ -3116,7 +3153,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
                         />
                       )}
                       <div className="sb-reader-floating-nav-group">
-                        {playing ? (
+                        {playing && stepsInControl ? (
                           <button
                             type="button"
                             disabled={!playing.hasPrevious.value}
@@ -3146,7 +3183,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
                           )
                         )}
 
-                        {playing ? (
+                        {playing && stepsInControl ? (
                           <button
                             type="button"
                             onClick={() =>
@@ -3173,7 +3210,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
                           )
                         )}
 
-                        {playing ? (
+                        {playing && stepsInControl ? (
                           <button
                             type="button"
                             disabled={!playing.canPressNext.value}
@@ -3215,19 +3252,40 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
                   : ""
               }${
                 !isSmallScreen.value &&
-                sessionState.value &&
-                isSessionGroupBarShown(sessionState.value)
+                ((sessionState.value &&
+                  isSessionGroupBarShown(sessionState.value)) ||
+                  returnBarPlaying.value)
                   ? " sb-reader-toolbar-has-group-bar"
                   : ""
               }`}
             >
-              {!isSmallScreen.value && sessionState.value && (
-                <SessionGroupBar
-                  session={sessionState.value}
-                  resolveBookName={resolveBookName}
-                  layout="desktop"
-                />
-              )}
+              {!isSmallScreen.value &&
+                (returnBarPlaying.value ? (
+                  // Under the group bar rather than in place of it: with the
+                  // arrows on chapters, it's the only way back.
+                  <div className="sb-reader-top-bars sb-reader-top-bars-desktop">
+                    {sessionState.value && (
+                      <SessionGroupBar
+                        session={sessionState.value}
+                        resolveBookName={resolveBookName}
+                        layout="desktop"
+                      />
+                    )}
+                    <PlaylistReturnBar
+                      playing={returnBarPlaying.value}
+                      resolveBookName={resolveBookName}
+                      layout="desktop"
+                    />
+                  </div>
+                ) : (
+                  sessionState.value && (
+                    <SessionGroupBar
+                      session={sessionState.value}
+                      resolveBookName={resolveBookName}
+                      layout="desktop"
+                    />
+                  )
+                ))}
               {!isSmallScreen.value &&
                 (() => {
                   // Desktop: a shared session's answers to the playing
@@ -3235,6 +3293,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
                   const playing = playingPlaylist.value;
                   const step = playing?.currentItem.value;
                   return playing &&
+                    !playing.awayFromStep.value &&
                     sessionState.value &&
                     step?.type === "html" &&
                     step.question ? (
@@ -3422,9 +3481,12 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
                 </>
               ) : (
                 <>
-                  {playingPlaylist.value && (
-                    <ScriptureNoteShowTab playing={playingPlaylist.value} />
-                  )}
+                  {/* The way back takes its spot while a link has the reader
+                      away from the step the note belongs to. */}
+                  {playingPlaylist.value &&
+                    !playingPlaylist.value.awayFromStep.value && (
+                      <ScriptureNoteShowTab playing={playingPlaylist.value} />
+                    )}
                   {audioPlayback.value &&
                     renderDesktopAudioControls(audioPlayback.value)}
                   {(() => {

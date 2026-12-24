@@ -1021,7 +1021,6 @@
   "playlist-scripture-note-remove": "Notiz entfernen",
   "playlist-scripture-note-show": "Hinweis anzeigen",
   "playlist-scripture-note-hide": "Notiz ausblenden",
-  "playlist-scripture-note-return": "Zurück zur Playlist",
   "playlist-scripture-note-aria": "Anmerkung zu {{passage}}",
   "playlist-scripture-note-progress": "{{current}} von {{total}}",
   "unsaved-item-edit-confirm-message": "Sie haben einen Eintrag geändert, die Änderungen aber noch nicht gespeichert. Was möchten Sie tun?",

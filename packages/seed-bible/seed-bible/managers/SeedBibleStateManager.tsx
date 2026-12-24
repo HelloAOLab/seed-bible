@@ -432,6 +432,19 @@ export interface AppToast extends ToastOptions {
   message: string;
 }
 
+export interface OpenVerseReferenceOptions {
+  /**
+   * The link was followed from the passage on screen, such as a footnote's or
+   * a cross-reference's. In the tab a playlist plays in, the reader goes
+   * there without leaving the playlist, which offers the way back. Links from
+   * elsewhere (chat, search) move the reader as usual, without starting that
+   * detour. Once the reader is away, though, every move carries the detour
+   * along, a link from elsewhere included, so a session keeps reading
+   * together (see `disposeDetourFollow`).
+   */
+  fromReader?: boolean;
+}
+
 export interface AppState {
   /** True when multi-slot tab layouts are enabled by config. */
   panelsEnabled: ReadonlySignal<boolean>;
@@ -659,7 +672,10 @@ export interface AppState {
   openChat: (sharedChat: ChatSession) => void;
 
   /** Opens a verse reference. */
-  openVerseReference: (ref: VerseRef) => Promise<void>;
+  openVerseReference: (
+    ref: VerseRef,
+    options?: OpenVerseReferenceOptions
+  ) => Promise<void>;
 
   /** Whether the Discover panel is currently open. */
   isDiscoverOpen: ReadonlySignal<boolean>;
@@ -4185,12 +4201,21 @@ export function createSeedBibleState(
     }
   };
 
-  const handleOpenVerseReference = async (ref: VerseRef) => {
+  const handleOpenVerseReference = async (
+    ref: VerseRef,
+    options?: OpenVerseReferenceOptions
+  ) => {
     panes.closeFullscreenPanes();
     let tab = selectedTab.value;
 
     if (!tab) {
       tab = tabs.tabs.value[0] ?? null;
+    }
+
+    const playing = playlists.playing.value;
+    if (options?.fromReader && tab && playing && playing.tab?.id === tab.id) {
+      await playing.visitReference(ref);
+      return;
     }
 
     if (tab) {

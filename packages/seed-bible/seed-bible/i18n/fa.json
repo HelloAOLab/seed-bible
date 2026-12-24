@@ -1021,7 +1021,6 @@
   "playlist-scripture-note-remove": "حذف یادداشت",
   "playlist-scripture-note-show": "نمایش یادداشت",
   "playlist-scripture-note-hide": "پنهان کردن یادداشت",
-  "playlist-scripture-note-return": "بازگشت به لیست پخش",
   "playlist-scripture-note-aria": "یادداشتی بر {{passage}}",
   "playlist-scripture-note-progress": "{{current}} از {{total}}",
   "unsaved-item-edit-confirm-message": "شما یک مورد را تغییر داده‌اید اما هنوز آن تغییرات را ذخیره نکرده‌اید. چه کاری می‌خواهید انجام دهید؟",

@@ -1021,7 +1021,6 @@
   "playlist-scripture-note-remove": "ລຶບບັນທຶກ",
   "playlist-scripture-note-show": "ສະແດງບັນທຶກ",
   "playlist-scripture-note-hide": "ເຊື່ອງບັນທຶກ",
-  "playlist-scripture-note-return": "ກັບໄປທີ່ລາຍການຫຼິ້ນ",
   "playlist-scripture-note-aria": "ໝາຍເຫດກ່ຽວກັບ {{passage}}",
   "playlist-scripture-note-progress": "{{current}} ຈາກທັງໝົດ {{total}}",
   "unsaved-item-edit-confirm-message": "ທ່ານໄດ້ປ່ຽນແປງລາຍການໜຶ່ງແລ້ວ ແຕ່ຍັງບໍ່ທັນໄດ້ບັນທຶກການປ່ຽນແປງເຫຼົ່ານັ້ນເທື່ອ. ທ່ານຕ້ອງການເຮັດຫຍັງ?",

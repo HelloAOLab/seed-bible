@@ -1021,7 +1021,6 @@
   "playlist-scripture-note-remove": "Pašalinti užrašą",
   "playlist-scripture-note-show": "Rodyti pastabą",
   "playlist-scripture-note-hide": "Slėpti užrašą",
-  "playlist-scripture-note-return": "Atgal į grojaraštį",
   "playlist-scripture-note-aria": "Pastaba apie {{passage}}",
   "playlist-scripture-note-progress": "{{current}} iš {{total}}",
   "unsaved-item-edit-confirm-message": "Pakeitėte elementą, bet dar neišsaugojote šių pakeitimų. Ką norėtumėte daryti?",

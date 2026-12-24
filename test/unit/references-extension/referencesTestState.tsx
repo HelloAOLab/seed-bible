@@ -3,7 +3,10 @@ import type { ComponentChild } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
 import { createPanes } from "@packages/seed-bible/seed-bible/managers/PanesManager";
-import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
+import type {
+  OpenVerseReferenceOptions,
+  SeedBibleState,
+} from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import type { VerseRef } from "@packages/seed-bible/seed-bible/managers/BibleDataManager";
 import type { CrossReference } from "@packages/references-extension/references/manager/interfaces";
 
@@ -29,6 +32,8 @@ export interface FakeState {
   state: SeedBibleState;
   /** Every verse the app was asked to navigate to. */
   navigations: VerseRef[];
+  /** The options each of `navigations` was asked for with. */
+  navigationOptions: (OpenVerseReferenceOptions | undefined)[];
   /** Every tab the extension opened, with the options it opened it with. */
   openedTabs: { id: string; options: Record<string, unknown> }[];
   /** Every temporary verse decoration put on an opened tab. */
@@ -49,6 +54,7 @@ export function createFakeState(options?: {
   booksUnavailable?: boolean;
 }): FakeState {
   const navigations: VerseRef[] = [];
+  const navigationOptions: FakeState["navigationOptions"] = [];
   const openedTabs: FakeState["openedTabs"] = [];
   const decorations: FakeState["decorations"] = [];
   const isMobile = signal(options?.isMobile ?? false);
@@ -59,8 +65,12 @@ export function createFakeState(options?: {
     panes: createPanes(isMobile),
     app: {
       isMobile,
-      openVerseReference: async (verseRef: VerseRef) => {
+      openVerseReference: async (
+        verseRef: VerseRef,
+        navigationOption?: OpenVerseReferenceOptions
+      ) => {
         navigations.push(verseRef);
+        navigationOptions.push(navigationOption);
       },
       selectTab: () => {},
     },
@@ -110,7 +120,7 @@ export function createFakeState(options?: {
     },
   } as unknown as SeedBibleState;
 
-  return { state, navigations, openedTabs, decorations };
+  return { state, navigations, navigationOptions, openedTabs, decorations };
 }
 
 /** A one-verse chapter whose verse reads `text`. */
