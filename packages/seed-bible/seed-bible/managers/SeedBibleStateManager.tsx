@@ -4364,8 +4364,8 @@ export function createSeedBibleState(
     syncAnnotationConflictModal(modals, annotations.sync, toast);
   });
 
-  // Say something each time the server refuses a change to notes, highlights
-  // or bookmarks. Each saves on the device and closes its editor right away, so
+  // Say something each time the server refuses a change to notes, highlights,
+  // bookmarks or saves. Each saves on the device and closes its editor right away, so
   // without this a refusal would only ever appear in the console — the change
   // would look saved. Counted per refusal, so the same note refused twice is
   // reported twice. Server errors get the single "couldn't reach" message
@@ -4408,16 +4408,25 @@ export function createSeedBibleState(
     });
   });
 
-  // Say something once when the server keeps failing, so a highlight or
-  // bookmark doesn't look saved to the account when it isn't yet. One message
-  // for all three features, shown when the first of them stalls: an outage
+  toastOnRefusal(saves.sync.refusals, () => {
+    const { t } = i18n;
+    return t("save-sync-failed", {
+      defaultValue:
+        "Couldn't save to your account. Your saves are still on this device.",
+    });
+  });
+
+  // Say something once when the server keeps failing, so a highlight,
+  // bookmark or save doesn't look saved to the account when it isn't yet. One
+  // message for every feature, shown when the first of them stalls: an outage
   // hits them together, and the retry every 15 minutes would otherwise repeat
   // it for as long as the outage lasts.
   const anySyncStalled = computed(
     () =>
       annotations.sync.stalled.value ||
       highlights.sync.stalled.value ||
-      bookmarks.sync.stalled.value
+      bookmarks.sync.stalled.value ||
+      saves.sync.stalled.value
   );
   let reportedStall = anySyncStalled.peek();
   effect(() => {
