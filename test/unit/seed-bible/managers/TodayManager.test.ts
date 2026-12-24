@@ -1005,6 +1005,20 @@ describe("Today's Community section", () => {
     let listAllData: ReturnType<typeof vi.fn>;
     let getSharedDocument: ReturnType<typeof vi.fn>;
 
+    it("reads no reading history when asked for notes only", async () => {
+      listAllData.mockResolvedValue({ success: true, items: [noteRecord] });
+      await signIn();
+      getSharedDocument.mockClear();
+
+      const feed = await state.today.getCommunityFeed(SPAN, {
+        crossedPaths: false,
+        notesOnly: true,
+      });
+
+      expect(feed.map((item) => item.type)).toEqual(["note"]);
+      expect(getSharedDocument).not.toHaveBeenCalled();
+    });
+
     const feedTypes = async () =>
       (await state.today.getCommunityFeed(SPAN, { crossedPaths: true })).map(
         (item) => item.type

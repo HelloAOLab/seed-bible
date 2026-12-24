@@ -60,6 +60,11 @@ export interface CommunityFeedOptions {
    */
   crossedPaths: boolean;
   /**
+   * Leaves reading out, and doesn't fetch it. A member's notes are read whole
+   * and kept, while their reading costs a read per member for each year.
+   */
+  notesOnly?: boolean;
+  /**
    * Called with the feed so far whenever a member's reading or notes arrive,
    * so it can be shown before the slowest member's has. The returned promise
    * still settles with the whole feed.
@@ -74,6 +79,12 @@ export interface CommunityFeedOptions {
  * and 9.
  */
 export const MIN_FEED_EVENT_SECONDS = 60;
+
+/**
+ * How far apart two readings of a chapter can be and still count as crossed
+ * paths: "you both read this" means around the same time.
+ */
+export const CROSSED_PATHS_SECONDS = 2 * 24 * 60 * 60;
 
 /**
  * The start of the local calendar day that holds `seconds`, in unix seconds.
@@ -94,8 +105,9 @@ function sortByTimeDesc<T extends { time: number }>(items: T[]): T[] {
 }
 
 /**
- * Crossed paths: every chapter that two or more readers both read. Chapters of
- * the same book read by exactly the same set of readers fold into one item, so
+ * Crossed paths: every chapter that two or more readers read within
+ * `CROSSED_PATHS_SECONDS` of each other. Chapters of the same book read by
+ * exactly the same set of readers around the same time fold into one item, so
  * "You and Jonah both read Colossians 3" and "... Colossians 4" become
  * "... Colossians 3-4". The item sits in the feed at the most recent of those
  * readings.
@@ -106,60 +118,89 @@ function sortByTimeDesc<T extends { time: number }>(items: T[]): T[] {
 export function groupCrossedPaths(
   eventsByReader: ReadonlyMap<string, readonly ReadingEvent[]>
 ): CrossedPathsFeedItem[] {
-  // book -> chapter -> reader -> latest end
-  const latestEndByChapter = new Map<
-    string,
-    Map<number, Map<string, number>>
-  >();
+  return findCrossedPaths(eventsByReader).items;
+}
+
+/** The crossed paths, and the readings that went into them. */
+function findCrossedPaths(
+  eventsByReader: ReadonlyMap<string, readonly ReadingEvent[]>
+): { items: CrossedPathsFeedItem[]; shared: Set<ReadingEvent> } {
+  type Reading = { readerId: string; event: ReadingEvent };
+  const readingsByChapter = new Map<string, Reading[]>();
   for (const [readerId, events] of eventsByReader) {
     for (const event of events) {
-      let chapters = latestEndByChapter.get(event.bookId);
-      if (!chapters) {
-        chapters = new Map();
-        latestEndByChapter.set(event.bookId, chapters);
-      }
-      let readers = chapters.get(event.chapter);
-      if (!readers) {
-        readers = new Map();
-        chapters.set(event.chapter, readers);
-      }
-      readers.set(
-        readerId,
-        Math.max(readers.get(readerId) ?? -Infinity, event.end)
-      );
+      const key = `${event.bookId}|${event.chapter}`;
+      const readings = readingsByChapter.get(key);
+      if (readings) readings.push({ readerId, event });
+      else readingsByChapter.set(key, [{ readerId, event }]);
     }
   }
 
   const readerOrder = [...eventsByReader.keys()];
-  const groups = new Map<string, CrossedPathsFeedItem>();
-  for (const [bookId, chapters] of latestEndByChapter) {
-    for (const [chapter, readers] of chapters) {
-      if (readers.size < 2) continue;
-
-      const userIds = readerOrder.filter((id) => readers.has(id));
-      const key = `${bookId}|${userIds.join(",")}`;
-      const time = Math.max(...readers.values());
-      const existing = groups.get(key);
-      if (existing) {
-        existing.chapters.push(chapter);
-        existing.time = Math.max(existing.time, time);
-      } else {
-        groups.set(key, {
-          type: "crossed-paths",
-          id: `crossed-paths:${key}`,
-          bookId,
-          chapters: [chapter],
-          userIds,
-          time,
-        });
+  const shared = new Set<ReadingEvent>();
+  const meetings: {
+    bookId: string;
+    chapter: number;
+    userIds: string[];
+    time: number;
+  }[] = [];
+  for (const readings of readingsByChapter.values()) {
+    readings.sort((a, b) => b.event.end - a.event.end);
+    let index = 0;
+    while (index < readings.length) {
+      const { event: latest } = readings[index]!;
+      let next = index;
+      const readers = new Set<string>();
+      while (
+        next < readings.length &&
+        latest.end - readings[next]!.event.end <= CROSSED_PATHS_SECONDS
+      ) {
+        readers.add(readings[next]!.readerId);
+        next++;
       }
+      if (readers.size < 2) {
+        // Only this reading is passed over: the same reader's one before it
+        // may still be close enough to someone else's.
+        index++;
+        continue;
+      }
+      for (const { event } of readings.slice(index, next)) shared.add(event);
+      meetings.push({
+        bookId: latest.bookId,
+        chapter: latest.chapter,
+        userIds: readerOrder.filter((id) => readers.has(id)),
+        time: latest.end,
+      });
+      index = next;
     }
   }
 
-  for (const group of groups.values()) {
-    group.chapters = sortedUnique(group.chapters);
+  const items: CrossedPathsFeedItem[] = [];
+  // Newest first, so the item last opened for a key is the one to fold into.
+  const openItems = new Map<string, CrossedPathsFeedItem>();
+  for (const meeting of sortByTimeDesc(meetings)) {
+    const key = `${meeting.bookId}|${meeting.userIds.join(",")}`;
+    const open = openItems.get(key);
+    if (open && open.time - meeting.time <= CROSSED_PATHS_SECONDS) {
+      open.chapters.push(meeting.chapter);
+      continue;
+    }
+    const item: CrossedPathsFeedItem = {
+      type: "crossed-paths",
+      id: `crossed-paths:${key}:${startOfLocalDay(meeting.time)}`,
+      bookId: meeting.bookId,
+      chapters: [meeting.chapter],
+      userIds: meeting.userIds,
+      time: meeting.time,
+    };
+    openItems.set(key, item);
+    items.push(item);
   }
-  return sortByTimeDesc([...groups.values()]);
+
+  for (const item of items) {
+    item.chapters = sortedUnique(item.chapters);
+  }
+  return { items, shared };
 }
 
 /**
@@ -221,32 +262,6 @@ export function groupDailyReading(
   }
 
   return sortByTimeDesc(items);
-}
-
-/**
- * Drops one reader's events for the chapters a crossed-paths item already
- * shows for them, so a chapter never appears twice for the same person.
- *
- * Applied to the events, before the prominent book is picked, rather than to
- * the finished daily items: otherwise a day whose top book was all shared
- * would vanish, taking with it a second book nobody else read.
- */
-function withoutCrossedPathsEvents(
-  readerId: string,
-  events: readonly ReadingEvent[],
-  crossedPaths: readonly CrossedPathsFeedItem[]
-): ReadingEvent[] {
-  const shared = new Set<string>();
-  for (const crossed of crossedPaths) {
-    if (!crossed.userIds.includes(readerId)) continue;
-    for (const chapter of crossed.chapters) {
-      shared.add(`${crossed.bookId}|${chapter}`);
-    }
-  }
-  if (shared.size === 0) return [...events];
-  return events.filter(
-    (event) => !shared.has(`${event.bookId}|${event.chapter}`)
-  );
 }
 
 /** The instant a note was written, in unix seconds, or undefined if unknown. */
@@ -323,20 +338,26 @@ export function buildCommunityFeed(input: {
     );
   }
 
-  const crossed = input.crossedPaths ? groupCrossedPaths(eventsByReader) : [];
+  const crossed = input.crossedPaths
+    ? findCrossedPaths(eventsByReader)
+    : { items: [], shared: new Set<ReadingEvent>() };
   const daily: ReadingFeedItem[] = [];
   for (const [readerId, events] of eventsByReader) {
+    // What a crossed-paths item already shows is dropped before the prominent
+    // book is picked, not from the finished daily items: otherwise a day whose
+    // top book was all shared would vanish, taking with it a second book
+    // nobody else read.
     daily.push(
       ...groupDailyReading(
         readerId,
-        withoutCrossedPathsEvents(readerId, events, crossed)
+        events.filter((event) => !crossed.shared.has(event))
       )
     );
   }
 
   return sortByTimeDesc<CommunityFeedItem>([
     ...noteFeedItems(input.notesByUser, input.span),
-    ...crossed,
+    ...crossed.items,
     ...daily,
   ]);
 }

@@ -176,6 +176,52 @@ describe("groupCrossedPaths", () => {
   });
 });
 
+describe("crossed paths far apart in time", () => {
+  const feed = (events: Record<string, ReadingEvent[]>) =>
+    buildCommunityFeed({
+      eventsByReader: new Map(Object.entries(events)),
+      notesByUser: new Map(),
+      span: WIDE_SPAN,
+      crossedPaths: true,
+    });
+  const read = (userId: string, chapter: number, day: number) =>
+    event(userId, "JHN", chapter, dayAt(day) + 8 * HOUR, 10 * MINUTE);
+
+  it("keeps readings of a chapter two weeks apart as each reader's own", () => {
+    const items = feed({
+      me: [read("me", 3, 0)],
+      jonah: [read("jonah", 3, -13)],
+    });
+    expect(items.map((item) => item.id)).toEqual([
+      `reading:me:${dayAt(0)}`,
+      `reading:jonah:${dayAt(-13)}`,
+    ]);
+  });
+
+  it("keeps a reader's later reading of a chapter apart from the shared one", () => {
+    const items = feed({
+      me: [read("me", 3, 0), read("me", 3, -9)],
+      jonah: [read("jonah", 3, -10)],
+    });
+    expect(items.map((item) => [item.type, item.time])).toEqual([
+      ["reading", dayAt(0) + 8 * HOUR + 10 * MINUTE],
+      ["crossed-paths", dayAt(-9) + 8 * HOUR + 10 * MINUTE],
+    ]);
+  });
+
+  it("gives chapters shared at different times rows of their own", () => {
+    const items = feed({
+      me: [read("me", 3, 0), read("me", 4, -8)],
+      jonah: [read("jonah", 3, 0), read("jonah", 4, -8)],
+    });
+    expect(items.map((item) => "chapters" in item && item.chapters)).toEqual([
+      [3],
+      [4],
+    ]);
+    expect(new Set(items.map((item) => item.id)).size).toBe(2);
+  });
+});
+
 describe("groupDailyReading", () => {
   it("returns nothing for a reader with no events", () => {
     expect(groupDailyReading("a", [])).toEqual([]);
