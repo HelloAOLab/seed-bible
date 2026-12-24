@@ -64,7 +64,7 @@ import {
   parsePlaylistPagePath,
   parseRecordLocator,
 } from "./SharedPagePath";
-import { withCustomizationParam } from "./EmbedMode";
+import { isMinimalEmbedUrl, withCustomizationParam } from "./EmbedMode";
 import {
   createSharedPageLoader,
   loadSharedPageAuthorName,
@@ -1476,6 +1476,33 @@ function PauseAudioReaderConfirm(props: {
   );
 }
 
+/**
+ * The Custom Branding (`recordName.id`) of the saved playlist `locator` names,
+ * when that's the one `readingState` is playing; null when it has none or
+ * isn't playing there. A playing reader's address carries no branding, so
+ * this is how its Share finds the playlist's own, as the playlist's share
+ * link has it.
+ */
+export function brandingOfPlaylistPlayingIn(
+  readingState: BibleReadingState,
+  locator: string
+): string | null {
+  const runtime = readingState.enabledExtensions
+    .peek()
+    .find((r) => r.id === PLAYLIST_READING_EXTENSION_ID);
+  const playlist = (
+    runtime?.instance as PlaylistReadingExtensionInstance | undefined
+  )?.playingState.playlists.peek()[0];
+  if (
+    !playlist ||
+    !isRecordedPlaylist(playlist) ||
+    getPlaylistLocator(playlist) !== locator
+  ) {
+    return null;
+  }
+  return (playlist as Partial<Playlist>).customizationLocator ?? null;
+}
+
 /** Id under which the playlist-editing tools are registered with `ChatsManager`. */
 const PLAYLIST_EDITOR_CHAT_CONTEXT_ID = "playlist-editor";
 
@@ -1484,6 +1511,7 @@ export function createPlaylistManager(
   login: LoginManager,
   tabs: TabsManager,
   navigation: NavigationManager,
+  /** The phone layout (`app.isCompactReader`), which an embed has at any width. */
   isMobile: ReadonlySignal<boolean>,
   modals: ModalManager,
   i18n: I18nManager,
@@ -1937,6 +1965,14 @@ export function createPlaylistManager(
     );
   };
 
+  /**
+   * An embed shares the site, and so the sign-in, of whoever is viewing it:
+   * the share window's own preview, or a signed-in visitor on a partner site.
+   * Playing there isn't that person's reading, so it keeps no play history
+   * and sends no playlist analytics.
+   */
+  const isInEmbed = () => isMinimalEmbedUrl(navigation.currentUrl.peek());
+
   const savePlayHistory = async (entry: PlaylistPlayHistory) => {
     const parsed = PlaylistPlayHistorySchema.parse(entry);
     await os.recordData(parsed.recordName, parsed.id, parsed, {
@@ -2225,7 +2261,7 @@ export function createPlaylistManager(
     playlists: SimplePlaylist[],
     extraProperties: Record<string, unknown> = {}
   ): void => {
-    if (typeof posthog === "undefined" || !posthog) {
+    if (typeof posthog === "undefined" || !posthog || isInEmbed()) {
       return;
     }
     const userId = login.userId.peek();
@@ -3545,6 +3581,7 @@ export function createPlaylistManager(
     const firstPlaylist = playlists[0];
     if (
       trackHistory &&
+      !isInEmbed() &&
       firstPlaylist &&
       isRecordedPlaylist(firstPlaylist) &&
       login.userId.peek()
@@ -3709,11 +3746,14 @@ export function createPlaylistManager(
 
   /** The list of steps' back button: leaves the playlist. */
   const goBackFromPlayingView = () => {
-    stopPlaying();
     // A phone goes back to the reader, not to Discover filling the screen.
+    // The list is put away before the playlist ends, since ending it with the
+    // list open turns to Discover, and in the phone layout that adds
+    // `?discover=open` to history, so Back would open Discover.
     if (isMobile.peek()) {
       view.value = null;
     }
+    stopPlaying();
   };
 
   /**
@@ -3747,8 +3787,10 @@ export function createPlaylistManager(
     ) {
       tabs.leaveStaticPage();
     }
+    // An embed has no Discover: however the playlist ended (Back to its
+    // page, its pane closed, it was deleted), the reader is what's left.
     if (view.peek()) {
-      view.value = "discover";
+      view.value = isInEmbed() ? null : "discover";
     }
   };
 

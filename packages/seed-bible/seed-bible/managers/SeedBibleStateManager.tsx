@@ -2090,16 +2090,18 @@ export function createSeedBibleState(
       viewportWidth.value <= PLAYLIST_EDITOR_COMPACT_BREAKPOINT
   );
 
-  // Created after `isMobile` so panes can enforce a single fullscreen pane:
-  // on mobile every pane is displayed fullscreen, so opening one closes the
-  // rest.
-  const panes = createPanes(isMobile);
+  // Created after `isCompactReader` so panes can enforce a single fullscreen
+  // pane: in the phone layout every pane is displayed fullscreen, so opening
+  // one closes the rest. An embed has the phone layout at any width, as its
+  // reader chrome does; on `isMobile` alone a wider embed would put a pane
+  // beside a reader whose floating nav hides for it.
+  const panes = createPanes(isCompactReader);
   const playlists = createPlaylistManager(
     os,
     login,
     tabs,
     navigation,
-    isMobile,
+    isCompactReader,
     modals,
     i18n,
     readingExtensions,
@@ -2179,7 +2181,7 @@ export function createSeedBibleState(
     // while the reader moves to the first step behind it. Only the playlist
     // can move the reader then: opening a step puts the list away first.
     if (
-      isMobile.peek() &&
+      isCompactReader.peek() &&
       playlists.view.peek() === "play_playlist" &&
       playlists.playing.peek()
     ) {
@@ -2199,7 +2201,7 @@ export function createSeedBibleState(
       return false;
     }
     const coveredByPane = panes.panes.value.some(
-      (pane) => pane.placement === "fullscreen" || isMobile.value
+      (pane) => pane.placement === "fullscreen" || isCompactReader.value
     );
     return !coveredByPane;
   });
@@ -2527,11 +2529,12 @@ export function createSeedBibleState(
     return tabsLayout.layout.value;
   });
 
-  // Effective custom-pane list shown by the UI: on mobile every pane is
-  // forced to fullscreen placement for rendering only — the manager's stored
-  // placement is left untouched so it's restored on a desktop-size viewport.
+  // Effective custom-pane list shown by the UI: in the phone layout (a phone,
+  // or an embed at any width) every pane is forced to fullscreen placement
+  // for rendering only — the manager's stored placement is left untouched so
+  // it's restored on a desktop-size viewport.
   const effectivePanes = computed(() => {
-    if (!isMobile.value) {
+    if (!isCompactReader.value) {
       return panes.panes.value;
     }
     return panes.panes.value.map((pane) =>
@@ -4438,7 +4441,7 @@ export function createSeedBibleState(
 
   const handleOpenDiscover = () => {
     annotations.runAfterLeavingAnnotationEditor(() => {
-      if (!isMobile.peek() && !playlists.view.peek()) {
+      if (!isCompactReader.peek() && !playlists.view.peek()) {
         if (playlists.playing.peek()) {
           playlists.view.value = "play_playlist";
         } else {
@@ -4486,7 +4489,7 @@ export function createSeedBibleState(
   navigation.syncSignalsToUrl({
     [DISCOVER_PARAM]: {
       get value() {
-        if (!isMobile.value) {
+        if (!isCompactReader.value) {
           return navigation.currentUrl.value.searchParams.get(DISCOVER_PARAM);
         }
         return playlists.view.value === "discover" ? "open" : null;
@@ -4513,7 +4516,7 @@ export function createSeedBibleState(
   };
 
   const openDiscoverSearch = () => {
-    if (!isMobile.peek()) {
+    if (!isCompactReader.peek()) {
       sidebar.openSearchPanel();
       return;
     }
@@ -4530,7 +4533,7 @@ export function createSeedBibleState(
     });
   };
   const toggleDiscoverSearch = () => {
-    if (isMobile.peek()) {
+    if (isCompactReader.peek()) {
       if (playlists.view.peek() === "discover") {
         handleCloseDiscover();
       } else {
@@ -4550,7 +4553,7 @@ export function createSeedBibleState(
   // The `?search=open` entry is replaced rather than followed by a new one:
   // Back to it would open the popup again, and so the pane, every time.
   effect(() => {
-    if (isMobile.value && sidebar.isSearchPanelOpen.value) {
+    if (isCompactReader.value && sidebar.isSearchPanelOpen.value) {
       untracked(() => {
         navigation.updateQueryParams({ search: null }, true);
         openDiscoverSearch();
@@ -4560,7 +4563,7 @@ export function createSeedBibleState(
 
   effect(() => {
     const isPlaying = !!playlists.playing.value;
-    if (isPlaying && !isMobile.value) {
+    if (isPlaying && !isCompactReader.value) {
       playlists.view.value = playlists.playing.peek()
         ? "play_playlist"
         : "discover";
@@ -5171,7 +5174,7 @@ export function createSeedBibleState(
     // left for the playlist player and editor. Asking for that content opens
     // the popup, except when it's what's left after the player or editor
     // closes, which only means closing them.
-    if (view === "discover" && !isMobile.value) {
+    if (view === "discover" && !isCompactReader.value) {
       untracked(() => {
         batch(() => {
           navigation.updateQueryParams({ [DISCOVER_PARAM]: null }, true);
@@ -5205,7 +5208,8 @@ export function createSeedBibleState(
           }
           // On a phone a playlist keeps playing under the reader when Discover
           // is opened over it, so only closing its own view stops it.
-          const closingPlayer = !isMobile.peek() || view === "play_playlist";
+          const closingPlayer =
+            !isCompactReader.peek() || view === "play_playlist";
           if (playlists.playing.peek() && closingPlayer) {
             playlists.stopPlaying();
           }
@@ -6018,9 +6022,16 @@ export function createSeedBibleState(
         panes.closePane(PLAYLIST_PAGE_PANE_ID, "user");
       }
     };
+    // In an embed the page only plays the playlist: saving, editing or
+    // deleting it would act on the signed-in viewer's account from inside
+    // someone's iframe. It doesn't offer to resume either: that's the viewer's
+    // own progress, which an embed neither shows nor updates.
+    const inEmbed = isMinimalEmbed.value;
     const isOwner =
-      !!login.userId.value && playlist.authorUserId === login.userId.value;
-    const resume = playlists.playlistPageResume.value;
+      !inEmbed &&
+      !!login.userId.value &&
+      playlist.authorUserId === login.userId.value;
+    const resume = inEmbed ? null : playlists.playlistPageResume.value;
     return (
       <PlaylistPagePane
         playlist={playlist}
@@ -6039,7 +6050,9 @@ export function createSeedBibleState(
         progressLoading={playlists.playHistoryLoading.value}
         onBack={leave}
         isSaved={saves.isPlaylistSaved(playlist.recordName, playlist.id)}
-        onSave={() => openSaveModalForPlaylist(state, playlist)}
+        onSave={
+          inEmbed ? undefined : () => openSaveModalForPlaylist(state, playlist)
+        }
         onShare={() => sharePlaylist(playlist)}
         {...(isOwner
           ? {
@@ -6063,7 +6076,13 @@ export function createSeedBibleState(
   };
 
   const sharePlaylist = (playlist: FinishedPlaylist) =>
-    openPlaylistShareModal({ playlist, playlists, modals, app: state.app });
+    openPlaylistShareModal({
+      playlist,
+      playlists,
+      modals,
+      app: state.app,
+      embedThemes: themeManager.themes,
+    });
 
   const renderPlaylistFinishedPane = () => {
     const playlist = playlists.finishedPlaylist.value;

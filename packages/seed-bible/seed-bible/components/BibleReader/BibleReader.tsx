@@ -4834,7 +4834,9 @@ export function BibleReader(props: BibleReaderProps) {
               mobileHeaderHidden ? " sb-bible-reader-mobile-header-hidden" : ""
             }`}
           >
-            {!isMinimalEmbed && state.playlists.playing.value ? (
+            {/* Kept in an embed too: the list it opens is where the playlist's
+            close (X) is. */}
+            {state.playlists.playing.value ? (
               <IconButton
                 className="sb-bible-reader-mobile-header-back"
                 icon={isRtl ? "arrow_forward" : "arrow_back"}

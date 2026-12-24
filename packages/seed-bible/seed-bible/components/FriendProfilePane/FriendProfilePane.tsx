@@ -649,6 +649,7 @@ function FriendContentList(props: {
                 playlists={state.playlists}
                 modals={state.modals}
                 app={state.app}
+                embedThemes={state.theme?.themes}
                 onPlay={props.onPlayPlaylist}
                 readOnly
               />

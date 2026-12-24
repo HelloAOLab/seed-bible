@@ -38,8 +38,11 @@ export function PlaylistPagePane(props: {
   onBack: () => void;
   /** Whether the playlist is in the user's saves; fills the star. */
   isSaved: boolean;
-  /** Files the playlist in the user's saves, or edits its folders. */
-  onSave: () => void;
+  /**
+   * Files the playlist in the user's saves, or edits its folders. Without it
+   * there's no save star.
+   */
+  onSave?: () => void;
   onShare: () => void;
   /** Given only to the playlist's owner. */
   onEdit?: () => void;
@@ -58,17 +61,23 @@ export function PlaylistPagePane(props: {
       onBack={props.onBack}
       headerActions={
         <>
-          <IconButton
-            size="lg"
-            className={`sb-playlist-page-back sb-playlist-page-save${
-              props.isSaved ? " sb-playlist-page-save-saved" : ""
-            }`}
-            icon={
-              <SaveStarIcon isSaved={props.isSaved} size={24} dashedWhenEmpty />
-            }
-            label={savePlaylistLabel(t, props.isSaved)}
-            onClick={props.onSave}
-          />
+          {props.onSave ? (
+            <IconButton
+              size="lg"
+              className={`sb-playlist-page-back sb-playlist-page-save${
+                props.isSaved ? " sb-playlist-page-save-saved" : ""
+              }`}
+              icon={
+                <SaveStarIcon
+                  isSaved={props.isSaved}
+                  size={24}
+                  dashedWhenEmpty
+                />
+              }
+              label={savePlaylistLabel(t, props.isSaved)}
+              onClick={props.onSave}
+            />
+          ) : null}
           <IconButton
             size="lg"
             className="sb-playlist-page-back sb-playlist-page-share"

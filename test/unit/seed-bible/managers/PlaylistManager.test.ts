@@ -3890,6 +3890,35 @@ describe("createPlaylistManager", () => {
       manager.stopPlaying();
     });
 
+    it("keeps no history for a playlist played in an embed, which shares the viewer's sign-in", async () => {
+      const manager = makeManager(
+        "user-1",
+        undefined,
+        "https://example.test/en/NIV/genesis/1?embed=minimal"
+      );
+      await flush();
+      recordDataMock.mockClear();
+
+      manager.startPlaying(
+        makePlaylist({
+          items: [
+            { type: "html", html: "a" },
+            { type: "html", html: "b" },
+          ],
+        })
+      );
+      await flush();
+      manager.stopPlaying();
+      await flush();
+
+      expect(manager.userPlaylistHistory.value).toEqual([]);
+      expect(
+        recordDataMock.mock.calls.some(
+          (call) => call[3]?.marker === HISTORY_MARKER
+        )
+      ).toBe(false);
+    });
+
     it("skips history when startPlaying is called with history: false", async () => {
       const manager = makeManager("user-1");
       await flush();
@@ -6823,6 +6852,23 @@ describe("createPlaylistManager", () => {
         "playlist_played",
         expect.objectContaining({ playlistId: "plan-1", isCreator: false })
       );
+    });
+
+    it("reports no playback from an embed", async () => {
+      const manager = makeManager(
+        "user-1",
+        undefined,
+        "https://example.test/en/NIV/genesis/1?embed=minimal"
+      );
+      await flush();
+
+      manager.startPlaying(makePlaylist({ authorUserId: "user-1" }));
+
+      expect(mockPosthogCapture).not.toHaveBeenCalledWith(
+        "playlist_played",
+        expect.anything()
+      );
+      manager.stopPlaying();
     });
 
     it("captures playlist_played with isCreator false for a playlist shared by someone else", async () => {
