@@ -2564,29 +2564,36 @@ export function createReadingPlansManager(
 
   /**
    * Fetches a preview for a link reading in the draft and swaps it in when it
-   * arrives.
+   * arrives. `replaces` is the item the reading was edited from, if any.
    */
-  const requestReadingPreview = (reading: PlanReading) => {
-    linkPreviews.request(reading.item, (_original, previewed) => {
-      const draft = editingReadingPlan.peek();
-      // Checked up front, not left to the map below: `mutateDraft` would still
-      // bump `updatedAtMs` and schedule an autosave for a reading that's gone.
-      const stillThere = draft?.plan.sessions.some((session) =>
-        session.readings.some((r) => r.id === reading.id)
-      );
-      if (!stillThere) {
-        return;
-      }
-      mutateDraft((plan) => ({
-        ...plan,
-        sessions: plan.sessions.map((session) => ({
-          ...session,
-          readings: session.readings.map((r) =>
-            r.id === reading.id ? { ...r, item: previewed } : r
-          ),
-        })),
-      }));
-    });
+  const requestReadingPreview = (
+    reading: PlanReading,
+    replaces?: PlaylistItemData
+  ) => {
+    linkPreviews.request(
+      reading.item,
+      (_original, previewed) => {
+        const draft = editingReadingPlan.peek();
+        // Checked up front, not left to the map below: `mutateDraft` would still
+        // bump `updatedAtMs` and schedule an autosave for a reading that's gone.
+        const stillThere = draft?.plan.sessions.some((session) =>
+          session.readings.some((r) => r.id === reading.id)
+        );
+        if (!stillThere) {
+          return;
+        }
+        mutateDraft((plan) => ({
+          ...plan,
+          sessions: plan.sessions.map((session) => ({
+            ...session,
+            readings: session.readings.map((r) =>
+              r.id === reading.id ? { ...r, item: previewed } : r
+            ),
+          })),
+        }));
+      },
+      replaces
+    );
   };
 
   /**
@@ -2596,7 +2603,7 @@ export function createReadingPlansManager(
    */
   const requestMissingReadingPreviews = (plan: ReadingPlan) => {
     for (const session of plan.sessions) {
-      session.readings.forEach(requestReadingPreview);
+      session.readings.forEach((reading) => requestReadingPreview(reading));
     }
   };
 
@@ -2929,10 +2936,10 @@ export function createReadingPlansManager(
     item: PlaylistItemData
   ) => {
     const draft = editingReadingPlan.peek();
-    const exists = draft?.plan.sessions[sessionIndex]?.readings.some(
+    const previous = draft?.plan.sessions[sessionIndex]?.readings.find(
       (r) => r.id === readingId
     );
-    if (!exists) {
+    if (!previous) {
       return;
     }
     const reading: PlanReading = { id: readingId, item };
@@ -2949,7 +2956,7 @@ export function createReadingPlansManager(
           : session
       ),
     }));
-    requestReadingPreview(reading);
+    requestReadingPreview(reading, previous.item);
   };
 
   /** Removes a reading from a session of the draft. */

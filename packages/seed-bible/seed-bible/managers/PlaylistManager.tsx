@@ -1629,23 +1629,30 @@ export function createPlaylistManager(
    * swaps it in. Matches by object identity, so an item edited or removed
    * while the fetch was in flight is left alone.
    */
-  const requestEditingItemPreview = (item: PlaylistItemData) => {
+  const requestEditingItemPreview = (
+    item: PlaylistItemData,
+    replaces?: PlaylistItemData
+  ) => {
     // A video step still waiting for its link has nothing to preview.
     if (item.type === "link" && !URL.canParse(item.url)) {
       return;
     }
-    linkPreviews.request(item, (original, previewed) => {
-      const current = editingPlaylist.peek();
-      if (!current) {
-        return;
-      }
-      editingPlaylist.value = {
-        ...current,
-        items: current.items.map((existing) =>
-          existing === original ? previewed : existing
-        ),
-      };
-    });
+    linkPreviews.request(
+      item,
+      (original, previewed) => {
+        const current = editingPlaylist.peek();
+        if (!current) {
+          return;
+        }
+        editingPlaylist.value = {
+          ...current,
+          items: current.items.map((existing) =>
+            existing === original ? previewed : existing
+          ),
+        };
+      },
+      replaces
+    );
   };
 
   /**
@@ -2720,7 +2727,7 @@ export function createPlaylistManager(
     });
     // Links saved before previews existed, or whose preview missed the save
     // cutoff, get one now so the next save stores it.
-    draft.items.forEach(requestEditingItemPreview);
+    draft.items.forEach((item) => requestEditingItemPreview(item));
   };
 
   /**
@@ -2908,14 +2915,15 @@ export function createPlaylistManager(
     if (index < 0 || index >= current.items.length) {
       return `error: index out of range (0-${current.items.length - 1})`;
     }
-    const updated = carryOverLinkPreview(current.items[index], item);
+    const previous = current.items[index];
+    const updated = carryOverLinkPreview(previous, item);
     editingPlaylist.value = {
       ...current,
       items: current.items.map((existing, i) =>
         i === index ? updated : existing
       ),
     };
-    requestEditingItemPreview(updated);
+    requestEditingItemPreview(updated, previous);
     return "success";
   };
 

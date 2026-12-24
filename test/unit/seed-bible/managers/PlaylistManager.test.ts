@@ -2756,6 +2756,65 @@ describe("createPlaylistManager", () => {
         )
       ).toEqual(["The Bible Project", "The Bible Project"]);
     });
+
+    describe("a video whose preview can't be had", () => {
+      const VIDEO_URL = "https://www.youtube.com/watch?v=abc123";
+      const step = (
+        extra: Partial<Extract<PlaylistItemData, { type: "bible-verse" }>> = {}
+      ): PlaylistItemData => ({
+        type: "bible-verse",
+        ref: { bookId: "GEN", chapter: 1 },
+        video: { url: VIDEO_URL },
+        ...extra,
+      });
+
+      // The server can't preview it: the default `getLinkPreviewMock` answer.
+      const failedOnce = async () => {
+        const manager = await startEditing();
+        manager.addEditingPlaylistItem(step());
+        await flush();
+        expect(getLinkPreviewMock).toHaveBeenCalledTimes(1);
+        return manager;
+      };
+
+      it("isn't asked for again while only the step's note changes", async () => {
+        const manager = await failedOnce();
+
+        for (const noteTitle of ["L", "Li", "Lig", "Ligh", "Light"]) {
+          manager.updateEditingPlaylistItem(0, step({ noteTitle }));
+          await flush();
+        }
+
+        expect(getLinkPreviewMock).toHaveBeenCalledTimes(1);
+      });
+
+      it("is asked for again once its link changes, even back to the same one", async () => {
+        const manager = await failedOnce();
+
+        // A character deleted, so the box no longer holds a video, then typed
+        // back in.
+        manager.updateEditingPlaylistItem(0, step({ video: undefined }));
+        manager.updateEditingPlaylistItem(0, step());
+        await flush();
+
+        expect(getLinkPreviewMock).toHaveBeenCalledTimes(2);
+      });
+
+      it("is asked for again the next time the playlist is edited", async () => {
+        const playlist = makePlaylist({ items: [step()] });
+        const manager = makeManager("user-1");
+        await flush();
+        manager.editPlaylist(playlist);
+        await flush();
+        expect(getLinkPreviewMock).toHaveBeenCalledTimes(1);
+
+        manager.cancelEditingPlaylist();
+        manager.editPlaylist(playlist);
+        await flush();
+
+        expect(getLinkPreviewMock).toHaveBeenCalledTimes(2);
+      });
+    });
   });
 
   describe("chat AI context", () => {
