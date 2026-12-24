@@ -548,7 +548,7 @@ describe("createNavigationManager history state", () => {
       // jsdom swallows what a listener throws, so the fake keeps a copy of
       // what a real browser would have thrown.
       const thrown: unknown[] = [];
-      const interceptOptions: ({ focusReset?: string } | undefined)[] = [];
+      const interceptOptions: (NavigationInterceptOptions | undefined)[] = [];
       return {
         target,
         thrown,
@@ -562,11 +562,11 @@ describe("createNavigationManager history state", () => {
         ): boolean => {
           let intercepted = false;
           const event = Object.assign(new Event("navigate"), {
-            destination: { url, getState: () => undefined },
+            destination: { url, sameDocument: true, getState: () => undefined },
             navigationType,
             downloadRequest: null,
             canIntercept,
-            intercept: (options?: { focusReset?: string }) => {
+            intercept: (options?: NavigationInterceptOptions) => {
               interceptOptions.push(options);
               if (!canIntercept) {
                 const error = new DOMException(
@@ -635,7 +635,7 @@ describe("createNavigationManager history state", () => {
     // intercepted navigation finishes. The reader saves its scroll offset with
     // a replaceState while someone arrows through verses, so focus (and the
     // Shift+Arrow selection that depends on it) was dropped mid-navigation.
-    it("keeps keyboard focus where it is when it handles a navigation", () => {
+    it("preserves focus and document scroll when saving the current offset", () => {
       const api = installNavigationApi();
       const navigation = createNavigationManager();
       navigation.push("/genesis/1");
@@ -643,7 +643,13 @@ describe("createNavigationManager history state", () => {
       const url = navigation.currentUrl.peek().href;
       api.dispatch(url, "replace");
 
-      expect(api.interceptOptions).toEqual([{ focusReset: "manual" }]);
+      expect(api.interceptOptions).toEqual([
+        { focusReset: "manual", scroll: "manual" },
+      ]);
+      api.dispatch(new URL("/today", url).href, "push");
+      expect(api.interceptOptions[1]?.scroll).toBe("manual");
+      api.dispatch(url, "traverse");
+      expect(api.interceptOptions[2]?.scroll).toBe("after-transition");
 
       navigation.dispose();
       api.remove();

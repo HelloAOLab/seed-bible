@@ -112,7 +112,7 @@ export function measureReaderViewport(
 const READ_ALONG_TOP_GAP_PX = 16;
 
 /** Smooth, unless the user has asked their system for reduced motion. */
-function readerScrollBehavior(): ScrollBehavior {
+export function readerScrollBehavior(): ScrollBehavior {
   const reduceMotion =
     typeof window.matchMedia === "function" &&
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
