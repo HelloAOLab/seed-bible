@@ -6,7 +6,17 @@
 
 ### 🔧 Changed
 
+- Install Apologist, an AI you can chat with, and Seed Bible Default Content, which adds videos and more to Discover, for everyone automatically. You can uninstall either one in Settings. ([#2508](https://github.com/HelloAOLab/seed-bible/pull/2508))
+
 ### 🐛 Fixed
+
+- Fix signing in on another device removing extensions you had added to your account, or bringing back ones you had uninstalled. ([#2508](https://github.com/HelloAOLab/seed-bible/pull/2508))
+- Fix a new account keeping only the extension you had just installed, instead of everything on your device. ([#2508](https://github.com/HelloAOLab/seed-bible/pull/2508))
+- Link previews for a Custom Branding describe it by its own name instead of Seed Bible's.
+- The tutorial invitation no longer says "the" twice for a Custom Branding whose name starts with "The".
+- Fix a page jumping back to the top if you scroll while it's still loading. ([#2485](https://github.com/HelloAOLab/seed-bible/pull/2485))
+- Fix a sample Bible's showcase page shifting around as it loads. ([#2485](https://github.com/HelloAOLab/seed-bible/pull/2485))
+- Fix the page not scrolling when you swipe over a "Full entry" in Theographic's people, places and events in Discover. ([#2506](https://github.com/HelloAOLab/seed-bible/pull/2506))
 
 ### 🗑️ Removed
 

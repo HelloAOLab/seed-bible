@@ -456,9 +456,10 @@
     </script>
   </head>
   <body>
-    <div id="app">
-      <!-- APP_HTML -->
-    </div>
+    <!-- Keep #app free of whitespace. Hydration takes its first child for the
+         app's root, so with whitespace there it moves the whole page in front
+         of it, which resets scrolling and reloads every iframe. -->
+    <div id="app"><!-- APP_HTML --></div>
     <script type="module" src="/standalone/index.tsx"></script>
   </body>
 </html>
