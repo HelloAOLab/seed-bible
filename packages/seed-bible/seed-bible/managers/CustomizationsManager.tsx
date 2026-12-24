@@ -307,11 +307,31 @@ function buildVariant(
   };
 }
 
+const HEADING_FONT_KEYS: readonly ThemeFontFamilyKey[] = [
+  "bookTitleFontFamily",
+  "chapterHeadingFontFamily",
+  "hebrewSubtitleFontFamily",
+];
+
+/**
+ * The verse font a theme sets, for each of its headings to start from. Empty
+ * when it sets none, so the base theme keeps its own pairing of fonts.
+ */
+function headingFontsFromVerseFont(
+  themes: CustomizationThemeVariant["themes"]
+): Partial<Record<ThemeFontFamilyKey, string>> {
+  const verseFont = themes.verseFontFamily;
+  return verseFont
+    ? Object.fromEntries(HEADING_FONT_KEYS.map((key) => [key, verseFont]))
+    : {};
+}
+
 /**
  * Resolves a customization theme's full, ready-to-render `BibleTheme` by
  * layering its own explicit overrides (`variant.themes`/`highlightColors`)
  * on top of `basePreset`. A field absent from the variant falls through to
- * `basePreset`'s own value unchanged — this is the one place that
+ * `basePreset`'s own value unchanged, except that heading fonts follow the
+ * variant's verse font when it sets one — this is the one place that
  * inherit-vs-override distinction gets resolved into a concrete value, so
  * `variant.themes`/`highlightColors` should never be read as if either were
  * a complete theme on their own.
@@ -325,7 +345,11 @@ export function buildBibleThemeFromCustomizationTheme(
       ? basePreset
       : {
           ...basePreset,
-          variables: { ...basePreset.variables, ...variant.themes },
+          variables: {
+            ...basePreset.variables,
+            ...headingFontsFromVerseFont(variant.themes),
+            ...variant.themes,
+          },
         };
   return applyHighlightOverrides(withVariables, variant.highlightColors);
 }
