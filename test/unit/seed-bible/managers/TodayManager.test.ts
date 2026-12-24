@@ -880,6 +880,70 @@ describe("Today pane wiring", () => {
   });
 });
 
+describe("Today's resume card", () => {
+  // Tabs saved by other tests would open here too.
+  beforeEach(() => localStorage.clear());
+
+  /** Opens the app and signs in, with a history server that never answers. */
+  const openSignedIn = async () => {
+    // `useFreeBibleAPI` points the app at the endpoint the mocked books are
+    // served from.
+    window.history.replaceState(null, "", "/en/AAB/genesis/1?useFreeBibleAPI");
+    const state = await createTestSeedBibleState();
+    vi.spyOn(state.os, "getSharedDocument").mockReturnValue(
+      new Promise(() => {})
+    );
+    // Signing in loads saves and settings too; nobody has any here.
+    fakeSharedPermissions(state.os, () => state.login.userId.peek());
+    vi.spyOn(state.os, "getData").mockResolvedValue({
+      success: false,
+      errorCode: "data_not_found",
+      errorMessage: "Data not found",
+    } as never);
+    await act(async () => {
+      state.os.sessionKey.value = formatV1SessionKey(
+        ME,
+        "session-1",
+        "secret-1",
+        Date.now() + 1000 * 60 * 60
+      );
+    });
+    return state;
+  };
+
+  it("shows what was last read as soon as the app opens again", async () => {
+    const opened: Awaited<ReturnType<typeof openSignedIn>>[] = [];
+    try {
+      const first = await openSignedIn();
+      opened.push(first);
+      await waitFor(() => first.today.bookNames.value.has("GEN"));
+      const now = Math.floor(Date.now() / 1000);
+      first.readingHistory.saveReadingSpan("GEN", 2, now - 5, now);
+      // Closing the app signs nobody out, but the next one signs in afresh.
+      first.today.dispose();
+      localStorage.removeItem("sessionKey");
+
+      const second = await openSignedIn();
+      opened.push(second);
+
+      expect(second.today.readingHistory.value).toEqual({
+        status: "ready",
+        lastReading: {
+          bookId: "GEN",
+          chapter: 2,
+          bookName: "Genesis",
+        },
+      });
+    } finally {
+      // Left signed in, the persisted key would sign the next test's state in.
+      for (const state of opened) state.os.sessionKey.value = null;
+      localStorage.clear();
+      clearReadingHistoryDocs();
+      vi.restoreAllMocks();
+    }
+  });
+});
+
 describe("Today's Community section", () => {
   const FRIEND = "f00df00d-0000-4000-8000-00000000f00d";
   // People the friends lists know about who aren't friends yet.

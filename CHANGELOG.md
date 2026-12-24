@@ -6,6 +6,8 @@
 
 ### 🔧 Changed
 
+- Show "Continue where you left off" on the Today screen straight away, instead of after your reading history loads. ([#2386](https://github.com/HelloAOLab/seed-bible/issues/2386))
+
 ### 🐛 Fixed
 
 ### 🗑️ Removed

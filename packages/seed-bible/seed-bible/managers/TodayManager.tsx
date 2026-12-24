@@ -15,6 +15,7 @@ import type { SeedBibleState } from "./SeedBibleStateManager";
 import {
   getReadingHistoryEvents,
   type ReadingEvent,
+  type ReadingHistoryManager,
 } from "./ReadingHistoryManager";
 import { getDefaultTranslationForLanguage } from "./BibleReadingManager";
 import { hasReadingUrlPosition } from "./ReadingUrlPath";
@@ -302,6 +303,8 @@ export function createTodayManager(options: {
     tab: ReaderTab;
     translationId: string | null;
   } | null>;
+  /** What this device last recorded, so the resume card keeps up with it. */
+  lastRecordedReading: ReadingHistoryManager["lastRecorded"];
 }): TodayManager {
   const {
     os,
@@ -319,14 +322,6 @@ export function createTodayManager(options: {
     startTime: number,
     endTime: number
   ) => getReadingHistoryEvents(os, recordName, startTime, endTime);
-
-  const { readingHistory, dispose: disposeReadingHistory } =
-    createReadingHistoryState({
-      userId: login.userId,
-      refetchTrigger: currentReadingState,
-      getUserLastReading: (userId, range) =>
-        queryUserLastReading(fetchReadingHistoryEvents, userId, range),
-    });
 
   const communityMembers = computed(() => {
     const userId = login.userId.value;
@@ -517,6 +512,16 @@ export function createTodayManager(options: {
         ])
       )
   );
+
+  const { readingHistory, dispose: disposeReadingHistory } =
+    createReadingHistoryState({
+      userId: login.userId,
+      refetchTrigger: currentReadingState,
+      lastRecorded: options.lastRecordedReading,
+      bookNames,
+      getUserLastReading: (userId, range) =>
+        queryUserLastReading(fetchReadingHistoryEvents, userId, range),
+    });
 
   const getDefaultTranslation = () =>
     currentReadingState.value?.tab.readingState.defaultTranslation.id ??

@@ -2,7 +2,10 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
 import { ResumeReadingSection } from "@packages/seed-bible/seed-bible/components/TodayPane/ResumeReadingSection";
-import type { ReadingHistoryState } from "@packages/seed-bible/seed-bible/managers/TodayReadingHistory";
+import type {
+  LastReading,
+  ReadingHistoryState,
+} from "@packages/seed-bible/seed-bible/managers/TodayReadingHistory";
 import { todayStub } from "../../testUtils/todayStubs";
 
 vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
@@ -28,7 +31,7 @@ describe("ResumeReadingSection", () => {
   function setup(
     options: {
       status?: ReadingHistoryState["status"];
-      lastReading?: { bookId: string; chapter: number };
+      lastReading?: LastReading;
       bookNames?: Map<string, string>;
     } = {}
   ) {
@@ -92,6 +95,15 @@ describe("ResumeReadingSection", () => {
     it("resolves the book name and chapter from the last reading", () => {
       setup({ lastReading: { bookId: "GEN", chapter: 7 } });
       expect(card()!.querySelector("h1")!.textContent).toBe("Genesis 7");
+    });
+
+    it("uses the remembered book name until the translation names it", () => {
+      const lastReading = { bookId: "JHN", chapter: 3, bookName: "John" };
+      setup({ lastReading, bookNames: new Map() });
+      expect(card()!.querySelector("h1")!.textContent).toBe("John 3");
+
+      setup({ lastReading, bookNames: new Map([["JHN", "Juan"]]) });
+      expect(card()!.querySelector("h1")!.textContent).toBe("Juan 3");
     });
 
     it("falls back to the bookId when the name is unknown", () => {

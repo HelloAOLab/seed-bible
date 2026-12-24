@@ -199,6 +199,7 @@ vi.mock(
       saveReadingHistory: mockSaveReadingHistory,
       saveReadingSpan: mockSaveReadingSpan,
       getReadingEvents: vi.fn().mockResolvedValue([]),
+      lastRecorded: signal(null),
     }),
   })
 );
