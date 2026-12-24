@@ -300,12 +300,116 @@ function createMockState(
 
 describe("DiscoverContentPanel", () => {
   let container: HTMLDivElement;
-  const scrollIntoView = vi.fn();
+  const scrollTo = vi.fn();
+  let ownScrollTo: PropertyDescriptor | undefined;
+  let listScrollStyle: HTMLStyleElement;
 
-  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
-    configurable: true,
-    value: scrollIntoView,
+  beforeAll(() => {
+    ownScrollTo = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      "scrollTo"
+    );
+    Object.defineProperty(HTMLElement.prototype, "scrollTo", {
+      configurable: true,
+      writable: true,
+      value: scrollTo,
+    });
+
+    // jsdom loads no stylesheets, so without this the note list wouldn't be a
+    // scroll container and nothing would scroll it.
+    listScrollStyle = document.createElement("style");
+    listScrollStyle.textContent =
+      ".sb-discover-content-panel-scroll { overflow-y: auto; }";
+    document.head.appendChild(listScrollStyle);
   });
+
+  afterAll(() => {
+    listScrollStyle.remove();
+    if (ownScrollTo) {
+      Object.defineProperty(HTMLElement.prototype, "scrollTo", ownScrollTo);
+    } else {
+      Reflect.deleteProperty(HTMLElement.prototype, "scrollTo");
+    }
+  });
+
+  const expectListScrolledOnce = () => {
+    const list = container.querySelector(".sb-discover-content-panel-scroll");
+    expect(list).toBeTruthy();
+    expect(scrollTo.mock.contexts).toHaveLength(1);
+    expect(scrollTo.mock.contexts[0]).toBe(list);
+  };
+
+  /**
+   * jsdom has no layout, so every element measures zero and a scroll can't
+   * tell one note from another. For the tests of the calling `describe`, lays
+   * the notes list's contents out one under the next, each on its own 10px
+   * line, in a 100px list. Returns a lookup for the element the list's last
+   * scroll centered.
+   */
+  function useNoteListLayout() {
+    const LIST = ".sb-discover-content-panel-scroll";
+    const LINE = 10;
+    const LIST_HEIGHT = 100;
+    // Far enough down that centering any line needs no clamping at the top.
+    const FIRST_LINE_TOP = 1000;
+    const lineTop = (line: number) => FIRST_LINE_TOP + line * LINE;
+    const spies: { mockRestore: () => void }[] = [];
+
+    beforeEach(() => {
+      spies.push(
+        vi
+          .spyOn(Element.prototype, "clientHeight", "get")
+          .mockImplementation(function (this: Element) {
+            return this.matches(LIST) ? LIST_HEIGHT : 0;
+          }),
+        vi
+          .spyOn(Element.prototype, "scrollHeight", "get")
+          .mockImplementation(function (this: Element) {
+            return this.matches(LIST) ? 100_000 : 0;
+          }),
+        vi
+          .spyOn(Element.prototype, "getBoundingClientRect")
+          .mockImplementation(function (this: Element) {
+            const list = this.parentElement?.closest(LIST);
+            const top = this.matches(LIST)
+              ? 0
+              : list
+                ? lineTop(Array.from(list.querySelectorAll("*")).indexOf(this))
+                : 0;
+            const height = this.matches(LIST) ? LIST_HEIGHT : list ? LINE : 0;
+            return {
+              top,
+              bottom: top + height,
+              height,
+              y: top,
+              left: 0,
+              right: 0,
+              width: 0,
+              x: 0,
+              toJSON: () => ({}),
+            } as DOMRect;
+          })
+      );
+    });
+
+    afterEach(() => {
+      spies.splice(0).forEach((spy) => spy.mockRestore());
+    });
+
+    return () => {
+      const list = scrollTo.mock.contexts.at(-1) as Element | undefined;
+      const options = scrollTo.mock.calls.at(-1)?.[0] as
+        | ScrollToOptions
+        | undefined;
+      if (!list?.matches(LIST) || options?.top === undefined) return null;
+      return (
+        Array.from(list.querySelectorAll("*")).find(
+          (_, line) =>
+            lineTop(line) + LINE / 2 - LIST_HEIGHT / 2 === options.top
+        ) ?? null
+      );
+    };
+  }
 
   beforeEach(() => {
     container = document.createElement("div");
@@ -1490,7 +1594,7 @@ describe("DiscoverContentPanel", () => {
           } as Partial<Annotation>),
         ],
       });
-      scrollIntoView.mockClear();
+      scrollTo.mockClear();
       const rafSpy = vi
         .spyOn(window, "requestAnimationFrame")
         .mockImplementation((callback) => {
@@ -1512,7 +1616,7 @@ describe("DiscoverContentPanel", () => {
 
         // Consumed once, immediately.
         expect(state.discover.scrollToAnnotation.value).toBeNull();
-        expect(scrollIntoView).toHaveBeenCalledWith({ block: "center" });
+        expectListScrolledOnce();
 
         const groups = container.querySelectorAll(".sb-annotation-group");
         expect(
@@ -1538,7 +1642,7 @@ describe("DiscoverContentPanel", () => {
     describe("a target naming a note", () => {
       /** Runs `body` with animation frames run at once and timers faked. */
       function withImmediateFrames(body: () => void) {
-        scrollIntoView.mockClear();
+        scrollTo.mockClear();
         // Timers faked first: faking them replaces requestAnimationFrame too,
         // which would otherwise undo the spy.
         vi.useFakeTimers();
@@ -1564,7 +1668,7 @@ describe("DiscoverContentPanel", () => {
         Array.from(container.querySelectorAll(".sb-annotation-group")).some(
           (g) => g.classList.contains("sb-annotation-group--highlighted")
         );
-      const scrolledTo = () => scrollIntoView.mock.contexts.at(-1);
+      const scrolledTo = useNoteListLayout();
 
       it("scrolls to and flashes only that note's thread, not the rest of its group", () => {
         const tab = createMockTab({ chapterData: genesis1 });
@@ -1768,7 +1872,7 @@ describe("DiscoverContentPanel", () => {
           } as Partial<Annotation>),
         ],
       });
-      scrollIntoView.mockClear();
+      scrollTo.mockClear();
       const rafSpy = vi
         .spyOn(window, "requestAnimationFrame")
         .mockImplementation((callback) => {
@@ -1802,7 +1906,7 @@ describe("DiscoverContentPanel", () => {
         expect(getChip("Notes").getAttribute("aria-selected")).toBe("true");
         expect(container.textContent).not.toContain("Exodus 5:3");
         expect(state.discover.scrollToAnnotation.value).toBeNull();
-        expect(scrollIntoView).toHaveBeenCalledWith({ block: "center" });
+        expectListScrolledOnce();
 
         const groups = container.querySelectorAll(".sb-annotation-group");
         expect(
@@ -1930,6 +2034,43 @@ describe("DiscoverContentPanel", () => {
         };
       }
 
+      /** Watches the list, the element scrolling it and the page. */
+      function watchScrolls() {
+        scrollTo.mockClear();
+        const ownScrollBy = Object.getOwnPropertyDescriptor(
+          HTMLElement.prototype,
+          "scrollBy"
+        );
+        const elementScrollBy = vi.fn();
+        Object.defineProperty(HTMLElement.prototype, "scrollBy", {
+          configurable: true,
+          writable: true,
+          value: elementScrollBy,
+        });
+        const pageScrollBy = vi
+          .spyOn(window, "scrollBy")
+          .mockImplementation(() => {});
+        return {
+          expectNoScroll: () => {
+            expect(scrollTo).not.toHaveBeenCalled();
+            expect(elementScrollBy).not.toHaveBeenCalled();
+            expect(pageScrollBy).not.toHaveBeenCalled();
+          },
+          restore: () => {
+            pageScrollBy.mockRestore();
+            if (ownScrollBy) {
+              Object.defineProperty(
+                HTMLElement.prototype,
+                "scrollBy",
+                ownScrollBy
+              );
+            } else {
+              Reflect.deleteProperty(HTMLElement.prototype, "scrollBy");
+            }
+          },
+        };
+      }
+
       const group = () =>
         container.querySelector<HTMLElement>(".sb-annotation-group");
       const isHighlighted = () =>
@@ -1947,7 +2088,7 @@ describe("DiscoverContentPanel", () => {
         });
         vi.useFakeTimers();
         const frames = queueFrames();
-        scrollIntoView.mockClear();
+        scrollTo.mockClear();
 
         try {
           renderFull(previousTab, state);
@@ -1970,7 +2111,7 @@ describe("DiscoverContentPanel", () => {
 
           expect(state.discover.scrollToAnnotation.value).toBeNull();
           expect(group()?.id).toContain("tab-2");
-          expect(scrollIntoView).toHaveBeenCalledTimes(1);
+          expectListScrolledOnce();
           expect(isHighlighted()).toBe(true);
 
           act(() => {
@@ -2066,6 +2207,7 @@ describe("DiscoverContentPanel", () => {
           tab.readingState.chapterData as unknown as Signal<MockChapter | null>;
         const flashedThread = () =>
           container.querySelector(".sb-annotation-thread--highlighted");
+        const scrolledTo = useNoteListLayout();
 
         it("scrolls to the note only after the chapter arrives and the reader has scrolled to the note's verse, so the note is what's left in view", () => {
           const tab = createMockTab();
@@ -2074,7 +2216,7 @@ describe("DiscoverContentPanel", () => {
             annotationsForChapter: [verse7],
           });
           const frames = queueFrames();
-          scrollIntoView.mockClear();
+          scrollTo.mockClear();
 
           try {
             renderFull(tab, state);
@@ -2083,7 +2225,7 @@ describe("DiscoverContentPanel", () => {
             });
             frames.flush();
 
-            expect(scrollIntoView).not.toHaveBeenCalled();
+            expect(scrollTo).not.toHaveBeenCalled();
 
             // Published together, as BibleReadingManager does.
             act(() => {
@@ -2094,7 +2236,7 @@ describe("DiscoverContentPanel", () => {
             });
             frames.flush();
 
-            expect(scrollIntoView).not.toHaveBeenCalled();
+            expect(scrollTo).not.toHaveBeenCalled();
             expect(flashedThread()).toBeNull();
 
             // What TabsLayout does once the verse is in view.
@@ -2104,9 +2246,9 @@ describe("DiscoverContentPanel", () => {
             frames.flush();
 
             expect(state.discover.scrollToAnnotation.value).toBeNull();
-            expect(scrollIntoView).toHaveBeenCalledTimes(1);
+            expectListScrolledOnce();
             expect(flashedThread()).not.toBeNull();
-            expect(scrollIntoView.mock.contexts[0]).toBe(flashedThread());
+            expect(scrolledTo()).toBe(flashedThread());
           } finally {
             frames.restore();
           }
@@ -2120,7 +2262,7 @@ describe("DiscoverContentPanel", () => {
             annotationsForChapter: [verse7],
           });
           const frames = queueFrames();
-          scrollIntoView.mockClear();
+          scrollTo.mockClear();
 
           try {
             renderFull(tab, state);
@@ -2130,7 +2272,7 @@ describe("DiscoverContentPanel", () => {
             frames.flush();
 
             expect(state.discover.scrollToAnnotation.value).toBeNull();
-            expect(scrollIntoView).toHaveBeenCalledTimes(1);
+            expectListScrolledOnce();
             expect(flashedThread()).not.toBeNull();
           } finally {
             frames.restore();
@@ -2146,7 +2288,7 @@ describe("DiscoverContentPanel", () => {
           });
           vi.useFakeTimers();
           const frames = queueFrames();
-          scrollIntoView.mockClear();
+          scrollTo.mockClear();
 
           try {
             renderFull(tab, state);
@@ -2159,7 +2301,7 @@ describe("DiscoverContentPanel", () => {
               vi.advanceTimersByTime(999);
             });
             frames.flush();
-            expect(scrollIntoView).not.toHaveBeenCalled();
+            expect(scrollTo).not.toHaveBeenCalled();
 
             act(() => {
               vi.advanceTimersByTime(1);
@@ -2167,9 +2309,9 @@ describe("DiscoverContentPanel", () => {
             frames.flush();
 
             expect(state.discover.scrollToAnnotation.value).toBeNull();
-            expect(scrollIntoView).toHaveBeenCalledTimes(1);
+            expectListScrolledOnce();
             expect(flashedThread()).not.toBeNull();
-            expect(scrollIntoView.mock.contexts[0]).toBe(flashedThread());
+            expect(scrolledTo()).toBe(flashedThread());
           } finally {
             frames.restore();
             vi.useRealTimers();
@@ -2185,7 +2327,7 @@ describe("DiscoverContentPanel", () => {
             annotationsForChapter: [verse7],
           });
           const frames = queueFrames();
-          scrollIntoView.mockClear();
+          scrollTo.mockClear();
 
           try {
             renderFull(tab, state);
@@ -2195,7 +2337,7 @@ describe("DiscoverContentPanel", () => {
             frames.flush();
 
             expect(state.discover.scrollToAnnotation.value).toBeNull();
-            expect(scrollIntoView).toHaveBeenCalledTimes(1);
+            expectListScrolledOnce();
             expect(flashedThread()).not.toBeNull();
           } finally {
             frames.restore();
@@ -2234,7 +2376,7 @@ describe("DiscoverContentPanel", () => {
           friendsLoaded: true,
         });
         const frames = queueFrames();
-        scrollIntoView.mockClear();
+        const scrolls = watchScrolls();
 
         try {
           renderFull(tab, state);
@@ -2251,9 +2393,10 @@ describe("DiscoverContentPanel", () => {
           frames.flush();
 
           expect(isHighlighted()).toBe(false);
-          expect(scrollIntoView).not.toHaveBeenCalled();
+          scrolls.expectNoScroll();
         } finally {
           frames.restore();
+          scrolls.restore();
         }
       });
 
@@ -2290,7 +2433,7 @@ describe("DiscoverContentPanel", () => {
           friendsLoaded: false,
         });
         const frames = queueFrames();
-        scrollIntoView.mockClear();
+        const scrolls = watchScrolls();
 
         try {
           renderFull(tab, state);
@@ -2313,9 +2456,10 @@ describe("DiscoverContentPanel", () => {
           frames.flush();
 
           expect(isHighlighted()).toBe(false);
-          expect(scrollIntoView).not.toHaveBeenCalled();
+          scrolls.expectNoScroll();
         } finally {
           frames.restore();
+          scrolls.restore();
         }
       });
 
@@ -3015,7 +3159,7 @@ describe("DiscoverContentPanel", () => {
 
         it("jumps to and flashes the reply it answered when the link is clicked", async () => {
           renderThread([note, friendReply, answer]);
-          scrollIntoView.mockClear();
+          scrollTo.mockClear();
           const link = await vi.waitFor(() => {
             const el = repliedTo()?.querySelector("button");
             expect(el).toBeTruthy();
@@ -3030,7 +3174,7 @@ describe("DiscoverContentPanel", () => {
             '[data-annotation-id="friend-reply"]'
           )!;
           expect(target.textContent).toContain("A friend's reply");
-          expect(scrollIntoView).toHaveBeenCalledTimes(1);
+          expectListScrolledOnce();
           expect(document.activeElement).toBe(target);
           expect(target.classList).toContain("sb-annotation-item--highlighted");
         });
@@ -3856,6 +4000,471 @@ describe("DiscoverContentPanel", () => {
       });
     });
   });
+
+  describe("scrolling to a note in the panel inside the reader", () => {
+    const SCREEN_HEIGHT = 800;
+    const LIST_HEIGHT = 400;
+    /** The panel's header and filters sit above its list. */
+    const STUCK_LIST_TOP = 250;
+
+    const genesis1 = {
+      book: { id: "GEN", name: "Genesis" },
+      chapter: { number: 1 },
+    };
+
+    // jsdom has no layout. These stand in for it: the reader fills the screen
+    // and scrolls; the list sits at `listTop(reader.scrollTop)`, which stays
+    // put while the panel is stuck beside the text and moves with the reader
+    // when the panel flows with the page; `placed` items sit at an offset
+    // inside the list's content.
+    let readerRoot: HTMLDivElement;
+    let reader: HTMLDivElement;
+    let listTop: (readerScrollTop: number) => number;
+    let listHeight: number;
+    let list: HTMLElement | null;
+    let placed: Map<Element, { offset: number; height: number }>;
+    let headerBox: { element: Element; height: number } | null;
+    let pageScroll: ReturnType<typeof vi.spyOn>;
+    let rects: ReturnType<typeof vi.spyOn>;
+
+    function makeScrollable(
+      element: HTMLElement,
+      clientHeight: number,
+      scrollHeight: number
+    ) {
+      let scrollTop = 0;
+      Object.defineProperties(element, {
+        clientHeight: { configurable: true, get: () => clientHeight },
+        scrollHeight: { configurable: true, get: () => scrollHeight },
+        scrollTop: {
+          configurable: true,
+          get: () => scrollTop,
+          set: (value: number) => {
+            scrollTop = Math.min(
+              Math.max(value, 0),
+              scrollHeight - clientHeight
+            );
+          },
+        },
+      });
+    }
+
+    function boxOf(element: Element): { top: number; height: number } {
+      if (element === reader) return { top: 0, height: SCREEN_HEIGHT };
+      if (element === headerBox?.element) {
+        return { top: 0, height: headerBox.height };
+      }
+      if (!list) return { top: 0, height: 0 };
+      const top = listTop(reader.scrollTop);
+      if (element === list) return { top, height: listHeight };
+      const item = placed.get(element);
+      return item
+        ? { top: top + item.offset - list.scrollTop, height: item.height }
+        : { top: 0, height: 0 };
+    }
+
+    beforeEach(() => {
+      vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+        cb(0);
+        return 0;
+      });
+      vi.stubGlobal("cancelAnimationFrame", () => {});
+
+      readerRoot = document.createElement("div");
+      readerRoot.className = "sb-bible-reader";
+      reader = document.createElement("div");
+      reader.style.overflowY = "auto";
+      makeScrollable(reader, SCREEN_HEIGHT, 4000);
+      container.remove();
+      reader.appendChild(container);
+      readerRoot.appendChild(reader);
+      document.body.appendChild(readerRoot);
+
+      list = null;
+      placed = new Map();
+      headerBox = null;
+      listTop = () => STUCK_LIST_TOP;
+
+      rects = vi
+        .spyOn(Element.prototype, "getBoundingClientRect")
+        .mockImplementation(function (this: Element) {
+          const { top, height } = boxOf(this);
+          return {
+            top,
+            bottom: top + height,
+            height,
+            y: top,
+            left: 0,
+            right: 0,
+            width: 0,
+            x: 0,
+            toJSON: () => ({}),
+          } as DOMRect;
+        });
+      scrollTo.mockImplementation(function (
+        this: HTMLElement,
+        options: ScrollToOptions
+      ) {
+        this.scrollTop = options.top ?? this.scrollTop;
+      });
+      Object.defineProperty(HTMLElement.prototype, "scrollBy", {
+        configurable: true,
+        writable: true,
+        value(this: HTMLElement, options: ScrollToOptions) {
+          this.scrollTop += options.top ?? 0;
+        },
+      });
+      // Like the browser's: centers the element in each scrolling ancestor in
+      // turn, measuring it where it is at that moment.
+      Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+        configurable: true,
+        writable: true,
+        value(this: HTMLElement) {
+          for (const scroller of [list, reader]) {
+            if (!scroller?.contains(this)) continue;
+            const outer = scroller.getBoundingClientRect();
+            const rect = this.getBoundingClientRect();
+            scroller.scrollTop +=
+              rect.top + rect.height / 2 - (outer.top + outer.height / 2);
+          }
+        },
+      });
+      pageScroll = vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+      readerRoot.remove();
+      rects.mockRestore();
+      pageScroll.mockRestore();
+      scrollTo.mockReset();
+      Reflect.deleteProperty(HTMLElement.prototype, "scrollBy");
+      Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+      document.documentElement.style.removeProperty("--sb-reader-bottom-inset");
+      vi.unstubAllGlobals();
+    });
+
+    const notesOn = (verses: number[]) =>
+      verses.map((verse) =>
+        createAnnotation({
+          id: `verse-${verse}`,
+          verseNumber: verse,
+        } as Partial<Annotation>)
+      );
+
+    function renderPanel(
+      annotations: Annotation[],
+      {
+        listVisibleHeight = LIST_HEIGHT,
+        listContentHeight = 1200,
+        ...stateOverrides
+      }: {
+        listVisibleHeight?: number;
+        listContentHeight?: number;
+      } & Parameters<typeof createMockState>[0] = {}
+    ) {
+      const tab = createMockTab({ chapterData: genesis1 });
+      const state = createMockState({
+        tab,
+        annotationsForChapter: annotations,
+        ...stateOverrides,
+      });
+      act(() => {
+        render(
+          <DiscoverContentPanel variant="compact" tab={tab} state={state} />,
+          container
+        );
+      });
+      list = container.querySelector<HTMLElement>(
+        ".sb-discover-content-panel-scroll"
+      )!;
+      listHeight = listVisibleHeight;
+      makeScrollable(list, listHeight, listContentHeight);
+      return state;
+    }
+
+    const groupAt = (index: number) => {
+      const group = container.querySelectorAll(".sb-annotation-group")[index];
+      expect(group).toBeTruthy();
+      return group!;
+    };
+
+    const jumpToVerse = (state: SeedBibleState, verseNumber: number) => {
+      act(() => {
+        state.discover.scrollToAnnotation.value = {
+          bookId: "GEN",
+          chapterNumber: 1,
+          verseNumber,
+        };
+      });
+    };
+
+    const rectOf = (element: Element) => element.getBoundingClientRect();
+    const centerOf = (element: Element) => {
+      const rect = rectOf(element);
+      return rect.top + rect.height / 2;
+    };
+
+    it("keeps the reader still while the same verse's note is jumped to again and again", () => {
+      const state = renderPanel(notesOn([3, 7, 12]));
+      const first = groupAt(0);
+      const middle = groupAt(1);
+      const last = groupAt(2);
+      placed.set(first, { offset: 0, height: 100 });
+      placed.set(middle, { offset: 600, height: 100 });
+      placed.set(last, { offset: 1100, height: 100 });
+      reader.scrollTop = 500;
+
+      jumpToVerse(state, 7);
+      jumpToVerse(state, 7);
+      jumpToVerse(state, 7);
+
+      expect(reader.scrollTop).toBe(500);
+      expect(pageScroll).not.toHaveBeenCalled();
+      expect(centerOf(middle)).toBe(centerOf(list!));
+    });
+
+    it.each([
+      {
+        position: "first",
+        verse: 3,
+        index: 0,
+        offset: 0,
+        edge: "top" as const,
+      },
+      {
+        position: "last",
+        verse: 12,
+        index: 2,
+        offset: 1100,
+        edge: "bottom" as const,
+      },
+    ])(
+      "stops the list at its $edge for the $position note, keeping the reader still",
+      ({ verse, index, offset, edge }) => {
+        const state = renderPanel(notesOn([3, 7, 12]));
+        const group = groupAt(index);
+        placed.set(group, { offset, height: 100 });
+        reader.scrollTop = 500;
+
+        jumpToVerse(state, verse);
+        jumpToVerse(state, verse);
+
+        expect(reader.scrollTop).toBe(500);
+        expect(rectOf(group)[edge]).toBe(rectOf(list!)[edge]);
+      }
+    );
+
+    it("lines up the top of a verse's notes taller than the screen with the list's, keeping the reader still", () => {
+      const state = renderPanel(notesOn([7]), { listContentHeight: 2000 });
+      const group = groupAt(0);
+      placed.set(group, { offset: 600, height: 900 });
+      reader.scrollTop = 500;
+
+      jumpToVerse(state, 7);
+      jumpToVerse(state, 7);
+      jumpToVerse(state, 7);
+
+      expect(reader.scrollTop).toBe(500);
+      expect(pageScroll).not.toHaveBeenCalled();
+      expect(rectOf(group).top).toBe(rectOf(list!).top);
+    });
+
+    it("centers on screen a note in a panel below the text, scrolling the reader only once", () => {
+      const state = renderPanel(notesOn([7]));
+      listTop = (readerScrollTop) => 1000 - readerScrollTop;
+      const group = groupAt(0);
+      placed.set(group, { offset: 600, height: 100 });
+
+      jumpToVerse(state, 7);
+      const afterFirst = reader.scrollTop;
+      jumpToVerse(state, 7);
+
+      expect(centerOf(group)).toBe(SCREEN_HEIGHT / 2);
+      expect(reader.scrollTop).toBe(afterFirst);
+    });
+
+    describe("on a phone", () => {
+      const HEADER_HEIGHT = 60;
+      const TOOLBAR_INSET = 100;
+      /** Left above a note too tall to center, below the header. */
+      const TALL_NOTE_TOP_GAP = 16;
+      /** Halfway between the header and the bottom toolbar. */
+      const VISIBLE_CENTER =
+        (HEADER_HEIGHT + SCREEN_HEIGHT - TOOLBAR_INSET) / 2;
+
+      beforeEach(() => {
+        const header = document.createElement("div");
+        header.className = "sb-bible-reader-mobile-header";
+        readerRoot.prepend(header);
+        headerBox = { element: header, height: HEADER_HEIGHT };
+        document.documentElement.style.setProperty(
+          "--sb-reader-bottom-inset",
+          `${TOOLBAR_INSET}px`
+        );
+      });
+
+      it("centers between the header and the toolbar a note under the toolbar", () => {
+        const state = renderPanel(notesOn([7]), {
+          listContentHeight: LIST_HEIGHT,
+        });
+        listTop = (readerScrollTop) => 370 - readerScrollTop;
+        const group = groupAt(0);
+        placed.set(group, { offset: 250, height: 100 });
+
+        jumpToVerse(state, 7);
+
+        expect(centerOf(group)).toBe(VISIBLE_CENTER);
+      });
+
+      it("centers between the header and the toolbar a note under the header", () => {
+        const state = renderPanel(notesOn([7]), {
+          listContentHeight: LIST_HEIGHT,
+        });
+        listTop = (readerScrollTop) => 1020 - readerScrollTop;
+        reader.scrollTop = 1000;
+        const group = groupAt(0);
+        placed.set(group, { offset: 0, height: 100 });
+
+        jumpToVerse(state, 7);
+
+        expect(centerOf(group)).toBe(VISIBLE_CENTER);
+      });
+
+      it("shows whole a note nearly as tall as the space between the header and the toolbar", () => {
+        const state = renderPanel(notesOn([7]), {
+          listVisibleHeight: 700,
+          listContentHeight: 700,
+        });
+        listTop = (readerScrollTop) => 900 - readerScrollTop;
+        const group = groupAt(0);
+        placed.set(group, { offset: 0, height: 620 });
+
+        jumpToVerse(state, 7);
+
+        expect(rectOf(group).top).toBeGreaterThanOrEqual(HEADER_HEIGHT);
+        expect(rectOf(group).bottom).toBeLessThanOrEqual(
+          SCREEN_HEIGHT - TOOLBAR_INSET
+        );
+      });
+
+      it("puts just below the header the top of a note taller than the space between the header and the toolbar", () => {
+        const state = renderPanel(notesOn([7]), {
+          listVisibleHeight: 750,
+          listContentHeight: 750,
+        });
+        listTop = (readerScrollTop) => 900 - readerScrollTop;
+        const group = groupAt(0);
+        placed.set(group, { offset: 0, height: 700 });
+
+        jumpToVerse(state, 7);
+        jumpToVerse(state, 7);
+
+        expect(rectOf(group).top).toBe(HEADER_HEIGHT + TALL_NOTE_TOP_GAP);
+      });
+
+      it("puts just below the header the top of a verse's notes taller than the list, lined up with the list's", () => {
+        const state = renderPanel(notesOn([7]), { listContentHeight: 2000 });
+        listTop = (readerScrollTop) => 1000 - readerScrollTop;
+        const group = groupAt(0);
+        placed.set(group, { offset: 600, height: 900 });
+
+        jumpToVerse(state, 7);
+        jumpToVerse(state, 7);
+
+        expect(rectOf(group).top).toBe(HEADER_HEIGHT + TALL_NOTE_TOP_GAP);
+        expect(rectOf(group).top).toBe(rectOf(list!).top);
+      });
+    });
+
+    /** A note with a friend's reply and an answer to it, with the answer's
+     * link to the reply on screen. */
+    async function renderAnsweredReply() {
+      const note = createAnnotation({
+        id: "note",
+        verseNumber: 3,
+        data: { type: "comment", html: "<p>The note</p>", createdAtMs: 1 },
+      } as Partial<Annotation>);
+      const friendReply = createAnnotation({
+        id: "friend-reply",
+        verseNumber: 3,
+        data: {
+          type: "comment",
+          html: "<p>A friend's reply</p>",
+          replyTo: "note",
+          userId: "replied-friend",
+          createdAtMs: 2,
+        },
+      } as Partial<Annotation>);
+      const answer = createAnnotation({
+        id: "answer",
+        verseNumber: 3,
+        data: {
+          type: "comment",
+          html: "<p>The answer</p>",
+          replyTo: "note",
+          replyToReply: "friend-reply",
+          replyToReplyUserId: "replied-friend",
+          createdAtMs: 3,
+        },
+      } as Partial<Annotation>);
+      renderPanel([note, friendReply, answer], {
+        openThreadIds: ["note"],
+        getUserProfile: vi.fn(async (userId: string) => ({
+          name: userId === "replied-friend" ? "Ana" : "",
+        })),
+      });
+      const target = container.querySelector(
+        '[data-annotation-id="friend-reply"]'
+      )!;
+      placed.set(target, { offset: 600, height: 100 });
+      const link = await vi.waitFor(() => {
+        const el = container.querySelector<HTMLButtonElement>(
+          ".sb-annotation-item-replied-to button"
+        );
+        expect(el).toBeTruthy();
+        return el!;
+      });
+      return { target, link };
+    }
+
+    const click = (element: Element) =>
+      act(() => {
+        element.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+
+    it("glides the list to the reply a note answered, keeping the reader still", async () => {
+      const { target, link } = await renderAnsweredReply();
+      reader.scrollTop = 500;
+
+      click(link);
+
+      expect(reader.scrollTop).toBe(500);
+      expect(scrollTo).toHaveBeenCalledWith(
+        expect.objectContaining({ behavior: "smooth" })
+      );
+      expect(centerOf(target)).toBe(centerOf(list!));
+    });
+
+    it("moves the list to the reply a note answered at once when the system asks for reduced motion", async () => {
+      vi.stubGlobal("matchMedia", (query: string) => ({
+        matches: query === "(prefers-reduced-motion: reduce)",
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }));
+      const { target, link } = await renderAnsweredReply();
+
+      click(link);
+
+      expect(scrollTo).toHaveBeenCalledWith(
+        expect.objectContaining({ behavior: "auto" })
+      );
+      expect(scrollTo).not.toHaveBeenCalledWith(
+        expect.objectContaining({ behavior: "smooth" })
+      );
+      expect(centerOf(target)).toBe(centerOf(list!));
+    });
+  });
 });
 
 describe("DiscoverContentPanel opening a note", () => {
@@ -3931,6 +4540,31 @@ describe("DiscoverContentPanel opening a note", () => {
 
 describe("DiscoverContentPanel search", () => {
   let container: HTMLDivElement;
+  let ownScrollIntoView: PropertyDescriptor | undefined;
+
+  beforeAll(() => {
+    ownScrollIntoView = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      "scrollIntoView"
+    );
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+      configurable: true,
+      writable: true,
+      value: vi.fn(),
+    });
+  });
+
+  afterAll(() => {
+    if (ownScrollIntoView) {
+      Object.defineProperty(
+        HTMLElement.prototype,
+        "scrollIntoView",
+        ownScrollIntoView
+      );
+    } else {
+      Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+    }
+  });
 
   beforeEach(() => {
     container = document.createElement("div");
