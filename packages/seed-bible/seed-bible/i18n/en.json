@@ -1270,6 +1270,7 @@
   "highlighted-verse": "Highlighted verse {{verse}}",
   "highlighted-verses": "Highlighted verses {{verses}}",
   "playlist-scripture-note-label": "Note",
+  "playlist-step-has-video": "Has a video",
   "playlist-scripture-note-title-label": "Note title",
   "playlist-scripture-note-title-placeholder": "Title (optional)",
   "playlist-scripture-note-add": "Add a note",

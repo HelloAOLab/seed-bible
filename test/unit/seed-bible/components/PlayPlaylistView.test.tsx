@@ -697,6 +697,45 @@ describe("PlayPlaylistView", () => {
     ).toBe("Draft step · Two creation accounts");
   });
 
+  it("marks a scripture step that has a video, outside its name and note title", () => {
+    act(() => {
+      render(
+        <ul>
+          <PlaylistStepRow
+            item={verseItem({
+              ref: { bookId: "GEN", chapter: 1 },
+              noteTitle: "Light",
+              video: { url: "https://www.youtube.com/watch?v=abc123" },
+            })}
+            resolveBookName={() => "Genesis"}
+          />
+          <PlaylistStepRow
+            item={verseItem({ ref: { bookId: "GEN", chapter: 2 } })}
+            resolveBookName={() => "Genesis"}
+          />
+        </ul>,
+        container
+      );
+    });
+
+    const [withVideo, without] = Array.from(container.querySelectorAll("li"));
+    const mark = withVideo!.querySelector(".sb-playlist-step-video-tag");
+    expect(mark).not.toBeNull();
+    // A screen reader hears what the mark means, not the icon's glyph name.
+    expect(mark!.querySelector(".sb-visually-hidden")!.textContent).toBe(
+      "Has a video"
+    );
+    expect(
+      mark!
+        .querySelector(".material-symbols-outlined")!
+        .getAttribute("aria-hidden")
+    ).toBe("true");
+    expect(
+      withVideo!.querySelector(".sb-discover-item-title")!.textContent
+    ).toBe("Genesis 1 · Light");
+    expect(without!.querySelector(".sb-playlist-step-video-tag")).toBeNull();
+  });
+
   it("opens the clicked queue item, including the one already playing", () => {
     const playlist = createPlaylist({
       items: [
