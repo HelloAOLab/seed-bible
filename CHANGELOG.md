@@ -4,16 +4,36 @@
 
 ### ✨ Added
 
+- Ask an AI agent your question straight from Discover's search box, with the new Ask AI button. ([#2507](https://github.com/HelloAOLab/seed-bible/pull/2507))
+  - The agent's chat opens with your question already sent.
+  - With several agents installed, you pick which one to ask.
+- Open a sample Custom Branding's showcase page as a letter to the ministry, with a greeting, your note and your signature. ([#2496](https://github.com/HelloAOLab/seed-bible/pull/2496))
+  - Any showcase page can also show your title and an image of your signature under the note.
+  - An AI assistant can set these up through the MCP server.
+
 ### 🔧 Changed
 
-- Install Apologist, an AI you can chat with, and Seed Bible Default Content, which adds videos and more to Discover, for everyone automatically. You can uninstall either one in Settings. ([#2508](https://github.com/HelloAOLab/seed-bible/pull/2508))
+- Install Apologist, an AI you can chat with, and Seed Bible Default Content, which adds videos and more to Discover, automatically. ([#2508](https://github.com/HelloAOLab/seed-bible/pull/2508))
+  - You can uninstall either one in Settings.
+  - Custom Brandings still choose their own extensions.
+- Show people, places, events and references under "All" in Discover, instead of only when you pick their own filter. ([#2505](https://github.com/HelloAOLab/seed-bible/pull/2505))
+  - They come last, after notes, playlists, videos and other content.
+- Open a sample's showcase page at a whole chapter, like Psalm 23, instead of a few verses, when an AI assistant makes it. ([#2493](https://github.com/HelloAOLab/seed-bible/pull/2493))
 
 ### 🐛 Fixed
 
 - Fix signing in on another device removing extensions you had added to your account, or bringing back ones you had uninstalled. ([#2508](https://github.com/HelloAOLab/seed-bible/pull/2508))
 - Fix a new account keeping only the extension you had just installed, instead of everything on your device. ([#2508](https://github.com/HelloAOLab/seed-bible/pull/2508))
-- Link previews for a Custom Branding describe it by its own name instead of Seed Bible's.
-- The tutorial invitation no longer says "the" twice for a Custom Branding whose name starts with "The".
+- Fix the Bible not loading when your browser's storage is full. ([#2494](https://github.com/HelloAOLab/seed-bible/pull/2494))
+- Fix opening Today or About sending the reader back to Genesis 1. ([#2461](https://github.com/HelloAOLab/seed-bible/pull/2461))
+- Fix the Back button not returning to a passage in another translation when the current one doesn't have that book or chapter. ([#2461](https://github.com/HelloAOLab/seed-bible/pull/2461))
+- Fix the desktop Discover popup staying open over a video you play from it. ([#2505](https://github.com/HelloAOLab/seed-bible/pull/2505))
+- Fix sections in the desktop Discover popup jumping between columns, and long verses covering the cards below, when you open a card. ([#2505](https://github.com/HelloAOLab/seed-bible/pull/2505))
+- Fix an open person, place or event in Discover showing another one's details after you select a verse or change chapter. ([#2505](https://github.com/HelloAOLab/seed-bible/pull/2505))
+- Fix Ask AI in the verse toolbar sometimes putting your verses in a session's group chat, instead of a private chat with the agent. ([#2507](https://github.com/HelloAOLab/seed-bible/pull/2507))
+- Fix an AI agent never replying in a chat if its connection dropped while it was joining. ([#2507](https://github.com/HelloAOLab/seed-bible/pull/2507))
+- Fix link previews for a Custom Branding describing it as Seed Bible, instead of by its own name. ([#2501](https://github.com/HelloAOLab/seed-bible/pull/2501))
+- Fix the tutorial invitation saying "the" twice for a Custom Branding whose name starts with "The". ([#2501](https://github.com/HelloAOLab/seed-bible/pull/2501))
 - Fix a page jumping back to the top if you scroll while it's still loading. ([#2485](https://github.com/HelloAOLab/seed-bible/pull/2485))
 - Fix a sample Bible's showcase page shifting around as it loads. ([#2485](https://github.com/HelloAOLab/seed-bible/pull/2485))
 - Fix the page not scrolling when you swipe over a "Full entry" in Theographic's people, places and events in Discover. ([#2506](https://github.com/HelloAOLab/seed-bible/pull/2506))
