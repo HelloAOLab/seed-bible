@@ -40,6 +40,7 @@ import { Button } from "../Button/Button";
 import { IconButton } from "../IconButton/IconButton";
 import { FilterPills } from "../FilterPills/FilterPills";
 import { SearchBar } from "../SearchBar/SearchBar";
+import { useCardLanes } from "./useCardLanes";
 import {
   SearchResultsList,
   useReaderSearch,
@@ -444,6 +445,7 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
     }
   });
   const panelRef = usePanelViewportMeasures();
+  const lanesRef = useCardLanes();
 
   // Each side of a split view selects its tab when clicked, but only once the
   // click bubbles up to the side, after an item's own click has already run
@@ -760,7 +762,10 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
               }
             />
           ))}
-        <div className="sb-dcp-sections">
+        <div
+          className="sb-dcp-sections"
+          ref={variant === "popup" ? lanesRef : undefined}
+        >
           {(f === "all" || f === "annotations") && showNotes && (
             <AnnotationsSection
               tab={tab}

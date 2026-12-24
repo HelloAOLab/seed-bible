@@ -380,6 +380,27 @@ describe("DiscoverPopup", () => {
     expect(popup()).toBeNull();
   });
 
+  it("steps aside for a video that plays in the reader, even one already playing", async () => {
+    const state = await openPopup();
+    // What a click on a video's card runs.
+    const openVideo = () =>
+      act(() =>
+        state.discover.openMedia({
+          title: "Four Jewish Feasts",
+          media: { url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" },
+        })
+      );
+
+    openVideo();
+    expect(popup()).toBeNull();
+    expect(state.discover.inlineVideo.value?.title).toBe("Four Jewish Feasts");
+
+    act(() => state.app.toggleDiscoverSearch());
+    expect(popup()).not.toBeNull();
+    openVideo();
+    expect(popup()).toBeNull();
+  });
+
   describe("on desktop, where Discover's content only shows in the popup", () => {
     async function desktopState() {
       stubViewport(DESKTOP);
