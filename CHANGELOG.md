@@ -17,7 +17,8 @@
   - You can uninstall either one in Settings.
   - Custom Brandings still choose their own extensions.
 - Show people, places, events and references under "All" in Discover, instead of only when you pick their own filter. ([#2505](https://github.com/HelloAOLab/seed-bible/pull/2505))
-  - They come last, after notes, playlists, videos and other content.
+  - They come last, after notes, playlists, videos and other content, and so do their filters.
+- Show a card's picture beside its text, instead of above it, when the card has a row to itself in the desktop Discover popup. ([#2505](https://github.com/HelloAOLab/seed-bible/pull/2505))
 - Open a sample's showcase page at a whole chapter, like Psalm 23, instead of a few verses, when an AI assistant makes it. ([#2493](https://github.com/HelloAOLab/seed-bible/pull/2493))
 
 ### 🐛 Fixed
@@ -27,6 +28,7 @@
 - Fix the Bible not loading when your browser's storage is full. ([#2494](https://github.com/HelloAOLab/seed-bible/pull/2494))
 - Fix opening Today or About sending the reader back to Genesis 1. ([#2461](https://github.com/HelloAOLab/seed-bible/pull/2461))
 - Fix the Back button not returning to a passage in another translation when the current one doesn't have that book or chapter. ([#2461](https://github.com/HelloAOLab/seed-bible/pull/2461))
+- Fix an error when a link names a book its translation doesn't have; it now opens that translation's first book. ([#2461](https://github.com/HelloAOLab/seed-bible/pull/2461))
 - Fix the desktop Discover popup staying open over a video you play from it. ([#2505](https://github.com/HelloAOLab/seed-bible/pull/2505))
 - Fix sections in the desktop Discover popup jumping between columns, and long verses covering the cards below, when you open a card. ([#2505](https://github.com/HelloAOLab/seed-bible/pull/2505))
 - Fix an open person, place or event in Discover showing another one's details after you select a verse or change chapter. ([#2505](https://github.com/HelloAOLab/seed-bible/pull/2505))
