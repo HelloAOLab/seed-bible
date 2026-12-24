@@ -140,15 +140,6 @@
 .sb-references-quote .sb-references-quote-text {
   font-size: var(--sb-font-size-14);
   line-height: 1.55;
-  color: var(--sb-font-color);
-}
-
-.sb-references-quote-text::before {
-  content: "\201C";
-}
-
-.sb-references-quote-text::after {
-  content: "\201D";
 }
 
 .sb-references-quote-footer {

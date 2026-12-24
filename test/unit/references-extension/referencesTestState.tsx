@@ -23,7 +23,11 @@ const BOOKS = [
   { id: "ROM", name: "Romans", commonName: "Romans" },
 ];
 
-type ChapterContent = { type: string; number: number; content: unknown[] }[];
+type ChapterContent = {
+  type: string;
+  number?: number;
+  content?: unknown[];
+}[];
 
 export interface FakeState {
   state: SeedBibleState;
@@ -47,6 +51,8 @@ export function createFakeState(options?: {
   isMobile?: boolean;
   /** Book names fail to load, leaving only book ids. */
   booksUnavailable?: boolean;
+  /** The reader's "words of Jesus in red" setting. On unless given. */
+  showRedLettering?: boolean;
 }): FakeState {
   const navigations: VerseRef[] = [];
   const openedTabs: FakeState["openedTabs"] = [];
@@ -57,6 +63,13 @@ export function createFakeState(options?: {
 
   const state = {
     panes: createPanes(isMobile),
+    settings: {
+      settings: signal({
+        scriptureElements: {
+          showRedLettering: options?.showRedLettering ?? true,
+        },
+      }),
+    },
     app: {
       isMobile,
       openVerseReference: async (verseRef: VerseRef) => {

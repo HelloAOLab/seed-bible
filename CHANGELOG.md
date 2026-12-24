@@ -17,6 +17,7 @@
 - Fix a page jumping back to the top if you scroll while it's still loading. ([#2485](https://github.com/HelloAOLab/seed-bible/pull/2485))
 - Fix a sample Bible's showcase page shifting around as it loads. ([#2485](https://github.com/HelloAOLab/seed-bible/pull/2485))
 - Fix the page not scrolling when you swipe over a "Full entry" in Theographic's people, places and events in Discover. ([#2506](https://github.com/HelloAOLab/seed-bible/pull/2506))
+- Fix words running together in cross-references to poetry, like the Psalms. Their text is now laid out like the reader's, with a line for each line of a poem, paragraph breaks and Jesus' words in red, and no longer wrapped in extra quote marks.
 
 ### 🗑️ Removed
 
