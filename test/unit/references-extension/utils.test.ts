@@ -262,6 +262,27 @@ describe("createRefsWithText()", () => {
     expect(withText!.text).toBe("In the beginning God created");
   });
 
+  it("previews a verse with the translation's own spacing", async () => {
+    const dataManager = dataManagerWith({
+      "GEN.1": [
+        {
+          type: "verse",
+          number: 3,
+          content: ["Dieu dit : « Que la lumière soit ! »", { noteId: 1 }],
+        },
+      ],
+    });
+
+    const [withText] = await createRefsWithText({
+      references: [ref({ book: "GEN", chapter: 1, verse: 3, score: 1 })],
+      limit: 5,
+      dataManager,
+      translationId: "fra_ncl",
+    });
+
+    expect(withText!.text).toBe("Dieu dit : « Que la lumière soit ! »");
+  });
+
   it("ignores headings and verses outside the range", async () => {
     const dataManager = dataManagerWith({
       "GEN.1": [
@@ -355,10 +376,44 @@ describe("createRefsWithText()", () => {
       translationId: "WEB",
     });
 
-    expect(withText!.verses).toEqual([
+    expect(
+      withText!.verses.map(({ number, text }) => ({ number, text }))
+    ).toEqual([
       { number: 38, text: "For I am persuaded" },
       { number: 39, text: "nor height" },
     ]);
+  });
+
+  it("keeps a space between the lines of a poem", async () => {
+    // Each line is its own piece of the verse, with no space at either end.
+    const dataManager = dataManagerWith({
+      "PSA.1": [
+        {
+          type: "verse",
+          number: 1,
+          content: [
+            { text: "Blessed is the man", poem: 1 },
+            {
+              text: "who does not walk in the counsel of the wicked,",
+              poem: 2,
+            },
+            { lineBreak: true },
+            { text: "or sit in the seat of mockers.", poem: 2 },
+          ],
+        },
+      ],
+    });
+
+    const [withText] = await createRefsWithText({
+      references: [ref({ book: "PSA", chapter: 1, verse: 1, score: 1 })],
+      limit: 5,
+      dataManager,
+      translationId: "BSB",
+    });
+
+    expect(withText!.text).toBe(
+      "Blessed is the man who does not walk in the counsel of the wicked, or sit in the seat of mockers."
+    );
   });
 });
 

@@ -34,7 +34,7 @@ const MIN_WORD_BOUNDARY_RATIO = 0.6;
  * Scripts that don't put spaces between words. A space in front of one of these
  * reads as a defect, so they get joined flush.
  */
-const NO_LEADING_SPACE =
+export const NO_LEADING_SPACE =
   /^[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}\u3000-\u303F\uFF00-\uFFEF]/u;
 
 /**
