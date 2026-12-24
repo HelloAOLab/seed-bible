@@ -20,6 +20,7 @@ import { hasOpenModalLayer } from "./useModalFocus";
 import {
   alignVerseToReaderTop,
   revealFocusedElement,
+  readerScrollBehavior,
   revealReadAlongVerse,
 } from "./BibleReader/readerViewport";
 import {
@@ -166,10 +167,19 @@ export function TabSlotReader(props: TabSlotReaderProps) {
     });
   }, [isCompactReader, state, tab]);
 
-  // The element the reader actually scrolls in: the slot itself on desktop, the
-  // centre swipe panel on mobile. Held as state rather than a ref so the
-  // effects below re-run when the element genuinely changes — and *only* then.
-  const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
+  // The current panel scopes verse lookups even when the document scrolls.
+  // Its siblings contain preview verses with the same verse numbers.
+  const [panel, setPanel] = useState<HTMLDivElement | null>(null);
+  const editingPlaylistHere = isPlaylistEditorTab(state, tab);
+  const scrollPage =
+    isCompactReader &&
+    !isMinimalEmbed &&
+    !editingPlaylistHere &&
+    typeof window !== "undefined" &&
+    // iOS exposes standalone even when a Home Screen link opens in Safari.
+    typeof (navigator as Navigator & { standalone?: boolean }).standalone ===
+      "boolean";
+  const scroller = panel && scrollPage ? document.documentElement : panel;
 
   // Memoised: a fresh function each render makes Preact detach and re-attach
   // the ref, which re-runs the scroll-restore effect below and yanks a partly
@@ -177,7 +187,7 @@ export function TabSlotReader(props: TabSlotReaderProps) {
   const slotScrollerRefCallback = useCallback(
     (element: HTMLDivElement | null) => {
       if (!isCompactReader) {
-        setScroller(element);
+        setPanel(element);
       }
     },
     [isCompactReader]
@@ -186,10 +196,17 @@ export function TabSlotReader(props: TabSlotReaderProps) {
   const currentScrollerRefCallback = useCallback(
     (element: HTMLDivElement | null) => {
       if (isCompactReader) {
-        setScroller(element);
+        // Set the layout before child layout effects find their scroll target.
+        if (scrollPage) {
+          document.documentElement.classList.toggle(
+            "sb-ios-reader-scroll",
+            element !== null
+          );
+        }
+        setPanel(element);
       }
     },
-    [isCompactReader]
+    [isCompactReader, scrollPage]
   );
 
   // Triggered by the *position* changing, not by `chapterData` arriving:
@@ -264,7 +281,7 @@ export function TabSlotReader(props: TabSlotReaderProps) {
 
   // Bring a linked verse into view once its chapter is on screen.
   useEffect(() => {
-    if (!scroller) {
+    if (!panel || !scroller) {
       return;
     }
 
@@ -278,7 +295,7 @@ export function TabSlotReader(props: TabSlotReaderProps) {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         frame = 0;
-        const targetVerse = scroller.querySelector(
+        const targetVerse = panel.querySelector(
           `[data-verse-number="${verseToScroll}"]`
         );
         if (!(targetVerse instanceof HTMLElement)) {
@@ -291,7 +308,7 @@ export function TabSlotReader(props: TabSlotReaderProps) {
         const verseBox = targetVerse.getBoundingClientRect();
         scroller.scrollTop +=
           verseBox.top -
-          scroller.getBoundingClientRect().top -
+          (scrollPage ? 0 : scroller.getBoundingClientRect().top) -
           (scroller.clientHeight - verseBox.height) / 2;
         batch(() => {
           readingState.scrollToVerse.value = null;
@@ -304,12 +321,12 @@ export function TabSlotReader(props: TabSlotReaderProps) {
       cancelAnimationFrame(frame);
       dispose();
     };
-  }, [scroller, readingState]);
+  }, [panel, scroller, scrollPage, readingState]);
 
   // Keep the verse being read aloud on screen. Reads `chapterData` without
   // subscribing: new content alone must not replay an earlier request.
   useEffect(() => {
-    if (!scroller) {
+    if (!panel || !scroller) {
       return;
     }
 
@@ -323,11 +340,11 @@ export function TabSlotReader(props: TabSlotReaderProps) {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         frame = 0;
-        const verse = scroller.querySelector(
+        const verse = panel.querySelector(
           `.sb-verse[data-verse-number="${request.verse}"]`
         );
         if (verse instanceof HTMLElement) {
-          revealReadAlongVerse(verse, scroller);
+          revealReadAlongVerse(verse, scrollPage ? null : scroller);
         }
       });
     });
@@ -336,7 +353,7 @@ export function TabSlotReader(props: TabSlotReaderProps) {
       cancelAnimationFrame(frame);
       dispose();
     };
-  }, [scroller, readingState]);
+  }, [panel, scroller, scrollPage, readingState]);
 
   // Keep up with someone this reader is following. A new token is a new
   // request, so resuming follow jumps back even when the verse number has
@@ -344,7 +361,7 @@ export function TabSlotReader(props: TabSlotReaderProps) {
   // before the chapter has loaded has to run once the verses exist.
   useEffect(() => {
     const session = tab.sharedSession;
-    if (!scroller || !session?.followScroll) {
+    if (!panel || !scroller || !session?.followScroll) {
       return;
     }
 
@@ -363,11 +380,11 @@ export function TabSlotReader(props: TabSlotReaderProps) {
       frame = requestAnimationFrame(() => {
         frame = requestAnimationFrame(() => {
           frame = 0;
-          const verse = scroller.querySelector(
+          const verse = panel.querySelector(
             `.sb-verse[data-verse-number="${verseNumber}"]`
           );
           if (verse instanceof HTMLElement) {
-            alignVerseToReaderTop(verse, scroller);
+            alignVerseToReaderTop(verse, scrollPage ? null : scroller);
             appliedToken = token;
           }
         });
@@ -378,14 +395,14 @@ export function TabSlotReader(props: TabSlotReaderProps) {
       cancelAnimationFrame(frame);
       dispose();
     };
-  }, [scroller, tab.sharedSession, readingState]);
+  }, [panel, scroller, scrollPage, tab.sharedSession, readingState]);
 
   // Hand scrolls update follow (the anchor, or letting go). Scrolls this
   // reader starts itself are ignored — otherwise catching up to someone
   // would count as walking away from them.
   useEffect(() => {
     const session = tab.sharedSession;
-    if (!scroller || !session?.noteFollowScroll) {
+    if (!panel || !scroller || !session?.noteFollowScroll) {
       return;
     }
 
@@ -455,10 +472,11 @@ export function TabSlotReader(props: TabSlotReaderProps) {
       }
     };
 
-    scroller.addEventListener("wheel", arm, { passive: true });
-    scroller.addEventListener("touchmove", arm, { passive: true });
-    scroller.addEventListener("pointerdown", onPointerDown);
-    scroller.addEventListener("scroll", onScroll, { passive: true });
+    const scrollTarget = scrollPage ? window : scroller;
+    panel.addEventListener("wheel", arm, { passive: true });
+    panel.addEventListener("touchmove", arm, { passive: true });
+    panel.addEventListener("pointerdown", onPointerDown);
+    scrollTarget.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("keydown", onKey);
 
     return () => {
@@ -467,27 +485,27 @@ export function TabSlotReader(props: TabSlotReaderProps) {
       if (gesture) {
         session.setFollowScrollGesture?.(false);
       }
-      scroller.removeEventListener("wheel", arm);
-      scroller.removeEventListener("touchmove", arm);
-      scroller.removeEventListener("pointerdown", onPointerDown);
-      scroller.removeEventListener("scroll", onScroll);
+      panel.removeEventListener("wheel", arm);
+      panel.removeEventListener("touchmove", arm);
+      panel.removeEventListener("pointerdown", onPointerDown);
+      scrollTarget.removeEventListener("scroll", onScroll);
       window.removeEventListener("keydown", onKey);
     };
-  }, [scroller, tab.sharedSession]);
+  }, [panel, scroller, scrollPage, tab.sharedSession]);
 
   // Tabbing or arrowing onto something hidden behind the header or toolbar
   // brings it into view. Mouse focus is left alone, so clicking never scrolls.
   useEffect(() => {
-    if (!scroller) return;
+    if (!panel || !scroller) return;
     const handleFocusIn = (event: FocusEvent) => {
       const target = event.target;
       if (!(target instanceof HTMLElement)) return;
       if (!target.matches(":focus-visible")) return;
-      revealFocusedElement(target, scroller);
+      revealFocusedElement(target, scrollPage ? null : scroller);
     };
-    scroller.addEventListener("focusin", handleFocusIn);
-    return () => scroller.removeEventListener("focusin", handleFocusIn);
-  }, [scroller]);
+    panel.addEventListener("focusin", handleFocusIn);
+    return () => panel.removeEventListener("focusin", handleFocusIn);
+  }, [panel, scroller, scrollPage]);
 
   // Record where the reader has scrolled to, and drive the mobile chrome. Pure
   // observation — this effect never writes `scrollTop`.
@@ -535,12 +553,13 @@ export function TabSlotReader(props: TabSlotReaderProps) {
       lastScrollTopRef.current = scrollTop;
     };
 
-    scroller.addEventListener("scroll", handleScroll, { passive: true });
+    const target = scrollPage ? window : scroller;
+    target.addEventListener("scroll", handleScroll, { passive: true });
 
     return () => {
-      scroller.removeEventListener("scroll", handleScroll);
+      target.removeEventListener("scroll", handleScroll);
     };
-  }, [scroller, isCompactReader, readingState, state, tab]);
+  }, [scroller, scrollPage, isCompactReader, readingState, state, tab]);
 
   const currentChapterValue = readingState.chapterData.value;
   // Reading `.value` here subscribes this component to playback position, which
@@ -1042,6 +1061,9 @@ export function TabSlotReader(props: TabSlotReaderProps) {
         prevChapterPreview,
         nextChapterPreview,
         showMobileSettings,
+        onScrollToTop: () => {
+          scroller?.scrollTo({ top: 0, behavior: readerScrollBehavior() });
+        },
         onOpenMobileSettings: () => {
           setShowMobileSettings(true);
           // Teach the settings sheet the first time the user opens it (mirrors
@@ -1066,7 +1088,6 @@ export function TabSlotReader(props: TabSlotReaderProps) {
     clearSwipeTrackInlineStyles(swipeTrackRef.current);
   }
 
-  const editingPlaylistHere = isPlaylistEditorTab(state, tab);
   const reader = (
     <div
       className={`sb-pane-reader${isCompactReader ? " sb-pane-reader-mobile" : ""}`}

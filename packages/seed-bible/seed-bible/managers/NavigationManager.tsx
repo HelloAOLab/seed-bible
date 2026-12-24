@@ -234,7 +234,15 @@ export function createNavigationManager(
         // reader is being used (the scroll offset is saved as you scroll), so
         // that would drop keyboard focus — and a Shift+Arrow verse selection
         // with it. Focus stays where the user left it.
-        event.intercept({ focusReset: "manual" });
+        // Saving the reader offset replaces this same URL after scrolling
+        // stops. WebKit otherwise scrolls the document back to the top.
+        const sameEntry =
+          event.navigationType === "replace" &&
+          destination.href === window.location.href;
+        event.intercept({
+          focusReset: "manual",
+          ...(sameEntry ? { scroll: "manual" as const } : {}),
+        });
       };
       window.navigation.addEventListener("navigate", onNavigate);
       teardowns.push(() => {

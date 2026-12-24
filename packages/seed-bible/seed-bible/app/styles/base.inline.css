@@ -537,6 +537,63 @@ html:where([data-sb-app-layout="mobile"]),
   overscroll-behavior: none;
 }
 
+/* In the iOS Home Screen reader the chapter must contribute its full
+ * height to the document for the system scroll-to-top gesture. Keep the
+ * viewport-sized shell, but let the chapter extend past its bottom. */
+html.sb-ios-reader-scroll,
+html.sb-ios-reader-scroll body {
+  position: static;
+  overflow: visible;
+  overscroll-behavior: auto;
+}
+
+html.sb-ios-reader-scroll {
+  .sb-app-root {
+    /* The shell sets overflow inline. */
+    overflow: visible !important;
+  }
+
+  .sb-content-row,
+  .sb-main-content,
+  .sb-panes-layout,
+  .sb-pane-shell:not(.sb-pane-shell-detached),
+  .sb-pane-reader-mobile,
+  .sb-bible-reader-mobile {
+    overflow: visible;
+  }
+
+  .sb-bible-reader-mobile {
+    flex: none;
+    height: auto;
+    min-height: 100dvh;
+  }
+
+  .sb-bible-reader-mobile-header {
+    position: fixed;
+  }
+
+  .sb-reader-swipe-viewport {
+    flex: none;
+    overflow: clip visible;
+  }
+
+  .sb-reader-swipe-track,
+  .sb-reader-swipe-panel-current {
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible;
+  }
+
+  /* Preview chapters start at their first verse even during a swipe
+   * from halfway down the current chapter. */
+  .sb-reader-swipe-panel-side {
+    position: sticky;
+    top: 0;
+    height: 100dvh;
+    overflow: clip;
+  }
+}
+
 button,
 input,
 textarea,

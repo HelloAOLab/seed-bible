@@ -1662,6 +1662,7 @@ export interface BibleReaderMobileChromeProps {
   prevChapterPreview: TranslationBookChapter | null;
   nextChapterPreview: TranslationBookChapter | null;
   showMobileSettings: boolean;
+  onScrollToTop: () => void;
   onOpenMobileSettings: () => void;
   onCloseMobileSettings: () => void;
   onOpenAllSettings: () => void;
@@ -4830,6 +4831,20 @@ export function BibleReader(props: BibleReaderProps) {
       {isCompactReader && state ? (
         <Fragment key="mobile">
           <div
+            onClick={(event) => {
+              // Match only the empty layout boxes. A click bubbling from a
+              // book label, toolbar icon or other control keeps its own action.
+              const target = event.target;
+              if (
+                target === event.currentTarget ||
+                (target instanceof HTMLElement &&
+                  target.matches(
+                    ".sb-bible-reader-mobile-header-text, .sb-bible-reader-mobile-header-title, .sb-bible-reader-mobile-header-actions, .sb-quick-toolbar"
+                  ))
+              ) {
+                mobileChrome?.onScrollToTop();
+              }
+            }}
             className={`sb-bible-reader-mobile-header${
               mobileHeaderHidden ? " sb-bible-reader-mobile-header-hidden" : ""
             }`}
