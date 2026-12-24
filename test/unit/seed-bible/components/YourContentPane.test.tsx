@@ -26,7 +26,11 @@ import { createInMemoryRecordStore } from "@packages/seed-bible/seed-bible/manag
 import type { CasualOSManager } from "@packages/seed-bible/seed-bible/managers/OsManager";
 import type { LoginManager } from "@packages/seed-bible/seed-bible/managers/LoginManager";
 import type { Playlist } from "@packages/seed-bible/seed-bible/managers/PlaylistManager";
-import type { ContentLoadStatus } from "@packages/seed-bible/seed-bible/managers/YourContentManager";
+import type {
+  ContentList,
+  ContentLoadStatus,
+  ContentSource,
+} from "@packages/seed-bible/seed-bible/managers/YourContentManager";
 import type { GalleryPhoto } from "@packages/seed-bible/seed-bible/managers/UserGalleryManager";
 import { createPublishedExtensionsManager } from "@packages/seed-bible/seed-bible/managers/PublishedExtensionsManager";
 import type { SeedBibleCustomization } from "@packages/seed-bible/seed-bible/managers/CustomizationsManager";
@@ -228,6 +232,10 @@ interface StateOptions {
   highlightVerseText?: Record<string, string>;
   isReadingHighlightVerseText?: boolean;
   status?: ContentLoadStatus;
+  /** Where the loaded annotations and highlights came from. */
+  source?: ContentSource;
+  /** The lists that couldn't be read while the other one could. */
+  failedLists?: ContentList[];
   /** Makes the server delete fail, so the optimistic removal has to roll back. */
   deleteError?: Error;
   /** Replies the server fails to delete after deleting their note. */
@@ -306,6 +314,7 @@ function createState(options: StateOptions = {}) {
   );
   const login = {
     userId: signal(options.userId === undefined ? "user-1" : options.userId),
+    login: vi.fn(async () => undefined),
     getUserProfile: vi.fn(async (userId: string) => ({
       name: options.profileNames?.[userId],
     })),
@@ -466,6 +475,8 @@ function createState(options: StateOptions = {}) {
       annotations: signal(options.annotations ?? []),
       highlights: signal(options.highlights ?? []),
       status: signal(options.status ?? "ready"),
+      source: signal(options.source ?? "account"),
+      failedLists: signal(new Set(options.failedLists ?? [])),
       load,
       removeAnnotation,
       restoreAnnotation,
@@ -1265,6 +1276,30 @@ describe("YourContentPane", () => {
       expect(names()).toEqual(["Sermon prep"]);
     });
 
+    it("lists a signed-out visitor's bookmarks on See all, without asking them to sign in", async () => {
+      const { state, filter } = createState({ userId: null, source: "device" });
+      await act(async () => {
+        for (const name of ["A", "B", "C", "D"]) {
+          await state.bookmarks.createBookmark(
+            { name, colorId: "orange" },
+            { translationId: "BSB", bookId: "JHN", chapterNumber: 3 }
+          );
+        }
+      });
+      await renderWithBookmarks(state);
+
+      act(() => {
+        container
+          .querySelector<HTMLButtonElement>(".sb-content-see-all")!
+          .click();
+      });
+
+      expect(filter.value).toBe("bookmarks");
+      expect(names()).toHaveLength(4);
+      expect(container.querySelector(".sb-content-needs-account")).toBeNull();
+      expect(container.querySelector(".sb-content-device-card")).not.toBeNull();
+    });
+
     it("asks before deleting a bookmark, then deletes it", async () => {
       const { state, openModal, savedBookmarks } = createState({
         bookmarks: [
@@ -1771,6 +1806,306 @@ describe("YourContentPane", () => {
     ).toContain("will show up here");
   });
 
+  describe("signed out", () => {
+    const deviceCard = () => container.querySelector(".sb-content-device-card");
+    const needsAccount = () =>
+      container.querySelector(".sb-content-needs-account");
+    const dropdownOptions = () =>
+      Array.from(
+        container.querySelectorAll<HTMLOptionElement>(
+          ".sb-content-filters option"
+        )
+      ).map((option) => option.value);
+
+    it("shows the notes and highlights saved on this device, and says that's where they are", () => {
+      const { state } = createState({
+        userId: null,
+        source: "device",
+        annotations: [annotation("a", "<p>my note</p>")],
+        highlights: [highlight("JHN")],
+      });
+      renderPane(state);
+
+      expect(sectionTitles()).toEqual(["Annotations", "Highlights"]);
+      expect(deviceCard()?.textContent).toContain("Saved on this device only");
+    });
+
+    it("doesn't show the device card beside a load error", () => {
+      const { state } = createState({
+        userId: null,
+        source: "device",
+        status: "error",
+      });
+      renderPane(state);
+
+      expect(container.querySelector(".sb-content-retry")).not.toBeNull();
+      expect(deviceCard()).toBeNull();
+    });
+
+    it("doesn't show the device card until the list has loaded", () => {
+      const { state } = createState({
+        userId: null,
+        source: "device",
+        status: "loading",
+      });
+      renderPane(state);
+
+      expect(deviceCard()).toBeNull();
+    });
+
+    it("signs in from the device card", () => {
+      const { state } = createState({ userId: null, source: "device" });
+      renderPane(state);
+
+      act(() => {
+        deviceCard()!
+          .querySelector<HTMLButtonElement>(".sb-content-sign-in")!
+          .click();
+      });
+
+      expect(state.login.login).toHaveBeenCalledTimes(1);
+    });
+
+    it("says what will show up when the device has nothing yet", () => {
+      const { state } = createState({ userId: null, source: "device" });
+      renderPane(state);
+
+      expect(container.querySelector(".sb-content-status")?.textContent).toBe(
+        "Notes, highlights and bookmarks you make will show up here."
+      );
+    });
+
+    it("offers only the sections the device keeps in the filter dropdown", () => {
+      const { state } = createState({ userId: null, source: "device" });
+      renderPane(state);
+
+      expect(dropdownOptions()).toEqual([
+        "all",
+        "annotations",
+        "highlights",
+        "bookmarks",
+      ]);
+    });
+
+    it("says a section picked before signing out needs an account, and signs in from there", () => {
+      const { state, filter } = createState({
+        userId: null,
+        source: "device",
+      });
+      renderPane(state);
+
+      act(() => {
+        filter.value = "saves";
+      });
+
+      // Still listed while selected, so the dropdown doesn't go blank.
+      expect(dropdownOptions()).toEqual([
+        "all",
+        "annotations",
+        "highlights",
+        "bookmarks",
+        "saves",
+      ]);
+      expect(needsAccount()?.textContent).toContain("Saves need an account");
+      expect(container.textContent).not.toContain(
+        "Passages and playlists you save will show up here."
+      );
+      // The section's own prompt replaces the card, so there is one button.
+      expect(deviceCard()).toBeNull();
+      act(() => {
+        needsAccount()!
+          .querySelector<HTMLButtonElement>(".sb-content-sign-in")!
+          .click();
+      });
+      expect(state.login.login).toHaveBeenCalledTimes(1);
+    });
+
+    it("says published extensions need an account rather than that there are none", () => {
+      const { state, filter } = createState({
+        userId: null,
+        source: "device",
+      });
+      renderPane(state);
+
+      act(() => {
+        filter.value = "extensions";
+      });
+
+      expect(needsAccount()?.textContent).toContain(
+        "Published extensions need an account"
+      );
+      expect(container.textContent).not.toContain(
+        "Extensions you publish to your account will show up here."
+      );
+    });
+
+    it("says what will show up on a section the device keeps", () => {
+      const { state, filter } = createState({ userId: null, source: "device" });
+      renderPane(state);
+
+      act(() => {
+        filter.value = "annotations";
+      });
+
+      expect(needsAccount()).toBeNull();
+      expect(deviceCard()).not.toBeNull();
+      expect(
+        container.querySelector(".sb-content-status")?.textContent
+      ).toContain("Notes you write will show up here.");
+    });
+  });
+
+  it("says it's showing this device's content while offline", () => {
+    const { state } = createState({
+      source: "device",
+      annotations: [annotation("a", "<p>note</p>")],
+    });
+    renderPane(state);
+
+    expect(
+      container.querySelector(".sb-content-device-card")?.textContent
+    ).toBe(
+      "cloud_offShowing content saved on this deviceConnect to the internet to see everything in your account."
+    );
+    // The list reloads by itself once the connection is back.
+    expect(container.querySelector(".sb-content-device-retry")).toBeNull();
+    expect(container.querySelector(".sb-content-sign-in")).toBeNull();
+    const options = Array.from(
+      container.querySelectorAll<HTMLOptionElement>(
+        ".sb-content-filters option"
+      )
+    ).map((option) => option.value);
+    expect(options).toContain("bookmarks");
+  });
+
+  describe("signed in, with the account not read and nothing on this device", () => {
+    const emptyStatus = () =>
+      container.querySelector(".sb-content-status")?.textContent;
+
+    it("says nothing from the account is here, not that the user has made nothing", async () => {
+      const { state } = createState({ source: "device" });
+      renderPane(state);
+      await act(async () => {});
+
+      expect(emptyStatus()).toBe(
+        "Nothing from your account is saved on this device yet."
+      );
+      expect(container.textContent).not.toContain("will show up here");
+    });
+
+    it("says the same on a single section", async () => {
+      const { state, filter } = createState({ source: "device" });
+      renderPane(state);
+      await act(async () => {});
+
+      act(() => {
+        filter.value = "playlists";
+      });
+
+      expect(emptyStatus()).toBe(
+        "Nothing from your account is saved on this device yet."
+      );
+    });
+
+    it("says the same when online but the account couldn't be reached", async () => {
+      const { state } = createState({ source: "device-unreachable" });
+      renderPane(state);
+      await act(async () => {});
+
+      expect(emptyStatus()).toBe(
+        "Nothing from your account is saved on this device yet."
+      );
+    });
+
+    it("says what will show up on a section from its own store when only notes and highlights couldn't be reached", async () => {
+      const { state, filter } = createState({ source: "device-unreachable" });
+      renderPane(state);
+      await act(async () => {});
+
+      act(() => {
+        filter.value = "playlists";
+      });
+
+      expect(emptyStatus()).toBe("Playlists you create will show up here.");
+    });
+
+    it("still says a search matched nothing", async () => {
+      const { state, query } = createState({ source: "device" });
+      renderPane(state);
+      await act(async () => {});
+
+      act(() => {
+        query.value = "psalm";
+      });
+
+      expect(emptyStatus()).toBe("Nothing matches that search.");
+    });
+  });
+
+  describe("online, with the account unreachable", () => {
+    const retryButton = () =>
+      container.querySelector<HTMLButtonElement>(".sb-content-device-retry");
+
+    it("says the account couldn't be reached instead of asking to connect", () => {
+      const { state } = createState({
+        source: "device-unreachable",
+        annotations: [annotation("a", "<p>note</p>")],
+      });
+      renderPane(state);
+
+      const card = container.querySelector(".sb-content-device-card");
+      expect(card?.textContent).toContain(
+        "Your account couldn't be reached, so some of your content may be missing."
+      );
+      expect(card?.textContent).not.toContain("Connect to the internet");
+      expect(container.querySelector(".sb-content-sign-in")).toBeNull();
+    });
+
+    it("tries the account again from the card", async () => {
+      const { state, load } = createState({ source: "device-unreachable" });
+      renderPane(state);
+      const loadsOnOpen = load.mock.calls.length;
+
+      await act(async () => {
+        retryButton()!.click();
+      });
+
+      expect(load).toHaveBeenCalledTimes(loadsOnOpen + 1);
+      expect(load).toHaveBeenLastCalledWith({ force: true });
+    });
+
+    it("shows the retry is running until it finishes", async () => {
+      const { state, load } = createState({ source: "device-unreachable" });
+      let finish = () => {};
+      renderPane(state);
+      load.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            finish = resolve;
+          })
+      );
+
+      act(() => {
+        retryButton()!.click();
+      });
+      expect(retryButton()!.getAttribute("aria-busy")).toBe("true");
+
+      await act(async () => {
+        finish();
+      });
+      expect(retryButton()!.getAttribute("aria-busy")).toBeNull();
+    });
+  });
+
+  it("adds no device card when the account's content loaded", () => {
+    const { state } = createState({
+      annotations: [annotation("a", "<p>note</p>")],
+    });
+    renderPane(state);
+
+    expect(container.querySelector(".sb-content-device-card")).toBeNull();
+  });
+
   it("says a failed load failed, rather than showing an empty screen", () => {
     const { state } = createState({ status: "error" });
     renderPane(state);
@@ -1791,6 +2126,71 @@ describe("YourContentPane", () => {
     });
 
     expect(load).toHaveBeenLastCalledWith({ force: true });
+  });
+
+  describe("with one list unreadable and the other loaded", () => {
+    const statusText = () =>
+      Array.from(container.querySelectorAll(".sb-content-status"))
+        .map((status) => status.textContent)
+        .join(" ");
+
+    it("says the list failed on its own section, not that there is none", () => {
+      const { state, filter } = createState({
+        highlights: [highlight("JHN")],
+        failedLists: ["annotations"],
+      });
+      renderPane(state);
+
+      act(() => {
+        filter.value = "annotations";
+      });
+
+      expect(statusText()).toContain(
+        "Couldn't load your annotations. Please try again."
+      );
+      expect(statusText()).not.toContain("will show up here");
+    });
+
+    it("says so under all, beside the list that loaded", () => {
+      const { state } = createState({
+        annotations: [annotation("a", "<p>note</p>")],
+        failedLists: ["highlights"],
+      });
+      renderPane(state);
+
+      expect(statusText()).toContain(
+        "Couldn't load your highlights. Please try again."
+      );
+      expect(container.querySelector(".sb-content-annotations")).not.toBeNull();
+    });
+
+    it("doesn't mention it on a section it isn't part of", () => {
+      const { state, filter } = createState({ failedLists: ["highlights"] });
+      renderPane(state);
+
+      act(() => {
+        filter.value = "playlists";
+      });
+
+      expect(statusText()).not.toContain("Couldn't load your highlights");
+      expect(statusText()).toContain("Playlists you create will show up here.");
+    });
+
+    it("loads both lists again from the button", () => {
+      const { state, load } = createState({ failedLists: ["annotations"] });
+      renderPane(state);
+      load.mockClear();
+
+      act(() => {
+        container
+          .querySelector<HTMLButtonElement>(
+            ".sb-content-annotations-failed .sb-content-retry"
+          )!
+          .click();
+      });
+
+      expect(load).toHaveBeenCalledWith({ force: true });
+    });
   });
 
   it("narrows to one section when a filter is picked from the dropdown", () => {

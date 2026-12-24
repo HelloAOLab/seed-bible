@@ -1,11 +1,15 @@
 import {
   computed,
+  effect,
   signal,
+  untracked,
   type ReadonlySignal,
   type Signal,
 } from "@preact/signals";
 import type { Annotation, AnnotationsManager } from "./AnnotationsManager";
 import type { HighlightsManager, StoredHighlight } from "./HighlightsManager";
+import type { LoginManager } from "./LoginManager";
+import type { ListAllResult } from "./OfflineRecordStore";
 import {
   createHighlightVerseText,
   highlightKey,
@@ -50,6 +54,19 @@ export const CONTENT_FILTERS: ContentFilter[] = [
 /** How far a load has got. `error` keeps a failure from looking like "empty". */
 export type ContentLoadStatus = "idle" | "loading" | "ready" | "error";
 
+/**
+ * Where the loaded annotations and highlights came from. `device` means only
+ * what this device holds: always so signed out, and for a signed-in user who
+ * is offline, in which case the lists may be incomplete until the connection
+ * comes back. `device-unreachable` is the same device-only list for a
+ * signed-in user who is online but whose account couldn't be read, which
+ * reconnecting won't fix.
+ */
+export type ContentSource = "account" | "device" | "device-unreachable";
+
+/** The lists this manager loads, each of which can fail on its own. */
+export type ContentList = "annotations" | "highlights";
+
 export interface YourContentManager {
   /** Free-text filter typed into the search box. */
   query: Signal<string>;
@@ -60,6 +77,15 @@ export interface YourContentManager {
   /** Every highlight the user has, in record order. */
   highlights: ReadonlySignal<StoredHighlight[]>;
   status: ReadonlySignal<ContentLoadStatus>;
+  /** Where the last successful load's lists came from. */
+  source: ReadonlySignal<ContentSource>;
+  /**
+   * The lists that couldn't be read while the other one could. The screen is
+   * `ready` with the list that loaded, and this marks the empty one as a
+   * failure rather than as having nothing in it. When both fail, `status` is
+   * `error` instead.
+   */
+  failedLists: ReadonlySignal<ReadonlySet<ContentList>>;
   /**
    * Loads annotations and highlights. Safe to call on every open: an
    * in-flight load is shared, and a completed one is reused unless `force`
@@ -68,8 +94,8 @@ export interface YourContentManager {
    * A forced refresh over content that is already loaded is quiet — the
    * lists stay on screen and `status` stays `ready` while it runs, so
    * reopening the screen doesn't flash a spinner over what the user was
-   * just reading. A quiet refresh that fails leaves the old lists up
-   * rather than replacing them with an error.
+   * just reading. A quiet refresh that fails, for one list or both, leaves
+   * the old ones up rather than replacing them with an error.
    */
   load: (options?: { force?: boolean }) => Promise<void>;
   /** Drops a deleted annotation from the list without a server round-trip. */
@@ -103,7 +129,11 @@ export interface YourContentManager {
    * are taken from cache without a request. Results land as each batch
    * arrives rather than all at the end, so a search sharpens as it goes.
    * Idempotent: a second call while the first is running joins it, and a
-   * completed run is not repeated.
+   * highlight already read is not read again. One whose chapter failed to
+   * load is tried again only once the connection comes back. Once it has been
+   * called, every later load reads the highlights it brought that have no
+   * wording yet, so one that arrives after the first search is found by its
+   * words too.
    */
   readHighlightVerseText: () => Promise<void>;
   /** True while {@link readHighlightVerseText} is still working. */
@@ -115,6 +145,8 @@ export interface YourContentManager {
 export interface CreateYourContentManagerOptions {
   annotations: AnnotationsManager;
   highlights: HighlightsManager;
+  /** Followed so a change of account never leaves the last one's content up. */
+  login: Pick<LoginManager, "userId">;
   /**
    * Reads the chapters that highlighted verses live in. Only the two chapter
    * accessors are used, so tests can pass a narrower object.
@@ -140,6 +172,7 @@ export function createYourContentManager(
     annotations: annotationsManager,
     highlights: highlightsManager,
     bibleData,
+    login,
   } = options;
 
   const query = signal("");
@@ -147,25 +180,100 @@ export function createYourContentManager(
   const annotations = signal<Annotation[]>([]);
   const highlights = signal<StoredHighlight[]>([]);
   const status = signal<ContentLoadStatus>("idle");
+  const source = signal<ContentSource>("account");
+  const failedLists = signal<ReadonlySet<ContentList>>(new Set());
 
   let inFlight: Promise<void> | null = null;
+  /**
+   * Bumped whenever the account changes. Work started under an earlier
+   * account checks it before publishing, so a response for the account that
+   * just signed out can never land on the screen of the one now using it.
+   */
+  let generation = 0;
+
+  const isOnline = () =>
+    annotationsManager.sync.isOnline.value &&
+    highlightsManager.sync.isOnline.value;
 
   const runLoad = async (quiet: boolean): Promise<void> => {
+    const startedIn = generation;
+    const startedOnline = untracked(isOnline);
     if (!quiet) {
       status.value = "loading";
     }
     try {
-      // Both sweep the same record, so they're issued together rather than
-      // one after the other — the screen is blank until the slower one lands.
-      const [loadedAnnotations, loadedHighlights] = await Promise.all([
+      // Both sweep the same record, so they're issued together rather than one
+      // after the other — the screen is blank until the slower one lands. Each
+      // is read from its own device database, so one that can't be read is
+      // settled apart from the other instead of hiding it.
+      const [annotationsResult, highlightsResult] = await Promise.allSettled([
         annotationsManager.listAllAnnotations(),
         highlightsManager.listAllHighlights(),
       ]);
+      if (startedIn !== generation) {
+        return;
+      }
+      if (
+        annotationsResult.status === "rejected" &&
+        highlightsResult.status === "rejected"
+      ) {
+        throw new AggregateError(
+          [annotationsResult.reason, highlightsResult.reason],
+          "Neither annotations nor highlights could be read."
+        );
+      }
 
-      annotations.value = sortAnnotationsByRecency(loadedAnnotations);
-      highlights.value = loadedHighlights;
+      const failed = new Set(failedLists.peek());
+      /** Publishes one list, and answers whether it holds the whole account. */
+      const settle = <T,>(
+        list: ContentList,
+        result: PromiseSettledResult<ListAllResult<T>>,
+        publish: (items: T[]) => void
+      ): boolean => {
+        if (result.status === "fulfilled") {
+          publish(result.value.items);
+          failed.delete(list);
+          return result.value.complete;
+        }
+        console.error(`Error loading your ${list}:`, result.reason);
+        // A quiet refresh keeps what the screen already shows for this list.
+        if (!quiet) {
+          failed.add(list);
+        }
+        return false;
+      };
+      const annotationsComplete = settle(
+        "annotations",
+        annotationsResult,
+        (items) => {
+          annotations.value = sortAnnotationsByRecency(items);
+        }
+      );
+      const highlightsComplete = settle(
+        "highlights",
+        highlightsResult,
+        (items) => {
+          highlights.value = items;
+        }
+      );
+      failedLists.value = failed;
+      readNewHighlightVerseText();
+
+      // A list that failed counts as incomplete, so a signed-in user's
+      // reconnecting reads it again.
+      const complete = annotationsComplete && highlightsComplete;
+      source.value = !login.userId.peek()
+        ? "device"
+        : complete
+          ? "account"
+          : startedOnline
+            ? "device-unreachable"
+            : "device";
       status.value = "ready";
     } catch (error) {
+      if (startedIn !== generation) {
+        return;
+      }
       console.error("Error loading your content:", error);
       if (!quiet) {
         status.value = "error";
@@ -181,10 +289,14 @@ export function createYourContentManager(
     if (alreadyLoaded && !loadOptions?.force) {
       return Promise.resolve();
     }
-    inFlight = runLoad(alreadyLoaded).finally(() => {
-      inFlight = null;
+    const run = runLoad(alreadyLoaded).finally(() => {
+      // A change of account may already have replaced this run.
+      if (inFlight === run) {
+        inFlight = null;
+      }
     });
-    return inFlight;
+    inFlight = run;
+    return run;
   };
 
   const removeAnnotation = (annotationId: string) => {
@@ -206,6 +318,92 @@ export function createYourContentManager(
   const verseText = createHighlightVerseText(bibleData, () =>
     highlights.peek()
   );
+  /** Set by the first search; until then nobody needs the wording. */
+  let verseTextWanted = false;
+
+  const readHighlightVerseText = (): Promise<void> => {
+    verseTextWanted = true;
+    return verseText.read();
+  };
+
+  const readNewHighlightVerseText = () => {
+    if (verseTextWanted) {
+      void verseText.read();
+    }
+  };
+
+  // A different account (or none) has different content. Whatever the last
+  // one had is cleared at once rather than left up behind a quiet refresh —
+  // a refresh that failed would otherwise keep the previous account's notes
+  // on screen for whoever is using the device now.
+  let lastOwner = login.userId.peek();
+  effect(() => {
+    const owner = login.userId.value;
+    if (owner === lastOwner) {
+      return;
+    }
+    lastOwner = owner;
+    generation++;
+    inFlight = null;
+    annotations.value = [];
+    highlights.value = [];
+    verseText.reset();
+    // The screen asks for the wording only when the search box goes from
+    // empty to filled, so a search still in it must keep asking by itself.
+    verseTextWanted = query.peek().trim().length > 0;
+    // Back to idle so the reload shows as loading, not as an empty list.
+    const wasOpened = status.peek() !== "idle";
+    status.value = "idle";
+    if (wasOpened) {
+      void load();
+    }
+  });
+
+  // Signed-out content joins the account only once the "add to your
+  // account?" prompt is answered, after the reload above has already run.
+  const adoptionCount = () =>
+    annotationsManager.sync.adoptions.value +
+    highlightsManager.sync.adoptions.value;
+  let seenAdoptions = untracked(adoptionCount);
+  effect(() => {
+    const count = adoptionCount();
+    if (count === seenAdoptions) {
+      return;
+    }
+    seenAdoptions = count;
+    if (status.peek() === "idle") {
+      return;
+    }
+    // A load already running may have read the device before the adoption
+    // moved anything, so wait it out and read again.
+    void (inFlight ?? Promise.resolve()).then(() => load({ force: true }));
+  });
+
+  // Offline, a signed-in user is shown only what this device holds and told
+  // to reconnect for the rest, so reconnecting has to bring the rest in.
+  let wasOnline = untracked(isOnline);
+  effect(() => {
+    const online = isOnline();
+    const cameBack = online && !wasOnline;
+    wasOnline = online;
+    if (cameBack) {
+      // Chapters that failed offline can load now, for any account or none.
+      // The screen asks again only when the search or the highlights change,
+      // and neither does for a list that isn't reloaded below.
+      verseText.retryFailed();
+      readNewHighlightVerseText();
+    }
+    if (!cameBack || status.peek() === "idle" || !login.userId.peek()) {
+      return;
+    }
+    // Where the content came from is judged only after a running load
+    // settles: one started offline may still be about to report "device".
+    void (inFlight ?? Promise.resolve()).then(() =>
+      source.peek() !== "account" || status.peek() === "error"
+        ? load({ force: true })
+        : undefined
+    );
+  });
 
   const removeHighlight = (highlight: StoredHighlight) => {
     const key = highlightKey(highlight);
@@ -233,13 +431,15 @@ export function createYourContentManager(
     annotations: computed(() => annotations.value),
     highlights: computed(() => highlights.value),
     status: computed(() => status.value),
+    source: computed(() => source.value),
+    failedLists: computed(() => failedLists.value),
     load,
     removeAnnotation,
     restoreAnnotation,
     removeHighlight,
     restoreHighlight,
     highlightVerseText: verseText.text,
-    readHighlightVerseText: verseText.read,
+    readHighlightVerseText,
     isReadingHighlightVerseText: verseText.isReading,
     resetFilters,
   };
