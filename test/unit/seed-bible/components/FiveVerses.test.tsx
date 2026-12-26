@@ -447,7 +447,9 @@ describe("Chapter and Verse Guessing Game", () => {
         { crossedPaths: true }
       );
       expect(
-        feed.flatMap((item) => (item.type === "game" ? [item.userId] : []))
+        feed.flatMap((item) =>
+          item.type === "game" ? item.scores.map(({ userId }) => userId) : []
+        )
       ).toEqual(expect.arrayContaining([ME, ADA]));
     });
   });

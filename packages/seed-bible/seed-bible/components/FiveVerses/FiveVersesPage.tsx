@@ -5,11 +5,11 @@ import { useI18n } from "../../i18n";
 import type { TranslationBook } from "../../managers/FreeUseBibleAPI";
 import {
   chapterLengths,
+  formatGameDate,
   gameDateToday,
   isPracticeGame,
   missOf,
   newPracticeGame,
-  parseGameDate,
   pointsOf,
   puzzleFor,
   resolveGameDate,
@@ -49,17 +49,6 @@ export function FiveVersesPaneTitle() {
   return (
     <>{t("five-verses", { defaultValue: "Chapter and Verse Guessing Game" })}</>
   );
-}
-
-/** "December 26", in the reader's language. */
-export function formatGameDate(date: string, language: string): string {
-  const parsed = parseGameDate(date);
-  return parsed
-    ? new Intl.DateTimeFormat(language, {
-        month: "long",
-        day: "numeric",
-      }).format(new Date(parsed.year, parsed.month - 1, parsed.day))
-    : date;
 }
 
 export function FiveVersesPage(props: {

@@ -6,7 +6,7 @@ import {
   useSignalEffect,
   type ReadonlySignal,
 } from "@preact/signals";
-import { useMemo, useEffect, useCallback } from "preact/hooks";
+import { useMemo, useEffect, useCallback, useId } from "preact/hooks";
 import { Fragment, type ComponentChildren } from "preact";
 import {
   SocialSectionProvider,
@@ -21,6 +21,7 @@ import {
 } from "./useReadingHistoryTimeline";
 import { Avatar } from "../Avatar/Avatar";
 import { ResultMarks } from "../FiveVerses/ResultMarks";
+import { ScoreList } from "../FiveVerses/ScoreList";
 import { ReadingHistoryTimeline } from "../ReadingHistoryTimeline/ReadingHistoryTimeline";
 import { FilterPills } from "../FilterPills/FilterPills";
 import { useTimeContext } from "./TimeContext";
@@ -46,9 +47,14 @@ import type {
   TodayManager,
   TodayPassageTarget,
 } from "../../managers/TodayManager";
-import { MAX_SCORE, scoreOf } from "../../managers/fiveVerses/game";
+import {
+  formatGameDate,
+  MAX_SCORE,
+  scoreOf,
+} from "../../managers/fiveVerses/game";
 import { displayNameOf, trimmedOrNull } from "../../managers/Utils";
 import { htmlToPlainText } from "../CreateAnnotationForm/PlainTextAnnotationEditor";
+import { MaterialIcon } from "../icons";
 import { IconButton } from "../IconButton/IconButton";
 import { useTranslationShortName } from "../useTranslationShortName";
 import { formatListParts } from "../../i18n/I18nContext";
@@ -664,42 +670,116 @@ function ReadingRow(props: {
   );
 }
 
+/**
+ * One day of the game: who's ahead, or who won, over a list of everyone's
+ * scores that opens and closes.
+ */
 function GameRow(props: {
   item: GameFeedItem;
   selfUserId: string | null;
   onOpenProfile?: (userId: string) => void;
   onOpenFiveVerses?: (date: string) => void;
 }) {
-  const { item, onOpenFiveVerses } = props;
-  const { t } = useI18n();
+  const { item, selfUserId, onOpenFiveVerses } = props;
+  const { t, language } = useI18n();
+  const { userProfileMap } = useSocialSectionContext();
+  const isOpen = useSignal(false);
+  const listId = useId();
+  const [best] = item.scores;
+  if (!best) return null;
+
+  const score = scoreOf(best.points);
+  // Everyone level at the top shares it.
+  const leaders = item.scores
+    .filter(({ points }) => scoreOf(points) === score)
+    .map(({ userId }) => userId);
+  const isAlone = item.scores.length === 1;
+  const placeholders = {
+    names: NAME_PLACEHOLDER,
+    game: REFERENCE_PLACEHOLDER,
+    score,
+  };
+  const sentence = isAlone
+    ? t("feed-played", {
+        name: NAME_PLACEHOLDER,
+        game: REFERENCE_PLACEHOLDER,
+        score,
+        max: MAX_SCORE,
+        defaultValue: "{{name}} scored {{score}} of {{max}} in the {{game}}",
+      })
+    : item.isOver
+      ? t("feed-game-won", {
+          ...placeholders,
+          date: formatGameDate(item.date, language),
+          defaultValue: "{{names}} won {{date}} with {{score}} in the {{game}}",
+        })
+      : t("feed-game-leading", {
+          ...placeholders,
+          defaultValue:
+            "Best score so far: {{names}}, with {{score}} in the {{game}}",
+        });
+
   return (
     <li className="sb-today-feed-row sb-today-feed-row-game">
       <FeedAvatars
-        userIds={[item.userId]}
-        selfUserId={props.selfUserId}
+        userIds={
+          isAlone || item.isOver
+            ? leaders
+            : item.scores.map((each) => each.userId)
+        }
+        selfUserId={selfUserId}
         onOpenProfile={props.onOpenProfile}
       />
       <div className="sb-today-feed-row-body">
         <FeedSentence
-          sentence={t("feed-played", {
-            name: NAME_PLACEHOLDER,
-            game: REFERENCE_PLACEHOLDER,
-            score: scoreOf(item.points),
-            max: MAX_SCORE,
-            defaultValue:
-              "{{name}} scored {{score}} of {{max}} in the {{game}}",
-          })}
-          userIds={[item.userId]}
-          selfUserId={props.selfUserId}
+          sentence={sentence}
+          userIds={leaders}
+          selfUserId={selfUserId}
           onOpenProfile={props.onOpenProfile}
           reference={t("five-verses", {
             defaultValue: "Chapter and Verse Guessing Game",
           })}
           onOpenReference={() => onOpenFiveVerses?.(item.date)}
         />
-        <ResultMarks points={item.points} />
+        {isAlone ? (
+          <ResultMarks points={best.points} />
+        ) : (
+          <button
+            type="button"
+            className="sb-today-feed-scores-toggle sb-today-clickable"
+            aria-expanded={isOpen.value}
+            aria-controls={listId}
+            onClick={() => (isOpen.value = !isOpen.value)}
+          >
+            {t("feed-game-scores", {
+              count: item.scores.length,
+              defaultValue: "See all {{count}} scores",
+            })}
+            <MaterialIcon aria-hidden="true">expand_more</MaterialIcon>
+          </button>
+        )}
       </div>
       <FeedTime seconds={item.time} />
+      {!isAlone && (
+        <div
+          id={listId}
+          className="sb-today-feed-scores"
+          hidden={!isOpen.value}
+        >
+          <ScoreList
+            selfUserId={selfUserId}
+            scores={item.scores.map(({ userId, points }) => {
+              const profile = userProfileMap.get(userId);
+              return {
+                userId,
+                points,
+                name: displayName(userId, selfUserId, profile, t),
+                pictureUrl: profile?.pictureUrl ?? null,
+              };
+            })}
+          />
+        </div>
+      )}
     </li>
   );
 }

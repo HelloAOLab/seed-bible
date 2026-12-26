@@ -1,7 +1,12 @@
 import type { ReadingEvent } from "./ReadingHistoryManager";
 import { annotationVerseNumbers, type Annotation } from "./AnnotationsManager";
 import type { Timespan } from "./TodayReadingHistory";
-import type { GameResults } from "./fiveVerses/game";
+import {
+  gameDateToday,
+  playedOnTheDay,
+  scoreOf,
+  type GameResults,
+} from "./fiveVerses/game";
 
 /** Which kinds of activity the community feed is filtered to. */
 export type CommunityFeedKind = "all" | "notes" | "reading" | "games";
@@ -49,16 +54,21 @@ export interface ReadingFeedItem {
   time: number;
 }
 
-/** A day of the Chapter and Verse Guessing Game that someone finished. */
+/** A day of the Chapter and Verse Guessing Game, with everyone who played. */
 export interface GameFeedItem {
   type: "game";
   id: string;
-  userId: string;
   /** The day the verses were for, `YYYY-MM-DD`. */
   date: string;
-  /** The points for each verse; see `GameResult`. */
-  points: number[];
-  /** Unix seconds of when they finished. */
+  /** Best first; `points` are for each verse, see `GameResult`. */
+  scores: { userId: string; points: number[] }[];
+  /** Whether the day is over, so whoever is ahead has won. */
+  isOver: boolean;
+  /**
+   * Unix seconds. Once a day that several people played is over, the start of
+   * the next, so that who won is news in the morning. Otherwise, when the last
+   * of them finished.
+   */
   time: number;
 }
 
@@ -304,27 +314,50 @@ export function noteFeedItems(
   return sortByTimeDesc(items);
 }
 
-/** The games finished inside `span`, newest first. */
+/**
+ * The game's days that fall inside `span`, newest first. Only those who played
+ * on the day itself are in it: someone who catches up on an old one later
+ * isn't in the running.
+ */
 export function gameFeedItems(
   gamesByUser: ReadonlyMap<string, GameResults>,
-  span: Timespan
+  span: Timespan,
+  nowMs: number
 ): GameFeedItem[] {
-  const items: GameFeedItem[] = [];
+  const today = gameDateToday(nowMs);
+  const days = new Map<string, GameFeedItem>();
   for (const [userId, results] of gamesByUser) {
-    for (const [date, { points, completedAtMs }] of Object.entries(results)) {
-      const time = Math.floor(completedAtMs / 1000);
-      if (time < span.from || time > span.to) continue;
-      items.push({
-        type: "game",
-        id: `game:${userId}:${date}`,
-        userId,
-        date,
-        points,
-        time,
-      });
+    for (const [date, result] of Object.entries(results)) {
+      if (!playedOnTheDay(date, result)) continue;
+      const finished = Math.floor(result.completedAtMs / 1000);
+      const day = days.get(date);
+      if (day) {
+        day.scores.push({ userId, points: result.points });
+        day.time = Math.max(day.time, finished);
+      } else {
+        days.set(date, {
+          type: "game",
+          id: `game:${date}`,
+          date,
+          scores: [{ userId, points: result.points }],
+          isOver: date < today,
+          time: finished,
+        });
+      }
     }
   }
-  return sortByTimeDesc(items);
+  for (const day of days.values()) {
+    day.scores.sort((a, b) => scoreOf(b.points) - scoreOf(a.points));
+    if (day.isOver && day.scores.length > 1) {
+      const [year, month, date] = day.date.split("-").map(Number);
+      day.time = new Date(year!, month! - 1, date! + 1).getTime() / 1000;
+    }
+  }
+  return sortByTimeDesc(
+    [...days.values()].filter(
+      ({ time }) => time >= span.from && time <= span.to
+    )
+  );
 }
 
 /**
@@ -346,6 +379,8 @@ export function buildCommunityFeed(input: {
   span: Timespan;
   crossedPaths: boolean;
   minDurationSeconds?: number;
+  /** Which day of the game is still being played; a parameter for tests. */
+  nowMs?: number;
 }): CommunityFeedItem[] {
   const minDuration = input.minDurationSeconds ?? MIN_FEED_EVENT_SECONDS;
 
@@ -375,7 +410,11 @@ export function buildCommunityFeed(input: {
 
   return sortByTimeDesc<CommunityFeedItem>([
     ...noteFeedItems(input.notesByUser, input.span),
-    ...gameFeedItems(input.gamesByUser ?? new Map(), input.span),
+    ...gameFeedItems(
+      input.gamesByUser ?? new Map(),
+      input.span,
+      input.nowMs ?? Date.now()
+    ),
     ...crossed,
     ...daily,
   ]);

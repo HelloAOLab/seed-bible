@@ -4,6 +4,7 @@ import {
   groupDailyReading,
   noteFeedItems,
   startOfLocalDay,
+  type GameFeedItem,
 } from "@packages/seed-bible/seed-bible/managers/TodayCommunityFeed";
 import type { ReadingEvent } from "@packages/seed-bible/seed-bible/managers/ReadingHistoryManager";
 import type { GameResults } from "@packages/seed-bible/seed-bible/managers/fiveVerses/game";
@@ -339,28 +340,67 @@ describe("buildCommunityFeed", () => {
     ).toEqual([]);
   });
 
-  it("shows the games finished inside the window among everything else", () => {
-    const result = (day: number, hour: number) => ({
-      points: [100, 100, 200, 250, 350],
-      completedAtMs: (dayAt(day) + hour * HOUR) * 1000,
+  describe("the guessing game", () => {
+    /** Someone's day, finished at an hour of the day `offset` from the fixed one. */
+    const played = (points: number[], offset: number, hour: number) => ({
+      points,
+      completedAtMs: (dayAt(offset) + hour * HOUR) * 1000,
     });
-    const items = buildCommunityFeed({
-      eventsByReader: new Map([
-        ["me", [event("me", "COL", 3, dayAt(0) + 8 * HOUR, 10 * MINUTE)]],
-      ]),
-      notesByUser: new Map(),
-      gamesByUser: new Map<string, GameResults>([
-        ["me", { "2026-05-17": result(0, 9) }],
-        ["jonah", { "2026-05-17": result(0, 7), "2026-05-10": result(-7, 9) }],
-      ]),
-      span: { from: dayAt(0), to: dayAt(1) },
-      crossedPaths: true,
+    const GOOD = [100, 100, 200, 250, 350];
+    const FAIR = [100, 50, 20, 0, 0];
+    const games = (nowOffset: number, span = WIDE_SPAN) =>
+      buildCommunityFeed({
+        eventsByReader: new Map(),
+        notesByUser: new Map(),
+        gamesByUser: new Map<string, GameResults>([
+          [
+            "me",
+            {
+              "2026-05-17": played(FAIR, 0, 9),
+              "2026-05-10": played(GOOD, -7, 9),
+            },
+          ],
+          ["jonah", { "2026-05-17": played(GOOD, 0, 7) }],
+          // Two days late.
+          ["ruth", { "2026-05-17": played(GOOD, 2, 12) }],
+        ]),
+        span,
+        crossedPaths: true,
+        nowMs: (dayAt(nowOffset) + 13 * HOUR) * 1000,
+      }) as GameFeedItem[];
+
+    it("is one row a day, with everyone who played that day, best first", () => {
+      const [today, weekAgo] = games(0);
+      expect(today).toMatchObject({
+        date: "2026-05-17",
+        isOver: false,
+        time: dayAt(0) + 9 * HOUR,
+        scores: [
+          { userId: "jonah", points: GOOD },
+          { userId: "me", points: FAIR },
+        ],
+      });
+      expect(weekAgo).toMatchObject({
+        date: "2026-05-10",
+        scores: [{ userId: "me", points: GOOD }],
+        time: dayAt(-7) + 9 * HOUR,
+      });
     });
-    expect(
-      items.map((item) =>
-        item.type === "game" ? `${item.userId} ${item.date}` : item.type
-      )
-    ).toEqual(["me 2026-05-17", "reading", "jonah 2026-05-17"]);
+
+    it("comes back the next morning, when somebody has won", () => {
+      expect(games(1)[0]).toMatchObject({
+        date: "2026-05-17",
+        isOver: true,
+        time: dayAt(1),
+      });
+    });
+
+    it("is in only one stretch of the feed", () => {
+      const older = { from: dayAt(-30), to: dayAt(1) - 1 };
+      const newer = { from: dayAt(1), to: dayAt(3) };
+      expect(games(1, older).map(({ date }) => date)).toEqual(["2026-05-10"]);
+      expect(games(1, newer).map(({ date }) => date)).toEqual(["2026-05-17"]);
+    });
   });
 
   it("interleaves notes, crossed paths and reading newest first", () => {

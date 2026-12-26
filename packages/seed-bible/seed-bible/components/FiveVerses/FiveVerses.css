@@ -582,14 +582,14 @@ html:not([data-sb-app-layout="mobile"])
 }
 
 .sb-five-verses-answers,
-.sb-five-verses-board > ol {
+.sb-five-verses-scores {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .sb-five-verses-answers > li + li,
-.sb-five-verses-board li + li {
+.sb-five-verses-scores li + li {
   border-top: 1px solid var(--sb-divider-color);
 }
 
@@ -615,7 +615,7 @@ html:not([data-sb-app-layout="mobile"])
 }
 
 .sb-five-verses-answers-reference,
-.sb-five-verses-board-name {
+.sb-five-verses-scores-name {
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -654,18 +654,18 @@ html:not([data-sb-app-layout="mobile"])
   gap: 0.5rem;
 }
 
-.sb-five-verses-board li {
+.sb-five-verses-scores li {
   display: flex;
   align-items: center;
   gap: 0.75rem;
   padding: 0.75rem 0.5rem;
 }
 
-.sb-five-verses-board li[data-self="true"] > .sb-five-verses-board-name {
+.sb-five-verses-scores li[data-self="true"] > .sb-five-verses-scores-name {
   font-weight: 600;
 }
 
-.sb-five-verses-board li > strong {
+.sb-five-verses-scores li > strong {
   min-width: 2.25rem;
   text-align: end;
   font-variant-numeric: tabular-nums;

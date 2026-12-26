@@ -234,9 +234,29 @@ export function scoreOf(points: readonly number[]): number {
   return sum(points);
 }
 
-/** Whether a day was finished on that day, rather than caught up on later. */
-function playedOnTheDay(date: string, result: GameResult): boolean {
-  return gameDateToday(result.completedAtMs) === date;
+/** "December 26", in the reader's language. */
+export function formatGameDate(date: string, language: string): string {
+  const parsed = parseGameDate(date);
+  return parsed
+    ? new Intl.DateTimeFormat(language, {
+        month: "long",
+        day: "numeric",
+      }).format(new Date(parsed.year, parsed.month - 1, parsed.day))
+    : date;
+}
+
+const HOUR_MS = 60 * 60 * 1000;
+
+/**
+ * Whether a day was finished while it was still that day somewhere on earth,
+ * rather than caught up on later. Asked of the whole earth, not this device's
+ * time zone, so that friends far apart agree on who played.
+ */
+export function playedOnTheDay(date: string, result: GameResult): boolean {
+  const sinceUtcMidnight = result.completedAtMs - Date.parse(date);
+  return (
+    sinceUtcMidnight >= -14 * HOUR_MS && sinceUtcMidnight < (24 + 12) * HOUR_MS
+  );
 }
 
 /**

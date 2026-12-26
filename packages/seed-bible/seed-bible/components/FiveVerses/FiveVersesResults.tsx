@@ -9,6 +9,7 @@ import {
   FIRST_GAME_DATE,
   gameDateToday,
   emojiFor,
+  formatGameDate,
   isPracticeGame,
   pointsToEmoji,
   MAX_SCORE,
@@ -22,16 +23,13 @@ import {
 import type { PuzzleVerse } from "../../managers/fiveVerses/puzzle";
 import { toFriendProfile } from "../../managers/FriendsManager";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
-import { getUserAnimalVisual } from "../../managers/SessionsManager";
 import { displayNameOf } from "../../managers/Utils";
-import { Avatar } from "../Avatar/Avatar";
 import { Button } from "../Button/Button";
 import { MaterialIcon } from "../icons";
 import { SettingRow } from "../SettingRow/SettingRow";
 import { openLinkShareModal } from "../ShareModal/openLinkShareModal";
 import { Switch } from "../Switch/Switch";
-import { formatGameDate } from "./FiveVersesPage";
-import { ResultMarks } from "./ResultMarks";
+import { ScoreList } from "./ScoreList";
 
 /** Someone's result for `date`: undefined while loading, null if there's none to see. */
 function useResultOf(state: SeedBibleState, userId: string, date: string) {
@@ -434,17 +432,17 @@ function Leaderboard(props: {
     const played = friends.flatMap((friend) => {
       const result = friendResults.value.get(friend.userId);
       return result
-        ? [{ ...friend, name: displayNameOf(friend, t), result }]
+        ? [{ ...friend, name: displayNameOf(friend, t), points: result.points }]
         : [];
     });
     const own = {
       userId: userId ?? "",
       name: t("you", { defaultValue: "You" }),
       pictureUrl: state.login.profile.value?.pictureUrl ?? null,
-      result: ownResult,
+      points: ownResult.points,
     };
     return [own, ...played].sort(
-      (a, b) => scoreOf(b.result.points) - scoreOf(a.result.points)
+      (a, b) => scoreOf(b.points) - scoreOf(a.points)
     );
   }, [friends, friendResults.value, ownResult, userId, t]);
 
@@ -454,7 +452,7 @@ function Leaderboard(props: {
         <p>
           {t("five-verses-signed-out", {
             defaultValue:
-              "Your results are saved on this device. Sign in to compare with friends and keep your streak everywhere.",
+              "Sign in or create an account to save your progress and share daily scores with your friends automatically.",
           })}
         </p>
         <Button onClick={() => void state.login.login()}>
@@ -467,22 +465,7 @@ function Leaderboard(props: {
   return (
     <section className="sb-five-verses-board">
       <h3>{t("friends", { defaultValue: "Friends" })}</h3>
-      <ol>
-        {rows.map((row) => (
-          <li key={row.userId} data-self={row.userId === userId}>
-            <Avatar
-              imageUrl={row.pictureUrl}
-              visual={getUserAnimalVisual(row.userId)}
-              title={row.name}
-            />
-            <span className="sb-five-verses-board-name" dir="auto">
-              {row.name}
-            </span>
-            <ResultMarks points={row.result.points} />
-            <strong>{scoreOf(row.result.points)}</strong>
-          </li>
-        ))}
-      </ol>
+      <ScoreList scores={rows} selfUserId={userId} />
       {rows.length === 1 && (
         <div className="sb-five-verses-notice">
           <p>

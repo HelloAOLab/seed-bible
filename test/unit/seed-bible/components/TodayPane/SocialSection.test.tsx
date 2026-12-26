@@ -139,9 +139,9 @@ function gameItem(
   return {
     type: "game",
     id: "game:1",
-    userId: JONAH,
     date: "2026-05-17",
-    points: [100, 100, 200, 250, 300],
+    scores: [{ userId: JONAH, points: [100, 100, 200, 250, 300] }],
+    isOver: false,
     time: NOW_SECONDS - HOUR,
     ...overrides,
   };
@@ -457,6 +457,61 @@ describe("SocialSection", () => {
       )!;
       act(() => link.click());
       expect(onOpenFiveVerses).toHaveBeenCalledWith("2026-05-17");
+    });
+
+    it("names a day's winner, and opens to everyone's score", async () => {
+      communityMembers.value = [ME, JONAH];
+      const day = gameItem({
+        isOver: true,
+        scores: [
+          { userId: JONAH, points: [100, 100, 200, 250, 300] },
+          { userId: ME, points: [100, 50, 0, 0, 0] },
+        ],
+      });
+      getCommunityFeed.mockResolvedValue([day]);
+      setup();
+      await flush();
+
+      expect(rows()[0]!.textContent).toContain(
+        "Jonah won May 17 with 950 in the Chapter and Verse Guessing Game"
+      );
+      const toggle =
+        rows()[0]!.querySelector<HTMLButtonElement>("[aria-expanded]")!;
+      const list = document.getElementById(
+        toggle.getAttribute("aria-controls")!
+      )!;
+      expect(list.hidden).toBe(true);
+
+      act(() => toggle.click());
+      expect(list.hidden).toBe(false);
+      expect(
+        Array.from(list.querySelectorAll("li")).map((row) => row.textContent)
+      ).toEqual([
+        expect.stringMatching(/Jonah950$/),
+        expect.stringMatching(/You150$/),
+      ]);
+
+      act(() => toggle.click());
+      expect(list.hidden).toBe(true);
+    });
+
+    it("names everyone who is level at the top while a day is still on", async () => {
+      communityMembers.value = [ME, JONAH];
+      const points = [100, 100, 200, 250, 300];
+      getCommunityFeed.mockResolvedValue([
+        gameItem({
+          scores: [
+            { userId: ME, points },
+            { userId: JONAH, points },
+          ],
+        }),
+      ]);
+      setup();
+      await flush();
+
+      expect(rows()[0]!.textContent).toContain(
+        "Best score so far: You and Jonah, with 950 in the Chapter and Verse Guessing Game"
+      );
     });
 
     it("says so when nobody has played", async () => {
