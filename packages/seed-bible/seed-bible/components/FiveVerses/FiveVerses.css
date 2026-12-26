@@ -233,7 +233,7 @@ html:not([data-sb-app-layout="mobile"])
 .sb-five-verses-book {
   display: flex;
   align-items: flex-end;
-  flex: calc(0.4 + var(--sb-five-verses-book-length, 0)) 0 1.4375rem;
+  flex: calc(0.1 + var(--sb-five-verses-book-length, 0)) 0 1.1875rem;
   height: var(--sb-five-verses-row);
   padding: 0 0 var(--sb-five-verses-board);
   border: none;
