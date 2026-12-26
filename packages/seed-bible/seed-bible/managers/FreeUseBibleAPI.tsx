@@ -415,6 +415,11 @@ export interface FormattedText {
    * Common in Psalms.
    */
   poem?: number;
+  /**
+   * Whether this is a psalm's heading ("A Psalm of David.") rather than its
+   * words. Some translations number it with the first verse.
+   */
+  descriptive?: boolean;
 
   /**
    * Whether the text represents the Words of Jesus.

@@ -34,6 +34,7 @@ const KEYS = [
   "sb-tutorial-features-seen",
   "sb-today-dismissed-announcements",
   "sb-today-collapsed-church-groups",
+  "sb-five-verses-translation",
   "sb-dev-tools-unlocked",
   "sb-dev-tools",
 
@@ -64,6 +65,7 @@ const KEYS = [
 const KEY_PREFIXES = [
   "sb-profile-cache-",
   "sb-today-history-",
+  "sb-five-verses:",
   "sb-getting-started:",
   "sb-playlist-draft:v1:",
   "sb-sandbox-storage:",

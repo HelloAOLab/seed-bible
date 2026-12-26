@@ -16,6 +16,8 @@ export function openLinkShareModal(options: {
   url: string;
   /** Title handed to the device share sheet. */
   title: string;
+  /** A message that goes with the link, both when copied and when shared. */
+  text?: string;
   kind: QRCodeKind;
   /** Names what Copy puts on the clipboard, such as "Copy playlist link". */
   copyTitle: string;
@@ -31,7 +33,9 @@ export function openLinkShareModal(options: {
 
   const copyLink = async () => {
     try {
-      await navigator.clipboard.writeText(url);
+      await navigator.clipboard.writeText(
+        options.text ? `${options.text}\n\n${url}` : url
+      );
     } catch (error) {
       // Also covers no clipboard at all (an insecure origin, some webviews).
       console.error("Failed to copy the share link.", error);
@@ -64,7 +68,11 @@ export function openLinkShareModal(options: {
         onShareVia={() => {
           close();
           void navigator
-            .share?.({ title: options.title, url })
+            .share?.({
+              title: options.title,
+              ...(options.text ? { text: options.text } : {}),
+              url,
+            })
             .catch((error: unknown) => {
               if ((error as Error)?.name === "AbortError") return;
               console.error("Failed to open the share sheet.", error);

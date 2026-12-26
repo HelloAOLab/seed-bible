@@ -18,7 +18,8 @@ export type QRCodeKind =
   | "playlist"
   | "readingPlan"
   | "extension"
-  | "profile";
+  | "profile"
+  | "game";
 
 /**
  * Generates a PNG data URL for the given link. `dataUrl` stays null until
@@ -130,10 +131,15 @@ function QRCodeErrorMessage(props: { kind: QRCodeKind }) {
                   defaultValue:
                     "Couldn't generate a QR code. Copy the profile link to share it instead.",
                 })
-              : t("session-qr-error", {
-                  defaultValue:
-                    "Couldn't generate a QR code. Copy the session link to share it instead.",
-                })}
+              : props.kind === "game"
+                ? t("game-qr-error", {
+                    defaultValue:
+                      "Couldn't generate a QR code. Copy your result to share it instead.",
+                  })
+                : t("session-qr-error", {
+                    defaultValue:
+                      "Couldn't generate a QR code. Copy the session link to share it instead.",
+                  })}
     </span>
   );
 }
@@ -193,6 +199,18 @@ function useQRCodeLabels(kind: QRCodeKind) {
       scan: t("link-qr-scan-to-open", { defaultValue: "Scan to open" }),
       description: t("profile-qr-scan-description", {
         defaultValue: "Opens this profile on their phone.",
+      }),
+    };
+  }
+  if (kind === "game") {
+    return {
+      subtitle: t("game-qr-subtitle", {
+        defaultValue: "Let others scan to play the same verses.",
+      }),
+      alt: t("game-qr-alt", { defaultValue: "QR code to play this game" }),
+      scan: t("link-qr-scan-to-open", { defaultValue: "Scan to open" }),
+      description: t("game-qr-scan-description", {
+        defaultValue: "Opens these verses on their phone.",
       }),
     };
   }

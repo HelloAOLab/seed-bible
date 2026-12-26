@@ -6,6 +6,7 @@ import {
   startOfLocalDay,
 } from "@packages/seed-bible/seed-bible/managers/TodayCommunityFeed";
 import type { ReadingEvent } from "@packages/seed-bible/seed-bible/managers/ReadingHistoryManager";
+import type { GameResults } from "@packages/seed-bible/seed-bible/managers/fiveVerses/game";
 import type { Annotation } from "@packages/seed-bible/seed-bible/managers/AnnotationsManager";
 
 /** Noon local time on a fixed day, so no event straddles midnight by accident. */
@@ -338,6 +339,30 @@ describe("buildCommunityFeed", () => {
     ).toEqual([]);
   });
 
+  it("shows the games finished inside the window among everything else", () => {
+    const result = (day: number, hour: number) => ({
+      marks: ["111", "111", "111", "111", "111"],
+      completedAtMs: (dayAt(day) + hour * HOUR) * 1000,
+    });
+    const items = buildCommunityFeed({
+      eventsByReader: new Map([
+        ["me", [event("me", "COL", 3, dayAt(0) + 8 * HOUR, 10 * MINUTE)]],
+      ]),
+      notesByUser: new Map(),
+      gamesByUser: new Map<string, GameResults>([
+        ["me", { "2026-05-17": result(0, 9) }],
+        ["jonah", { "2026-05-17": result(0, 7), "2026-05-10": result(-7, 9) }],
+      ]),
+      span: { from: dayAt(0), to: dayAt(1) },
+      crossedPaths: true,
+    });
+    expect(
+      items.map((item) =>
+        item.type === "game" ? `${item.userId} ${item.date}` : item.type
+      )
+    ).toEqual(["me 2026-05-17", "reading", "jonah 2026-05-17"]);
+  });
+
   it("interleaves notes, crossed paths and reading newest first", () => {
     const items = buildCommunityFeed({
       eventsByReader: new Map([
@@ -404,7 +429,7 @@ describe("buildCommunityFeed", () => {
     expect(
       items.map((item) => [
         item.type,
-        item.bookId,
+        "bookId" in item && item.bookId,
         "chapters" in item && item.chapters,
       ])
     ).toEqual([

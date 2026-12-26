@@ -350,6 +350,9 @@ export function createShowcaseTodayDemo(options: {
       onOpenPassage: options.onOpenPassage,
       // The demo's people have no profiles to open, and Today can't be left.
       onOpenProfile: undefined,
+      // The visitor's own game, which would open over the showcase.
+      fiveVerses: undefined,
+      onOpenFiveVerses: undefined,
       onClose: undefined,
       onOpenBookSelector: () =>
         options.onOpenPassage({

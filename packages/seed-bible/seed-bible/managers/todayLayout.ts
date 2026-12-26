@@ -12,6 +12,7 @@ import * as z from "zod/v4";
 export const PERSONAL_TODAY_SECTION_TYPES = [
   "resume",
   "verseOfTheDay",
+  "fiveVerses",
   "bookmarks",
   "search",
   "friends",

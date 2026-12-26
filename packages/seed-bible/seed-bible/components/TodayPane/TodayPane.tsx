@@ -17,6 +17,8 @@ import { BookmarksSection, type BookmarkStripItem } from "./BookmarksSection";
 import { SearchSection } from "./SearchSection";
 import { SocialSection } from "./SocialSection";
 import { VerseOfTheDaySection } from "./VerseOfTheDaySection";
+import { FiveVersesSection } from "../FiveVerses/FiveVersesSection";
+import type { FiveVersesManager } from "../../managers/fiveVerses/FiveVersesManager";
 import { useI18n } from "../../i18n";
 import {
   ChurchGroupSection,
@@ -82,6 +84,10 @@ export interface TodayScreenProps {
   onClaimSample?: () => void;
   /** What the active branding's own sections read and open. */
   church: TodayChurchSources;
+  /** The daily game. Without it and its action, Today has no card for it. */
+  fiveVerses?: FiveVersesManager;
+  /** Opens a day's game, `YYYY-MM-DD`, over the reader. */
+  onOpenFiveVerses?: (date: string) => void;
 }
 
 /** What Today reads of the signed-in reader. */
@@ -335,6 +341,13 @@ export function PersonalTodaySectionView(props: {
           onOpenPassage={screen.onOpenPassage}
         />
       ) : null;
+    case "fiveVerses":
+      return screen.fiveVerses && screen.onOpenFiveVerses ? (
+        <FiveVersesSection
+          fiveVerses={screen.fiveVerses}
+          onOpen={screen.onOpenFiveVerses}
+        />
+      ) : null;
     case "bookmarks":
       if (screen.bookmarks.value.length > 0) {
         return (
@@ -373,6 +386,7 @@ export function PersonalTodaySectionView(props: {
             theme={screen.theme}
             onOpenPassage={screen.onOpenPassage}
             onOpenProfile={screen.onOpenProfile}
+            onOpenFiveVerses={screen.onOpenFiveVerses}
           />
         </>
       );

@@ -122,6 +122,17 @@ import {
   FriendProfilePaneTitle,
 } from "../components/FriendProfilePane/FriendProfilePane";
 import {
+  FIVE_VERSES_PANE_ID,
+  FiveVersesPage,
+  FiveVersesPaneTitle,
+} from "../components/FiveVerses/FiveVersesPage";
+import {
+  createFiveVersesManager,
+  FIVE_VERSES_CHALLENGER_PARAM,
+  FIVE_VERSES_PARAM,
+  type FiveVersesManager,
+} from "./fiveVerses/FiveVersesManager";
+import {
   ADMIN_PANE_ID,
   AdminPage,
   AdminPaneTitle,
@@ -860,6 +871,8 @@ export interface SeedBibleState {
 
   /** One friend's notes and highlights, for their profile page. */
   friendContent: FriendContentManager;
+  /** The daily Chapter and Verse Guessing Game: the player's progress and everyone's results. */
+  fiveVerses: FiveVersesManager;
   /** Whose full profile is showing, or null when none is. */
   friendProfileUserId: ReadonlySignal<string | null>;
   /** Opens a friend's full profile (reflected in the URL as `?person={userId}`). */
@@ -1694,6 +1707,46 @@ export function createSeedBibleState(
     friendProfileUserIdSignal.value = null;
   };
 
+  // The Chapter and Verse Guessing Game, bound to `?five-verses={date}` and, from a shared
+  // result, `?challenger={userId}`. Kept out of SSR like Friends above: how
+  // far someone has got is in their browser.
+  const fiveVersesDate = signal<string | null>(
+    import.meta.env.SSR
+      ? null
+      : navigation.currentUrl.value.searchParams.get(FIVE_VERSES_PARAM)
+  );
+  const fiveVersesChallenger = signal<string | null>(
+    import.meta.env.SSR
+      ? null
+      : navigation.currentUrl.value.searchParams.get(
+          FIVE_VERSES_CHALLENGER_PARAM
+        )
+  );
+  // Set on opening and left alone on closing: opening from Today briefly closes
+  // and reopens the pane while the address changes over.
+  let fiveVersesReturnsToToday = false;
+  const openFiveVerses = (date: string) => {
+    if (fiveVersesDate.peek() === null) {
+      fiveVersesReturnsToToday = today.isOpen.peek();
+    }
+    // Leaves Today first, as one history entry; see `showFriendProfile`.
+    navigation.batchWrites(() => {
+      if (today.isOpen.peek()) {
+        today.close();
+      }
+      batch(() => {
+        fiveVersesDate.value = date;
+        fiveVersesChallenger.value = null;
+      });
+    });
+  };
+  const closeFiveVerses = () => {
+    batch(() => {
+      fiveVersesDate.value = null;
+      fiveVersesChallenger.value = null;
+    });
+  };
+
   // The full-screen Admin page, bound to `?admin=open`. Kept out of SSR
   // like Profile below: it renders account data.
   const adminOpen = signal(
@@ -1909,6 +1962,22 @@ export function createSeedBibleState(
       set value(newValue) {
         friendProfileReturnsToFriends = false;
         friendProfileUserIdSignal.value = newValue;
+      },
+    },
+    [FIVE_VERSES_PARAM]: {
+      get value() {
+        return fiveVersesDate.value;
+      },
+      set value(newValue) {
+        fiveVersesDate.value = newValue;
+      },
+    },
+    [FIVE_VERSES_CHALLENGER_PARAM]: {
+      get value() {
+        return fiveVersesChallenger.value;
+      },
+      set value(newValue) {
+        fiveVersesChallenger.value = newValue;
       },
     },
     admin: {
@@ -3266,6 +3335,14 @@ export function createSeedBibleState(
 
     if (isAboutPage.value) {
       return t("about-title", { defaultValue: "About Seed Bible" });
+    }
+
+    // How a shared result previews in a chat.
+    if (navigation.currentUrl.value.searchParams.has(FIVE_VERSES_PARAM)) {
+      return t("five-verses-social-title", {
+        defaultValue:
+          "Seed Bible Chapter and Verse Guessing Game: five verses, can you find them?",
+      });
     }
 
     const showcasePage = showcasePageMeta.value;
@@ -4836,6 +4913,13 @@ export function createSeedBibleState(
 
   // Constructed here rather than beside the other managers because it needs
   // `currentReadingState`, which is defined well below them.
+  const fiveVerses = createFiveVersesManager({
+    os,
+    login,
+    bibleData: data,
+    friendReads,
+  });
+
   const today = createTodayManager({
     os,
     login,
@@ -4848,6 +4932,7 @@ export function createSeedBibleState(
     leaveTodayPage: () => tabs.leaveStaticPage({ push: true }),
     currentReadingState,
     friendReads,
+    fiveVerses,
   });
 
   const isSamplePage = computed(
@@ -5014,6 +5099,7 @@ export function createSeedBibleState(
     openFriends,
     closeFriends,
     friendContent,
+    fiveVerses,
     friendProfileUserId,
     openFriendProfile,
     closeFriendProfile,
@@ -5320,6 +5406,8 @@ export function createSeedBibleState(
         }
       : undefined,
     church: todayChurchSources,
+    fiveVerses,
+    onOpenFiveVerses: openFiveVerses,
   };
   // A function declaration so the `state` object above can refer to it.
   function getTodayScreenProps(): TodayScreenProps {
@@ -5813,6 +5901,46 @@ export function createSeedBibleState(
         { [PERSON_PARAM]: null, profile: "open" },
         true
       );
+    }
+  });
+
+  const openPassageFromFiveVerses = (target: TodayPassageTarget) => {
+    closeFiveVerses();
+    openTodayPassage(state, today, target);
+  };
+  const renderFiveVersesPane = () => {
+    const date = fiveVersesDate.value;
+    return date === null ? null : (
+      <FiveVersesPage
+        key={`${date}:${login.userId.value}`}
+        state={state}
+        requestedDate={date}
+        challengerId={fiveVersesChallenger.value}
+        onOpenPassage={openPassageFromFiveVerses}
+        onOpenDate={openFiveVerses}
+      />
+    );
+  };
+  const renderFiveVersesPaneTitle = () => <FiveVersesPaneTitle />;
+
+  effect(() => {
+    if (fiveVersesDate.value !== null) {
+      panes.openPane({
+        id: FIVE_VERSES_PANE_ID,
+        placement: "fullscreen",
+        title: renderFiveVersesPaneTitle,
+        component: renderFiveVersesPane,
+        onClose: (reason) => {
+          navigation.batchWrites(() => {
+            closeFiveVerses();
+            if (fiveVersesReturnsToToday && reason === "user") {
+              today.open();
+            }
+          });
+        },
+      });
+    } else {
+      panes.closePane(FIVE_VERSES_PANE_ID); // no-op when already closed
     }
   });
 

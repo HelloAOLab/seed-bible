@@ -20,6 +20,7 @@ import {
   type TimelineTooltipContent,
 } from "./useReadingHistoryTimeline";
 import { Avatar } from "../Avatar/Avatar";
+import { ResultMarks } from "../FiveVerses/ResultMarks";
 import { ReadingHistoryTimeline } from "../ReadingHistoryTimeline/ReadingHistoryTimeline";
 import { FilterPills } from "../FilterPills/FilterPills";
 import { useTimeContext } from "./TimeContext";
@@ -33,6 +34,7 @@ import type {
   CommunityFeedItem,
   CommunityFeedKind,
   CrossedPathsFeedItem,
+  GameFeedItem,
   NoteFeedItem,
   ReadingFeedItem,
 } from "../../managers/TodayCommunityFeed";
@@ -44,13 +46,14 @@ import type {
   TodayManager,
   TodayPassageTarget,
 } from "../../managers/TodayManager";
+import { MAX_SCORE, scoreOf } from "../../managers/fiveVerses/game";
 import { displayNameOf, trimmedOrNull } from "../../managers/Utils";
 import { htmlToPlainText } from "../CreateAnnotationForm/PlainTextAnnotationEditor";
 import { IconButton } from "../IconButton/IconButton";
 import { useTranslationShortName } from "../useTranslationShortName";
 import { formatListParts } from "../../i18n/I18nContext";
 
-const FEED_KINDS = ["all", "notes", "reading"] as const;
+const FEED_KINDS = ["all", "notes", "reading", "games"] as const;
 
 /** How many avatars a crossed-paths row shows before collapsing to "+N". */
 const MAX_AVATARS = 4;
@@ -73,6 +76,8 @@ export const SocialSection = (props: {
    * Left out, names and pictures open nothing.
    */
   onOpenProfile?: (userId: string) => void;
+  /** Opens a day's game, from a result in the feed. Left out, it isn't a link. */
+  onOpenFiveVerses?: (date: string) => void;
 }) => {
   const { communityMembers } = props.today;
   const { t } = useI18n();
@@ -260,6 +265,7 @@ export const SocialSection = (props: {
           }
           onOpenPassage={props.onOpenPassage}
           onOpenProfile={props.onOpenProfile}
+          onOpenFiveVerses={props.onOpenFiveVerses}
         />
       </TitledSection>
     </SocialSectionProvider>
@@ -271,7 +277,10 @@ function kindFilter(
   kind: CommunityFeedKind
 ): (item: CommunityFeedItem) => boolean {
   if (kind === "notes") return (item) => item.type === "note";
-  if (kind === "reading") return (item) => item.type !== "note";
+  if (kind === "games") return (item) => item.type === "game";
+  if (kind === "reading") {
+    return (item) => item.type === "reading" || item.type === "crossed-paths";
+  }
   return () => true;
 }
 
@@ -291,6 +300,7 @@ function FeedCard(props: {
   seeMore?: { busy: boolean; onClick: () => void };
   onOpenPassage: (target: TodayPassageTarget) => void;
   onOpenProfile?: (userId: string) => void;
+  onOpenFiveVerses?: (date: string) => void;
 }) {
   const { t, language } = useI18n();
   const { timespan } = useSocialSectionContext();
@@ -299,6 +309,7 @@ function FeedCard(props: {
     all: t("all", { defaultValue: "All" }),
     notes: t("notes", { defaultValue: "Notes" }),
     reading: t("feed-reading", { defaultValue: "Reading" }),
+    games: t("feed-games", { defaultValue: "Games" }),
   };
   const historyLabel = t("feed-history", { defaultValue: "History" });
 
@@ -361,6 +372,7 @@ function FeedCard(props: {
               today={props.today}
               onOpenPassage={props.onOpenPassage}
               onOpenProfile={props.onOpenProfile}
+              onOpenFiveVerses={props.onOpenFiveVerses}
             />
           ))}
         </ul>
@@ -374,9 +386,13 @@ function FeedCard(props: {
               ? t("feed-empty-reading", {
                   defaultValue: "No reading in this time frame yet.",
                 })
-              : t("feed-empty", {
-                  defaultValue: "No activity in this time frame yet.",
-                })}
+              : props.kind === "games"
+                ? t("feed-empty-games", {
+                    defaultValue: "No games in this time frame yet.",
+                  })
+                : t("feed-empty", {
+                    defaultValue: "No activity in this time frame yet.",
+                  })}
         </EmptyState>
       ) : (
         <FeedSkeleton />
@@ -462,9 +478,12 @@ function FeedRow(props: {
   today: TodayManager;
   onOpenPassage: (target: TodayPassageTarget) => void;
   onOpenProfile?: (userId: string) => void;
+  onOpenFiveVerses?: (date: string) => void;
 }) {
   const { item } = props;
   switch (item.type) {
+    case "game":
+      return <GameRow {...props} item={item} />;
     case "note":
       return <NoteRow {...props} item={item} />;
     case "crossed-paths":
@@ -639,6 +658,45 @@ function ReadingRow(props: {
             })
           }
         />
+      </div>
+      <FeedTime seconds={item.time} />
+    </li>
+  );
+}
+
+function GameRow(props: {
+  item: GameFeedItem;
+  selfUserId: string | null;
+  onOpenProfile?: (userId: string) => void;
+  onOpenFiveVerses?: (date: string) => void;
+}) {
+  const { item, onOpenFiveVerses } = props;
+  const { t } = useI18n();
+  return (
+    <li className="sb-today-feed-row sb-today-feed-row-game">
+      <FeedAvatars
+        userIds={[item.userId]}
+        selfUserId={props.selfUserId}
+        onOpenProfile={props.onOpenProfile}
+      />
+      <div className="sb-today-feed-row-body">
+        <FeedSentence
+          sentence={t("feed-played", {
+            name: NAME_PLACEHOLDER,
+            game: REFERENCE_PLACEHOLDER,
+            score: scoreOf(item.marks),
+            max: MAX_SCORE,
+            defaultValue: "{{name}} scored {{score}} of {{max}} in {{game}}",
+          })}
+          userIds={[item.userId]}
+          selfUserId={props.selfUserId}
+          onOpenProfile={props.onOpenProfile}
+          reference={t("five-verses", {
+            defaultValue: "Chapter and Verse Guessing Game",
+          })}
+          onOpenReference={() => onOpenFiveVerses?.(item.date)}
+        />
+        <ResultMarks marks={item.marks} inline />
       </div>
       <FeedTime seconds={item.time} />
     </li>

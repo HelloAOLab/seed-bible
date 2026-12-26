@@ -133,6 +133,20 @@ function noteItem(
   };
 }
 
+function gameItem(
+  overrides: Partial<Extract<CommunityFeedItem, { type: "game" }>> = {}
+): CommunityFeedItem {
+  return {
+    type: "game",
+    id: "game:1",
+    userId: JONAH,
+    date: "2026-05-17",
+    marks: ["111", "111", "111", "111", "011"],
+    time: NOW_SECONDS - HOUR,
+    ...overrides,
+  };
+}
+
 function crossedPathsItem(
   overrides: Partial<Extract<CommunityFeedItem, { type: "crossed-paths" }>> = {}
 ): CommunityFeedItem {
@@ -182,6 +196,7 @@ describe("SocialSection", () => {
   let friendReaders: Signal<Friend[]>;
   let onOpenPassage: Mock;
   let onOpenProfile: Mock;
+  let onOpenFiveVerses: Mock;
   let bookNames: Signal<Map<string, string>>;
 
   beforeEach(() => {
@@ -195,6 +210,7 @@ describe("SocialSection", () => {
     friendReaders = signal([friend(), friend({ userId: RUTH, name: "Ruth" })]);
     onOpenPassage = vi.fn();
     onOpenProfile = vi.fn();
+    onOpenFiveVerses = vi.fn();
     bookNames = signal(
       new Map([
         ["COL", "Colossians"],
@@ -269,6 +285,7 @@ describe("SocialSection", () => {
             theme={signal({ variables: {} } as unknown as BibleTheme)}
             onOpenPassage={onOpenPassage}
             onOpenProfile={onOpenProfile}
+            onOpenFiveVerses={onOpenFiveVerses}
           />
         </TimeProvider>,
         container
@@ -371,12 +388,13 @@ describe("SocialSection", () => {
   // ─── kind filter ───────────────────────────────────────────────────────────
 
   describe("kind filter", () => {
-    it("renders All, Notes and Reading, with All selected", () => {
+    it("renders All, Notes, Reading and Games, with All selected", () => {
       setup();
       expect(kindButtons().map((b) => b.textContent)).toEqual([
         "All",
         "Notes",
         "Reading",
+        "Games",
       ]);
       expect(selectedKind()).toBe("All");
       expect(kindButtons()[0]!.getAttribute("aria-selected")).toBe("true");
@@ -416,6 +434,41 @@ describe("SocialSection", () => {
 
       expect(rows()).toHaveLength(2);
       expect(q(".sb-today-feed-row-note")).toBeNull();
+    });
+
+    it("shows a friend's game with their score, under Games, and opens that day", async () => {
+      communityMembers.value = [ME, JONAH];
+      getCommunityFeed.mockResolvedValue([
+        noteItem(),
+        gameItem(),
+        readingItem(),
+      ]);
+      setup();
+      await flush();
+
+      selectKind("Games");
+
+      expect(rows()).toHaveLength(1);
+      expect(rows()[0]!.textContent).toContain(
+        "Jonah scored 450 of 500 in Chapter and Verse Guessing Game"
+      );
+      const link = Array.from(rows()[0]!.querySelectorAll("button")).find(
+        (button) => button.textContent === "Chapter and Verse Guessing Game"
+      )!;
+      act(() => link.click());
+      expect(onOpenFiveVerses).toHaveBeenCalledWith("2026-05-17");
+    });
+
+    it("says so when nobody has played", async () => {
+      getCommunityFeed.mockResolvedValue([noteItem()]);
+      setup();
+      await flush();
+
+      selectKind("Games");
+
+      expect(container.textContent).toContain(
+        "No games in this time frame yet."
+      );
     });
 
     it("filters without asking the manager again", async () => {

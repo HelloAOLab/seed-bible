@@ -1,9 +1,10 @@
 import type { ReadingEvent } from "./ReadingHistoryManager";
 import { annotationVerseNumbers, type Annotation } from "./AnnotationsManager";
 import type { Timespan } from "./TodayReadingHistory";
+import type { GameResults } from "./fiveVerses/game";
 
 /** Which kinds of activity the community feed is filtered to. */
-export type CommunityFeedKind = "all" | "notes" | "reading";
+export type CommunityFeedKind = "all" | "notes" | "reading" | "games";
 
 /** A note someone wrote on a passage. */
 export interface NoteFeedItem {
@@ -48,7 +49,21 @@ export interface ReadingFeedItem {
   time: number;
 }
 
+/** A day of the Chapter and Verse Guessing Game that someone finished. */
+export interface GameFeedItem {
+  type: "game";
+  id: string;
+  userId: string;
+  /** The day the verses were for, `YYYY-MM-DD`. */
+  date: string;
+  /** How each verse went; see `GameResult`. */
+  marks: string[];
+  /** Unix seconds of when they finished. */
+  time: number;
+}
+
 export type CommunityFeedItem =
+  | GameFeedItem
   | NoteFeedItem
   | CrossedPathsFeedItem
   | ReadingFeedItem;
@@ -289,6 +304,29 @@ export function noteFeedItems(
   return sortByTimeDesc(items);
 }
 
+/** The games finished inside `span`, newest first. */
+export function gameFeedItems(
+  gamesByUser: ReadonlyMap<string, GameResults>,
+  span: Timespan
+): GameFeedItem[] {
+  const items: GameFeedItem[] = [];
+  for (const [userId, results] of gamesByUser) {
+    for (const [date, { marks, completedAtMs }] of Object.entries(results)) {
+      const time = Math.floor(completedAtMs / 1000);
+      if (time < span.from || time > span.to) continue;
+      items.push({
+        type: "game",
+        id: `game:${userId}:${date}`,
+        userId,
+        date,
+        marks,
+        time,
+      });
+    }
+  }
+  return sortByTimeDesc(items);
+}
+
 /**
  * The whole feed for one window, newest first.
  *
@@ -304,6 +342,7 @@ export function noteFeedItems(
 export function buildCommunityFeed(input: {
   eventsByReader: ReadonlyMap<string, readonly ReadingEvent[]>;
   notesByUser: ReadonlyMap<string, readonly Annotation[]>;
+  gamesByUser?: ReadonlyMap<string, GameResults>;
   span: Timespan;
   crossedPaths: boolean;
   minDurationSeconds?: number;
@@ -336,6 +375,7 @@ export function buildCommunityFeed(input: {
 
   return sortByTimeDesc<CommunityFeedItem>([
     ...noteFeedItems(input.notesByUser, input.span),
+    ...gameFeedItems(input.gamesByUser ?? new Map(), input.span),
     ...crossed,
     ...daily,
   ]);
