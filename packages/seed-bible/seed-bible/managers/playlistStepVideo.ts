@@ -70,6 +70,10 @@ export function startPlaylistStepVideo(
   // The visit, video and tab the status is about; a new one starts over.
   let stepKey: string | null = null;
   let status: StepVideoStatus = "wanted";
+  // What this step handed the player, handed again when it takes the player
+  // back: the player remembers how far a video got by its object, so the
+  // video carries on rather than starting over.
+  let stepVideo: DiscoverInlineVideo | null = null;
 
   const closeShown = () => {
     if (shown && discover.inlineVideo.peek() === shown) {
@@ -85,6 +89,7 @@ export function startPlaylistStepVideo(
     const video = step?.video;
     if (!step || !video) {
       stepKey = null;
+      stepVideo = null;
       untracked(closeShown);
       return;
     }
@@ -96,6 +101,7 @@ export function startPlaylistStepVideo(
     if (key !== stepKey) {
       stepKey = key;
       status = "wanted";
+      stepVideo = null;
     }
     const selected = options.selectedTabId() === tabId;
     const inPlayer = discover.inlineVideo.value;
@@ -116,19 +122,26 @@ export function startPlaylistStepVideo(
     }
 
     status = "showing";
+    const title = video.preview?.title || step.noteTitle?.trim() || video.url;
+    const author = video.preview?.author;
+    if (
+      !stepVideo ||
+      stepVideo.title !== title ||
+      stepVideo.author !== author
+    ) {
+      stepVideo = {
+        // Keyed on the link, so a video two steps in a row share keeps
+        // playing between them.
+        id: `playlist-step:${video.url}`,
+        title,
+        url: video.url,
+        author,
+        fromPlaylist: true,
+      };
+    }
+    const handed = stepVideo;
     untracked(() => {
-      discover.playInline(
-        {
-          // Keyed on the link, so a video two steps in a row share keeps
-          // playing between them.
-          id: `playlist-step:${video.url}`,
-          title: video.preview?.title || step.noteTitle?.trim() || video.url,
-          url: video.url,
-          author: video.preview?.author,
-          fromPlaylist: true,
-        },
-        { tabId, paused: true }
-      );
+      discover.playInline(handed, { tabId, paused: true });
       shown = discover.inlineVideo.peek();
     });
   });
