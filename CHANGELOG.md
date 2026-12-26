@@ -4,7 +4,7 @@
 
 ### ✨ Added
 
-- Play the Chapter and Verse Guessing Game from Today: five verses a day, each harder than the last, and you find the book, chapter and verse. ([#PRNUM](https://github.com/HelloAOLab/seed-bible/pull/PRNUM))
+- Play the Chapter and Verse Guessing Game from Today: five verses a day, each harder than the last, and you find the book, chapter and verse. ([#2517](https://github.com/HelloAOLab/seed-bible/pull/2517))
   - Play in the AAB, the BSB or any other translation, or practice with as many extra rounds as you like.
   - Your friends' scores show in Today's community feed and beside your own. You can stop sharing yours.
   - Challenge anyone with a link to the same verses. They can play without signing in.
