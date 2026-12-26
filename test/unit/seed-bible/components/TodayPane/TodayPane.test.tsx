@@ -5,6 +5,7 @@ import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
 import { TodayPane } from "@packages/seed-bible/seed-bible/components/TodayPane/TodayPane";
 import type { ReadingHistoryState } from "@packages/seed-bible/seed-bible/managers/TodayReadingHistory";
+import type { FiveVersesManager } from "@packages/seed-bible/seed-bible/managers/fiveVerses/FiveVersesManager";
 import type { SeedBibleCustomization } from "@packages/seed-bible/seed-bible/managers/CustomizationsManager";
 import {
   loginWithName,
@@ -84,6 +85,13 @@ vi.mock(
   })
 );
 
+vi.mock(
+  "@packages/seed-bible/seed-bible/components/FiveVerses/FiveVersesSection",
+  () => ({
+    FiveVersesSection: vi.fn(() => <div data-testid="section-game" />),
+  })
+);
+
 const aBookmark: BookmarkStripItem = {
   id: "b1",
   name: "My bookmark",
@@ -115,6 +123,7 @@ describe("TodayPane", () => {
       isMobile?: boolean;
       customization?: SeedBibleCustomization | null;
       onClaimSample?: () => void;
+      game?: boolean;
     } = {}
   ) {
     const status = options.status ?? "ready";
@@ -133,6 +142,10 @@ describe("TodayPane", () => {
       customization: signal(options.customization ?? null),
       customizationLogoUrl: signal(options.customization?.logoUrl ?? null),
       onClaimSample: options.onClaimSample,
+      ...(options.game && {
+        fiveVerses: {} as FiveVersesManager,
+        onOpenFiveVerses: vi.fn(),
+      }),
     });
     act(() => render(<TodayPane {...props} />, container));
     return props;
@@ -160,6 +173,31 @@ describe("TodayPane", () => {
       expect(q("[data-testid='welcome']")).not.toBeNull();
       expect(q(".sb-today-content")).toBeNull();
       expect(todayContainer()!.style.alignItems).toBe("safe center");
+    });
+
+    it("offers the day's game under Welcome to a visitor who isn't signed in", () => {
+      setup({ status: "empty", signedIn: false, game: true });
+      expect(
+        Array.from(
+          container.querySelectorAll("[data-testid]"),
+          (element) => (element as HTMLElement).dataset.testid
+        )
+      ).toEqual(["time-provider", "welcome", "section-game"]);
+    });
+
+    it("leaves the game off Welcome for a branding that hides it", () => {
+      setup({
+        status: "empty",
+        game: true,
+        customization: {
+          id: "customization_cedar",
+          name: "Cedar Hill",
+          todayLayout: [{ type: "fiveVerses", hidden: true }],
+        } as unknown as SeedBibleCustomization,
+      });
+      expect(
+        container.querySelector('[data-testid="section-game"]')
+      ).toBeNull();
     });
 
     it("renders the personalized layout, top-aligned, while history loads", () => {

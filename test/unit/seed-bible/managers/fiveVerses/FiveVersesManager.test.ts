@@ -227,13 +227,21 @@ describe("signing in", () => {
     await vi.waitFor(() => expect(records.of("me")?.[TODAY]).toBeDefined());
   });
 
-  it("leaves older guest games out, which may be somebody else's", async () => {
+  it("carries on the streak built up as a guest", async () => {
     const { game, records, userId } = setUp();
+    // A day only counts towards the streak when it's played on that day.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() - 24 * 3600 * 1000 });
     finish(game, YESTERDAY);
+    vi.useRealTimers();
+    finish(game, TODAY);
     userId.value = "me";
-    await vi.waitFor(() => expect(records.reads).toBeGreaterThan(0));
 
-    expect(game.results.value).toEqual({});
+    expect(game.streak(TODAY)).toBe(2);
+    await vi.waitFor(() =>
+      expect(Object.keys(records.of("me") ?? {})).toEqual(
+        expect.arrayContaining([YESTERDAY, TODAY])
+      )
+    );
   });
 
   it("keeps two accounts on one device apart", async () => {

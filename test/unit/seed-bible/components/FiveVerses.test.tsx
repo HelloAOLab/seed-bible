@@ -218,6 +218,33 @@ describe("Chapter and Verse Guessing Game", () => {
     }
   }
 
+  /** Through the share sheet the results open. */
+  async function copyResult() {
+    const share = Array.from(container.querySelectorAll("button")).find((b) =>
+      b.textContent?.includes("Challenge a friend")
+    )!;
+    act(() => share.click());
+    const sheet = document.createElement("div");
+    container.appendChild(sheet);
+    const { I18nProvider } =
+      await import("@packages/seed-bible/seed-bible/i18n/I18nManager");
+    act(() => {
+      render(
+        <I18nProvider i18n={state.i18n}>
+          <>{state.modals.modals.value.at(-1)!.content({} as never)}</>
+        </I18nProvider>,
+        sheet
+      );
+    });
+    press(
+      Array.from(sheet.querySelectorAll("button"))
+        .map((b) => b.textContent!.trim())
+        .find((label) => label.includes("Copy result"))!
+    );
+    await vi.waitFor(() => expect(copied).toHaveLength(1));
+    act(() => render(null, sheet));
+  }
+
   it("takes a guess at the book and says which way to look next", async () => {
     await open({ query: `five-verses=${TODAY}` });
     await seeText(verseText("AAB", 0));
@@ -264,28 +291,7 @@ describe("Chapter and Verse Guessing Game", () => {
     await playThrough();
     await seeText("out of 500");
 
-    const share = Array.from(container.querySelectorAll("button")).find((b) =>
-      b.textContent?.includes("Challenge a friend")
-    )!;
-    act(() => share.click());
-    const sheet = document.createElement("div");
-    container.appendChild(sheet);
-    const { I18nProvider } =
-      await import("@packages/seed-bible/seed-bible/i18n/I18nManager");
-    act(() => {
-      render(
-        <I18nProvider i18n={state.i18n}>
-          <>{state.modals.modals.value.at(-1)!.content({} as never)}</>
-        </I18nProvider>,
-        sheet
-      );
-    });
-    press(
-      Array.from(sheet.querySelectorAll("button"))
-        .map((b) => b.textContent!.trim())
-        .find((label) => label.includes("Copy result"))!
-    );
-    await vi.waitFor(() => expect(copied).toHaveLength(1));
+    await copyResult();
 
     expect(copied[0]).toContain("500/500");
     expect(copied[0]).toContain("🟩🟩🟩\n🟩🟩🟩");
@@ -294,7 +300,28 @@ describe("Chapter and Verse Guessing Game", () => {
     const link = new URL(copied[0]!.split("\n").at(-1)!);
     expect(link.searchParams.get("five-verses")).toBe(TODAY);
     expect(link.searchParams.get("challenger")).toBe(ME);
-    act(() => render(null, sheet));
+  });
+
+  it("challenges a friend without anyone signing in", async () => {
+    await open({ query: `five-verses=${TODAY}` });
+    await playThrough();
+    await seeText("out of 500");
+    await copyResult();
+
+    const link = new URL(copied[0]!.split("\n").at(-1)!);
+    act(() => render(null, container));
+    localStorage.clear();
+    await open({ query: link.search.slice(1) });
+    await seeText("Your friend scored 500. Can you beat it?");
+
+    await playThrough();
+    await seeText("You and your friend both scored 500.");
+  });
+
+  it("ignores a score to beat that nobody could have", async () => {
+    await open({ query: `five-verses=${TODAY}&challenger=999` });
+    await seeText(verseText("AAB", 0));
+    expect(text()).not.toContain("Can you beat it?");
   });
 
   it("switches to practice and back to where the day had got to", async () => {

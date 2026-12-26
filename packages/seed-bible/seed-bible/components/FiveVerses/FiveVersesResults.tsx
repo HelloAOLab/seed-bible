@@ -50,9 +50,33 @@ function useResultOf(state: SeedBibleState, userId: string, date: string) {
 /** The score to beat, above a game opened from someone's link. */
 export function ChallengeBanner(props: {
   state: SeedBibleState;
-  challengerId: string;
+  /** From the link: who it is, or just their score if they weren't signed in. */
+  challenger: string;
   date: string;
   /** The player's own score, once they've finished. */
+  ownScore: number | null;
+}) {
+  const { challenger, ownScore } = props;
+  if (/^\d{1,3}$/.test(challenger)) {
+    const score = Number(challenger);
+    return score <= MAX_SCORE ? (
+      <ChallengeMessage name={null} score={score} ownScore={ownScore} />
+    ) : null;
+  }
+  return (
+    <MemberChallenge
+      state={props.state}
+      challengerId={challenger}
+      date={props.date}
+      ownScore={ownScore}
+    />
+  );
+}
+
+function MemberChallenge(props: {
+  state: SeedBibleState;
+  challengerId: string;
+  date: string;
   ownScore: number | null;
 }) {
   const { state, challengerId, ownScore } = props;
@@ -83,36 +107,77 @@ export function ChallengeBanner(props: {
     { userId: challengerId, name: friend?.name ?? fetchedName.value },
     t
   );
+  return <ChallengeMessage name={name} score={score} ownScore={ownScore} />;
+}
+
+function ChallengeMessage(props: {
+  /** Null when all the link said was the score. */
+  name: string | null;
+  score: number;
+  ownScore: number | null;
+}) {
+  const { name, score, ownScore } = props;
+  const { t } = useI18n();
   return (
     <div className="sb-five-verses-challenge" role="status">
       <MaterialIcon aria-hidden="true">emoji_events</MaterialIcon>
       <span>
-        {ownScore === null
-          ? t("five-verses-challenge", {
-              name,
-              score,
-              defaultValue: "{{name}} scored {{score}}. Can you beat it?",
-            })
-          : ownScore > score
-            ? t("five-verses-challenge-won", {
+        {name === null
+          ? unnamedChallenge(t, score, ownScore)
+          : ownScore === null
+            ? t("five-verses-challenge", {
                 name,
                 score,
-                defaultValue: "You beat {{name}}, who scored {{score}}!",
+                defaultValue: "{{name}} scored {{score}}. Can you beat it?",
               })
-            : ownScore === score
-              ? t("five-verses-challenge-tied", {
+            : ownScore > score
+              ? t("five-verses-challenge-won", {
                   name,
                   score,
-                  defaultValue: "You and {{name}} both scored {{score}}.",
+                  defaultValue: "You beat {{name}}, who scored {{score}}!",
                 })
-              : t("five-verses-challenge-lost", {
-                  name,
-                  score,
-                  defaultValue: "{{name}} scored {{score}} and stays ahead.",
-                })}
+              : ownScore === score
+                ? t("five-verses-challenge-tied", {
+                    name,
+                    score,
+                    defaultValue: "You and {{name}} both scored {{score}}.",
+                  })
+                : t("five-verses-challenge-lost", {
+                    name,
+                    score,
+                    defaultValue: "{{name}} scored {{score}} and stays ahead.",
+                  })}
       </span>
     </div>
   );
+}
+
+function unnamedChallenge(
+  t: ReturnType<typeof useI18n>["t"],
+  score: number,
+  ownScore: number | null
+): string {
+  if (ownScore === null) {
+    return t("five-verses-unnamed-challenge", {
+      score,
+      defaultValue: "Your friend scored {{score}}. Can you beat it?",
+    });
+  }
+  if (ownScore > score) {
+    return t("five-verses-unnamed-challenge-won", {
+      score,
+      defaultValue: "You beat your friend, who scored {{score}}!",
+    });
+  }
+  return ownScore === score
+    ? t("five-verses-unnamed-challenge-tied", {
+        score,
+        defaultValue: "You and your friend both scored {{score}}.",
+      })
+    : t("five-verses-unnamed-challenge-lost", {
+        score,
+        defaultValue: "Your friend scored {{score}} and stays ahead.",
+      });
 }
 
 export function FiveVersesResults(props: {
@@ -135,8 +200,12 @@ export function FiveVersesResults(props: {
   const previousDate = shiftGameDate(date, -1);
 
   const share = () => {
-    // Others can only see the score to beat when results are shared.
-    const challenger = userId && fiveVerses.sharing.value ? userId : null;
+    // Others can only see a member's score to beat when results are shared.
+    const challenger = !userId
+      ? String(score)
+      : fiveVerses.sharing.value
+        ? userId
+        : null;
     const url = state.navigation.toShareableUrl(
       state.navigation.linkToBareRoot({
         [FIVE_VERSES_PARAM]: date,
@@ -223,6 +292,11 @@ export function FiveVersesResults(props: {
         )}
       </div>
 
+      <p className="sb-five-verses-read-on">
+        {t("five-verses-read-on", {
+          defaultValue: "Tap a verse to read it in its chapter.",
+        })}
+      </p>
       <ol className="sb-five-verses-answers">
         {props.puzzle.map((verse, index) => (
           <li key={index}>
@@ -357,7 +431,7 @@ function Leaderboard(props: {
         <p>
           {t("five-verses-signed-out", {
             defaultValue:
-              "Sign in to keep your streak and see how your friends did.",
+              "Your results are saved on this device. Sign in to compare with friends and keep your streak everywhere.",
           })}
         </p>
         <Button onClick={() => void state.login.login()}>

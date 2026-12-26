@@ -1708,7 +1708,7 @@ export function createSeedBibleState(
   };
 
   // The Chapter and Verse Guessing Game, bound to `?five-verses={date}` and, from a shared
-  // result, `?challenger={userId}`. Kept out of SSR like Friends above: how
+  // result, `?challenger={userId or score}`. Kept out of SSR like Friends above: how
   // far someone has got is in their browser.
   const fiveVersesDate = signal<string | null>(
     import.meta.env.SSR
@@ -5915,7 +5915,7 @@ export function createSeedBibleState(
         key={`${date}:${login.userId.value}`}
         state={state}
         requestedDate={date}
-        challengerId={fiveVersesChallenger.value}
+        challenger={fiveVersesChallenger.value}
         onOpenPassage={openPassageFromFiveVerses}
         onOpenDate={openFiveVerses}
       />

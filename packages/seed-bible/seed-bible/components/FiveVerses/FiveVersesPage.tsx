@@ -68,12 +68,12 @@ export function FiveVersesPage(props: {
   state: SeedBibleState;
   /** The day asked for, straight from the address. */
   requestedDate: string;
-  /** Whose score to beat, when opened from their link. */
-  challengerId: string | null;
+  /** Whose score to beat, or the score itself, when opened from a link. */
+  challenger: string | null;
   onOpenPassage: (target: TodayPassageTarget) => void;
   onOpenDate: (date: string) => void;
 }) {
-  const { state, challengerId } = props;
+  const { state, challenger } = props;
   const { fiveVerses, today, bibleData } = state;
   const { t, language } = useI18n();
   const date = resolveGameDate(props.requestedDate, gameDateToday());
@@ -165,12 +165,12 @@ export function FiveVersesPage(props: {
             onChange={fiveVerses.setTranslation}
           />
         </header>
-        {challengerId &&
+        {challenger &&
           !isPractice &&
-          challengerId !== state.login.userId.value && (
+          challenger !== state.login.userId.value && (
             <ChallengeBanner
               state={state}
-              challengerId={challengerId}
+              challenger={challenger}
               date={date}
               ownScore={result ? scoreOf(result.marks) : null}
             />

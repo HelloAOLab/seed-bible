@@ -409,6 +409,12 @@ html:not([data-sb-app-layout="mobile"])
   animation: sb-five-verses-in var(--sb-duration-slow) ease-out;
 }
 
+.sb-five-verses-read-on {
+  margin: 0;
+  color: var(--sb-secondary-font-color);
+  font-size: var(--sb-font-size-14);
+}
+
 .sb-five-verses-total {
   display: flex;
   flex-direction: column;

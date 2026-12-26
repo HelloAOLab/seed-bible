@@ -163,6 +163,7 @@ function TodayContainer(props: TodayScreenProps) {
               onOpenPassage={props.onOpenPassage}
               onTakeTour={props.onTakeTour}
             />
+            {mounted.value && <WelcomeGame {...props} />}
             {/* After mounting: what a visitor dismissed or folded away is in
                 this browser's storage, which the server render can't see. */}
             {mounted.value && <WelcomeChurchSections {...props} />}
@@ -259,6 +260,25 @@ export function TodayLayoutSections(props: { props: TodayScreenProps }) {
       })}
     </>
   );
+}
+
+/**
+ * The day's game on the Welcome screen, for visitors who have yet to read
+ * anything here. Follows the Custom Branding's choice to hide it.
+ */
+function WelcomeGame(props: TodayScreenProps) {
+  if (props.customizationPending.value) {
+    return null;
+  }
+  const layout = resolveTodayLayout(props.customization.value?.todayLayout);
+  const isShown = layout.some(
+    (entry) => entry.type === "fiveVerses" && !entry.hidden
+  );
+  return isShown ? (
+    <div className="sb-today-welcome-game">
+      <PersonalTodaySectionView type="fiveVerses" props={props} mode="view" />
+    </div>
+  ) : null;
 }
 
 /**

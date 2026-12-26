@@ -35,7 +35,11 @@ import { VERSES_PER_DAY, type PuzzleVerse } from "./puzzle";
 /** `?five-verses=<YYYY-MM-DD>`: opens that day's game. */
 export const FIVE_VERSES_PARAM = "five-verses";
 
-/** `?challenger=<userId>`, beside the date: whose score to beat. */
+/**
+ * `?challenger=<userId>`, beside the date: whose score to beat. A player who
+ * isn't signed in has no saved results to look up, so theirs is the score
+ * itself.
+ */
 export const FIVE_VERSES_CHALLENGER_PARAM = "challenger";
 
 /**
@@ -276,20 +280,23 @@ export function createFiveVersesManager(options: {
   };
 
   /**
-   * Hands over what a guest did today to the account they then sign in to, so
-   * finishing and signing in to share it works. Only today's: older games may
-   * be somebody else's on a shared device.
+   * Hands over what a guest played to the account they then sign in to, so
+   * their streak carries on. Days the account already has here stay as they are.
    */
   const adoptGuestGame = (own: SavedGames): SavedGames => {
-    const today = gameDateToday();
     const guest = readSaved(null);
     safeLocalStorage.removeItem(storageKey(null));
-    const game = guest.games[today];
-    if (!game || own.games[today] || own.results[today]) return own;
-    const result = guest.results[today];
+    const isNew = ([date]: [string, unknown]) =>
+      !own.games[date] && !own.results[date];
     return {
-      games: { ...own.games, [today]: game },
-      results: result ? { ...own.results, [today]: result } : own.results,
+      games: {
+        ...own.games,
+        ...Object.fromEntries(Object.entries(guest.games).filter(isNew)),
+      },
+      results: {
+        ...own.results,
+        ...Object.fromEntries(Object.entries(guest.results).filter(isNew)),
+      },
     };
   };
 
