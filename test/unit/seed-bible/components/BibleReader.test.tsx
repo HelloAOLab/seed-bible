@@ -3891,6 +3891,8 @@ describe("BibleReader", () => {
     selectedTabId?: string;
     /** Tabs shown in the layout's slots; this reader is always `tab-1`. */
     tabsOnScreen?: string[];
+    /** False while a page the server drew hasn't hydrated yet. */
+    hydrated?: Signal<boolean>;
   }) {
     const { selectorState, readingState } = createFixture();
     (readingState as any).discoveredCrossReferences = signal([
@@ -3927,6 +3929,7 @@ describe("BibleReader", () => {
         ...base.app,
         isMobile: isCompactReader,
         isCompactReader,
+        ...(options.hydrated ? { hydrated: options.hydrated } : {}),
         effectiveSlots: signal(
           (options.tabsOnScreen ?? ["tab-1"]).map((id) => ({
             id: `slot-${id}`,
@@ -4217,6 +4220,30 @@ describe("BibleReader", () => {
     // Paused: the player waits for a press.
     const src = new URL(player()!.querySelector("iframe")!.src);
     expect(src.searchParams.get("autoplay")).not.toBe("1");
+  });
+
+  it("draws a playlist step's video player once a page the server drew has hydrated, so the page can control it", () => {
+    const hydrated = signal(false);
+    const { discover, player } = renderReaderWithInlineVideo({
+      compact: false,
+      hydrated,
+    });
+
+    act(() =>
+      discover.playInline(
+        { ...inlineVideo, fromPlaylist: true },
+        { tabId: "tab-1", paused: true }
+      )
+    );
+    expect(player()?.textContent).toContain("Genesis Overview");
+    expect(player()!.querySelector(".sb-inline-video-frame")).not.toBeNull();
+    expect(player()!.querySelector("iframe")).toBeNull();
+
+    act(() => {
+      hydrated.value = true;
+    });
+    const src = new URL(player()!.querySelector("iframe")!.src);
+    expect(src.searchParams.get("enablejsapi")).toBe("1");
   });
 
   it("shows featured content in a showcase page's frame, and plays its videos there", () => {

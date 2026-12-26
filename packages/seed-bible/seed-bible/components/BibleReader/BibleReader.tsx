@@ -3610,7 +3610,8 @@ export function BibleReader(props: BibleReaderProps) {
   const isCompactReader =
     state?.app.isCompactReader?.value ?? state?.app.isMobile.value ?? false;
   // Without app state there's no server render to hydrate onto.
-  const hideSavedHighlights = !(state?.app.hydrated?.value ?? true);
+  const hydrated = state?.app.hydrated?.value ?? true;
+  const hideSavedHighlights = !hydrated;
 
   // Where the other people in this session are (#1692). Only participants
   // reading the same chapter can be placed against verses on this page, and
@@ -4768,6 +4769,7 @@ export function BibleReader(props: BibleReaderProps) {
         pauses={state.discover.inlineVideoPauses.value}
         onPlay={state.discover.markInlineVideoPlaying}
         onPause={state.discover.markInlineVideoPaused}
+        showPlayer={hydrated}
       />
     ) : null;
   const inlineVideoSlotRef = usePublishSlotHeight();
