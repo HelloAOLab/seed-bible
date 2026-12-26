@@ -1859,6 +1859,22 @@ describe("a scripture step's note sheet (phone)", () => {
       expect(noteTitleBox()).not.toBeNull();
     });
 
+    it("leaves focus in the link box while either heading is pressed, so nothing moves under the click", () => {
+      openSheet({ type: "bible-verse", ref: { bookId: "GEN", chapter: 1 } });
+      click(videoHeader());
+
+      // Pressing the mouse button is what moves focus out of the box in a
+      // browser. jsdom never moves it, so what's checked is that the press is
+      // cancelled.
+      for (const heading of [videoHeader(), header()]) {
+        const press = new MouseEvent("mousedown", {
+          bubbles: true,
+          cancelable: true,
+        });
+        expect(heading.dispatchEvent(press)).toBe(false);
+      }
+    });
+
     it("shows the video's title once its preview is in, beside the note's", () => {
       openSheet({
         type: "bible-verse",

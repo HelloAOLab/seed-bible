@@ -12,7 +12,7 @@ import { MaterialIcon } from "../icons";
 import { compareLabel } from "../playlistItemLabel";
 import { NoteHeading } from "../ScriptureNote/ScriptureNote";
 import { PlaylistNoteComposer } from "./PlaylistNoteComposer";
-import { PlaylistStepVideoRow } from "./PlaylistStepVideoRow";
+import { keepLinkBoxFocus, PlaylistStepVideoRow } from "./PlaylistStepVideoRow";
 import { Button } from "../Button/Button";
 import { TextInput } from "../TextField/TextField";
 
@@ -75,6 +75,7 @@ export function PlaylistStepNoteSheet(props: {
             type="button"
             className="sb-scripture-note-sheet-header"
             aria-expanded={open === "note"}
+            onMouseDown={keepLinkBoxFocus}
             onClick={() => toggle("note")}
           >
             <MaterialIcon className="sb-scripture-note-sheet-icon">

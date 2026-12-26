@@ -5,6 +5,14 @@ import { MaterialIcon } from "../icons";
 import { Button } from "../Button/Button";
 import { LinkUrlInput } from "./LinkUrlInput";
 
+/**
+ * For the rows' headings: pressing one leaves focus in the link box until the
+ * click lands. Leaving the box saves its link, which adds Remove video and
+ * pushes the headings up the bottom-anchored sheet mid-press, so the click
+ * would miss the heading it began on.
+ */
+export const keepLinkBoxFocus = (event: MouseEvent) => event.preventDefault();
+
 type StepVideo = NonNullable<
   Extract<PlaylistItemData, { type: "bible-verse" }>["video"]
 >;
@@ -43,6 +51,7 @@ export function PlaylistStepVideoRow(props: {
           type="button"
           className="sb-scripture-note-sheet-header"
           aria-expanded={open}
+          onMouseDown={keepLinkBoxFocus}
           onClick={onToggle}
         >
           <MaterialIcon className="sb-scripture-note-sheet-icon">
