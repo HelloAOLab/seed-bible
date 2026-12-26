@@ -1535,6 +1535,10 @@ export function createPlaylistManager(
      * playlist to it doesn't read it again.
      */
     findLoadedCustomization?: LoadedCustomizationLookup;
+    /**
+     * The ids of the tabs on screen now. Omitted means only the selected one.
+     */
+    onScreenTabIds?: () => readonly string[];
   } = {}
 ) {
   const initialPlaybackRequest = playbackRequestFromUrl(
@@ -4024,6 +4028,8 @@ export function createPlaylistManager(
         stepVisit: playingState.stepVisit,
         tabId: () => findTab()?.id ?? null,
         selectedTabId: () => tabs.selectedTabId.value,
+        onScreenTabIds:
+          options.onScreenTabIds ?? (() => [tabs.selectedTabId.value]),
       });
 
       // Reports a `playlist_finished` event the first time *this client's

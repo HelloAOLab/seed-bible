@@ -36,15 +36,19 @@ export interface PlaylistStepVideoOptions {
   tabId: () => string | null;
   /** The id of the tab the reader has selected. Read inside an effect too. */
   selectedTabId: () => string | null;
+  /** The ids of the tabs on screen. Read inside an effect too. */
+  onScreenTabIds: () => readonly string[];
 }
 
 /**
  * What became of the playing step's video:
- * - `wanted`: not shown yet, because its tab isn't known, or because its tab
- *   is in the background while the player holds something else;
+ * - `wanted`: not shown yet, because its tab isn't known, or because the
+ *   player holds something else it can't have yet;
  * - `showing`: in the player;
- * - `taken`: another tab's playlist put its own step's video in the player;
- * - `dismissed`: the reader closed it, or put a video of their own there.
+ * - `taken`: another tab put a video of its own in the player (its playlist's
+ *   step video, or one the reader played from Discover there);
+ * - `dismissed`: the reader closed it, or played a video of their own over it
+ *   in its own tab.
  */
 type StepVideoStatus = "wanted" | "showing" | "taken" | "dismissed";
 
@@ -56,11 +60,12 @@ type StepVideoStatus = "wanted" | "showing" | "taken" | "dismissed";
  * video put there: one the reader opened from Discover since is theirs.
  *
  * Every tab playing a playlist runs one of these, and they share the one
- * player, which goes to the selected tab's playlist. A playlist in a
- * background tab only takes the player when it's empty or still holds that
- * playlist's own video. One whose video another playlist took gets it back
- * when its tab is selected again; one whose video the reader closed or
- * replaced doesn't, until it reaches another step.
+ * player. A playlist takes it when it's empty or still holds that playlist's
+ * own video, and otherwise once its tab is selected, unless what the player
+ * holds was started in another tab that's on screen too (the other side of a
+ * split view). One whose video another tab took gets it back the same way;
+ * one whose video the reader closed, or replaced in its own tab, doesn't,
+ * until it reaches another step.
  */
 export function startPlaylistStepVideo(
   options: PlaylistStepVideoOptions
@@ -111,14 +116,26 @@ export function startPlaylistStepVideo(
       if (inPlayer === shown && playerTab === tabId) {
         return;
       }
-      status = inPlayer?.fromPlaylist ? "taken" : "dismissed";
+      status =
+        inPlayer && (inPlayer.fromPlaylist || playerTab !== tabId)
+          ? "taken"
+          : "dismissed";
       shown = null;
     }
     if (status === "dismissed") {
       return;
     }
-    if (!selected && (status === "taken" || (inPlayer && inPlayer !== shown))) {
-      return;
+    if (inPlayer && inPlayer !== shown) {
+      if (!selected) {
+        return;
+      }
+      if (
+        playerTab !== null &&
+        playerTab !== tabId &&
+        options.onScreenTabIds().includes(playerTab)
+      ) {
+        return;
+      }
     }
 
     status = "showing";

@@ -23,22 +23,31 @@ afterEach(() => {
 
 type Discover = ReturnType<typeof createDiscoverManager>;
 
-/** One player and one selected tab, which every playlist set up on it shares. */
+/**
+ * One player and one selected tab, which every playlist set up on it shares.
+ * Only the selected tab is on screen, unless `onScreen` says which are (a
+ * split view).
+ */
 function createApp(selected = "tab-1") {
   const selectedTab = signal<string | null>(selected);
+  const onScreen = signal<string[] | null>(null);
   const discover = createDiscoverManager({
     modals: createModalManager(),
     selectedTabId: () => selectedTab.peek(),
   });
-  return { discover, selectedTab };
+  return { discover, selectedTab, onScreen };
 }
 
 function setup(
   items: PlaylistItemData[],
   tabId: string | null = "tab-2",
-  app: { discover: Discover; selectedTab: Signal<string | null> } = createApp()
+  app: {
+    discover: Discover;
+    selectedTab: Signal<string | null>;
+    onScreen: Signal<string[] | null>;
+  } = createApp()
 ) {
-  const { discover, selectedTab } = app;
+  const { discover, selectedTab, onScreen } = app;
   const currentIndex = signal(0);
   const currentItem = computed(() => items[currentIndex.value] ?? null);
   // Counts arrivals at a step, as moving to one does in a real playing state.
@@ -61,6 +70,8 @@ function setup(
       return tab.value;
     },
     selectedTabId: () => selectedTab.value,
+    onScreenTabIds: () =>
+      onScreen.value ?? (selectedTab.value ? [selectedTab.value] : []),
   });
   stops.push(stop);
   const openAnotherTab = () => {
@@ -229,15 +240,72 @@ describe("step videos of playlists playing in two tabs", () => {
     expect(discover.inlineVideoTabId.value).toBe("tab-a");
   });
 
-  it("gives it back after the other playlist has stopped too", () => {
-    const { discover, selectedTab, b } = playBoth();
+  it("takes the player back as soon as the other playlist stops", () => {
+    const { discover, b } = playBoth();
 
     b.stop();
-    expect(discover.inlineVideo.value).toBeNull();
-    selectedTab.value = "tab-a";
 
     expect(discover.inlineVideo.value?.url).toBe(VIDEO_URL);
     expect(discover.inlineVideoTabId.value).toBe("tab-a");
+  });
+
+  it("leaves another playlist's video be while its tab is on screen beside it", () => {
+    const app = playBoth();
+    app.onScreen.value = ["tab-a", "tab-b"];
+
+    app.selectedTab.value = "tab-a";
+
+    expect(app.discover.inlineVideo.value?.url).toBe(OTHER_VIDEO_URL);
+    expect(app.discover.inlineVideoTabId.value).toBe("tab-b");
+  });
+
+  const discoverVideo = {
+    id: "discover-media:x",
+    title: "Picked",
+    url: OTHER_VIDEO_URL,
+  };
+
+  it("gets its video back after a Discover video was played in another tab", () => {
+    const app = createApp("tab-a");
+    setup(videoStep(VIDEO_URL), "tab-a", app);
+    app.selectedTab.value = "tab-b";
+    app.discover.playInline(discoverVideo);
+    expect(app.discover.inlineVideo.value).toEqual(discoverVideo);
+
+    app.selectedTab.value = "tab-a";
+
+    expect(app.discover.inlineVideo.value?.url).toBe(VIDEO_URL);
+    expect(app.discover.inlineVideoTabId.value).toBe("tab-a");
+  });
+
+  it("leaves a Discover video playing in a tab on screen beside it, and comes back once it's closed", () => {
+    const app = createApp("tab-a");
+    app.onScreen.value = ["tab-a", "tab-b"];
+    setup(videoStep(VIDEO_URL), "tab-a", app);
+    app.selectedTab.value = "tab-b";
+    app.discover.playInline(discoverVideo);
+
+    app.selectedTab.value = "tab-a";
+    expect(app.discover.inlineVideo.value).toEqual(discoverVideo);
+
+    app.discover.closeInlineVideo();
+
+    expect(app.discover.inlineVideo.value?.url).toBe(VIDEO_URL);
+    expect(app.discover.inlineVideoTabId.value).toBe("tab-a");
+  });
+
+  it("doesn't come back after the reader plays a Discover video over it in its own tab", () => {
+    const app = createApp("tab-a");
+    setup(videoStep(VIDEO_URL), "tab-a", app);
+
+    app.discover.playInline(discoverVideo);
+    app.selectedTab.value = "tab-b";
+    app.selectedTab.value = "tab-a";
+    expect(app.discover.inlineVideo.value).toEqual(discoverVideo);
+
+    app.discover.closeInlineVideo();
+
+    expect(app.discover.inlineVideo.value).toBeNull();
   });
 
   it("doesn't bring back a video the reader closed", () => {

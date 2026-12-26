@@ -70,6 +70,7 @@ describe("a playing scripture step's video in the inline player", () => {
             stepVisit: signal(1),
             tabId: () => tabId,
             selectedTabId: () => selectedTab.value,
+            onScreenTabIds: () => [selectedTab.value],
           })
         );
       });
