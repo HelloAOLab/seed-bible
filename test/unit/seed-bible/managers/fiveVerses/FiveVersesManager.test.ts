@@ -16,7 +16,7 @@ import {
 
 const TODAY = gameDateToday();
 const YESTERDAY = shiftGameDate(TODAY, -1);
-const PERFECT = ["111", "111", "111", "111", "111"];
+const PERFECT = [100, 100, 200, 250, 350];
 
 interface SavedRecord {
   data: unknown;
@@ -117,11 +117,7 @@ function setUp(
 
 /** Plays `date` with every guess right. */
 function finish(game: FiveVersesManager, date: string) {
-  for (const { bookId, chapter, verse } of puzzleFor(date)) {
-    game.guess(date, bookId);
-    game.guess(date, chapter);
-    game.guess(date, verse);
-  }
+  for (const verse of puzzleFor(date)) game.guess(date, verse);
 }
 
 beforeEach(() => {
@@ -138,16 +134,14 @@ afterEach(() => {
 describe("playing", () => {
   it("picks up a half-played day after a reload", () => {
     const [first] = puzzleFor(TODAY);
-    setUp().game.guess(TODAY, first!.bookId);
+    setUp().game.guess(TODAY, first!);
 
-    expect(setUp().game.getGame(TODAY).rounds[0]?.book).toEqual([
-      first!.bookId,
-    ]);
+    expect(setUp().game.getGame(TODAY).guesses).toEqual([first]);
   });
 
   it("starts fresh when what the device saved is damaged", () => {
     localStorage.setItem("sb-five-verses:guest", '{"games":{"2026-12-');
-    expect(setUp().game.getGame(TODAY).rounds).toEqual([]);
+    expect(setUp().game.getGame(TODAY).guesses).toEqual([]);
   });
 
   it("saves a finished day to the account, where friends can read it", async () => {
@@ -155,21 +149,21 @@ describe("playing", () => {
     finish(game, TODAY);
 
     await vi.waitFor(() =>
-      expect(records.of("me")?.[TODAY]?.marks).toEqual(PERFECT)
+      expect(records.of("me")?.[TODAY]?.points).toEqual(PERFECT)
     );
     expect(records.markersOf("me")).toEqual([SHARED_RESULTS_MARKER]);
   });
 
   it("doesn't let a day finished on another device be played again", async () => {
-    const results = { [TODAY]: { marks: PERFECT, completedAtMs: 1 } };
+    const results = { [TODAY]: { points: PERFECT, completedAtMs: 1 } };
     const { game } = setUp({
       userId: "me",
       records: fakeRecords({ me: shared(results) }),
     });
     await vi.waitFor(() => expect(game.results.value).toEqual(results));
 
-    game.guess(TODAY, "GEN");
-    expect(game.getGame(TODAY).rounds).toEqual([]);
+    game.guess(TODAY, { bookId: "GEN", chapter: 1, verse: 1 });
+    expect(game.getGame(TODAY).guesses).toEqual([]);
   });
 
   it("keeps a day that couldn't be saved, and saves it on the next visit", async () => {
@@ -178,19 +172,19 @@ describe("playing", () => {
     const { game } = setUp({ userId: "me", records });
     finish(game, TODAY);
     await vi.waitFor(() => expect(console.warn).toHaveBeenCalled());
-    expect(game.results.value[TODAY]?.marks).toEqual(PERFECT);
+    expect(game.results.value[TODAY]?.points).toEqual(PERFECT);
     expect(records.of("me")).toBeUndefined();
 
     records.writeError = null;
     setUp({ userId: "me", records });
     await vi.waitFor(() =>
-      expect(records.of("me")?.[TODAY]?.marks).toEqual(PERFECT)
+      expect(records.of("me")?.[TODAY]?.points).toEqual(PERFECT)
     );
   });
 
   it("adds to the days saved from another device rather than replacing them", async () => {
     const records = fakeRecords({
-      me: shared({ [YESTERDAY]: { marks: PERFECT, completedAtMs: 1 } }),
+      me: shared({ [YESTERDAY]: { points: PERFECT, completedAtMs: 1 } }),
     });
     const { game } = setUp({ userId: "me", records });
     finish(game, TODAY);
@@ -223,7 +217,7 @@ describe("signing in", () => {
     finish(game, TODAY);
     userId.value = "me";
 
-    expect(game.results.value[TODAY]?.marks).toEqual(PERFECT);
+    expect(game.results.value[TODAY]?.points).toEqual(PERFECT);
     await vi.waitFor(() => expect(records.of("me")?.[TODAY]).toBeDefined());
   });
 
@@ -262,7 +256,7 @@ describe("sharing", () => {
     const { game, records } = setUp({
       userId: "me",
       records: fakeRecords({
-        me: shared({ [YESTERDAY]: { marks: PERFECT, completedAtMs: 1 } }),
+        me: shared({ [YESTERDAY]: { points: PERFECT, completedAtMs: 1 } }),
       }),
     });
 
@@ -306,7 +300,7 @@ describe("sharing", () => {
 });
 
 describe("friends' results", () => {
-  const ada = { [TODAY]: { marks: PERFECT, completedAtMs: 1 } };
+  const ada = { [TODAY]: { points: PERFECT, completedAtMs: 1 } };
 
   it("are read from their own record", async () => {
     const { game } = setUp({
@@ -339,28 +333,27 @@ describe("friends' results", () => {
 });
 
 describe("the verse's text", () => {
-  it("comes from the chosen translation, with the chapter's verse numbers", async () => {
+  it("comes from the chosen translation", async () => {
     const { game } = setUp();
     expect(
-      await game.getPassage("BSB", { bookId: "MIC", chapter: 6, verse: 8 })
-    ).toEqual({ text: "He has shown you.", verseNumbers: [1, 7, 8] });
+      await game.getVerseText("BSB", { bookId: "MIC", chapter: 6, verse: 8 })
+    ).toBe("He has shown you.");
   });
 
   it("leaves out a psalm's heading, which would give the book away", async () => {
     const { game } = setUp();
     expect(
-      (await game.getPassage("BSB", { bookId: "MIC", chapter: 6, verse: 1 }))
-        ?.text
+      await game.getVerseText("BSB", { bookId: "MIC", chapter: 6, verse: 1 })
     ).toBe("The LORD is my shepherd;");
   });
 
   it("is missing when the translation leaves out the book or the verse", async () => {
     const { game } = setUp();
     expect(
-      await game.getPassage("BSB", { bookId: "GEN", chapter: 1, verse: 1 })
+      await game.getVerseText("BSB", { bookId: "GEN", chapter: 1, verse: 1 })
     ).toBeNull();
     expect(
-      await game.getPassage("BSB", { bookId: "MIC", chapter: 6, verse: 9 })
+      await game.getVerseText("BSB", { bookId: "MIC", chapter: 6, verse: 9 })
     ).toBeNull();
   });
 });

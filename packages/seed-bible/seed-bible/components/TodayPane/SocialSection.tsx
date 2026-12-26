@@ -684,7 +684,7 @@ function GameRow(props: {
           sentence={t("feed-played", {
             name: NAME_PLACEHOLDER,
             game: REFERENCE_PLACEHOLDER,
-            score: scoreOf(item.marks),
+            score: scoreOf(item.points),
             max: MAX_SCORE,
             defaultValue:
               "{{name}} scored {{score}} of {{max}} in the {{game}}",
@@ -697,7 +697,7 @@ function GameRow(props: {
           })}
           onOpenReference={() => onOpenFiveVerses?.(item.date)}
         />
-        <ResultMarks marks={item.marks} inline />
+        <ResultMarks points={item.points} />
       </div>
       <FeedTime seconds={item.time} />
     </li>

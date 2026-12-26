@@ -341,7 +341,7 @@ describe("buildCommunityFeed", () => {
 
   it("shows the games finished inside the window among everything else", () => {
     const result = (day: number, hour: number) => ({
-      marks: ["111", "111", "111", "111", "111"],
+      points: [100, 100, 200, 250, 350],
       completedAtMs: (dayAt(day) + hour * HOUR) * 1000,
     });
     const items = buildCommunityFeed({

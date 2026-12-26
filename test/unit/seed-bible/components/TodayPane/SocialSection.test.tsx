@@ -141,7 +141,7 @@ function gameItem(
     id: "game:1",
     userId: JONAH,
     date: "2026-05-17",
-    marks: ["111", "111", "111", "111", "011"],
+    points: [100, 100, 200, 250, 300],
     time: NOW_SECONDS - HOUR,
     ...overrides,
   };
@@ -450,7 +450,7 @@ describe("SocialSection", () => {
 
       expect(rows()).toHaveLength(1);
       expect(rows()[0]!.textContent).toContain(
-        "Jonah scored 450 of 500 in the Chapter and Verse Guessing Game"
+        "Jonah scored 950 of 1000 in the Chapter and Verse Guessing Game"
       );
       const link = Array.from(rows()[0]!.querySelectorAll("button")).find(
         (button) => button.textContent === "Chapter and Verse Guessing Game"

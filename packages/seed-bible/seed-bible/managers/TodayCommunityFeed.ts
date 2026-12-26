@@ -56,8 +56,8 @@ export interface GameFeedItem {
   userId: string;
   /** The day the verses were for, `YYYY-MM-DD`. */
   date: string;
-  /** How each verse went; see `GameResult`. */
-  marks: string[];
+  /** The points for each verse; see `GameResult`. */
+  points: number[];
   /** Unix seconds of when they finished. */
   time: number;
 }
@@ -311,7 +311,7 @@ export function gameFeedItems(
 ): GameFeedItem[] {
   const items: GameFeedItem[] = [];
   for (const [userId, results] of gamesByUser) {
-    for (const [date, { marks, completedAtMs }] of Object.entries(results)) {
+    for (const [date, { points, completedAtMs }] of Object.entries(results)) {
       const time = Math.floor(completedAtMs / 1000);
       if (time < span.from || time > span.to) continue;
       items.push({
@@ -319,7 +319,7 @@ export function gameFeedItems(
         id: `game:${userId}:${date}`,
         userId,
         date,
-        marks,
+        points,
         time,
       });
     }

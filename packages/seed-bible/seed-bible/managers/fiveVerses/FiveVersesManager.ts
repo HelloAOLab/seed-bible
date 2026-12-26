@@ -21,14 +21,14 @@ import {
   currentStreak,
   gameDateToday,
   isPracticeGame,
-  marksOf,
+  isRealVerse,
   mergeGameResults,
   parseGameDate,
   parseGameResults,
+  pointsOf,
   puzzleFor,
   type GameProgress,
   type GameResults,
-  type Round,
 } from "./game";
 import { VERSES_PER_DAY, type PuzzleVerse } from "./puzzle";
 
@@ -57,7 +57,7 @@ const MAX_SAVED_RESULTS = 400;
 /** Days of guesses kept on the device, to reopen a day and see its verses. */
 const MAX_SAVED_GAMES = 60;
 
-const EMPTY_GAME: GameProgress = { rounds: [] };
+const EMPTY_GAME: GameProgress = { guesses: [] };
 
 type Games = Record<string, GameProgress>;
 
@@ -67,18 +67,11 @@ interface SavedGames {
   results: GameResults;
 }
 
-/** One of the day's verses, with its text, in a translation. */
-export interface FiveVersesPassage {
-  text: string;
-  /** The chapter's verse numbers, which can differ between translations. */
-  verseNumbers: number[];
-}
-
 export interface FiveVersesManager {
   /** How far the player has got on `date`, or in a round of practice. */
   getGame: (date: string) => GameProgress;
-  /** Guesses at whatever the day's current verse is asking for. */
-  guess: (date: string, value: string | number) => void;
+  /** Guesses at the day's next verse. There's one guess at each. */
+  guess: (date: string, guess: PuzzleVerse) => void;
   /** The player's finished days, from this device and their account. */
   results: ReadonlySignal<GameResults>;
   /** Days in a row, as of `today`. */
@@ -94,28 +87,16 @@ export interface FiveVersesManager {
   setTranslation: (translationId: string) => void;
   getBooks: (translationId: string) => Promise<TranslationBook[]>;
   /** Null when the translation doesn't have the verse. */
-  getPassage: (
+  getVerseText: (
     translationId: string,
     verse: PuzzleVerse
-  ) => Promise<FiveVersesPassage | null>;
+  ) => Promise<string | null>;
   dispose: () => void;
 }
 
 const GUEST = "guest";
 const storageKey = (userId: string | null) =>
   `sb-five-verses:${userId ?? GUEST}` as const;
-
-function isRound(value: unknown): value is Round {
-  const round = value as Partial<Round> | null;
-  const allOf = (list: unknown, type: string) =>
-    Array.isArray(list) && list.every((item) => typeof item === type);
-  return (
-    !!round &&
-    allOf(round.book, "string") &&
-    allOf(round.chapter, "number") &&
-    allOf(round.verse, "number")
-  );
-}
 
 function readSaved(userId: string | null): SavedGames {
   const empty: SavedGames = { games: {}, results: {} };
@@ -127,9 +108,9 @@ function readSaved(userId: string | null): SavedGames {
     for (const [date, game] of Object.entries(saved?.games ?? {})) {
       if (
         parseGameDate(date) &&
-        Array.isArray(game?.rounds) &&
-        game.rounds.length <= VERSES_PER_DAY &&
-        game.rounds.every(isRound)
+        Array.isArray(game?.guesses) &&
+        game.guesses.length <= VERSES_PER_DAY &&
+        game.guesses.every((guess) => !!guess && isRealVerse(guess))
       ) {
         games[date] = game;
       }
@@ -325,18 +306,17 @@ export function createFiveVersesManager(options: {
     });
   });
 
-  const guess = (date: string, value: string | number) => {
-    const puzzle = puzzleFor(date);
+  const guess = (date: string, value: PuzzleVerse) => {
     if (isPracticeGame(date)) {
       const round = practice.peek()[date] ?? EMPTY_GAME;
-      practice.value = { [date]: applyGuess(round, puzzle, value, Date.now()) };
+      practice.value = { [date]: applyGuess(round, value, Date.now()) };
       return;
     }
     const current = saved.peek();
     // Finished on another device, where the guesses themselves stayed.
     if (current.results[date]) return;
     const game = current.games[date] ?? EMPTY_GAME;
-    const next = applyGuess(game, puzzle, value, Date.now());
+    const next = applyGuess(game, value, Date.now());
     if (next === game) return;
     const games = { ...current.games, [date]: next };
     if (next.completedAtMs === undefined) {
@@ -348,7 +328,7 @@ export function createFiveVersesManager(options: {
       results: {
         ...current.results,
         [date]: {
-          marks: marksOf(next, puzzle),
+          points: pointsOf(next, puzzleFor(date)),
           completedAtMs: next.completedAtMs,
         },
       },
@@ -405,7 +385,7 @@ export function createFiveVersesManager(options: {
     return entry.read;
   };
 
-  const getPassage: FiveVersesManager["getPassage"] = async (
+  const getVerseText: FiveVersesManager["getVerseText"] = async (
     translation,
     { bookId, chapter, verse }
   ) => {
@@ -417,8 +397,9 @@ export function createFiveVersesManager(options: {
       bookId,
       chapter
     );
-    const verses = data.chapter.content.filter((item) => item.type === "verse");
-    const found = verses.find((item) => item.number === verse);
+    const found = data.chapter.content
+      .filter((item) => item.type === "verse")
+      .find((item) => item.number === verse);
     // A psalm's heading would give the book away.
     const text = found
       ? extractContentText(
@@ -432,7 +413,7 @@ export function createFiveVersesManager(options: {
           )
         )
       : "";
-    return text ? { text, verseNumbers: verses.map((v) => v.number) } : null;
+    return text || null;
   };
 
   const getBooks = async (translation: string) =>
@@ -454,7 +435,7 @@ export function createFiveVersesManager(options: {
       safeLocalStorage.setItem("sb-five-verses-translation", id);
     },
     getBooks,
-    getPassage,
+    getVerseText,
     dispose: disposeAccount,
   };
 }

@@ -1,4 +1,5 @@
 import type { CivilDate } from "../civilDate";
+import { BOOK_CHAPTER_VERSE_COUNTS } from "../bookChapterVerseCounts";
 import { addCivilDays, civilDateInZone, civilDateToISO } from "../civilDate";
 import {
   puzzleForDate,
@@ -7,47 +8,29 @@ import {
   type PuzzleVerse,
 } from "./puzzle";
 
-/** The three things to find for each verse, in the order they're asked. */
+/** The parts of a guess, in the order they're picked. */
 export const STEPS = ["book", "chapter", "verse"] as const;
 export type Step = (typeof STEPS)[number];
 
-/** Guesses allowed at each step before the answer is shown. */
-export const TRIES_PER_STEP = 3;
+/** What each verse is worth, the harder ones more. */
+export const VERSE_POINTS: readonly number[] = [100, 100, 200, 250, 350];
 
-/** Points for getting a step on the first, second and third try. */
-const STEP_POINTS: Record<Step, readonly number[]> = {
-  book: [50, 30, 15],
-  chapter: [30, 20, 10],
-  verse: [20, 12, 6],
-};
+export const MAX_SCORE = VERSE_POINTS.reduce((total, each) => total + each, 0);
 
-export const MAX_ROUND_SCORE = STEPS.reduce(
-  (total, step) => total + STEP_POINTS[step][0]!,
-  0
-);
-export const MAX_SCORE = VERSES_PER_DAY * MAX_ROUND_SCORE;
-
-/** What someone has guessed for one verse, oldest guess first. */
-export interface Round {
-  book: string[];
-  chapter: number[];
-  verse: number[];
-}
-
-/** One day's game as far as it has been played. */
+/** One day's game as far as it has been played: a guess for each verse. */
 export interface GameProgress {
-  rounds: Round[];
+  guesses: PuzzleVerse[];
   completedAtMs?: number;
 }
 
 /**
- * A finished day, as saved to the account and shown to friends. Holds how many
- * tries each step took and nothing about which verses they were, so it can be
+ * A finished day, as saved to the account and shown to friends. Holds the
+ * points for each verse and nothing about which verses they were, so it can be
  * shown to someone who hasn't played yet.
  */
 export interface GameResult {
-  /** One per verse: a digit per step, the tries it took, or 0 for a miss. */
-  marks: string[];
+  /** One per verse. All of `VERSE_POINTS` only for the exact verse. */
+  points: number[];
   completedAtMs: number;
 }
 
@@ -55,7 +38,6 @@ export interface GameResult {
 export type GameResults = Record<string, GameResult>;
 
 const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
-const MARK_PATTERN = new RegExp(`^[0-${TRIES_PER_STEP}]{${STEPS.length}}$`);
 
 const PRACTICE_PATTERN = /^practice-(\d{1,10})$/;
 
@@ -118,118 +100,138 @@ export function puzzleFor(date: string): PuzzleVerse[] {
   return parsed ? puzzleForDate(parsed) : [];
 }
 
-function answerFor(answer: PuzzleVerse, step: Step): string | number {
-  return step === "book" ? answer.bookId : answer[step];
+const CANON = Object.keys(BOOK_CHAPTER_VERSE_COUNTS);
+const FIRST_NEW_TESTAMENT = CANON.indexOf("MAT");
+
+/** How many verses each chapter of a book has. Empty for an unknown book. */
+export function chapterLengths(bookId: string): readonly number[] {
+  return BOOK_CHAPTER_VERSE_COUNTS[bookId] ?? [];
 }
 
-function guessesFor(
-  round: Round | undefined,
-  step: Step
-): readonly (string | number)[] {
-  return round?.[step] ?? [];
-}
+const sum = (numbers: readonly number[]) =>
+  numbers.reduce((total, each) => total + each, 0);
 
-/** Tries a step took: 1-3, 0 for a miss, or null while it's still open. */
-export function stepMark(
-  round: Round | undefined,
-  answer: PuzzleVerse,
-  step: Step
-): number | null {
-  const guesses = guessesFor(round, step);
-  const found = guesses.indexOf(answerFor(answer, step));
-  if (found >= 0) return found + 1;
-  return guesses.length >= TRIES_PER_STEP ? 0 : null;
-}
+const BOOK_LENGTHS = CANON.map((bookId) => sum(chapterLengths(bookId)));
+const BIBLE_LENGTH = sum(BOOK_LENGTHS);
 
-/** The step a verse is on, or null once all three are settled. */
-export function currentStep(
-  round: Round | undefined,
-  answer: PuzzleVerse
-): Step | null {
-  return STEPS.find((step) => stepMark(round, answer, step) === null) ?? null;
-}
+/** Where the Bible's books fall along its whole length, each from 0 to 1. */
+export const BOOK_SPANS: readonly { bookId: string; share: number }[] =
+  CANON.map((bookId, index) => ({
+    bookId,
+    share: BOOK_LENGTHS[index]! / BIBLE_LENGTH,
+  }));
 
-/** How many of the day's verses are finished. */
-export function finishedRounds(
-  progress: GameProgress,
-  puzzle: readonly PuzzleVerse[]
-): number {
-  const open = puzzle.findIndex(
-    (answer, index) => currentStep(progress.rounds[index], answer) !== null
+/** How many verses come before one, counting from Genesis 1:1. */
+function versesBefore({ bookId, chapter, verse }: PuzzleVerse): number {
+  return (
+    sum(BOOK_LENGTHS.slice(0, CANON.indexOf(bookId))) +
+    sum(chapterLengths(bookId).slice(0, chapter - 1)) +
+    verse -
+    1
   );
-  return open === -1 ? puzzle.length : open;
+}
+
+/** How far through the Bible a verse is, from 0 to 1. */
+export function placeInBible(verse: PuzzleVerse): number {
+  return versesBefore(verse) / BIBLE_LENGTH;
 }
 
 /**
- * `progress` with one more guess at the verse being played. Returned as it was
- * when the day is finished or the guess repeats an earlier one.
+ * Points for a guess, by how many verses it is from the answer. The right book
+ * always keeps at least 60%, falling off in step with the book's length, so a
+ * miss within Psalms isn't punished for how long Psalms is. Between books, a
+ * miss in the New Testament costs more, since its books are short and close
+ * together. Anything but the exact verse falls at least a point short.
+ */
+export function pointsFor(
+  answer: PuzzleVerse,
+  guess: PuzzleVerse,
+  worth: number
+): number {
+  const distance = Math.abs(versesBefore(answer) - versesBefore(guess));
+  if (distance === 0) return worth;
+  const book = CANON.indexOf(answer.bookId);
+  let closeness = Math.exp(-distance / 2200);
+  if (guess.bookId === answer.bookId) {
+    const reach = Math.max(40, BOOK_LENGTHS[book]! / 8);
+    closeness = Math.max(closeness, 0.6 + 0.4 * Math.exp(-distance / reach));
+  } else if (book >= FIRST_NEW_TESTAMENT) {
+    closeness = 0.85 * Math.exp(-distance / 1600);
+  }
+  return Math.min(worth - 1, Math.round(worth * closeness));
+}
+
+/** A verse's points out of 100; only the exact verse gets all of them. */
+export function percentOf(points: number, index: number): number {
+  const worth = VERSE_POINTS[index]!;
+  return points >= worth
+    ? 100
+    : Math.min(99, Math.round((points / worth) * 100));
+}
+
+/** How a guess missed, by the largest part that was wrong. */
+export type Miss =
+  | { by: "nothing" }
+  | { by: "verses" | "chapters" | "books"; count: number };
+
+export function missOf(answer: PuzzleVerse, guess: PuzzleVerse): Miss {
+  if (guess.bookId !== answer.bookId) {
+    return {
+      by: "books",
+      count: Math.abs(
+        CANON.indexOf(guess.bookId) - CANON.indexOf(answer.bookId)
+      ),
+    };
+  }
+  if (guess.chapter !== answer.chapter) {
+    return {
+      by: "chapters",
+      count: Math.abs(guess.chapter - answer.chapter),
+    };
+  }
+  return guess.verse === answer.verse
+    ? { by: "nothing" }
+    : { by: "verses", count: Math.abs(guess.verse - answer.verse) };
+}
+
+/** Whether the verse exists, going by the usual chapters and verses. */
+export function isRealVerse(guess: PuzzleVerse): boolean {
+  const verses = chapterLengths(guess.bookId)[guess.chapter - 1] ?? 0;
+  return (
+    Number.isInteger(guess.verse) && guess.verse >= 1 && guess.verse <= verses
+  );
+}
+
+/**
+ * `progress` with a guess at the next verse. Returned as it was when the day
+ * is finished or there is no such verse.
  */
 export function applyGuess(
   progress: GameProgress,
-  puzzle: readonly PuzzleVerse[],
-  guess: string | number,
+  guess: PuzzleVerse,
   nowMs: number
 ): GameProgress {
-  const index = finishedRounds(progress, puzzle);
-  const answer = puzzle[index];
-  if (!answer) return progress;
-  const round = progress.rounds[index] ?? { book: [], chapter: [], verse: [] };
-  const step = currentStep(round, answer)!;
-  if (
-    typeof guess !== typeof answerFor(answer, step) ||
-    guessesFor(round, step).includes(guess)
-  ) {
+  if (progress.guesses.length >= VERSES_PER_DAY || !isRealVerse(guess)) {
     return progress;
   }
-  const rounds = [...progress.rounds];
-  rounds[index] = { ...round, [step]: [...round[step], guess] };
-  const next: GameProgress = { ...progress, rounds };
-  return finishedRounds(next, puzzle) === puzzle.length
-    ? { ...next, completedAtMs: nowMs }
-    : next;
+  const guesses = [...progress.guesses, guess];
+  return guesses.length === VERSES_PER_DAY
+    ? { guesses, completedAtMs: nowMs }
+    : { guesses };
 }
 
-/** The marks of every verse finished so far. */
-export function marksOf(
+/** The points of every verse guessed so far. */
+export function pointsOf(
   progress: GameProgress,
   puzzle: readonly PuzzleVerse[]
-): string[] {
-  return puzzle
-    .slice(0, finishedRounds(progress, puzzle))
-    .map((answer, index) =>
-      STEPS.map((step) => stepMark(progress.rounds[index], answer, step)).join(
-        ""
-      )
-    );
-}
-
-export function scoreOfMark(mark: string): number {
-  return STEPS.reduce(
-    (total, step, index) =>
-      total + (STEP_POINTS[step][Number(mark[index]) - 1] ?? 0),
-    0
+): number[] {
+  return progress.guesses.map((guess, index) =>
+    pointsFor(puzzle[index]!, guess, VERSE_POINTS[index]!)
   );
 }
 
-export function scoreOf(marks: readonly string[]): number {
-  return marks.reduce((total, mark) => total + scoreOfMark(mark), 0);
-}
-
-/**
- * What is still possible after `guesses`, given they were wrong: exclusive
- * bounds as positions in whatever order the choices are listed.
- */
-export function remainingRange(
-  guesses: readonly number[],
-  answer: number
-): { after: number; before: number } {
-  let after = -Infinity;
-  let before = Infinity;
-  for (const guess of guesses) {
-    if (guess < answer) after = Math.max(after, guess);
-    if (guess > answer) before = Math.min(before, guess);
-  }
-  return { after, before };
+export function scoreOf(points: readonly number[]): number {
+  return sum(points);
 }
 
 /** Whether a day was finished on that day, rather than caught up on later. */
@@ -264,18 +266,19 @@ export function parseGameResults(data: unknown): GameResults {
   if (!saved || typeof saved !== "object") return {};
   const results: GameResults = {};
   for (const [date, value] of Object.entries(saved)) {
-    const { marks, completedAtMs } = (value ?? {}) as Partial<GameResult>;
+    const { points, completedAtMs } = (value ?? {}) as Partial<GameResult>;
     if (
       parseGameDate(date) &&
-      Array.isArray(marks) &&
-      marks.length === VERSES_PER_DAY &&
-      marks.every(
-        (mark) => typeof mark === "string" && MARK_PATTERN.test(mark)
+      Array.isArray(points) &&
+      points.length === VERSES_PER_DAY &&
+      points.every(
+        (each, index) =>
+          Number.isInteger(each) && each >= 0 && each <= VERSE_POINTS[index]!
       ) &&
       typeof completedAtMs === "number" &&
       Number.isFinite(completedAtMs)
     ) {
-      results[date] = { marks, completedAtMs };
+      results[date] = { points, completedAtMs };
     }
   }
   return results;
@@ -296,11 +299,27 @@ export function mergeGameResults(
   return merged;
 }
 
-const MARK_EMOJI = ["⬛", "🟩", "🟨", "🟧"];
+/** From a bullseye down, by the lowest percentage each stands for. */
+const EMOJI: readonly [number, string][] = [
+  [100, "🌟"],
+  [90, "🎯"],
+  [75, "🔥"],
+  [50, "🙂"],
+  [25, "🤔"],
+  [10, "😬"],
+  [0, "🙈"],
+];
 
-/** The result as rows of coloured squares, for pasting into a message. */
-export function marksToEmoji(marks: readonly string[]): string {
-  return marks
-    .map((mark) => [...mark].map((tries) => MARK_EMOJI[Number(tries)]).join(""))
-    .join("\n");
+export function emojiFor(percent: number): string {
+  return EMOJI.find(([lowest]) => percent >= lowest)![1];
+}
+
+/** The result as a line of text, for pasting into a message. */
+export function pointsToEmoji(points: readonly number[]): string {
+  return points
+    .map((each, index) => {
+      const percent = percentOf(each, index);
+      return `${emojiFor(percent)}${percent}`;
+    })
+    .join(" ");
 }

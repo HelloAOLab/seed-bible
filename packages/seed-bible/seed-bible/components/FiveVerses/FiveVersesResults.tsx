@@ -8,13 +8,15 @@ import {
 import {
   FIRST_GAME_DATE,
   gameDateToday,
+  emojiFor,
   isPracticeGame,
-  marksToEmoji,
+  pointsToEmoji,
   MAX_SCORE,
   newPracticeGame,
+  percentOf,
   scoreOf,
-  scoreOfMark,
   shiftGameDate,
+  VERSE_POINTS,
   type GameResult,
 } from "../../managers/fiveVerses/game";
 import type { PuzzleVerse } from "../../managers/fiveVerses/puzzle";
@@ -57,7 +59,7 @@ export function ChallengeBanner(props: {
   ownScore: number | null;
 }) {
   const { challenger, ownScore } = props;
-  if (/^\d{1,3}$/.test(challenger)) {
+  if (/^\d{1,4}$/.test(challenger)) {
     const score = Number(challenger);
     return score <= MAX_SCORE ? (
       <ChallengeMessage name={null} score={score} ownScore={ownScore} />
@@ -102,7 +104,7 @@ function MemberChallenge(props: {
   }, [challengerId]);
 
   if (!result) return null;
-  const score = scoreOf(result.marks);
+  const score = scoreOf(result.points);
   const name = displayNameOf(
     { userId: challengerId, name: friend?.name ?? fetchedName.value },
     t
@@ -184,6 +186,8 @@ export function FiveVersesResults(props: {
   state: SeedBibleState;
   date: string;
   puzzle: readonly PuzzleVerse[];
+  /** Empty for a day played on another device, where the guesses stayed. */
+  guesses: readonly PuzzleVerse[];
   result: GameResult;
   bookName: (bookId: string) => string;
   onOpenVerse: (verse: PuzzleVerse) => void;
@@ -193,11 +197,13 @@ export function FiveVersesResults(props: {
   const { fiveVerses, login } = state;
   const { t, language } = useI18n();
   const userId = login.userId.value;
-  const score = scoreOf(result.marks);
+  const score = scoreOf(result.points);
   const today = gameDateToday();
   const isPractice = isPracticeGame(date);
   const streak = fiveVerses.streak(today);
   const previousDate = shiftGameDate(date, -1);
+  const referenceOf = (verse: PuzzleVerse) =>
+    `${props.bookName(verse.bookId)} ${verse.chapter}:${verse.verse}`;
 
   const share = () => {
     // Others can only see a member's score to beat when results are shared.
@@ -226,7 +232,7 @@ export function FiveVersesResults(props: {
         max: MAX_SCORE,
         defaultValue:
           "Seed Bible Chapter and Verse Guessing Game, {{date}}: {{score}}/{{max}}",
-      })}\n${marksToEmoji(result.marks)}`,
+      })}\n${pointsToEmoji(result.points)}`,
       kind: "game",
       copyTitle: t("five-verses-copy", { defaultValue: "Copy result" }),
       copiedMessage: t("five-verses-copied", {
@@ -301,12 +307,29 @@ export function FiveVersesResults(props: {
         {props.puzzle.map((verse, index) => (
           <li key={index}>
             <button type="button" onClick={() => props.onOpenVerse(verse)}>
-              <span className="sb-five-verses-answers-reference" dir="auto">
-                {props.bookName(verse.bookId)} {verse.chapter}:{verse.verse}
+              <span className="sb-five-verses-answers-emoji" aria-hidden="true">
+                {emojiFor(percentOf(result.points[index]!, index))}
               </span>
-              <ResultMarks marks={[result.marks[index]!]} />
+              <span className="sb-five-verses-answers-reference">
+                <span dir="auto">{referenceOf(verse)}</span>
+                {props.guesses[index] && (
+                  <small>
+                    {t("five-verses-you-said", {
+                      guess: referenceOf(props.guesses[index]),
+                      defaultValue: "You said {{guess}}",
+                    })}
+                  </small>
+                )}
+              </span>
               <span className="sb-five-verses-answers-score">
-                {scoreOfMark(result.marks[index]!)}
+                {percentOf(result.points[index]!, index)}%
+                <small>
+                  {t("five-verses-points-of", {
+                    points: result.points[index],
+                    max: VERSE_POINTS[index],
+                    defaultValue: "{{points}} of {{max}} points",
+                  })}
+                </small>
               </span>
               <MaterialIcon aria-hidden="true" className="rtl-mirror">
                 chevron_right
@@ -421,7 +444,7 @@ function Leaderboard(props: {
       result: ownResult,
     };
     return [own, ...played].sort(
-      (a, b) => scoreOf(b.result.marks) - scoreOf(a.result.marks)
+      (a, b) => scoreOf(b.result.points) - scoreOf(a.result.points)
     );
   }, [friends, friendResults.value, ownResult, userId, t]);
 
@@ -455,8 +478,8 @@ function Leaderboard(props: {
             <span className="sb-five-verses-board-name" dir="auto">
               {row.name}
             </span>
-            <ResultMarks marks={row.result.marks} inline />
-            <strong>{scoreOf(row.result.marks)}</strong>
+            <ResultMarks points={row.result.points} />
+            <strong>{scoreOf(row.result.points)}</strong>
           </li>
         ))}
       </ol>

@@ -1,10 +1,8 @@
 import { useI18n } from "../../i18n";
 import type { FiveVersesManager } from "../../managers/fiveVerses/FiveVersesManager";
 import {
-  finishedRounds,
   gameDateToday,
   MAX_SCORE,
-  puzzleFor,
   scoreOf,
 } from "../../managers/fiveVerses/game";
 import { VERSES_PER_DAY } from "../../managers/fiveVerses/puzzle";
@@ -26,8 +24,8 @@ export function FiveVersesSection(props: {
   const date = gameDateToday();
   const result = fiveVerses.results.value[date];
   const game = fiveVerses.getGame(date);
-  const finished = finishedRounds(game, puzzleFor(date));
-  const started = game.rounds.length > 0;
+  const finished = game.guesses.length;
+  const started = finished > 0;
   const streak = fiveVerses.streak(date);
 
   return (
@@ -42,12 +40,12 @@ export function FiveVersesSection(props: {
             <>
               <strong className="sb-five-verses-card-title">
                 {t("five-verses-score", {
-                  score: scoreOf(result.marks),
+                  score: scoreOf(result.points),
                   max: MAX_SCORE,
                   defaultValue: "{{score}} of {{max}}",
                 })}
               </strong>
-              <ResultMarks marks={result.marks} inline />
+              <ResultMarks points={result.points} />
             </>
           ) : (
             <>

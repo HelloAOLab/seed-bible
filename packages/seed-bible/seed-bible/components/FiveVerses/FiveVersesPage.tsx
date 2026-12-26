@@ -3,25 +3,19 @@ import { useSignal } from "@preact/signals";
 import { useEffect, useMemo, useRef } from "preact/hooks";
 import { useI18n } from "../../i18n";
 import type { TranslationBook } from "../../managers/FreeUseBibleAPI";
-import { firstChapterOf } from "../../managers/bookChapters";
-import type { FiveVersesPassage } from "../../managers/fiveVerses/FiveVersesManager";
 import {
-  currentStep,
-  finishedRounds,
+  chapterLengths,
   gameDateToday,
   isPracticeGame,
-  marksOf,
+  missOf,
   newPracticeGame,
   parseGameDate,
+  pointsOf,
   puzzleFor,
-  remainingRange,
   resolveGameDate,
   scoreOf,
-  scoreOfMark,
-  stepMark,
   STEPS,
-  TRIES_PER_STEP,
-  type Round,
+  VERSE_POINTS,
   type Step,
 } from "../../managers/fiveVerses/game";
 import {
@@ -34,15 +28,19 @@ import { Button } from "../Button/Button";
 import { FilterPills } from "../FilterPills/FilterPills";
 import { SearchableSelect } from "../SearchableSelect/SearchableSelect";
 import { Skeleton, SkeletonContainer } from "../Skeleton/Skeleton";
-import { Bookshelf, NumberGrid, shelfBooks } from "./ChoicePicker";
+import {
+  BibleBar,
+  Bookshelf,
+  NumberTiles,
+  SectionKey,
+  shelfBooks,
+} from "./ChoicePicker";
 import { ChallengeBanner, FiveVersesResults } from "./FiveVersesResults";
 
 export const FIVE_VERSES_PANE_ID = "five-verses-pane";
 
 /** Offered first, ahead of every other translation in the API. */
 const FEATURED_TRANSLATIONS = ["AAB", "BSB"];
-
-const EMPTY_ROUND: Round = { book: [], chapter: [], verse: [] };
 
 type Translate = ReturnType<typeof useI18n>["t"];
 
@@ -85,12 +83,15 @@ export function FiveVersesPage(props: {
     FEATURED_TRANSLATIONS[0]!;
 
   const game = fiveVerses.getGame(date);
-  const finished = finishedRounds(game, puzzle);
+  const finished = game.guesses.length;
   const isPractice = isPracticeGame(date);
   const result = isPractice
     ? game.completedAtMs === undefined
       ? undefined
-      : { marks: marksOf(game, puzzle), completedAtMs: game.completedAtMs }
+      : {
+          points: pointsOf(game, puzzle),
+          completedAtMs: game.completedAtMs,
+        }
     : fiveVerses.results.value[date];
   // Stays on a verse once it's finished, to show the answer, until Next.
   const reached = useSignal(finished);
@@ -172,7 +173,7 @@ export function FiveVersesPage(props: {
               state={state}
               challenger={challenger}
               date={date}
-              ownScore={result ? scoreOf(result.marks) : null}
+              ownScore={result ? scoreOf(result.points) : null}
             />
           )}
         {result && (isDone || finishedElsewhere) ? (
@@ -180,6 +181,7 @@ export function FiveVersesPage(props: {
             state={state}
             date={date}
             puzzle={puzzle}
+            guesses={game.guesses}
             result={result}
             bookName={bookName}
             onOpenVerse={(verse) =>
@@ -190,16 +192,18 @@ export function FiveVersesPage(props: {
         ) : (
           <>
             <Progress
-              marks={marksOf(game, puzzle)}
+              points={pointsOf(game, puzzle)}
               current={Math.min(shown, VERSES_PER_DAY - 1)}
             />
             <VerseRound
-              // A new verse or translation starts its choices afresh.
-              key={`${shown}:${translationId}`}
+              // Each verse starts with nothing picked.
+              key={shown}
               state={state}
               date={date}
               answer={puzzle[Math.min(shown, VERSES_PER_DAY - 1)]!}
-              round={game.rounds[shown] ?? EMPTY_ROUND}
+              guess={game.guesses[shown]}
+              points={pointsOf(game, puzzle)[shown] ?? 0}
+              worth={VERSE_POINTS[shown]!}
               books={books.value}
               bookName={bookName}
               translationId={translationId}
@@ -258,8 +262,8 @@ function TranslationPicker(props: {
   );
 }
 
-/** One segment per verse, with the points of the ones already finished. */
-function Progress(props: { marks: string[]; current: number }) {
+/** One segment per verse, as long as it is worth, and the points so far. */
+function Progress(props: { points: number[]; current: number }) {
   const { t } = useI18n();
   return (
     <div className="sb-five-verses-progress">
@@ -271,7 +275,7 @@ function Progress(props: { marks: string[]; current: number }) {
         })}
         <span>
           {t("five-verses-points", {
-            count: scoreOf(props.marks),
+            count: scoreOf(props.points),
             defaultValue: "{{count}} points",
           })}
         </span>
@@ -280,10 +284,11 @@ function Progress(props: { marks: string[]; current: number }) {
         {Array.from({ length: VERSES_PER_DAY }, (_, index) => (
           <span
             key={index}
+            style={{ flexGrow: VERSE_POINTS[index] }}
             data-state={
               index === props.current
                 ? "current"
-                : index < props.marks.length
+                : index < props.points.length
                   ? "done"
                   : "ahead"
             }
@@ -294,40 +299,58 @@ function Progress(props: { marks: string[]; current: number }) {
   );
 }
 
-type PassageState =
+type VerseText =
   | { status: "loading" }
-  | { status: "ready"; passage: FiveVersesPassage }
+  | { status: "ready"; text: string }
   | { status: "missing" }
   | { status: "failed" };
+
+/** What has been picked so far, a part at a time. */
+interface Draft {
+  bookId: string | null;
+  chapter: number | null;
+  verse: number | null;
+}
+
+const NOTHING_PICKED: Draft = { bookId: null, chapter: null, verse: null };
+
+/** A chapter opens on its middle verse, the safest guess at one. */
+function withChapter(bookId: string, chapter: number): Draft {
+  const verses = chapterLengths(bookId)[chapter - 1]!;
+  return { bookId, chapter, verse: Math.ceil(verses / 2) };
+}
 
 function VerseRound(props: {
   state: SeedBibleState;
   date: string;
   answer: PuzzleVerse;
-  round: Round;
+  /** The guess, once it's in; until then the verse is still to play. */
+  guess: PuzzleVerse | undefined;
+  points: number;
+  worth: number;
   books: TranslationBook[] | null;
   bookName: (bookId: string) => string;
   translationId: string;
   isLast: boolean;
   onNext: () => void;
 }) {
-  const { answer, round, books, bookName, translationId } = props;
+  const { answer, guess, worth, books, bookName, translationId } = props;
   const { fiveVerses } = props.state;
   const { t } = useI18n();
-  const loaded = useSignal<PassageState>({ status: "loading" });
+  const loaded = useSignal<VerseText>({ status: "loading" });
   const attempt = useSignal(0);
-  const picked = useSignal<string | number | null>(null);
+  const draft = useSignal<Draft>(NOTHING_PICKED);
   const top = useRef<HTMLDivElement>(null);
+  const picker = useRef<HTMLDivElement>(null);
+  const outcome = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let isActive = true;
     loaded.value = { status: "loading" };
-    fiveVerses.getPassage(translationId, answer).then(
-      (passage) => {
+    fiveVerses.getVerseText(translationId, answer).then(
+      (text) => {
         if (!isActive) return;
-        loaded.value = passage
-          ? { status: "ready", passage }
-          : { status: "missing" };
+        loaded.value = text ? { status: "ready", text } : { status: "missing" };
       },
       (error: unknown) => {
         console.warn("[FiveVerses] Could not load the verse.", error);
@@ -339,19 +362,32 @@ function VerseRound(props: {
     };
   }, [translationId, answer, attempt.value]);
 
-  const step = currentStep(round, answer);
-  // The next step starts at the top again: the shelf is taller than a phone.
-  const isFirstRender = useRef(true);
   useEffect(() => {
-    if (isFirstRender.current) {
-      isFirstRender.current = false;
-      return;
-    }
+    // From the last verse's outcome, at the bottom of a tall page.
     top.current?.scrollIntoView?.({ block: "nearest" });
-  }, [step]);
+  }, []);
+
+  const { bookId, chapter, verse } = draft.value;
+  useEffect(() => {
+    // The chapters open under a shelf taller than a phone.
+    if (bookId) {
+      picker.current?.scrollIntoView?.({
+        block: "nearest",
+        behavior: "smooth",
+      });
+    }
+  }, [bookId, chapter]);
+  useEffect(() => {
+    if (guess) {
+      outcome.current?.scrollIntoView?.({
+        block: "nearest",
+        behavior: "smooth",
+      });
+    }
+  }, [!guess]);
 
   const current = loaded.value;
-  if (current.status === "missing" || current.status === "failed") {
+  if (!guess && (current.status === "missing" || current.status === "failed")) {
     return (
       <div className="sb-five-verses-notice" role="status">
         <p>
@@ -385,109 +421,71 @@ function VerseRound(props: {
     );
   }
 
-  const { passage } = current;
-  const answerBook = books.find((book) => book.id === answer.bookId);
-  const chapters = answerBook
-    ? Array.from(
-        { length: answerBook.numberOfChapters },
-        (_, index) => firstChapterOf(answerBook) + index
-      )
-    : [];
-  const choices: Record<Step, readonly (string | number)[]> = {
-    book: books.map((book) => book.id),
-    chapter: chapters,
-    verse: passage.verseNumbers,
+  const pickBook = (picked: string) => {
+    draft.value =
+      chapterLengths(picked).length === 1
+        ? withChapter(picked, 1)
+        : { ...NOTHING_PICKED, bookId: picked };
   };
-  const pick = (value: string | number) => {
-    picked.value = picked.peek() === value ? null : value;
+  const verseCount =
+    bookId && chapter !== null ? chapterLengths(bookId)[chapter - 1]! : 0;
+  const pickVerse = (picked: number) => {
+    draft.value = { bookId, chapter, verse: picked };
   };
-  const submit = () => {
-    const value = picked.peek();
-    if (value === null) return;
-    picked.value = null;
-    fiveVerses.guess(props.date, value);
+  const goBack = () => {
+    draft.value =
+      chapter !== null && chapterLengths(bookId!).length > 1
+        ? { ...NOTHING_PICKED, bookId }
+        : NOTHING_PICKED;
   };
-
-  const name = bookName(answer.bookId);
-  const labelOf = (value: string | number) =>
-    step === "book" ? bookName(String(value)) : String(value);
-
-  const range = step
-    ? remainingRange(
-        round[step].map((guess) => choices[step].indexOf(guess)),
-        choices[step].indexOf(step === "book" ? answer.bookId : answer[step])
-      )
-    : null;
-  const isRuledOut = (position: number) =>
-    !!range && (position <= range.after || position >= range.before);
+  const lockIn = () => {
+    if (bookId && chapter !== null && verse !== null) {
+      fiveVerses.guess(props.date, { bookId, chapter, verse });
+    }
+  };
+  const step: Step = STEPS[bookId === null ? 0 : chapter === null ? 1 : 2]!;
 
   return (
     <div className="sb-five-verses-round" ref={top}>
       <blockquote className="sb-five-verses-verse" dir="auto">
-        {passage.text}
+        {current.status === "ready" && current.text}
       </blockquote>
-      <p className="sb-five-verses-feedback" role="status">
-        <Feedback
-          answer={answer}
-          round={round}
-          step={step}
-          bookName={bookName}
-          choices={choices}
-        />
-      </p>
-      {step ? (
-        <>
-          <div className="sb-five-verses-question">
-            <h3>{questionFor(t, step, name, answer.chapter)}</h3>
-            <TriesLeft used={round[step].length} />
-          </div>
-          {step === "book" ? (
-            <Bookshelf
-              books={books}
-              picked={picked.value as string | null}
-              onPick={pick}
-              isRuledOut={isRuledOut}
-            />
-          ) : (
-            <NumberGrid
-              key={step}
-              label={questionFor(t, step, name, answer.chapter)}
-              numbers={choices[step] as number[]}
-              picked={picked.value as number | null}
-              onPick={pick}
-              isRuledOut={isRuledOut}
-            />
-          )}
-          <div className="sb-five-verses-confirm">
-            <Button
-              variant="primary"
-              size="lg"
-              shape="pill"
-              disabled={picked.value === null}
-              onClick={submit}
-            >
-              {picked.value === null
-                ? promptFor(t, step)
-                : t("five-verses-guess", {
-                    guess: labelOf(picked.value),
-                    defaultValue: "Guess {{guess}}",
-                  })}
-            </Button>
-          </div>
-        </>
-      ) : (
-        <div className="sb-five-verses-answer">
-          <strong className="sb-five-verses-answer-reference" dir="auto">
-            {name} {answer.chapter}:{answer.verse}
-          </strong>
-          <span>
-            {t("five-verses-points", {
-              count: scoreOfMark(
-                STEPS.map((each) => stepMark(round, answer, each)).join("")
-              ),
-              defaultValue: "{{count}} points",
+      <div className="sb-five-verses-question">
+        <h3>
+          {t("five-verses-question", { defaultValue: "Where does it live?" })}
+        </h3>
+        <span>
+          {t("five-verses-worth", {
+            count: worth,
+            defaultValue: "Worth {{count}} points",
+          })}
+        </span>
+      </div>
+      <Bookshelf
+        books={books}
+        picked={bookId}
+        onPick={pickBook}
+        reveal={
+          guess ? { answer: answer.bookId, guess: guess.bookId } : undefined
+        }
+      />
+      <SectionKey />
+      {guess ? (
+        <div className="sb-five-verses-outcome" role="status" ref={outcome}>
+          <p className="sb-five-verses-outcome-points">
+            <strong>{props.points}</strong>{" "}
+            {t("five-verses-of", {
+              max: worth,
+              defaultValue: "of {{max}}",
             })}
-          </span>
+          </p>
+          <strong className="sb-five-verses-outcome-reference" dir="auto">
+            {bookName(answer.bookId)} {answer.chapter}:{answer.verse}
+          </strong>
+          <p>
+            <Distance answer={answer} guess={guess} bookName={bookName} />
+          </p>
+          <BibleBar answer={answer} guess={guess} />
           <Button
             variant="primary"
             size="lg"
@@ -495,39 +493,102 @@ function VerseRound(props: {
             onClick={props.onNext}
           >
             {props.isLast
-              ? t("five-verses-see-results", { defaultValue: "See results" })
+              ? t("five-verses-see-score", { defaultValue: "See your score" })
               : t("five-verses-next", { defaultValue: "Next verse" })}
           </Button>
         </div>
+      ) : (
+        <>
+          {bookId && (
+            <div className="sb-five-verses-picker" ref={picker}>
+              <div className="sb-five-verses-trail">
+                <Button shape="pill" size="sm" onClick={goBack}>
+                  {t("back", { defaultValue: "Back" })}
+                </Button>
+                <span dir="auto">
+                  {bookName(bookId)}
+                  {chapter !== null && ` ${chapter}:${verse}`}
+                </span>
+              </div>
+              {chapter === null ? (
+                <NumberTiles
+                  key="chapters"
+                  label={promptFor(t, "chapter")}
+                  count={chapterLengths(bookId).length}
+                  bookId={bookId}
+                  picked={null}
+                  onPick={(picked) => {
+                    draft.value = withChapter(bookId, picked);
+                  }}
+                />
+              ) : (
+                <>
+                  <NumberTiles
+                    key="verses"
+                    label={promptFor(t, "verse")}
+                    count={verseCount}
+                    bookId={bookId}
+                    picked={verse}
+                    onPick={pickVerse}
+                  />
+                  <div className="sb-five-verses-slider">
+                    <Button
+                      shape="pill"
+                      aria-label={t("five-verses-previous-verse", {
+                        defaultValue: "Previous verse",
+                      })}
+                      disabled={verse === 1}
+                      onClick={() => pickVerse(verse! - 1)}
+                    >
+                      −
+                    </Button>
+                    <input
+                      type="range"
+                      aria-label={promptFor(t, "verse")}
+                      min={1}
+                      max={verseCount}
+                      value={verse!}
+                      onInput={(event) =>
+                        pickVerse(Number(event.currentTarget.value))
+                      }
+                    />
+                    <Button
+                      shape="pill"
+                      aria-label={t("five-verses-following-verse", {
+                        defaultValue: "Following verse",
+                      })}
+                      disabled={verse === verseCount}
+                      onClick={() => pickVerse(verse! + 1)}
+                    >
+                      +
+                    </Button>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+          <div className="sb-five-verses-confirm">
+            <Button
+              variant="primary"
+              size="lg"
+              shape="pill"
+              disabled={step !== "verse"}
+              onClick={lockIn}
+            >
+              {step === "verse"
+                ? t("five-verses-lock-in", {
+                    guess: `${bookName(bookId!)} ${chapter}:${verse}`,
+                    defaultValue: "Lock in {{guess}}",
+                  })
+                : promptFor(t, step)}
+            </Button>
+          </div>
+        </>
       )}
     </div>
   );
 }
 
-function questionFor(
-  t: Translate,
-  step: Step,
-  book: string,
-  chapter: number
-): string {
-  switch (step) {
-    case "book":
-      return t("five-verses-which-book", { defaultValue: "Which book?" });
-    case "chapter":
-      return t("five-verses-which-chapter", {
-        book,
-        defaultValue: "Which chapter of {{book}}?",
-      });
-    case "verse":
-      return t("five-verses-which-verse", {
-        book,
-        chapter,
-        defaultValue: "Which verse of {{book}} {{chapter}}?",
-      });
-  }
-}
-
-/** What the confirm button says until something is picked. */
 function promptFor(t: Translate, step: Step): string {
   switch (step) {
     case "book":
@@ -541,88 +602,50 @@ function promptFor(t: Translate, step: Step): string {
   }
 }
 
-function TriesLeft(props: { used: number }) {
-  const { t } = useI18n();
-  const left = TRIES_PER_STEP - props.used;
-  return (
-    <span className="sb-five-verses-tries">
-      {t("five-verses-tries-left", {
-        count: left,
-        defaultValue: "{{count}} tries left",
-      })}
-      <span aria-hidden="true">
-        {Array.from({ length: TRIES_PER_STEP }, (_, index) => (
-          <span key={index} data-left={index < left} />
-        ))}
-      </span>
-    </span>
-  );
-}
-
-/** What the last guess showed: earlier, later, found, or out of tries. */
-function Feedback(props: {
+/** How far off the guess was, in words. */
+function Distance(props: {
   answer: PuzzleVerse;
-  round: Round;
-  step: Step | null;
+  guess: PuzzleVerse;
   bookName: (bookId: string) => string;
-  choices: Record<Step, readonly (string | number)[]>;
 }) {
-  const { answer, round, step, bookName, choices } = props;
+  const { answer, guess, bookName } = props;
   const { t } = useI18n();
-  const label = (of: Step, value: string | number) =>
-    of === "book" ? bookName(String(value)) : String(value);
-
-  const lastWrong = step ? round[step].at(-1) : undefined;
-  if (step && lastWrong !== undefined) {
-    const target = step === "book" ? answer.bookId : answer[step];
-    const isLater =
-      choices[step].indexOf(target) > choices[step].indexOf(lastWrong);
-    const guess = label(step, lastWrong);
-    return (
-      <>
-        {isLater
-          ? t("five-verses-later", {
-              guess,
-              defaultValue: "It comes after {{guess}}.",
-            })
-          : t("five-verses-earlier", {
-              guess,
-              defaultValue: "It comes before {{guess}}.",
-            })}
-      </>
-    );
-  }
-
-  const settled = STEPS[(step ? STEPS.indexOf(step) : STEPS.length) - 1];
-  if (!settled) return null;
-  if (stepMark(round, answer, settled) !== 0) {
-    return <>{t("five-verses-found", { defaultValue: "You found it!" })}</>;
-  }
-  switch (settled) {
-    case "book":
+  const miss = missOf(answer, guess);
+  switch (miss.by) {
+    case "nothing":
       return (
         <>
-          {t("five-verses-missed-book", {
-            book: bookName(answer.bookId),
-            defaultValue: "It's in {{book}}.",
+          {t("five-verses-exact", {
+            defaultValue: "Dead on. That's the exact verse.",
           })}
         </>
       );
-    case "chapter":
+    case "verses":
       return (
         <>
-          {t("five-verses-missed-chapter", {
-            chapter: answer.chapter,
-            defaultValue: "It's in chapter {{chapter}}.",
+          {t("five-verses-off-verses", {
+            count: miss.count,
+            defaultValue: "Right chapter, {{count}} verses off.",
           })}
         </>
       );
-    case "verse":
+    case "chapters":
       return (
         <>
-          {t("five-verses-missed-verse", {
-            verse: answer.verse,
-            defaultValue: "It's verse {{verse}}.",
+          {t("five-verses-off-chapters", {
+            count: miss.count,
+            defaultValue: "Right book, {{count}} chapters off.",
+          })}
+        </>
+      );
+    case "books":
+      return (
+        <>
+          {t("five-verses-off-books", {
+            count: miss.count,
+            guess: bookName(guess.bookId),
+            answer: bookName(answer.bookId),
+            defaultValue: "{{guess}} is {{count}} books from {{answer}}.",
           })}
         </>
       );
