@@ -686,7 +686,8 @@ function GameRow(props: {
             game: REFERENCE_PLACEHOLDER,
             score: scoreOf(item.marks),
             max: MAX_SCORE,
-            defaultValue: "{{name}} scored {{score}} of {{max}} in {{game}}",
+            defaultValue:
+              "{{name}} scored {{score}} of {{max}} in the {{game}}",
           })}
           userIds={[item.userId]}
           selfUserId={props.selfUserId}

@@ -62,6 +62,14 @@
   white-space: nowrap;
 }
 
+/* Wider than its button when space is short, so it opens inwards from the
+   screen's edge. A phone shows it as a sheet instead. */
+html:not([data-sb-app-layout="mobile"])
+  .sb-five-verses-translation
+  .sb-language-picker-menu {
+  inset-inline: auto 0;
+}
+
 .sb-five-verses-challenge {
   display: flex;
   align-items: center;

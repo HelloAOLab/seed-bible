@@ -450,7 +450,7 @@ describe("SocialSection", () => {
 
       expect(rows()).toHaveLength(1);
       expect(rows()[0]!.textContent).toContain(
-        "Jonah scored 450 of 500 in Chapter and Verse Guessing Game"
+        "Jonah scored 450 of 500 in the Chapter and Verse Guessing Game"
       );
       const link = Array.from(rows()[0]!.querySelectorAll("button")).find(
         (button) => button.textContent === "Chapter and Verse Guessing Game"

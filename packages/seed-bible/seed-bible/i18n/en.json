@@ -2481,7 +2481,7 @@
   "game-qr-scan-description": "Opens these verses on their phone.",
   "feed-games": "Games",
   "feed-empty-games": "No games in this time frame yet.",
-  "feed-played": "{{name}} scored {{score}} of {{max}} in {{game}}",
+  "feed-played": "{{name}} scored {{score}} of {{max}} in the {{game}}",
   "five-verses-social-title": "Seed Bible Chapter and Verse Guessing Game: five verses, can you find them?",
   "translation": "Translation",
   "five-verses-search-translations": "Search translations",
