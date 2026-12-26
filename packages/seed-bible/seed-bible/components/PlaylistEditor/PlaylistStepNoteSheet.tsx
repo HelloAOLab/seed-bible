@@ -6,7 +6,7 @@ import {
   hasScriptureNote,
   type PlaylistItemData,
 } from "../../managers/PlaylistManager";
-import { isPlayableVideo } from "../../managers/resolveLinkMedia";
+import { hasUnplayableVideo } from "../../managers/playlistStepVideo";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import { MaterialIcon } from "../icons";
 import { compareLabel } from "../playlistItemLabel";
@@ -34,7 +34,10 @@ export function PlaylistStepNoteSheet(props: {
   const { state, index, item, resolveBookName } = props;
   const { playlists } = state;
   const { t, isRtl } = useI18n();
-  const [open, setOpen] = useState<"note" | "video" | null>(null);
+  // A link that can't play opens on its row, where the box says why.
+  const [open, setOpen] = useState<"note" | "video" | null>(() =>
+    hasUnplayableVideo(item) ? "video" : null
+  );
   const { video } = item;
   const hasNote = hasScriptureNote(item);
   // Its passages, since its title (a compare step's) is shown beside them.
@@ -151,10 +154,7 @@ export function PlaylistStepNoteSheet(props: {
           const current = playlists.editingPlaylist.peek()?.items[index];
           if (current?.type !== "bible-verse") return;
           if (url && url === current.video?.url) return;
-          // What can't play isn't kept: the box says why.
-          update({
-            video: url && isPlayableVideo(url) ? { url } : undefined,
-          });
+          update({ video: url ? { url } : undefined });
         }}
         onRemove={() => {
           update({ video: undefined });

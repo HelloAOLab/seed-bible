@@ -4,6 +4,7 @@ import "../visuallyHidden.inline.css";
 import type { ComponentChild, ComponentChildren } from "preact";
 import { useI18n } from "../../i18n/I18nManager";
 import type { PlaylistItemData } from "../../managers/PlaylistManager";
+import { hasUnplayableVideo } from "../../managers/playlistStepVideo";
 import { HeroImageBanner } from "../HeroImageField/HeroImageField";
 import { MaterialIcon, SeedBibleIcon } from "../icons";
 import { playlistItemLabel } from "../playlistItemLabel";
@@ -189,6 +190,8 @@ export function PlaylistOverviewItemContent(props: {
   const { t } = useI18n();
   const compareTitle = compareStepTitle(item);
   const name = props.label ?? playlistItemLabel(item, t, props.resolveBookName);
+  const hasVideo =
+    item.type === "bible-verse" && !!item.video && !hasUnplayableVideo(item);
   return (
     <>
       <PlaylistStepIcon item={item} />
@@ -196,7 +199,7 @@ export function PlaylistOverviewItemContent(props: {
         {name}
         {name !== compareTitle ? <PlaylistItemNoteTag item={item} /> : null}
       </span>
-      {item.type === "bible-verse" && item.video ? (
+      {hasVideo ? (
         <span className="sb-playlist-step-video-tag">
           <MaterialIcon aria-hidden="true">smart_display</MaterialIcon>
           <span className="sb-visually-hidden">

@@ -79,7 +79,10 @@ import {
   createLinkPreviewLoader,
   withLinkPreview,
 } from "./linkPreview";
-import { startPlaylistStepVideo } from "./playlistStepVideo";
+import {
+  hasUnplayableVideo,
+  startPlaylistStepVideo,
+} from "./playlistStepVideo";
 import { toShareableUrl } from "../app/publicLinks";
 import { isContentLibraryRecord, playlistMarker } from "./customContent/schema";
 import { contentStoreFor } from "./customContent/osStore";
@@ -1633,8 +1636,12 @@ export function createPlaylistManager(
     item: PlaylistItemData,
     replaces?: PlaylistItemData
   ) => {
-    // A video step still waiting for its link has nothing to preview.
-    if (item.type === "link" && !URL.canParse(item.url)) {
+    // A video step still waiting for its link, or a step video that can't
+    // play, has nothing to preview.
+    if (
+      (item.type === "link" && !URL.canParse(item.url)) ||
+      hasUnplayableVideo(item)
+    ) {
       return;
     }
     linkPreviews.request(
@@ -3186,13 +3193,15 @@ export function createPlaylistManager(
   };
 
   /**
-   * The steps that can't be saved as they are (a video step with no link,
-   * say), by index. Saving refuses while there are any, since a playlist with
+   * The steps that can't be saved as they are (a video step with no link, or
+   * a scripture step whose video link can't play, say), by index. Saving refuses while there are any, since a playlist with
    * an invalid step would fail to load.
    */
   const editingPlaylistInvalidSteps = (): number[] =>
     (editingPlaylist.peek()?.items ?? []).flatMap((item, index) =>
-      PlaylistItem.safeParse(item).success ? [] : [index]
+      PlaylistItem.safeParse(item).success && !hasUnplayableVideo(item)
+        ? []
+        : [index]
     );
 
   const closeEditorUi = () => {

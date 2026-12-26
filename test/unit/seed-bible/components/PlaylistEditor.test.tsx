@@ -1645,6 +1645,23 @@ describe("the playlist editor", () => {
       expect(recordData).not.toHaveBeenCalled();
     });
 
+    it("won't save while a scripture step's video link can't play, and links to it", () => {
+      const recordData = vi.spyOn(state.os, "recordData");
+      openDesktopEditor(STEPS, 1);
+      act(() => {
+        state.playlists.updateEditingPlaylistItem(0, {
+          ...STEPS[0]!,
+          video: { url: "https://example.com/page" },
+        } as Playlist["items"][number]);
+      });
+
+      click(byText(container, ".sb-pe-publish", "Save & Publish"));
+      click(byText(document.body, ".sb-pe-review-problems button", "Step 1"));
+
+      expect(state.playlists.editorStepIndex.value).toBe(0);
+      expect(recordData).not.toHaveBeenCalled();
+    });
+
     it("saves the playlist and leaves the editor", async () => {
       const recordData = vi
         .spyOn(state.os, "recordData")
@@ -1855,7 +1872,7 @@ describe("a scripture step's note sheet (phone)", () => {
       expect(videoHeader().textContent).toContain("Creation");
     });
 
-    it("says when a link isn't a video, and the step keeps none", () => {
+    it("says when a link isn't a video, and keeps it on the step to be fixed", () => {
       openSheet({
         type: "bible-verse",
         ref: { bookId: "GEN", chapter: 1 },
@@ -1879,7 +1896,25 @@ describe("a scripture step's note sheet (phone)", () => {
       expect(item()).toEqual({
         type: "bible-verse",
         ref: { bookId: "GEN", chapter: 1 },
+        video: { url: "https://example.com/article" },
       });
+      click(videoHeader());
+      expect(videoHeader().textContent).toContain(
+        "https://example.com/article"
+      );
+    });
+
+    it("opens on the video's row when its link can't play, so the reason shows", () => {
+      openSheet({
+        type: "bible-verse",
+        ref: { bookId: "GEN", chapter: 1 },
+        video: { url: "https://example.com/article" },
+      });
+
+      expect(videoBox()?.value).toBe("https://example.com/article");
+      expect(container.textContent).toContain(
+        "That isn't a YouTube or Vimeo link."
+      );
     });
 
     it("takes the video away when the link is cleared", async () => {

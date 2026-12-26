@@ -1,6 +1,20 @@
 import { effect, untracked, type ReadonlySignal } from "@preact/signals";
 import type { DiscoverInlineVideo, DiscoverManager } from "./DiscoverManager";
 import type { PlaylistItemData } from "./playlistSchema";
+import { isPlayableVideo } from "./resolveLinkMedia";
+
+/**
+ * Whether a scripture step holds a video link that can't play in the inline
+ * player. The editor keeps such a link, so its author can see it and fix it,
+ * and won't save the playlist until they do.
+ */
+export function hasUnplayableVideo(item: PlaylistItemData): boolean {
+  return (
+    item.type === "bible-verse" &&
+    !!item.video &&
+    !isPlayableVideo(item.video.url)
+  );
+}
 
 export interface PlaylistStepVideoOptions {
   discover: Pick<

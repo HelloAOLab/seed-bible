@@ -736,6 +736,25 @@ describe("PlayPlaylistView", () => {
     expect(without!.querySelector(".sb-playlist-step-video-tag")).toBeNull();
   });
 
+  it("doesn't mark a scripture step whose video link can't play", () => {
+    act(() => {
+      render(
+        <ul>
+          <PlaylistStepRow
+            item={verseItem({
+              ref: { bookId: "GEN", chapter: 1 },
+              video: { url: "https://example.com/page" },
+            })}
+            resolveBookName={() => "Genesis"}
+          />
+        </ul>,
+        container
+      );
+    });
+
+    expect(container.querySelector(".sb-playlist-step-video-tag")).toBeNull();
+  });
+
   it("opens the clicked queue item, including the one already playing", () => {
     const playlist = createPlaylist({
       items: [

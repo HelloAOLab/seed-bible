@@ -2266,6 +2266,30 @@ describe("createPlaylistManager", () => {
       expect(manager.editingPlaylist.value).not.toBeNull();
     });
 
+    it("refuses to save a scripture step whose video link can't play, until it's fixed", async () => {
+      const { manager } = await openEditor();
+      const scripture = steps[0] as Extract<
+        PlaylistItemData,
+        { type: "bible-verse" }
+      >;
+
+      manager.updateEditingPlaylistItem(0, {
+        ...scripture,
+        video: { url: "https://example.com/page" },
+      });
+
+      expect(manager.editingPlaylistInvalidSteps()).toEqual([0]);
+      await expect(manager.saveEditingPlaylist()).rejects.toThrow(/Step 1/);
+      expect(recordDataMock).not.toHaveBeenCalled();
+
+      manager.updateEditingPlaylistItem(0, {
+        ...scripture,
+        video: { url: "https://www.youtube.com/watch?v=abc123" },
+      });
+
+      expect(manager.editingPlaylistInvalidSteps()).toEqual([]);
+    });
+
     it("saves step settings alongside the steps", async () => {
       const { manager } = await openEditor();
       manager.updateEditingPlaylistItem(1, {
@@ -2791,8 +2815,7 @@ describe("createPlaylistManager", () => {
       it("is asked for again once its link changes, even back to the same one", async () => {
         const manager = await failedOnce();
 
-        // A character deleted, so the box no longer holds a video, then typed
-        // back in.
+        // The box cleared, then the link typed back in.
         manager.updateEditingPlaylistItem(0, step({ video: undefined }));
         manager.updateEditingPlaylistItem(0, step());
         await flush();
@@ -2814,6 +2837,21 @@ describe("createPlaylistManager", () => {
 
         expect(getLinkPreviewMock).toHaveBeenCalledTimes(2);
       });
+    });
+
+    it("isn't asked for a step video link that can't play", async () => {
+      const manager = await startEditing();
+
+      for (const url of ["https://example.com/page", "not a link"]) {
+        manager.addEditingPlaylistItem({
+          type: "bible-verse",
+          ref: { bookId: "GEN", chapter: 1 },
+          video: { url },
+        });
+      }
+      await flush();
+
+      expect(getLinkPreviewMock).not.toHaveBeenCalled();
     });
   });
 
