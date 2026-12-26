@@ -456,6 +456,12 @@ export interface AppState {
    * placement is left untouched).
    */
   effectivePanes: ReadonlySignal<Pane[]>;
+  /**
+   * Whether a pane fills the screen over the reader: a fullscreen pane, or any
+   * pane on mobile. The reader stays mounted underneath, so anything of the
+   * reader's that is drawn outside it (into `<body>`) has to check this.
+   */
+  readerCovered: ReadonlySignal<boolean>;
 
   /** Current window inner width in pixels. Updated on resize. */
   viewportWidth: ReadonlySignal<number>;
@@ -2188,20 +2194,23 @@ export function createSeedBibleState(
     panes.closeFullscreenPanes();
   });
 
-  // The reader is visible when a chapter is loaded and no fullscreen pane
-  // covers it (matching `isFullscreenPaneVisible` in BibleReaderToolbar — on
-  // mobile any open pane covers the reader). `todayCoversReader.test.ts`
-  // guards that Today counts.
+  // Matches `isFullscreenPaneVisible` in BibleReaderToolbar — on mobile any
+  // open pane covers the reader. `todayCoversReader.test.ts` guards that Today
+  // counts.
+  const readerCovered = computed<boolean>(() =>
+    panes.panes.value.some(
+      (pane) => pane.placement === "fullscreen" || isMobile.value
+    )
+  );
+
+  // The reader is visible when a chapter is loaded and no pane covers it.
   const readerVisible = computed<boolean>(() => {
     const chapterLoaded =
       selectedTab.value?.readingState.chapterData.value != null;
     if (!chapterLoaded) {
       return false;
     }
-    const coveredByPane = panes.panes.value.some(
-      (pane) => pane.placement === "fullscreen" || isMobile.value
-    );
-    return !coveredByPane;
+    return !readerCovered.value;
   });
 
   // Dialogs that cover the reader. Pop-ups opened through `modals` are only
@@ -5076,6 +5085,7 @@ export function createSeedBibleState(
       effectiveSlots,
       effectiveSlotLayout,
       effectivePanes,
+      readerCovered,
       viewportWidth,
       viewportHeight,
       applyViewport,

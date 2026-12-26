@@ -4810,10 +4810,11 @@ export function BibleReader(props: BibleReaderProps) {
       }`}
       dir={translation.value?.textDirection ?? "auto"}
     >
-      {scriptureNotePlaying ? (
+      {state && scriptureNotePlaying ? (
         <ScriptureNotePopover
           playing={scriptureNotePlaying}
           readerRef={readerRootRef}
+          readerCovered={state.app.readerCovered}
           resolveBookName={(id) => {
             const book = translationBooks.value?.books.find((b) => b.id === id);
             return book?.name ?? book?.commonName ?? id;

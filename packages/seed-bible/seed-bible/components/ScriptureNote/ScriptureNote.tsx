@@ -2,6 +2,7 @@ import "./ScriptureNote.css";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { createPortal } from "preact/compat";
 import type { RefObject } from "preact";
+import type { ReadonlySignal } from "@preact/signals";
 import { useI18n } from "../../i18n/I18nManager";
 import {
   hasScriptureNote,
@@ -302,13 +303,18 @@ function sameJson(a: unknown, b: unknown): boolean {
 export function ScriptureNotePopover(props: {
   playing: PlayingState;
   readerRef: RefObject<HTMLElement>;
+  /**
+   * Whether a pane covers the reader. The popover is drawn into `<body>`,
+   * above such a pane, so it steps aside until the reader is back.
+   */
+  readerCovered: ReadonlySignal<boolean>;
   resolveBookName: (bookId: string) => string;
 }) {
-  const { playing, readerRef, resolveBookName } = props;
+  const { playing, readerRef, readerCovered, resolveBookName } = props;
   const item = currentScriptureNoteItem(playing);
   const step = playing.currentIndex.value;
   // Keyed on the step so each note is placed afresh.
-  return item ? (
+  return item && !readerCovered.value ? (
     <ScriptureNotePopoverBody
       key={step}
       item={item}

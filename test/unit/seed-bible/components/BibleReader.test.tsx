@@ -461,6 +461,7 @@ function createMobileState(selectorState?: BibleSelectorState): SeedBibleState {
       isCompactReader: signal(true),
       effectiveSlots: signal([{ id: "slot-1", tab: null }]),
       effectivePanes: signal([]),
+      readerCovered: signal(false),
       isDiscoverOpen: signal(false),
       openDiscover: vi.fn(),
       toast: vi.fn(),
@@ -9245,6 +9246,40 @@ describe("BibleReader — a playing playlist's text and link steps", () => {
       expect(page()?.textContent).toContain("Take a moment with this.")
     );
     expect(chapterText()).toBe(false);
+  });
+
+  it("hides a scripture step's note on desktop while a pane covers the reader", async () => {
+    // jsdom lays nothing out, and a reader with no size has no room for a note.
+    const layout = vi
+      .spyOn(Element.prototype, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 0, 1024, 768));
+    try {
+      renderStep(
+        [
+          {
+            type: "bible-verse",
+            ref: { bookId: "GEN", chapter: 1, verse: 1 },
+            note: "<p>Where it all starts.</p>",
+          },
+        ],
+        { compact: false }
+      );
+      const note = () => document.querySelector(".sb-scripture-note-popover");
+      const readerCovered = stepState.app.readerCovered as Signal<boolean>;
+      await vi.waitFor(() => expect(note()).not.toBeNull());
+
+      act(() => {
+        readerCovered.value = true;
+      });
+      expect(note()).toBeNull();
+
+      act(() => {
+        readerCovered.value = false;
+      });
+      await vi.waitFor(() => expect(note()).not.toBeNull());
+    } finally {
+      layout.mockRestore();
+    }
   });
 
   it("titles a link step with its page's title when it has none of its own", () => {

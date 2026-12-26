@@ -2198,6 +2198,49 @@ describe("createSeedBibleState", () => {
       );
       expect(effectivePane?.placement).toBe("fullscreen");
     });
+
+    it("counts the reader as covered on desktop only by a fullscreen pane", async () => {
+      const state = await createState();
+      setViewportWidth(state, 1200);
+      state.panes.closeAll();
+      expect(state.app.readerCovered.value).toBe(false);
+
+      for (const placement of ["side", "floating"] as const) {
+        state.panes.openPane({
+          placement,
+          title: placement,
+          component: () => null,
+        });
+      }
+      expect(state.app.readerCovered.value).toBe(false);
+
+      const fullscreenPane = state.panes.openPane({
+        placement: "fullscreen",
+        title: "Fullscreen Pane",
+        component: () => null,
+      });
+      expect(state.app.readerCovered.value).toBe(true);
+
+      state.panes.closePane(fullscreenPane.id);
+      expect(state.app.readerCovered.value).toBe(false);
+    });
+
+    it("counts the reader as covered on mobile by any pane", async () => {
+      const state = await createState();
+      setViewportWidth(state, 400);
+      state.panes.closeAll();
+      expect(state.app.readerCovered.value).toBe(false);
+
+      const sidePane = state.panes.openPane({
+        placement: "side",
+        title: "Side Pane",
+        component: () => null,
+      });
+      expect(state.app.readerCovered.value).toBe(true);
+
+      state.panes.closePane(sidePane.id);
+      expect(state.app.readerCovered.value).toBe(false);
+    });
   });
 
   describe("reading history autosave", () => {

@@ -250,12 +250,16 @@ describe("ScriptureNotePopover", () => {
       (b) => b.textContent?.includes(label) || b.ariaLabel === label
     );
 
-  function renderPopover(playing: ReturnType<typeof createPlayingState>) {
+  function renderPopover(
+    playing: ReturnType<typeof createPlayingState>,
+    readerCovered = signal(false)
+  ) {
     act(() => {
       render(
         <ScriptureNotePopover
           playing={playing}
           readerRef={readerRef}
+          readerCovered={readerCovered}
           resolveBookName={resolveBookName}
         />,
         container
@@ -461,6 +465,45 @@ describe("ScriptureNotePopover", () => {
     // Hiding lasts only for the step it was hidden on.
     act(() => button("Hide note")!.click());
     await act(() => playing.next());
+    await waitFor(() => !!popover());
+  });
+
+  it("steps aside while a pane covers the reader, and comes back after", async () => {
+    layOutReader({ 16: 140, 17: 180 });
+    const readerCovered = signal(false);
+    renderPopover(createPlayingState([playlist([noted])]), readerCovered);
+    await waitFor(() => !!popover());
+
+    act(() => {
+      readerCovered.value = true;
+    });
+    expect(popover()).toBeNull();
+
+    act(() => {
+      readerCovered.value = false;
+    });
+    await waitFor(() => !!popover());
+    expect(popover()!.textContent).toContain("John 3:16-17");
+  });
+
+  it("stays hidden after a pane closes when the user had hidden it", async () => {
+    layOutReader({ 16: 140, 17: 180 });
+    const readerCovered = signal(false);
+    const playing = createPlayingState([playlist([noted])]);
+    renderPopover(playing, readerCovered);
+    await waitFor(() => !!popover());
+    act(() => button("Hide note")!.click());
+
+    act(() => {
+      readerCovered.value = true;
+    });
+    act(() => {
+      readerCovered.value = false;
+    });
+    expect(popover()).toBeNull();
+
+    // Only the user's own choice was holding it back.
+    act(() => playing.setNoteExpanded(true));
     await waitFor(() => !!popover());
   });
 
@@ -698,6 +741,7 @@ describe("a note in a right-to-left UI language", () => {
         <ScriptureNotePopover
           playing={playing}
           readerRef={readerRef}
+          readerCovered={signal(false)}
           resolveBookName={resolveBookName}
         />,
         container
