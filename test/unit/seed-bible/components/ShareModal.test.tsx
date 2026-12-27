@@ -6,6 +6,7 @@ import { ModalHost } from "@packages/seed-bible/seed-bible/components/ModalHost/
 import { QuickToolbar } from "@packages/seed-bible/seed-bible/components/QuickToolbar/QuickToolbar";
 import { openShareModal } from "@packages/seed-bible/seed-bible/managers/BibleToolsManager";
 import { createModalManager } from "@packages/seed-bible/seed-bible/managers/ModalManager";
+import type { VerseImagePassage } from "@packages/seed-bible/seed-bible/components/VerseImageEditor/verseImageLayout";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import { createTestSeedBibleState } from "../testUtils/createTestSeedBibleState";
 import { TestHost } from "./TestHost";
@@ -238,6 +239,83 @@ describe("ShareModal embed", () => {
       "Couldn't copy the embed code"
     );
     expect(container.querySelector("textarea")).not.toBeNull();
+  });
+
+  describe("sharing as an image", () => {
+    const passage: VerseImagePassage = {
+      text: "And the earth was without form",
+      reference: "Genesis 1:2 BSB",
+      textDirection: "ltr",
+      credit: null,
+      fileName: "GEN-1-2",
+    };
+
+    beforeEach(() => {
+      // jsdom has no canvas, and says so on the console.
+      vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+      vi.spyOn(console, "error").mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    async function openSheet(imagePassage?: VerseImagePassage) {
+      const modals = createModalManager();
+      openShareModal(
+        { modals, app: state.app, toast: state.app.toast },
+        shareUrl,
+        undefined,
+        { imagePassage }
+      );
+      await act(async () => {
+        render(
+          <TestHost state={state}>
+            <ModalHost manager={modals} isMobile={state.app.isMobile} />
+          </TestHost>,
+          container
+        );
+      });
+      return modals;
+    }
+
+    it("isn't offered when there are no verses to put on one", async () => {
+      await openSheet();
+
+      expect(document.body.textContent).toContain("Copy to clipboard");
+      expect(document.body.textContent).not.toContain("Share as image");
+    });
+
+    it("replaces the share sheet with the image editor, holding the passage", async () => {
+      const modals = await openSheet(passage);
+
+      await act(async () => {
+        clickButton("Share as image").click();
+        // The editor's code is only loaded now.
+        await vi.waitFor(
+          () => expect(modals.modals.value[0]?.id).toBe("verse-image-editor"),
+          { timeout: 15000 }
+        );
+      });
+
+      expect(modals.modals.value).toHaveLength(1);
+      expect(document.querySelector("canvas")?.getAttribute("aria-label")).toBe(
+        "Preview of the image: Genesis 1:2 BSB"
+      );
+    });
+
+    it("doesn't open the editor once the share sheet was closed", async () => {
+      const modals = await openSheet(passage);
+
+      await act(async () => {
+        clickButton("Share as image").click();
+        modals.closeAllModals();
+        await import("@packages/seed-bible/seed-bible/components/VerseImageEditor/VerseImageEditor");
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
+      expect(modals.modals.value).toEqual([]);
+    });
   });
 
   it("opens Embed from the share sheet with the passage theme and customization", async () => {

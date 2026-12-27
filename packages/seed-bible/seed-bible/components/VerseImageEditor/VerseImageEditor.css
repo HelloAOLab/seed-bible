@@ -1,0 +1,200 @@
+/* The dialog or sheet around the editor lives outside this component, so its
+ * size is chosen from here. Its body becomes a flex container so the buttons
+ * stay in view while the options scroll above them. */
+.sb-dialog:has(.sb-verse-image) {
+  --sb-dialog-width: min(60rem, 100%);
+  --sb-dialog-max-height: min(46rem, calc(100dvh - 2rem));
+  --sb-dialog-body-display: flex;
+}
+
+.sb-bottom-sheet:has(.sb-verse-image) {
+  --sb-bottom-sheet-body-display: flex;
+}
+
+.sb-verse-image {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.sb-verse-image-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1rem;
+  min-height: 0;
+}
+
+.sb-verse-image-preview {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  height: 36dvh;
+}
+
+.sb-verse-image-canvas {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: var(--sb-radius-md);
+  box-shadow: 0 0 0 1px var(--sb-divider-color);
+}
+
+.sb-verse-image-spinner {
+  position: absolute;
+  padding: 0.5rem;
+  border-radius: var(--sb-radius-full);
+  background: var(--sb-reader-background);
+}
+
+.sb-verse-image-controls {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+  min-height: 0;
+  /* Room for the focus rings, which the scroll area would clip. */
+  padding: 0.25rem;
+  overflow-y: auto;
+}
+
+.sb-verse-image-controls > * {
+  flex: none;
+}
+
+.sb-verse-image-status:empty {
+  display: none;
+}
+
+.sb-verse-image-warning {
+  margin: 0;
+  color: var(--sb-danger-color);
+  font-size: var(--sb-font-size-14);
+}
+
+.sb-verse-image-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
+.sb-verse-image-section-title {
+  margin: 0;
+  font-size: var(--sb-font-size-14);
+  font-weight: 600;
+}
+
+.sb-verse-image-photos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(3.25rem, 1fr));
+  gap: 0.5rem;
+}
+
+.sb-verse-image-photo,
+.sb-verse-image-color {
+  box-sizing: border-box;
+  padding: 0;
+  border: 1px solid var(--sb-divider-color);
+  color: inherit;
+  cursor: pointer;
+}
+
+.sb-verse-image-photo {
+  aspect-ratio: 3 / 4;
+  border-radius: var(--sb-radius-md);
+  background: color-mix(in srgb, var(--sb-font-color), transparent 92%);
+  overflow: hidden;
+}
+
+.sb-verse-image-photo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.sb-verse-image-upload {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sb-verse-image-colors {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.sb-verse-image-color {
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: var(--sb-radius-full);
+}
+
+.sb-verse-image-photo[aria-pressed="true"],
+.sb-verse-image-color[aria-pressed="true"],
+.sb-verse-image-custom-picked {
+  outline: 2px solid var(--sb-primary-color);
+  outline-offset: 2px;
+}
+
+.sb-verse-image-photo:focus-visible,
+.sb-verse-image-color:focus-visible {
+  outline: 2px solid var(--sb-font-color);
+  outline-offset: 2px;
+}
+
+.sb-verse-image-footer {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--sb-divider-color);
+}
+
+/* Side by side in the wide dialog, whose sheet on phones is one column. */
+.sb-dialog .sb-verse-image-main {
+  flex-direction: row;
+  gap: 1.5rem;
+}
+
+.sb-dialog .sb-verse-image-preview {
+  flex: 1 1 50%;
+  height: min(32rem, calc(100dvh - 14rem));
+  min-width: 0;
+}
+
+.sb-dialog .sb-verse-image-controls {
+  flex: 1 1 50%;
+  height: min(32rem, calc(100dvh - 14rem));
+}
+
+/* On a phone the photos are one row to swipe through, so the other options
+ * aren't a long scroll away, and the buttons share one row. */
+.sb-bottom-sheet .sb-verse-image-photos {
+  display: flex;
+  /* Room for the picked photo's outline, which the scroll area would clip. */
+  margin: -0.25rem;
+  padding: 0.25rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.sb-bottom-sheet .sb-verse-image-photo {
+  flex: none;
+  width: 4.5rem;
+}
+
+.sb-bottom-sheet .sb-verse-image-footer > * {
+  flex: 1 1 auto;
+}

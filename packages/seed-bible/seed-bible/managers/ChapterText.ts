@@ -46,7 +46,7 @@ const NO_LEADING_SPACE =
  * constantly \u2014 so joining a Chinese verse's own parts with a space is just as
  * wrong as doing it between two verses.
  */
-function appendText(text: string, next: string): string {
+export function appendText(text: string, next: string): string {
   if (!text) {
     return next;
   }
@@ -75,14 +75,14 @@ let wordSegmenter: Intl.Segmenter | undefined;
  * without a hint — and `Translation.language` is ISO 639-3 ("eng", "cmn"),
  * which `Intl.Segmenter` would reject outright.
  */
-function getGraphemeSegmenter(): Intl.Segmenter {
+export function getGraphemeSegmenter(): Intl.Segmenter {
   graphemeSegmenter ??= new Intl.Segmenter(undefined, {
     granularity: "grapheme",
   });
   return graphemeSegmenter;
 }
 
-function getWordSegmenter(): Intl.Segmenter {
+export function getWordSegmenter(): Intl.Segmenter {
   wordSegmenter ??= new Intl.Segmenter(undefined, { granularity: "word" });
   return wordSegmenter;
 }

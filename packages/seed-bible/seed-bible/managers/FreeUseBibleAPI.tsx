@@ -48,6 +48,15 @@ export interface Translation {
   licenseNotice?: string | null;
 
   /**
+   * What the translation's license asks for and allows.
+   * Null or undefined if the API did not report it.
+   */
+  license?: {
+    attribution: "required" | "not-required";
+    publicDomain: boolean;
+  } | null;
+
+  /**
    * The short name for the translation.
    */
   shortName: string;
@@ -420,6 +429,12 @@ export interface FormattedText {
    * Whether the text represents the Words of Jesus.
    */
   wordsOfJesus?: boolean;
+
+  /**
+   * Whether the text is a title or a note to the musicians, rather than
+   * something the verse says. "A Psalm of David." is one.
+   */
+  descriptive?: boolean;
 }
 
 /**

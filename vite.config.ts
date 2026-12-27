@@ -259,6 +259,9 @@ export default defineConfig(({ isSsrBuild, mode }) => ({
                 "assets/*.{js,css}",
                 "assets/*.{png,jpg,jpeg,gif,svg,webp,avif,ico,woff,woff2,ttf,otf,eot}",
               ],
+              // The verse image editor's gallery is about 4 MB. Its photos
+              // are cached as they're used instead of on everyone's install.
+              globIgnores: ["**/node_modules/**/*", "assets/verse-bg-*"],
               manifestTransforms: [transformPrecacheManifest],
               // Workbox drops files over 2 MiB from the precache by default,
               // which would silently leave the vendor chunk — the single most

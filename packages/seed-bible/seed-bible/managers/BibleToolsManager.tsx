@@ -21,7 +21,7 @@ import {
   buildReadingUrl,
   DEFAULT_UI_LANGUAGE,
 } from "../managers/ReadingUrlPath";
-import { extractContentText } from "../managers/ChapterText";
+import { appendText, extractContentText } from "../managers/ChapterText";
 import type { NavigationManager } from "../managers/NavigationManager";
 import type { BibleDataManager, BookId } from "../managers/BibleDataManager";
 import { readInjectedConfig, type BrandingConfig } from "../app/appConfig";
@@ -66,6 +66,7 @@ import type { FeaturesManager } from "./FeaturesManager";
 import type { FriendsManager } from "./FriendsManager";
 import { playlistItemLabel } from "../components/playlistItemLabel";
 import { ShareModal } from "../components/ShareModal/shareModal";
+import type { VerseImagePassage } from "../components/VerseImageEditor/verseImageLayout";
 import type { SettingsManager } from "./SettingsManager";
 import type { ScriptureChapterLoader } from "../components/PlaylistItemInlinePreview/PlaylistItemInlinePreview";
 import { toShareableUrl } from "../app/publicLinks";
@@ -1419,6 +1420,7 @@ function getDefaultVerseToolbarTools(): ManagedBibleVerseToolbarTool[] {
               defaultValue_one: "Copy verse",
               defaultValue_other: "Copy verses",
             }),
+            imagePassage: getVerseImagePassage(context.readingState),
           }
         );
       },
@@ -1645,13 +1647,19 @@ export function openShareModal(
   shareText?: string,
   /**
    * `embeddable: false` leaves out Embed, for a link that isn't a passage.
-   * `copyTitle` names what Copy puts on the clipboard.
+   * `copyTitle` names what Copy puts on the clipboard. `imagePassage` is what
+   * "Share as image" sets over a picture; without it, that isn't offered.
    */
-  options: { embeddable?: boolean; copyTitle?: string } = {}
+  options: {
+    embeddable?: boolean;
+    copyTitle?: string;
+    imagePassage?: VerseImagePassage | null;
+  } = {}
 ) {
   const modals = context.modals;
   const app = context.app;
   if (!modals || !app) return;
+  const { imagePassage } = options;
 
   const modalId = modals.openModal({
     title: { key: "share-sheet-title", defaultValue: "Share" },
@@ -1693,6 +1701,33 @@ export function openShareModal(
           });
           modals.closeModal(modalId);
         }}
+        onShareAsImage={
+          imagePassage
+            ? async () => {
+                // Loading takes a while on a slow connection, and by then the
+                // person may have closed the sheet and moved on.
+                const isOpen = () =>
+                  modals.modals.peek().some((modal) => modal.id === modalId);
+                try {
+                  // Most readers never open it, so it isn't in the boot bundle.
+                  const { openVerseImageEditor } =
+                    await import("../components/VerseImageEditor/VerseImageEditor");
+                  if (!isOpen()) return;
+                  modals.closeModal(modalId);
+                  openVerseImageEditor({ modals, app, passage: imagePassage });
+                } catch (error) {
+                  console.error("Failed to load the image editor.", error);
+                  if (!isOpen()) return;
+                  context.toast?.(
+                    i18n.t("verse-image-open-failed", {
+                      defaultValue:
+                        "Couldn't open the image editor. Check your connection and try again.",
+                    })
+                  );
+                }
+              }
+            : undefined
+        }
       />
     ),
   });
@@ -1706,7 +1741,8 @@ function groupConsecutiveVerses(verses: BibleSelectedVerse[]) {
   for (const verse of verses) {
     if (
       current.length === 0 ||
-      verse.verse.number === current[current.length - 1]!.verse.number + 1
+      (verse.chapterNumber === current[0]!.chapterNumber &&
+        verse.verse.number === current[current.length - 1]!.verse.number + 1)
     ) {
       current.push(verse);
     } else {
@@ -1772,6 +1808,82 @@ export function formatSelectedVerses(readingState: BibleReadingState) {
       return `${text} (${reference})`;
     })
     .join("\n\n");
+}
+
+/**
+ * A verse's words without a psalm's title, which many translations have as the
+ * start of verse 1. Some number the title as a verse of its own; that verse
+ * keeps it, having nothing else to show.
+ */
+function extractTextWithoutTitle(
+  content: BibleSelectedVerse["verse"]["content"]
+): string {
+  const spoken = content.filter(
+    (part) =>
+      !(typeof part === "object" && "descriptive" in part && part.descriptive)
+  );
+  return extractContentText(spoken) || extractContentText(content);
+}
+
+/**
+ * The selected verses as they go on a shared image, or null without any.
+ * Verses that aren't next to each other are joined with an ellipsis, so the
+ * image doesn't read as one unbroken passage.
+ */
+export function getVerseImagePassage(
+  readingState: BibleReadingState
+): VerseImagePassage | null {
+  const verses = sortBy(readingState.selectedVerses.value, [
+    (verse) => verse.chapterNumber,
+    (verse) => verse.verse.number,
+  ]);
+  const first = verses[0];
+  if (!first) return null;
+
+  const chapterData = readingState.chapterData.value;
+  // The chapter's own copy is there as soon as its verses are, while the
+  // reading state's waits for the translation's list of books.
+  const translation =
+    chapterData?.translation ?? readingState.translation?.value;
+  const bookName = chapterData?.book.name ?? first.bookId;
+
+  let text = "";
+  let passages = "";
+  let chapter: number | null = null;
+  for (const group of groupConsecutiveVerses(verses)) {
+    const words = group.reduce(
+      (joined, verse) =>
+        appendText(joined, extractTextWithoutTitle(verse.verse.content)),
+      ""
+    );
+    if (words) text = text ? `${text} … ${words}` : words;
+
+    const range = formatVerseRanges(group.map((verse) => verse.verse.number));
+    const { chapterNumber } = group[0]!;
+    passages +=
+      chapterNumber === chapter
+        ? `, ${range}`
+        : `${passages && "; "}${chapterNumber}:${range}`;
+    chapter = chapterNumber;
+  }
+  if (!text) return null;
+
+  // Nearly every license lets people share verses as long as the translation
+  // is credited; the public domain ones don't ask for it.
+  const credit =
+    translation && translation.license?.attribution !== "not-required"
+      ? translation.licenseNotice?.trim() || translation.name || null
+      : null;
+
+  return {
+    text,
+    reference: [bookName, passages, translation?.shortName]
+      .filter(Boolean)
+      .join(" "),
+    textDirection: translation?.textDirection ?? "ltr",
+    credit,
+    fileName: `${first.bookId}-${passages.replace(/[^0-9]+/g, "-")}`,
+  };
 }
 
 /**

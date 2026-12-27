@@ -148,17 +148,18 @@ export const formatRelativeTime = (
   return format.format(0, "second");
 };
 
+/** Long enough to answer Safari's "Do you want to download…?" question. */
+const DOWNLOAD_URL_LIFETIME_MS = 60_000;
+
 export const download = (blob: Blob, filename: string) => {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
   a.download = filename;
-  a.addEventListener("click", function (e) {
-    e.stopPropagation();
-    this.removeEventListener("click", arguments.callee as EventListener);
-  });
+  a.addEventListener("click", (e) => e.stopPropagation(), { once: true });
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  // Safari only reads the file once the person has agreed to the download.
+  setTimeout(() => URL.revokeObjectURL(url), DOWNLOAD_URL_LIFETIME_MS);
 };

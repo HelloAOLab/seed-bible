@@ -56,6 +56,10 @@ function resolveGitCommit(): string {
 }
 
 export default defineConfig({
+  // Image files emitted beside the JavaScript are looked up from there
+  // (`import.meta.url`), not from the root of the consumer's site.
+  base: "./",
+
   plugins: [
     preact(),
     emptyExtensionSetPlugin(),
