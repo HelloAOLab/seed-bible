@@ -293,6 +293,42 @@ describe("Chapter and Verse Guessing Game", () => {
     expect(button("Lock in Book GEN 1:17")).toBeDefined();
   });
 
+  it("stands the books in the Tanakh's order when asked, for the same points", async () => {
+    await open({ query: "five-verses=today" });
+    await seeText(verseText("AAB", 0));
+    const shelves = () =>
+      Object.fromEntries(
+        Array.from(container.querySelectorAll(".sb-five-verses-books")).map(
+          (shelf) => [
+            shelf.getAttribute("aria-label"),
+            Array.from(shelf.querySelectorAll("button"))
+              .map((book) => book.textContent!.replace("Book ", ""))
+              .join(" "),
+          ]
+        )
+      );
+    expect(Object.keys(shelves())[0]).toBe("Law and History");
+    const pages = () => Object.values(shelves()).join(" ").split(" ").sort();
+    const before = pages();
+
+    press("Tanakh");
+    await vi.waitFor(() =>
+      expect(shelves()).toMatchObject({
+        Torah: "GEN EXO LEV NUM DEU",
+        Prophets:
+          "JOS JDG 1SA 2SA 1KI 2KI ISA JER EZK HOS JOL AMO OBA JON MIC NAM HAB ZEP HAG ZEC MAL",
+        Writings: "PSA PRO JOB SNG RUT LAM ECC EST DAN EZR NEH 1CH 2CH",
+      })
+    );
+    expect(pages()).toEqual(before);
+    expect(state.settings.settings.value.bookOrientation).toBe("tanakh");
+
+    await playThrough();
+    expect(state.fiveVerses.results.value[TODAY]!.points).toEqual([
+      200, 200, 200, 200, 200,
+    ]);
+  });
+
   it("skips the chapters of a book that has only one", async () => {
     await open({ query: `five-verses=${TODAY}` });
     await seeText(verseText("AAB", 0));

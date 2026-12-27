@@ -1,37 +1,54 @@
 import type { CSSProperties } from "preact";
 import { useI18n } from "../../i18n";
+import { BOOK_ORDERS } from "../../managers/bookOrders";
 import type { TranslationBook } from "../../managers/FreeUseBibleAPI";
 import {
-  BOOK_SPANS,
   chapterLengths,
-  groupOf,
-  placeInBible,
   SECTIONS,
   sectionOf,
   type SectionId,
 } from "../../managers/fiveVerses/game";
 import type { PuzzleVerse } from "../../managers/fiveVerses/puzzle";
+import type {
+  BookOrientation,
+  SettingsManager,
+} from "../../managers/SettingsManager";
+import { FilterPills } from "../FilterPills/FilterPills";
 
-const CANON = BOOK_SPANS.map(({ bookId }) => bookId);
+const CANON = BOOK_ORDERS.traditional.flatMap(({ books }) => books);
 
-const SHELVES = [
-  { id: "law-history", from: "GEN" },
-  { id: "wisdom-prophets", from: "JOB" },
-  { id: "new-testament", from: "MAT" },
-] as const;
-
-/** The books a game can be about, in the order they stand on the shelf. */
+/** The books a game can be about. */
 export function shelfBooks(
   books: readonly TranslationBook[]
 ): TranslationBook[] {
-  return books
-    .filter((book) => CANON.includes(book.id))
-    .sort((a, b) => CANON.indexOf(a.id) - CANON.indexOf(b.id));
+  return books.filter((book) => CANON.includes(book.id));
+}
+
+/** Chooses the order the books stand in, here and in Settings alike. */
+export function BookOrderPicker(props: { settings: SettingsManager }) {
+  const { settings } = props;
+  const { t } = useI18n();
+  return (
+    <FilterPills
+      className="sb-five-verses-order"
+      aria-label={t("book-order", { defaultValue: "Book order" })}
+      value={settings.settings.value.bookOrientation}
+      options={[
+        {
+          value: "traditional",
+          label: t("contemporary", { defaultValue: "Contemporary" }),
+        },
+        { value: "tanakh", label: t("tanakh", { defaultValue: "Tanakh" }) },
+      ]}
+      onChange={settings.setBookOrientation}
+    />
+  );
 }
 
 /** The Bible as shelves of books, one of which can be pulled out. */
 export function Bookshelf(props: {
   books: readonly TranslationBook[];
+  order: BookOrientation;
   picked: string | null;
   onPick: (bookId: string) => void;
   /** Once the guess is in: which book it was, and which was guessed. */
@@ -46,13 +63,16 @@ export function Bookshelf(props: {
     "wisdom-prophets": t("five-verses-shelf-wisdom-prophets", {
       defaultValue: "Wisdom and Prophets",
     }),
+    torah: t("five-verses-shelf-torah", { defaultValue: "Torah" }),
+    prophets: t("five-verses-shelf-prophets", { defaultValue: "Prophets" }),
+    writings: t("five-verses-shelf-writings", { defaultValue: "Writings" }),
     "new-testament": t("new-testament", { defaultValue: "New Testament" }),
   };
   return (
     <div className="sb-five-verses-shelves">
-      {SHELVES.map(({ id }) => {
-        const books = props.books.filter(
-          (book) => groupOf(SHELVES, book.id).id === id
+      {BOOK_ORDERS[props.order].map(({ id, books: shelf }) => {
+        const books = shelf.flatMap((bookId) =>
+          props.books.filter((book) => book.id === bookId)
         );
         return books.length === 0 ? null : (
           <div
@@ -125,7 +145,7 @@ export function sectionNames(
 }
 
 /** What the shelf's colours stand for. */
-export function SectionKey() {
+export function SectionKey(props: { order: BookOrientation }) {
   const { t } = useI18n();
   const labels = sectionNames(t);
   return (
@@ -135,6 +155,14 @@ export function SectionKey() {
           {labels[id]}
         </span>
       ))}
+      {props.order === "tanakh" && (
+        <p>
+          {t("five-verses-key-tanakh", {
+            defaultValue:
+              "Books of the same color score as one section, whichever shelf they're on.",
+          })}
+        </p>
+      )}
     </div>
   );
 }
@@ -176,19 +204,37 @@ export function NumberTiles(props: {
  * The whole Bible as one bar, with the answer and the guess where they fall.
  * Decorative: the distance is written out beside it.
  */
-export function BibleBar(props: { answer: PuzzleVerse; guess: PuzzleVerse }) {
+export function BibleBar(props: {
+  answer: PuzzleVerse;
+  guess: PuzzleVerse;
+  order: BookOrientation;
+}) {
   const { t } = useI18n();
-  const at = (verse: PuzzleVerse) => ({
-    insetInlineStart: `${placeInBible(verse) * 100}%`,
+  const books = BOOK_ORDERS[props.order].flatMap((group) => group.books);
+  const versesIn = (bookIds: readonly string[]) =>
+    bookIds
+      .flatMap((bookId) => chapterLengths(bookId))
+      .reduce((total, verses) => total + verses, 0);
+  const bibleLength = versesIn(books);
+  const percent = (verses: number) => `${(verses / bibleLength) * 100}%`;
+  const at = ({ bookId, chapter, verse }: PuzzleVerse) => ({
+    insetInlineStart: percent(
+      versesIn(books.slice(0, books.indexOf(bookId))) +
+        chapterLengths(bookId)
+          .slice(0, chapter - 1)
+          .reduce((total, verses) => total + verses, 0) +
+        verse -
+        1
+    ),
   });
   return (
     <div className="sb-five-verses-bar" aria-hidden="true">
       <div className="sb-five-verses-bar-track">
-        {BOOK_SPANS.map(({ bookId, share }) => (
+        {books.map((bookId) => (
           <span
             key={bookId}
             data-section={sectionOf(bookId)}
-            style={{ width: `${share * 100}%` }}
+            style={{ width: percent(versesIn([bookId])) }}
           />
         ))}
         <i data-mark="guess" style={at(props.guess)} />

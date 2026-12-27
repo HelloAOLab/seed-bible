@@ -840,7 +840,7 @@ function DisplayAndThemeSettingsView(props: { state: SeedBibleState }) {
           }}
         >
           <option value="traditional">
-            {t("traditional", { defaultValue: "Traditional" })}
+            {t("contemporary", { defaultValue: "Contemporary" })}
           </option>
           <option value="tanakh">
             {t("tanakh", { defaultValue: "Tanakh" })}

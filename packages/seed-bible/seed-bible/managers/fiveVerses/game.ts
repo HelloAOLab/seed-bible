@@ -149,14 +149,6 @@ const sum = (numbers: readonly number[]) =>
   numbers.reduce((total, each) => total + each, 0);
 
 const BOOK_LENGTHS = CANON.map((bookId) => sum(chapterLengths(bookId)));
-const BIBLE_LENGTH = sum(BOOK_LENGTHS);
-
-/** Where the Bible's books fall along its whole length, each from 0 to 1. */
-export const BOOK_SPANS: readonly { bookId: string; share: number }[] =
-  CANON.map((bookId, index) => ({
-    bookId,
-    share: BOOK_LENGTHS[index]! / BIBLE_LENGTH,
-  }));
 
 /** How many verses come before one, counting from Genesis 1:1. */
 export function versesBefore({ bookId, chapter, verse }: PuzzleVerse): number {
@@ -166,11 +158,6 @@ export function versesBefore({ bookId, chapter, verse }: PuzzleVerse): number {
     verse -
     1
   );
-}
-
-/** How far through the Bible a verse is, from 0 to 1. */
-export function placeInBible(verse: PuzzleVerse): number {
-  return versesBefore(verse) / BIBLE_LENGTH;
 }
 
 /** How a guess missed, by the largest part that was wrong. */

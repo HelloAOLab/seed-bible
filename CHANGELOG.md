@@ -10,6 +10,7 @@
   - Play it all, and copy your result to share, without signing in. Sign in later and your streak comes with you.
   - The toolbar steps out of the way while you play. Close the game to bring it back.
   - Challenge anyone with a link to the same verses and your score to beat.
+  - Line the books up in the Contemporary or the Tanakh order (Torah, Prophets, Writings). Settings now calls the first one Contemporary too. The order never changes your score.
 
 ### 🔧 Changed
 

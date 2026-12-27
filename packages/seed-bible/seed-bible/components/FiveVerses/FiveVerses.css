@@ -35,6 +35,24 @@
   font-weight: 600;
 }
 
+/* The order's pills drop below the question when they don't fit beside it. */
+.sb-five-verses-question {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+}
+
+.sb-five-verses-question > .sb-five-verses-order {
+  width: auto;
+}
+
+.sb-five-verses-key > p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
 .sb-five-verses-header {
   display: flex;
   align-items: center;

@@ -31,6 +31,7 @@ import { SearchableSelect } from "../SearchableSelect/SearchableSelect";
 import { Skeleton, SkeletonContainer } from "../Skeleton/Skeleton";
 import {
   BibleBar,
+  BookOrderPicker,
   Bookshelf,
   NumberTiles,
   SectionKey,
@@ -331,6 +332,8 @@ function VerseRound(props: {
   const loaded = useSignal<VerseText>({ status: "loading" });
   const attempt = useSignal(0);
   const draft = useSignal<Draft>(NOTHING_PICKED);
+  const { settings } = props.state;
+  const order = settings.settings.value.bookOrientation;
   const top = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLDivElement>(null);
   const outcome = useRef<HTMLDivElement>(null);
@@ -441,18 +444,22 @@ function VerseRound(props: {
       <blockquote className="sb-five-verses-verse" dir="auto">
         {current.status === "ready" && current.text}
       </blockquote>
-      <h3>
-        {t("five-verses-question", { defaultValue: "Where does it live?" })}
-      </h3>
+      <div className="sb-five-verses-question">
+        <h3>
+          {t("five-verses-question", { defaultValue: "Where does it live?" })}
+        </h3>
+        <BookOrderPicker settings={settings} />
+      </div>
       <Bookshelf
         books={books}
+        order={order}
         picked={bookId}
         onPick={pickBook}
         reveal={
           guess ? { answer: answer.bookId, guess: guess.bookId } : undefined
         }
       />
-      <SectionKey />
+      <SectionKey order={order} />
       {guess ? (
         <div className="sb-five-verses-outcome" role="status" ref={outcome}>
           <p className="sb-five-verses-outcome-points">
@@ -468,7 +475,7 @@ function VerseRound(props: {
           <p>
             <Distance answer={answer} guess={guess} />
           </p>
-          <BibleBar answer={answer} guess={guess} />
+          <BibleBar answer={answer} guess={guess} order={order} />
           <Button
             variant="primary"
             size="lg"
