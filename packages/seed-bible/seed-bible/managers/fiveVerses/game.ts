@@ -8,10 +8,6 @@ import {
   type PuzzleVerse,
 } from "./puzzle";
 
-/** The parts of a guess, in the order they're picked. */
-export const STEPS = ["book", "chapter", "verse"] as const;
-export type Step = (typeof STEPS)[number];
-
 /** What the exact verse is worth, the same for all five. */
 export const VERSE_POINTS = 200;
 

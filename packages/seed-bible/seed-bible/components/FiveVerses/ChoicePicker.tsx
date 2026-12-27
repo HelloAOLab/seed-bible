@@ -1,4 +1,4 @@
-import type { CSSProperties } from "preact";
+import { Fragment, type ComponentChildren, type CSSProperties } from "preact";
 import { useI18n } from "../../i18n";
 import { BOOK_ORDERS } from "../../managers/bookOrders";
 import type { TranslationBook } from "../../managers/FreeUseBibleAPI";
@@ -50,12 +50,15 @@ export function Bookshelf(props: {
   books: readonly TranslationBook[];
   order: BookOrientation;
   picked: string | null;
+  /** Shown right under the shelf the picked book stands on. */
+  children?: ComponentChildren;
   onPick: (bookId: string) => void;
   /** Once the guess is in: which book it was, and which was guessed. */
   reveal?: { answer: string; guess: string };
 }) {
   const { reveal } = props;
   const { t } = useI18n();
+  const sections = sectionNames(t);
   const labels = {
     "law-history": t("five-verses-shelf-law-history", {
       defaultValue: "Law and History",
@@ -75,42 +78,52 @@ export function Bookshelf(props: {
           props.books.filter((book) => book.id === bookId)
         );
         return books.length === 0 ? null : (
-          <div
-            key={id}
-            className="sb-five-verses-books"
-            role="group"
-            aria-label={labels[id]}
-          >
-            {books.map((book) => (
-              <button
-                key={book.id}
-                type="button"
-                className="sb-five-verses-book"
-                data-section={sectionOf(book.id)}
-                data-mark={
-                  book.id === reveal?.answer
-                    ? "answer"
-                    : book.id === reveal?.guess
-                      ? "guess"
-                      : undefined
-                }
-                aria-pressed={!reveal && props.picked === book.id}
-                disabled={!!reveal}
-                style={
-                  {
-                    // Bigger books take more of the shelf.
-                    "--sb-five-verses-book-length": Math.sqrt(
-                      chapterLengths(book.id).reduce((sum, n) => sum + n, 0) /
-                        2500
-                    ).toFixed(2),
-                  } as CSSProperties
-                }
-                onClick={() => props.onPick(book.id)}
-              >
-                <span className="sb-five-verses-book-name">{book.name}</span>
-              </button>
-            ))}
-          </div>
+          <Fragment key={id}>
+            <div
+              className="sb-five-verses-books"
+              role="group"
+              aria-label={labels[id]}
+            >
+              {books.map((book) => (
+                <button
+                  key={book.id}
+                  type="button"
+                  className="sb-five-verses-book"
+                  data-section={sectionOf(book.id)}
+                  data-book={book.id}
+                  title={
+                    reveal
+                      ? undefined
+                      : `${book.name} · ${sections[sectionOf(book.id)]}`
+                  }
+                  data-mark={
+                    book.id === reveal?.answer
+                      ? "answer"
+                      : book.id === reveal?.guess
+                        ? "guess"
+                        : undefined
+                  }
+                  aria-pressed={!reveal && props.picked === book.id}
+                  disabled={!!reveal}
+                  style={
+                    {
+                      // Bigger books take more of the shelf.
+                      "--sb-five-verses-book-length": Math.sqrt(
+                        chapterLengths(book.id).reduce((sum, n) => sum + n, 0) /
+                          2500
+                      ).toFixed(2),
+                    } as CSSProperties
+                  }
+                  onClick={() => props.onPick(book.id)}
+                >
+                  <span className="sb-five-verses-book-name">{book.name}</span>
+                </button>
+              ))}
+            </div>
+            {!reveal &&
+              books.some((book) => book.id === props.picked) &&
+              props.children}
+          </Fragment>
         );
       })}
     </div>
@@ -182,6 +195,47 @@ export function NumberTiles(props: {
       role="group"
       aria-label={props.label}
       data-section={sectionOf(props.bookId)}
+      onKeyDown={(event) => {
+        if (event.altKey || event.metaKey || event.ctrlKey) return;
+        const buttons = Array.from(
+          event.currentTarget.querySelectorAll("button")
+        );
+        const index = buttons.indexOf(event.target as HTMLButtonElement);
+        if (index < 0) return;
+        // Use the actual layout so arrows follow the tiles at any zoom.
+        const columns = buttons.findIndex(
+          (button) => button.offsetTop > buttons[0]!.offsetTop
+        );
+        const row = columns < 0 ? buttons.length : columns;
+        const forward =
+          getComputedStyle(event.currentTarget).direction === "rtl" ? -1 : 1;
+        let next = index;
+        switch (event.key) {
+          case "Home":
+            next = 0;
+            break;
+          case "End":
+            next = buttons.length - 1;
+            break;
+          case "ArrowRight":
+            next += forward;
+            break;
+          case "ArrowLeft":
+            next -= forward;
+            break;
+          case "ArrowDown":
+            next += row;
+            break;
+          case "ArrowUp":
+            next -= row;
+            break;
+          default:
+            return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        buttons[next]?.focus();
+      }}
     >
       {Array.from({ length: props.count }, (_, index) => index + 1).map(
         (number) => (
@@ -189,6 +243,7 @@ export function NumberTiles(props: {
             key={number}
             type="button"
             className="sb-five-verses-number"
+            tabIndex={number === (props.picked ?? 1) ? 0 : -1}
             aria-pressed={props.picked === number}
             onClick={() => props.onPick(number)}
           >

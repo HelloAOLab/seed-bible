@@ -278,6 +278,101 @@ describe("Chapter and Verse Guessing Game", () => {
     expect(state.fiveVerses.getGame(TODAY).guesses).toHaveLength(1);
   });
 
+  it.each(["GEN", "JUD"])(
+    "toggles %s off without submitting a guess",
+    async (id) => {
+      await open({ query: `five-verses=${TODAY}` });
+      await seeText(verseText("AAB", 0));
+      const book = "Book " + id;
+      press(book);
+      expect(button(book)!.getAttribute("aria-pressed")).toBe("true");
+      if (id === "GEN") press("1");
+      press("4");
+      expect(button("Lock in " + book + " 1:4")).toBeDefined();
+      press(book);
+      expect(button(book)!.getAttribute("aria-pressed")).toBe("false");
+      expect(container.querySelector(".sb-five-verses-picker")).toBeNull();
+      expect(container.querySelector(".sb-five-verses-confirm")).toBeNull();
+      expect(state.fiveVerses.getGame(TODAY).guesses).toHaveLength(0);
+      press(book);
+      expect(button("Lock in " + book + " 1:4")).toBeUndefined();
+    }
+  );
+
+  it("clears a book before chapter selection and changes books without carrying numbers over", async () => {
+    await open({ query: `five-verses=${TODAY}` });
+    await seeText(verseText("AAB", 0));
+    press("Book GEN");
+    press("Book GEN");
+    expect(container.querySelector(".sb-five-verses-picker")).toBeNull();
+    press("Book JUD");
+    press("Book PSA");
+    expect(button("Book JUD")!.getAttribute("aria-pressed")).toBe("false");
+    expect(container.querySelectorAll(".sb-five-verses-number")).toHaveLength(
+      150
+    );
+    expect(container.querySelector(".sb-five-verses-confirm")).toBeNull();
+    press("119");
+    expect(container.querySelectorAll(".sb-five-verses-number")).toHaveLength(
+      176
+    );
+    press("176");
+    press("Tanakh");
+    expect(button("Lock in Book PSA 119:176")).toBeDefined();
+    press("Lock in Book PSA 119:176");
+    expect(button("Book PSA")!.disabled).toBe(true);
+    expect(container.querySelectorAll('[data-state="done"]')).toHaveLength(1);
+    expect(state.fiveVerses.getGame(TODAY).guesses).toHaveLength(1);
+  });
+
+  it("moves keyboard focus through a long grid and back without guessing", async () => {
+    await open({ query: `five-verses=${TODAY}` });
+    await seeText(verseText("AAB", 0));
+    const key = (key: string) =>
+      act(() => {
+        document.activeElement!.dispatchEvent(
+          new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })
+        );
+      });
+    button("Book PSA")!.focus();
+    key("Enter");
+    press("Book PSA");
+    expect(document.activeElement).toBe(button("1"));
+    key("ArrowRight");
+    expect(document.activeElement).toBe(button("2"));
+    key("End");
+    expect(document.activeElement).toBe(button("150"));
+    key("Home");
+    expect(document.activeElement).toBe(button("1"));
+    button("119")!.focus();
+    key("Enter");
+    press("119");
+    expect(document.activeElement).toBe(button("88"));
+    key("Escape");
+    expect(document.activeElement).toBe(button("119"));
+    key("Escape");
+    expect(document.activeElement).toBe(button("Book PSA"));
+    expect(state.fiveVerses.getGame(TODAY).guesses).toHaveLength(0);
+  });
+
+  it("recovers the shelf and the draft after a transient book-list failure", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    await open({ query: `five-verses=${TODAY}` });
+    await seeText(verseText("AAB", 0));
+    press("Book GEN");
+    press("1");
+    press("5");
+    vi.spyOn(state.fiveVerses, "getBooks").mockRejectedValueOnce(
+      new Error("offline")
+    );
+    act(() => state.fiveVerses.setTranslation("BSB"));
+    await seeText("Try again");
+    press("Try again");
+    await seeText(verseText("BSB", 0));
+    expect(button("Lock in Book GEN 1:5")).toBeDefined();
+    expect(container.querySelectorAll(".sb-five-verses-book")).toHaveLength(66);
+  });
+
   it("starts a chapter on its middle verse, ready to lock in", async () => {
     await open({ query: `five-verses=${TODAY}` });
     await seeText(verseText("AAB", 0));
@@ -344,7 +439,11 @@ describe("Chapter and Verse Guessing Game", () => {
     act(() => state.fiveVerses.setTranslation("BSB"));
 
     await seeText(verseText("BSB", 0));
-    expect(button("Pick a chapter")).toBeDefined();
+    expect(
+      container.querySelector(
+        '.sb-five-verses-numbers[aria-label="Pick a chapter"]'
+      )
+    ).not.toBeNull();
   });
 
   it("sets each guess beside its answer at the end", async () => {
@@ -365,7 +464,7 @@ describe("Chapter and Verse Guessing Game", () => {
   it("asks for another translation when this one lacks the verse", async () => {
     await open({ query: `five-verses=${TODAY}` });
     act(() => state.fiveVerses.setTranslation("NIV"));
-    await seeText("This translation doesn't have today's verse.");
+    await seeText("This translation doesn't have this verse.");
   });
 
   it("offers a way to try again when the verse can't be loaded", async () => {

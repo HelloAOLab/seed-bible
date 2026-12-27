@@ -14,9 +14,7 @@ import {
   puzzleFor,
   resolveGameDate,
   scoreOf,
-  STEPS,
   VERSE_POINTS,
-  type Step,
 } from "../../managers/fiveVerses/game";
 import {
   VERSES_PER_DAY,
@@ -25,6 +23,7 @@ import {
 import { parseChallenger } from "../../managers/fiveVerses/FiveVersesManager";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import type { TodayPassageTarget } from "../../managers/TodayManager";
+import { prefersReducedMotion } from "../prefersReducedMotion";
 import { Button } from "../Button/Button";
 import { FilterPills } from "../FilterPills/FilterPills";
 import { SearchableSelect } from "../SearchableSelect/SearchableSelect";
@@ -95,6 +94,7 @@ export function FiveVersesPage(props: {
   const shown = Math.min(reached.value, finished);
 
   const books = useSignal<TranslationBook[] | null>(null);
+  const retry = useSignal(0);
   useEffect(() => {
     let isActive = true;
     books.value = null;
@@ -110,7 +110,7 @@ export function FiveVersesPage(props: {
     return () => {
       isActive = false;
     };
-  }, [translationId]);
+  }, [translationId, retry.value]);
 
   useEffect(() => {
     // The full list, for the translation picker. Without it the picker still
@@ -129,8 +129,14 @@ export function FiveVersesPage(props: {
   // A day finished on another device has a result here but none of the guesses.
   const finishedElsewhere = !!result && finished < VERSES_PER_DAY;
 
+  const pane = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // The next clue or score should be visible even after a very long grid.
+    if (pane.current) pane.current.scrollTop = 0;
+  }, [shown, finishedElsewhere]);
+
   return (
-    <div className="sb-five-verses">
+    <div className="sb-five-verses" ref={pane}>
       <div className="sb-five-verses-inner">
         <header className="sb-five-verses-header">
           <FilterPills
@@ -199,6 +205,8 @@ export function FiveVersesPage(props: {
               guess={game.guesses[shown]}
               points={pointsOf(game, puzzle)[shown] ?? 0}
               books={books.value}
+              attempt={retry.value}
+              onRetry={() => retry.value++}
               bookName={bookName}
               translationId={translationId}
               isLast={shown >= VERSES_PER_DAY - 1}
@@ -279,10 +287,10 @@ function Progress(props: { points: number[]; current: number }) {
           <span
             key={index}
             data-state={
-              index === props.current
-                ? "current"
-                : index < props.points.length
-                  ? "done"
+              index < props.points.length
+                ? "done"
+                : index === props.current
+                  ? "current"
                   : "ahead"
             }
           />
@@ -313,6 +321,11 @@ function withChapter(bookId: string, chapter: number): Draft {
   return { bookId, chapter, verse: Math.ceil(verses / 2) };
 }
 
+const scrollTo = (block: ScrollLogicalPosition): ScrollIntoViewOptions => ({
+  block,
+  behavior: prefersReducedMotion() ? "auto" : "smooth",
+});
+
 function VerseRound(props: {
   state: SeedBibleState;
   date: string;
@@ -321,6 +334,8 @@ function VerseRound(props: {
   guess: PuzzleVerse | undefined;
   points: number;
   books: TranslationBook[] | null;
+  attempt: number;
+  onRetry: () => void;
   bookName: (bookId: string) => string;
   translationId: string;
   isLast: boolean;
@@ -330,7 +345,9 @@ function VerseRound(props: {
   const { fiveVerses } = props.state;
   const { t } = useI18n();
   const loaded = useSignal<VerseText>({ status: "loading" });
-  const attempt = useSignal(0);
+  const keyboard = useRef(false);
+  const returnChapter = useRef<number | null>(null);
+  const returnBook = useRef<string | null>(null);
   const draft = useSignal<Draft>(NOTHING_PICKED);
   const { settings } = props.state;
   const order = settings.settings.value.bookOrientation;
@@ -354,48 +371,80 @@ function VerseRound(props: {
     return () => {
       isActive = false;
     };
-  }, [translationId, answer, attempt.value]);
-
-  useEffect(() => {
-    // From the last verse's outcome, at the bottom of a tall page.
-    top.current?.scrollIntoView?.({ block: "nearest" });
-  }, []);
+  }, [translationId, answer, props.attempt]);
 
   const { bookId, chapter, verse } = draft.value;
-  useEffect(() => {
-    // The chapters open under a shelf taller than a phone.
-    if (bookId) {
-      picker.current?.scrollIntoView?.({
-        block: "nearest",
-        behavior: "smooth",
-      });
-    }
-  }, [bookId, chapter]);
-  useEffect(() => {
-    if (guess) {
-      outcome.current?.scrollIntoView?.({
-        block: "nearest",
-        behavior: "smooth",
-      });
-    }
-  }, [!guess]);
-
   const current = loaded.value;
-  if (!guess && (current.status === "missing" || current.status === "failed")) {
+  const ready = !!books && current.status !== "loading";
+  useEffect(() => {
+    if (!ready || guess) return;
+    const root = top.current;
+    if (!root) return;
+    if (bookId && !books?.some((book) => book.id === bookId)) {
+      // A partial translation may no longer offer the old selection.
+      draft.value = NOTHING_PICKED;
+      return;
+    }
+    if (bookId) {
+      const panel = picker.current;
+      if (!panel) return;
+      // The previous tile is gone by the time this effect runs. Remember
+      // keyboard activation explicitly, including when returning with Escape.
+      const tiles = panel.querySelectorAll<HTMLButtonElement>(
+        ".sb-five-verses-number"
+      );
+      const target = keyboard.current
+        ? (draft.peek().verse ?? returnChapter.current ?? 1)
+        : 1;
+      returnChapter.current = null;
+      const tile = tiles[target - 1];
+      if (keyboard.current) tile?.focus({ preventScroll: true });
+      const screen = root.closest(".sb-five-verses")?.clientHeight ?? 0;
+      if (panel.offsetHeight < screen) {
+        panel.scrollIntoView?.(scrollTo("nearest"));
+      } else if (chapter === null && !keyboard.current) {
+        // Too tall to show whole, so from its top, under the shelf.
+        panel.scrollIntoView?.(scrollTo("start"));
+      } else {
+        tile?.scrollIntoView?.(scrollTo("nearest"));
+      }
+    } else if (returnBook.current) {
+      const book = root.querySelector<HTMLButtonElement>(
+        '[data-book="' + returnBook.current + '"]'
+      );
+      returnBook.current = null;
+      book?.focus({ preventScroll: true });
+      book?.scrollIntoView?.(scrollTo("nearest"));
+    }
+    keyboard.current = false;
+  }, [ready, bookId, chapter, !!guess]);
+  useEffect(() => {
+    if (!guess || !ready) return;
+    const panel = outcome.current;
+    panel?.focus({ preventScroll: true });
+    panel?.scrollIntoView?.(scrollTo("nearest"));
+  }, [!!guess, ready]);
+
+  if (
+    !guess &&
+    (current.status === "missing" ||
+      current.status === "failed" ||
+      books?.length === 0)
+  ) {
     return (
       <div className="sb-five-verses-notice" role="status">
         <p>
           {current.status === "missing"
             ? t("five-verses-missing", {
                 defaultValue:
-                  "This translation doesn't have today's verse. Pick another one above to keep playing.",
+                  "This translation doesn't have this verse. Pick another one above to keep playing.",
               })
             : t("five-verses-load-failed", {
                 defaultValue: "Couldn't load the verse.",
               })}
         </p>
-        {current.status === "failed" && (
-          <Button onClick={() => attempt.value++}>
+        {current.status !== "missing" && (
+          <Button onClick={props.onRetry}>
             {t("try-again", { defaultValue: "Try again" })}
           </Button>
         )}
@@ -416,6 +465,12 @@ function VerseRound(props: {
   }
 
   const pickBook = (picked: string) => {
+    if (guess) return;
+    if (picked === draft.value.bookId) {
+      returnBook.current = picked;
+      draft.value = NOTHING_PICKED;
+      return;
+    }
     draft.value =
       chapterLengths(picked).length === 1
         ? withChapter(picked, 1)
@@ -427,29 +482,78 @@ function VerseRound(props: {
     draft.value = { bookId, chapter, verse: picked };
   };
   const goBack = () => {
-    draft.value =
-      chapter !== null && chapterLengths(bookId!).length > 1
-        ? { ...NOTHING_PICKED, bookId }
-        : NOTHING_PICKED;
+    if (chapter !== null && chapterLengths(bookId!).length > 1) {
+      returnChapter.current = chapter;
+      draft.value = { ...NOTHING_PICKED, bookId };
+    } else {
+      returnBook.current = bookId;
+      draft.value = NOTHING_PICKED;
+    }
   };
   const lockIn = () => {
-    if (bookId && chapter !== null && verse !== null) {
+    if (!guess && bookId && chapter !== null && verse !== null) {
       fiveVerses.guess(props.date, { bookId, chapter, verse });
     }
   };
-  const step: Step = STEPS[bookId === null ? 0 : chapter === null ? 1 : 2]!;
+  const step = chapter === null ? "chapter" : "verse";
 
   return (
-    <div className="sb-five-verses-round" ref={top}>
+    <div
+      className="sb-five-verses-round"
+      ref={top}
+      onPointerDown={() => {
+        keyboard.current = false;
+      }}
+      onKeyDown={(event) => {
+        keyboard.current = true;
+        if (
+          event.key === "Escape" &&
+          bookId &&
+          !guess &&
+          !event.defaultPrevented
+        ) {
+          event.stopPropagation();
+          event.preventDefault();
+          goBack();
+        }
+      }}
+    >
       <blockquote className="sb-five-verses-verse" dir="auto">
         {current.status === "ready" && current.text}
       </blockquote>
       <div className="sb-five-verses-question">
         <h3>
-          {t("five-verses-question", { defaultValue: "Where does it live?" })}
+          {guess
+            ? t("five-verses-answer", { defaultValue: "Answer" })
+            : t("five-verses-question", {
+                defaultValue: "Which book is this verse from?",
+              })}
         </h3>
         <BookOrderPicker settings={settings} />
       </div>
+      {!guess && (
+        <div className="sb-five-verses-help">
+          {fiveVerses.getGame(props.date).guesses.length === 0 && (
+            <span>
+              {t("five-verses-one-guess", {
+                defaultValue:
+                  "One guess per verse. You can change it until you lock it in.",
+              })}
+            </span>
+          )}
+          <details>
+            <summary>
+              {t("five-verses-scoring", { defaultValue: "How scoring works" })}
+            </summary>
+            <p>
+              {t("five-verses-score-guide", {
+                defaultValue:
+                  "Only your best match counts. The exact verse earns 200 points, the right chapter 180–190, the right book 140–176, the right section 80 and the right testament 30. The wrong testament earns 0.",
+              })}
+            </p>
+          </details>
+        </div>
+      )}
       <Bookshelf
         books={books}
         order={order}
@@ -458,10 +562,100 @@ function VerseRound(props: {
         reveal={
           guess ? { answer: answer.bookId, guess: guess.bookId } : undefined
         }
-      />
+      >
+        {bookId && !guess && (
+          <div className="sb-five-verses-picker" ref={picker}>
+            <div className="sb-five-verses-trail">
+              <Button shape="pill" size="sm" onClick={goBack}>
+                {t("back", { defaultValue: "Back" })}
+              </Button>
+              <strong dir="auto">
+                {bookName(bookId)}
+                {chapter !== null && ` ${chapter}:${verse}`}
+              </strong>
+              <span>{promptFor(t, step)}</span>
+            </div>
+            {chapter === null ? (
+              <NumberTiles
+                key="chapters"
+                label={promptFor(t, "chapter")}
+                count={chapterLengths(bookId).length}
+                bookId={bookId}
+                picked={null}
+                onPick={(picked) => {
+                  draft.value = withChapter(bookId, picked);
+                }}
+              />
+            ) : (
+              <>
+                <NumberTiles
+                  key="verses"
+                  label={promptFor(t, "verse")}
+                  count={verseCount}
+                  bookId={bookId}
+                  picked={verse}
+                  onPick={pickVerse}
+                />
+                <div className="sb-five-verses-slider">
+                  <Button
+                    shape="pill"
+                    aria-label={t("five-verses-previous-verse", {
+                      defaultValue: "Previous verse",
+                    })}
+                    disabled={verse === 1}
+                    onClick={() => pickVerse(verse! - 1)}
+                  >
+                    −
+                  </Button>
+                  <input
+                    type="range"
+                    aria-label={promptFor(t, "verse")}
+                    min={1}
+                    max={verseCount}
+                    value={verse!}
+                    onInput={(event) =>
+                      pickVerse(Number(event.currentTarget.value))
+                    }
+                  />
+                  <Button
+                    shape="pill"
+                    aria-label={t("five-verses-following-verse", {
+                      defaultValue: "Following verse",
+                    })}
+                    disabled={verse === verseCount}
+                    onClick={() => pickVerse(verse! + 1)}
+                  >
+                    +
+                  </Button>
+                </div>
+              </>
+            )}
+            {step === "verse" && (
+              <div className="sb-five-verses-confirm">
+                <Button
+                  variant="primary"
+                  size="lg"
+                  shape="pill"
+                  onClick={lockIn}
+                >
+                  {t("five-verses-lock-in", {
+                    guess: `${bookName(bookId!)} ${chapter}:${verse}`,
+                    defaultValue: "Lock in {{guess}}",
+                  })}
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
+      </Bookshelf>
       <SectionKey order={order} />
-      {guess ? (
-        <div className="sb-five-verses-outcome" role="status" ref={outcome}>
+      {guess && (
+        <div
+          className="sb-five-verses-outcome"
+          role="status"
+          ref={outcome}
+          tabIndex={-1}
+        >
           <p className="sb-five-verses-outcome-points">
             <strong>{props.points}</strong>{" "}
             {t("five-verses-of", {
@@ -472,6 +666,14 @@ function VerseRound(props: {
           <strong className="sb-five-verses-outcome-reference" dir="auto">
             {bookName(answer.bookId)} {answer.chapter}:{answer.verse}
           </strong>
+          {props.points !== VERSE_POINTS && (
+            <p dir="auto">
+              {t("five-verses-you-said", {
+                guess: `${bookName(guess.bookId)} ${guess.chapter}:${guess.verse}`,
+                defaultValue: "You said {{guess}}",
+              })}
+            </p>
+          )}
           <p>
             <Distance answer={answer} guess={guess} />
           </p>
@@ -487,109 +689,15 @@ function VerseRound(props: {
               : t("five-verses-next", { defaultValue: "Next verse" })}
           </Button>
         </div>
-      ) : (
-        <>
-          {bookId && (
-            <div className="sb-five-verses-picker" ref={picker}>
-              <div className="sb-five-verses-trail">
-                <Button shape="pill" size="sm" onClick={goBack}>
-                  {t("back", { defaultValue: "Back" })}
-                </Button>
-                <span dir="auto">
-                  {bookName(bookId)}
-                  {chapter !== null && ` ${chapter}:${verse}`}
-                </span>
-              </div>
-              {chapter === null ? (
-                <NumberTiles
-                  key="chapters"
-                  label={promptFor(t, "chapter")}
-                  count={chapterLengths(bookId).length}
-                  bookId={bookId}
-                  picked={null}
-                  onPick={(picked) => {
-                    draft.value = withChapter(bookId, picked);
-                  }}
-                />
-              ) : (
-                <>
-                  <NumberTiles
-                    key="verses"
-                    label={promptFor(t, "verse")}
-                    count={verseCount}
-                    bookId={bookId}
-                    picked={verse}
-                    onPick={pickVerse}
-                  />
-                  <div className="sb-five-verses-slider">
-                    <Button
-                      shape="pill"
-                      aria-label={t("five-verses-previous-verse", {
-                        defaultValue: "Previous verse",
-                      })}
-                      disabled={verse === 1}
-                      onClick={() => pickVerse(verse! - 1)}
-                    >
-                      −
-                    </Button>
-                    <input
-                      type="range"
-                      aria-label={promptFor(t, "verse")}
-                      min={1}
-                      max={verseCount}
-                      value={verse!}
-                      onInput={(event) =>
-                        pickVerse(Number(event.currentTarget.value))
-                      }
-                    />
-                    <Button
-                      shape="pill"
-                      aria-label={t("five-verses-following-verse", {
-                        defaultValue: "Following verse",
-                      })}
-                      disabled={verse === verseCount}
-                      onClick={() => pickVerse(verse! + 1)}
-                    >
-                      +
-                    </Button>
-                  </div>
-                </>
-              )}
-            </div>
-          )}
-          <div className="sb-five-verses-confirm">
-            <Button
-              variant="primary"
-              size="lg"
-              shape="pill"
-              disabled={step !== "verse"}
-              onClick={lockIn}
-            >
-              {step === "verse"
-                ? t("five-verses-lock-in", {
-                    guess: `${bookName(bookId!)} ${chapter}:${verse}`,
-                    defaultValue: "Lock in {{guess}}",
-                  })
-                : promptFor(t, step)}
-            </Button>
-          </div>
-        </>
       )}
     </div>
   );
 }
 
-function promptFor(t: Translate, step: Step): string {
-  switch (step) {
-    case "book":
-      return t("five-verses-pick-book", {
-        defaultValue: "Pull a book off the shelf",
-      });
-    case "chapter":
-      return t("five-verses-pick-chapter", { defaultValue: "Pick a chapter" });
-    case "verse":
-      return t("five-verses-pick-verse", { defaultValue: "Pick a verse" });
-  }
+function promptFor(t: Translate, step: "chapter" | "verse"): string {
+  return step === "chapter"
+    ? t("five-verses-pick-chapter", { defaultValue: "Pick a chapter" })
+    : t("five-verses-pick-verse", { defaultValue: "Pick a verse" });
 }
 
 /** How far off the guess was, in words: what was right, then what wasn't. */
@@ -601,7 +709,7 @@ function Distance(props: { answer: PuzzleVerse; guess: PuzzleVerse }) {
       return (
         <>
           {t("five-verses-exact", {
-            defaultValue: "Dead on. That's the exact verse.",
+            defaultValue: "Exactly right!",
           })}
         </>
       );
