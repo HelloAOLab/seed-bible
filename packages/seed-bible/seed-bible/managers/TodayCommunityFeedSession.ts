@@ -124,9 +124,17 @@ export function createCommunityFeedSession(
     const current = pager.value;
     if (showing.value === 0 || historyOpen.value || !current) return;
     if (!current.recentLoaded.value || kind.value === "notes") return;
-    const accept = kindFilter(kind.value);
+    const toppedUpKind = kind.value;
+    const accept = kindFilter(toppedUpKind);
     const missing = missingRows(current.recent.value, accept);
-    void current.loadOlder(missing + 1, accept, MAX_UNASKED_YEARS);
+    // Dropped once another kind is picked, or its remaining years would hold
+    // up whatever that kind needs. Picking this one again starts a new one.
+    void current.loadOlder(
+      missing + 1,
+      accept,
+      MAX_UNASKED_YEARS,
+      () => kind.peek() === toppedUpKind
+    );
   });
 
   const resetFor = (userId: string | null) => {

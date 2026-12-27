@@ -754,6 +754,92 @@ describe("SocialSection", () => {
       expect(seeMoreLink()).toBeNull();
     });
 
+    describe("in a feed with fewer than eight rows in three years", () => {
+      /** Shows three rows, then clicks "See more" with year 4 held open. */
+      async function seeMoreWithYear4Held() {
+        let finish: (items: CommunityFeedItem[]) => void = () => {};
+        const note = noteItem({ id: "y1", time: YEAR_1_FROM + DAY });
+        const answers = new Map([
+          [RECENT_FROM, [noteItem({ id: "recent" })]],
+          [YEAR_1_FROM, [note]],
+          [YEAR_3_FROM, [noteItem({ id: "y3", time: YEAR_3_FROM + DAY })]],
+        ]);
+        getCommunityFeed.mockImplementation((span, options) =>
+          !options.notesOnly && span.from === localMidnight(2022, 4, 3)
+            ? new Promise((resolve) => (finish = resolve))
+            : Promise.resolve(
+                options.notesOnly ? [] : (answers.get(span.from) ?? [])
+              )
+        );
+        setup();
+        await flush();
+        expect(rows()).toHaveLength(3);
+        await seeMore();
+        return (items: CommunityFeedItem[]) => finish(items);
+      }
+
+      it("stays up, busy, while it loads", async () => {
+        const finish = await seeMoreWithYear4Held();
+
+        expect(seeMoreLink()?.getAttribute("aria-busy")).toBe("true");
+        expect(q(".sb-today-feed-loading")).toBeNull();
+
+        await act(async () =>
+          finish([readingItem({ time: localMidnight(2022, 4, 4) })])
+        );
+        await flush();
+        expect(rows()).toHaveLength(4);
+      });
+
+      it("doesn't call another kind empty while its rows are still loading", async () => {
+        const finish = await seeMoreWithYear4Held();
+
+        selectKind("Reading");
+        await flush();
+
+        expect(emptyText()).toBeNull();
+        expect(q(".sb-today-feed-skeleton")).not.toBeNull();
+
+        await act(async () =>
+          finish([readingItem({ time: localMidnight(2022, 4, 4) })])
+        );
+        await flush();
+        expect(rows()).toHaveLength(1);
+      });
+    });
+
+    it("isn't held up by a top-up for a kind no longer picked", async () => {
+      let finish: (items: CommunityFeedItem[]) => void = () => {};
+      const notes = Array.from({ length: 8 }, (_, i) =>
+        noteItem({ id: `recent:${i}`, time: NOW_SECONDS - (i + 1) * HOUR })
+      );
+      const oldNote = noteItem({ id: "old", time: YEAR_1_FROM + DAY });
+      getCommunityFeed.mockImplementation(async (span, options) => {
+        if (options.notesOnly) return [oldNote];
+        if (span.from === RECENT_FROM) return notes;
+        if (span.from === YEAR_1_FROM) return [oldNote];
+        if (span.from === YEAR_2_FROM) {
+          return new Promise((resolve) => (finish = resolve));
+        }
+        return [];
+      });
+      setup();
+      await flush();
+      selectKind("Reading");
+      await flush();
+      expect(q(".sb-today-feed-skeleton")).not.toBeNull();
+
+      selectKind("All");
+      await flush();
+      expect(seeMoreLink()).not.toBeNull();
+
+      await act(async () => finish([]));
+      await flush();
+      expect(
+        getCommunityFeed.mock.calls.filter(([s]) => s.from === YEAR_3_FROM)
+      ).toHaveLength(0);
+    });
+
     it("starts over from the recent rows when the kind changes", async () => {
       feedBySpan({
         recent: recentRows(8),
@@ -801,6 +887,43 @@ describe("SocialSection", () => {
         await Promise.resolve();
       });
       expect(rows()).toHaveLength(2);
+    });
+
+    it("doesn't say it's empty while a top-up waits behind the refresh", async () => {
+      const feeds = {
+        recent: Array.from({ length: 8 }, (_, i) =>
+          noteItem({ id: `recent:${i}`, time: NOW_SECONDS - (i + 1) * HOUR })
+        ),
+        years: [
+          [noteItem({ id: "old-note", time: YEAR_1_FROM + DAY })],
+          [readingItem({ time: YEAR_2_FROM + DAY })],
+        ],
+      };
+      feedBySpan(feeds);
+      setup();
+      await flush();
+      const answer = getCommunityFeed.getMockImplementation()!;
+      let finishRefresh: () => void = () => {};
+      getCommunityFeed.mockImplementation(async (span, options) => {
+        if (span.from === YEAR_1_FROM) {
+          await new Promise<void>((resolve) => (finishRefresh = resolve));
+        }
+        return answer(span, options);
+      });
+
+      await closeAndReopen();
+      await flush();
+      // Nothing to fetch for All, so the refresh stays quiet.
+      expect(seeMoreLink()).not.toBeNull();
+      selectKind("Reading");
+      await flush();
+
+      expect(emptyText()).toBeNull();
+      expect(q(".sb-today-feed-skeleton")).not.toBeNull();
+
+      await act(async () => finishRefresh());
+      await flush();
+      expect(rows()).toHaveLength(1);
     });
 
     it("keeps the older rows 'See more' revealed", async () => {

@@ -137,7 +137,8 @@ export const SocialSection = (props: {
     showRecent,
     showHistory,
   } = props.today.communityFeed;
-  const seeMoreBusy = useSignal(false);
+  // The kind "See more" is fetching for, while it is.
+  const seeMoreKind = useSignal<CommunityFeedKind | null>(null);
 
   // While it's mounted, friends' notes it asked for are still wanted.
   useEffect(() => props.today.communityFeed.beginShowing(), []);
@@ -189,11 +190,11 @@ export const SocialSection = (props: {
 
   const seeMore = async () => {
     const current = pager.peek();
-    if (!current || seeMoreBusy.peek()) return;
+    if (!current || seeMoreKind.peek()) return;
     const kindAtClick = kind.peek();
     const accept = kindFilter(kindAtClick);
     const target = olderShown.peek() + FEED_PAGE_SIZE;
-    seeMoreBusy.value = true;
+    seeMoreKind.value = kindAtClick;
     try {
       // One row more than will show, so the link stays only if there's more.
       // Every note is already there.
@@ -204,7 +205,7 @@ export const SocialSection = (props: {
         );
       }
     } finally {
-      seeMoreBusy.value = false;
+      seeMoreKind.value = null;
     }
     if (pager.peek() === current && kind.peek() === kindAtClick) {
       olderShown.value = target;
@@ -224,6 +225,7 @@ export const SocialSection = (props: {
   let items: CommunityFeedItem[] = [];
   let ready = false;
   let showSeeMore = false;
+  const seeMoreBusy = seeMoreKind.value !== null;
   if (historyOpen.value) {
     items = history.value.items.filter(accept);
     ready = history.value.status === "ready";
@@ -249,15 +251,22 @@ export const SocialSection = (props: {
       ...current.recent.value.filter(accept),
       ...older.slice(0, olderVisible),
     ];
+    // Not while "See more" is fetching these rows: the reader asked for them,
+    // so its button stays up, busy. After a switch to another kind, that kind
+    // is still being topped up.
     const toppingUp =
-      older.length < missing && (notesView || mayHaveOlder) && loadingOlder;
+      seeMoreKind.value !== kind.value &&
+      older.length < missing &&
+      (notesView || mayHaveOlder) &&
+      loadingOlder;
     ready = recentReady && !toppingUp;
-    // Hidden while the pager looks ahead on its own, so the link doesn't
-    // flash up only to vanish when there turns out to be nothing older.
+    // With no older row in hand, hidden while the pager looks ahead on its
+    // own, so the link doesn't flash up only to vanish when there turns out to
+    // be nothing older.
     showSeeMore =
       ready &&
-      (older.length > olderVisible || mayHaveOlder) &&
-      (seeMoreBusy.value || !loadingOlder);
+      (older.length > olderVisible ||
+        (mayHaveOlder && (seeMoreBusy || !loadingOlder)));
   }
 
   return (
@@ -284,7 +293,7 @@ export const SocialSection = (props: {
           ready={ready}
           seeMore={
             showSeeMore
-              ? { busy: seeMoreBusy.value, onClick: () => void seeMore() }
+              ? { busy: seeMoreBusy, onClick: () => void seeMore() }
               : undefined
           }
           onOpenPassage={props.onOpenPassage}

@@ -1255,6 +1255,72 @@ describe("Today's Community section", () => {
         expect(await feedNotes()).toEqual([`${ME}:COL`]);
       });
 
+      it("doesn't wait in full, year after year, on a friend whose reading can't be reached", async () => {
+        answerLikeTheServer(async () => ({ success: true, items: [] }));
+        await signInWithFriend();
+        clearReadingHistoryDocs();
+        const asked: { who: string; year: string; timeoutMs: number }[] = [];
+        getSharedDocument.mockImplementation((async (
+          who: string,
+          _name: string,
+          year: string,
+          { timeoutMs }: { timeoutMs: number }
+        ) => {
+          asked.push({ who, year, timeoutMs });
+          throw new Error("Timeout has occurred");
+        }) as never);
+        const midYear = (year: number) => {
+          const from = Date.UTC(year, 5, 1) / 1000;
+          return { from, to: from + 3600 };
+        };
+        const read = async (year: number) => {
+          asked.length = 0;
+          await state.today.getCommunityFeed(midYear(year), {
+            crossedPaths: false,
+          });
+          return asked.filter(({ who }) => who === FRIEND);
+        };
+
+        const [first] = await read(2024);
+        // Another year may still be there, so it's asked for, but briefly.
+        const [older] = await read(2023);
+        expect(older!.timeoutMs).toBeLessThan(first!.timeoutMs);
+        expect(await read(2024)).toEqual([]);
+        // The user's own is still asked for in full.
+        expect(asked).toEqual([
+          { who: ME, year: "2024", timeoutMs: first!.timeoutMs },
+        ]);
+
+        state.today.open();
+        await waitFor(() => state.today.isOpen.value);
+        expect(await read(2024)).toEqual([first]);
+      });
+
+      // Older years are fetched one after another, so asking again for each
+      // would add up the waits on a friend whose read hangs.
+      it("asks once for a friend whose read fails, until Today next opens", async () => {
+        const friendNotes = vi.fn(async () => {
+          throw new Error("records server down");
+        });
+        answerLikeTheServer(friendNotes);
+        await signInWithFriend();
+        friendNotes.mockClear();
+
+        await feedNotes();
+        await feedNotes();
+        expect(friendNotes).toHaveBeenCalledTimes(1);
+
+        friendNotes.mockResolvedValue({
+          success: true,
+          items: [friendNote],
+        } as never);
+        state.today.open();
+        await waitFor(() => state.today.isOpen.value);
+        expect(await feedNotes()).toEqual(
+          [`${ME}:COL`, `${FRIEND}:PSA`].sort()
+        );
+      });
+
       // Coming back to Today reads everyone again. A friend whose read fails
       // then (a timeout, the server refusing) keeps the notes already shown,
       // and the rest of the feed still comes in fresh.
@@ -1379,6 +1445,11 @@ describe("Today's Community section", () => {
           // Not a feed with that friend's notes quietly left out, which the
           // kept feed would go on showing after coming back.
           expect(ended).toBeInstanceOf(SkippedFriendRead);
+
+          // Never sent, so unlike a failed read it's asked for next time.
+          state.today.communityFeed.beginShowing();
+          await state.today.getCommunityFeed(SPAN, { crossedPaths: true });
+          expect(asked).toContain(LAST);
         });
 
         // A partial feed arriving after it failed would replace whatever

@@ -73,7 +73,7 @@ export interface CommunityFeedPager {
   recentLoaded: ReadonlySignal<boolean>;
   /** True until every member's recent activity has arrived. */
   loadingRecent: ReadonlySignal<boolean>;
-  /** True while older rows are being fetched. */
+  /** True while older rows are being fetched, or waiting their turn to be. */
   loadingOlder: ReadonlySignal<boolean>;
   /**
    * False once `MAX_EMPTY_YEARS` in a row come back without any activity and
@@ -84,13 +84,14 @@ export interface CommunityFeedPager {
   /**
    * Fetches older years until at least `count` older rows pass `accept`, or
    * the history runs out. Goes no further back than `maxYears` in all, and
-   * stops between years once the feed is no longer wanted. Calls queue rather
-   * than overlap.
+   * stops between years once the feed, or by `stillWanted` this load, is no
+   * longer wanted. Calls queue rather than overlap.
    */
   loadOlder: (
     count: number,
     accept: (item: CommunityFeedItem) => boolean,
-    maxYears?: number
+    maxYears?: number,
+    stillWanted?: () => boolean
   ) => Promise<void>;
   /**
    * Asks again for everything loaded so far, for a feed being shown again
@@ -148,6 +149,8 @@ export function createCommunityFeedPager(
   const olderSpans: Timespan[] = [];
   let yearsLoaded = 0;
   let emptyYears = 0;
+  // Calls to `loadOlder` that had something to fetch and haven't finished.
+  let pendingLoads = 0;
   let queue: Promise<void> = Promise.resolve();
 
   getCommunityFeed(
@@ -235,21 +238,30 @@ export function createCommunityFeedPager(
   const loadOlder: CommunityFeedPager["loadOlder"] = (
     count,
     accept,
-    maxYears = Infinity
+    maxYears = Infinity,
+    stillWanted = () => true
   ) => {
+    // Peeks, as callers may be inside an effect.
+    const needsMore = () =>
+      !disposed &&
+      isWanted() &&
+      stillWanted() &&
+      mayHaveOlder.peek() &&
+      yearsLoaded < maxYears &&
+      older.peek().filter(accept).length < count;
+    // Said as soon as it's queued: behind a refresh, its turn can be seconds
+    // away, and the feed would look finished until then. Not when there's
+    // already enough, or "See more" would blink out on every return to Today.
+    const pending = needsMore();
+    if (pending) {
+      pendingLoads++;
+      loadingOlder.value = true;
+    }
     queue = queue.then(async () => {
       if (disposed) return;
       loadingOlder.value = true;
       try {
-        while (
-          !disposed &&
-          isWanted() &&
-          mayHaveOlder.value &&
-          yearsLoaded < maxYears &&
-          older.value.filter(accept).length < count
-        ) {
-          await fetchOlderYear();
-        }
+        while (needsMore()) await fetchOlderYear();
       } catch (error: unknown) {
         // Left retryable: the next "See more" asks for the same year again.
         reportFailure(
@@ -257,7 +269,8 @@ export function createCommunityFeedPager(
           error
         );
       } finally {
-        if (!disposed) loadingOlder.value = false;
+        if (pending) pendingLoads--;
+        if (!disposed) loadingOlder.value = pendingLoads > 0;
       }
     });
     return queue;
