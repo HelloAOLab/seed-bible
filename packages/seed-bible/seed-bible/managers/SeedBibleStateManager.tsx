@@ -5928,6 +5928,7 @@ export function createSeedBibleState(
       panes.openPane({
         id: FIVE_VERSES_PANE_ID,
         placement: "fullscreen",
+        hidesToolbar: true,
         title: renderFiveVersesPaneTitle,
         component: renderFiveVersesPane,
         onClose: (reason) => {

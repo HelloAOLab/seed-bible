@@ -8,6 +8,7 @@
   - Play in the AAB, the BSB or any other translation, or practice with as many extra rounds as you like.
   - Friends' scores show in Today's community feed on their own, one row a day that opens to everyone's, and the next morning it says who won. You can stop sharing yours.
   - Play it all, and copy your result to share, without signing in. Sign in later and your streak comes with you.
+  - The toolbar steps out of the way while you play. Close the game to bring it back.
   - Challenge anyone with a link to the same verses and your score to beat.
 
 ### 🔧 Changed

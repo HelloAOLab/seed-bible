@@ -16,12 +16,8 @@
     var(--sb-font-color),
     transparent 35%
   );
-  /* What the reader's floating toolbar covers; a phone's pane stops above it. */
-  --sb-five-verses-bottom: 0rem;
-}
-
-:where(html:not([data-sb-app-layout="mobile"])) .sb-five-verses {
-  --sb-five-verses-bottom: var(--sb-reader-bottom-bars, 5rem);
+  /* Clear of a phone's home indicator, with no toolbar below the game. */
+  --sb-five-verses-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 .sb-five-verses-inner {

@@ -275,6 +275,7 @@ export function FullscreenPane(props: FullscreenPaneProps) {
     <div
       className="sb-pane-shell sb-pane-shell-detached"
       data-placement="fullscreen"
+      data-hides-toolbar={pane.hidesToolbar || undefined}
       style={{
         position: "absolute",
         top: "0px",
