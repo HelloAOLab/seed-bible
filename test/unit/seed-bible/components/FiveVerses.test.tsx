@@ -8,6 +8,8 @@ import { SHARED_RESULTS_MARKER } from "@packages/seed-bible/seed-bible/managers/
 import {
   gameDateToday,
   puzzleFor,
+  SCORING_VERSION,
+  shiftGameDate,
 } from "@packages/seed-bible/seed-bible/managers/fiveVerses/game";
 import type { PuzzleVerse } from "@packages/seed-bible/seed-bible/managers/fiveVerses/puzzle";
 import { BOOK_CHAPTER_VERSE_COUNTS } from "@packages/seed-bible/seed-bible/managers/bookChapterVerseCounts";
@@ -25,6 +27,7 @@ import {
 const ME = "me";
 const ADA = "ada";
 const TODAY = gameDateToday();
+const LONG_AGO = shiftGameDate(TODAY, -4);
 const PUZZLE = puzzleFor(TODAY);
 const COUNTS = BOOK_CHAPTER_VERSE_COUNTS as Record<string, readonly number[]>;
 
@@ -260,7 +263,7 @@ describe("Chapter and Verse Guessing Game", () => {
     press("Back");
     press(`Book ${answer.bookId}`);
     // Nothing on the way says whether any of that was right.
-    expect(text()).not.toMatch(/off|Dead on|from Book/);
+    expect(text()).not.toMatch(/off|Dead on|Right|Wrong/);
     expect(button(`Book ${wrong}`)!.disabled).toBe(false);
     const other = answer.chapter === 1 ? 2 : answer.chapter - 1;
     press(String(other));
@@ -317,7 +320,10 @@ describe("Chapter and Verse Guessing Game", () => {
     await playThrough(1);
 
     await seeText("You said Book REV 1:1");
-    expect(text()).toContain("350 of 350 points");
+    expect(text()).toMatch(/4 correct books · 4 correct chapters · 4 exact/);
+    // The comparison is for trying the scoring out, not for the real site.
+    expect(text()).not.toContain("original");
+    expect(text()).toContain("200 of 200 points");
   });
 
   it("asks for another translation when this one lacks the verse", async () => {
@@ -347,7 +353,7 @@ describe("Chapter and Verse Guessing Game", () => {
     expect(copied[0]).not.toContain("Book ");
     const link = new URL(copied[0]!.split("\n").at(-1)!);
     expect(link.searchParams.get("five-verses")).toBe(TODAY);
-    expect(link.searchParams.get("challenger")).toBe(ME);
+    expect(link.searchParams.get("challenger")).toBe(`1000.${ME}`);
   });
 
   it("challenges a friend without anyone signing in", async () => {
@@ -398,9 +404,15 @@ describe("Chapter and Verse Guessing Game", () => {
       });
       records.set(`${ADA}/five-verses/results`, {
         data: {
+          scoring: SCORING_VERSION,
           results: {
             [TODAY]: {
-              points: [100, 100, 200, 250, 300],
+              points: [200, 200, 200, 200, 176],
+              completedAtMs: Date.now(),
+            },
+            // Days late, so not in the running.
+            [LONG_AGO]: {
+              points: [200, 200, 200, 200, 200],
               completedAtMs: Date.now(),
             },
           },
@@ -411,14 +423,14 @@ describe("Chapter and Verse Guessing Game", () => {
 
     it("shows their score to beat, then who won and where everyone came", async () => {
       await open({
-        query: `five-verses=${TODAY}&challenger=${ADA}`,
+        query: `five-verses=${TODAY}&challenger=976.${ADA}`,
         signedIn: true,
       });
-      await seeText("Ada scored 950. Can you beat it?");
+      await seeText("Ada scored 976. Can you beat it?");
 
       await playThrough();
 
-      await seeText("You beat Ada, who scored 950!");
+      await seeText("You beat Ada, who scored 976!");
       await vi.waitFor(() =>
         expect(
           Array.from(
@@ -427,14 +439,35 @@ describe("Chapter and Verse Guessing Game", () => {
           )
         ).toEqual([
           expect.stringMatching(/You.*1000/),
-          expect.stringMatching(/Ada.*950/),
+          expect.stringMatching(/Ada.*976/),
         ])
       );
     });
 
     it("shows the challenge to someone who isn't signed in", async () => {
-      await open({ query: `five-verses=${TODAY}&challenger=${ADA}` });
-      await seeText("Ada scored 950. Can you beat it?");
+      await open({ query: `five-verses=${TODAY}&challenger=976.${ADA}` });
+      await seeText("Ada scored 976. Can you beat it?");
+    });
+
+    it("leaves whoever caught up later out of the ranking", async () => {
+      localStorage.setItem(
+        `sb-five-verses:${ME}`,
+        JSON.stringify({
+          scoring: SCORING_VERSION,
+          results: {
+            [LONG_AGO]: {
+              points: [0, 0, 0, 0, 0],
+              completedAtMs: Date.now(),
+            },
+          },
+        })
+      );
+      await open({ query: `five-verses=${LONG_AGO}`, signedIn: true });
+      await seeText("so your score isn't ranked");
+      await seeText("None of your friends have played this one yet.");
+      expect(
+        container.querySelectorAll(".sb-five-verses-board li")
+      ).toHaveLength(1);
     });
 
     it("puts both players' games in the Today feed", async () => {
@@ -480,7 +513,7 @@ describe("Chapter and Verse Guessing Game", () => {
     });
 
     it("goes back to the reader when a shared game is closed", async () => {
-      await open({ query: `five-verses=${TODAY}&challenger=${ADA}` });
+      await open({ query: `five-verses=${TODAY}&challenger=976.${ADA}` });
 
       act(() => void state.panes.closePane(FIVE_VERSES_PANE_ID, "user"));
 

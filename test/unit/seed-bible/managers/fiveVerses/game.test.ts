@@ -1,24 +1,27 @@
 import {
   applyGuess,
   currentStreak,
-  emojiFor,
+  dayClosesAt,
+  hitsIn,
   isRealVerse,
   MAX_SCORE,
   mergeGameResults,
   missOf,
   parseGameResults,
-  percentOf,
+  playedOnTheDay,
   pointsFor,
   pointsOf,
   pointsToEmoji,
   puzzleFor,
   resolveGameDate,
+  SCORING_VERSION,
   scoreOf,
   shiftGameDate,
   VERSE_POINTS,
   type GameProgress,
   type GameResult,
 } from "@packages/seed-bible/seed-bible/managers/fiveVerses/game";
+import { originalPointsFor } from "@packages/seed-bible/seed-bible/managers/fiveVerses/originalScoring";
 import {
   parseQueueDay,
   VERSE_QUEUE,
@@ -30,6 +33,7 @@ import { BOOK_CHAPTER_VERSE_COUNTS } from "@packages/seed-bible/seed-bible/manag
 const DAY = "2026-12-26";
 const PUZZLE = puzzleFor(DAY);
 const NOW = 1_000;
+const PERFECT = Array<number>(VERSES_PER_DAY).fill(VERSE_POINTS);
 const CANON = Object.keys(BOOK_CHAPTER_VERSE_COUNTS);
 
 function play(...guesses: PuzzleVerse[]): GameProgress {
@@ -42,7 +46,7 @@ function play(...guesses: PuzzleVerse[]): GameProgress {
 const verse = (reference: string) => parseQueueDay(reference)[0]!;
 
 /** A day finished at noon, local time, on `date` unless told otherwise. */
-function finishedOn(date: string, points = [...VERSE_POINTS]): GameResult {
+function finishedOn(date: string, points = PERFECT): GameResult {
   const [year, month, day] = date.split("-").map(Number);
   return {
     points,
@@ -85,6 +89,17 @@ describe("the queue of verses", () => {
     }
   });
 
+  it("gives nothing away by which book came in the same place lately", () => {
+    for (let place = 0; place < VERSES_PER_DAY; place++) {
+      days.forEach((_, index) => {
+        const lately = [0, 1, 2, 3].map(
+          (later) => days[(index + later) % days.length]![place]!.bookId
+        );
+        expect(new Set(lately).size).toBe(4);
+      });
+    }
+  });
+
   it("doesn't play a coming day through in practice", () => {
     for (let seed = 0; seed < 50; seed++) {
       const round = puzzleFor(`practice-${seed}`);
@@ -121,45 +136,58 @@ describe("guessing", () => {
 });
 
 describe("points", () => {
-  const points = (answer: string, guess: string, worth = 100) =>
-    pointsFor(verse(answer), verse(guess), worth);
+  const points = (answer: string, guess: string) =>
+    pointsFor(verse(answer), verse(guess));
 
+  it.each([
+    ["the exact verse", "PSA.149:4", "PSA.149:4", 200],
+    ["the verse beside it", "PSA.149:4", "PSA.149:3", 190],
+    ["the right chapter, far off", "PSA.119:1", "PSA.119:176", 180],
+    ["the next chapter", "PSA.149:4", "PSA.150:4", 176],
+    ["the right book, far off", "PSA.149:4", "PSA.2:7", 140],
+    ["another gospel", "MAT.5:14", "LUK.11:33", 80],
+    ["another minor prophet", "MIC.6:8", "HOS.6:6", 80],
+    ["a major prophet for a minor one", "MIC.6:8", "ISA.1:17", 30],
+    ["another writer's letter", "ROM.8:28", "HEB.11:1", 30],
+    ["the other testament, a page away", "MAT.2:6", "MAL.3:1", 0],
+  ])("for %s", (_, answer, guess, expected) => {
+    expect(points(answer, guess)).toBe(expected);
+    // The same two verses are as far apart either way round.
+    expect(points(guess, answer)).toBe(expected);
+  });
+
+  it("tell how many books, chapters and verses were right", () => {
+    expect(hitsIn([200, 180, 176, 140, 80])).toEqual({
+      books: 4,
+      chapters: 2,
+      verses: 1,
+    });
+  });
+});
+
+describe("the original game's scoring", () => {
   // What chapandverse.netlify.app gives for the same guesses.
   it.each([
     ["1TH.5:18", "1TH.5:18", 100, 100],
     ["AMO.5:24", "AMO.4:1", 200, 197],
     ["GEN.16:13", "EXO.1:1", 250, 149],
     ["LEV.11:44", "REV.1:1", 350, 0],
-  ])("for %s, a guess of %s out of %i get %i", (answer, guess, worth, got) => {
-    expect(points(answer, guess, worth)).toBe(got);
-  });
-
-  it("keep the full score for the exact verse", () => {
-    expect(points("PSA.46:10", "PSA.46:7")).toBe(99);
-  });
-
-  it("keep at least 60% for the right book, however far off", () => {
-    expect(points("PSA.1:1", "PSA.150:6")).toBeGreaterThanOrEqual(60);
-    expect(points("PSA.1:1", "PSA.150:6")).toBeLessThan(
-      points("PSA.1:1", "PSA.3:1")
-    );
-  });
-
-  it("cost more for the wrong book in the New Testament", () => {
-    expect(points("JHN.1:1", "LUK.24:53")).toBeLessThan(
-      points("JOB.1:1", "EST.10:3")
-    );
+    ["PSA.46:10", "PSA.46:7", 100, 100],
+  ])("for %s, a guess of %s out of %i gets %i", (answer, guess, worth, got) => {
+    expect(originalPointsFor(verse(answer), verse(guess), worth)).toBe(got);
   });
 });
 
 describe("how far off a guess was", () => {
   it.each([
-    ["PSA.46:10", { by: "nothing" }],
-    ["PSA.46:7", { by: "verses", count: 3 }],
-    ["PSA.40:10", { by: "chapters", count: 6 }],
-    ["PRO.46:10", { by: "books", count: 1 }],
+    ["MIC.6:8", { by: "nothing" }],
+    ["MIC.6:5", { by: "verses", count: 3 }],
+    ["MIC.4:8", { by: "chapters", count: 2 }],
+    ["JON.2:9", { by: "book", section: "minor-prophets" }],
+    ["PSA.40:10", { by: "section" }],
+    ["MAT.1:1", { by: "testament" }],
   ])("is told by the largest part missed: %s", (guess, miss) => {
-    expect(missOf(verse("PSA.46:10"), verse(guess))).toEqual(miss);
+    expect(missOf(verse("MIC.6:8"), verse(guess))).toEqual(miss);
   });
 });
 
@@ -195,14 +223,26 @@ describe("streaks", () => {
   });
 });
 
+describe("when a day is over", () => {
+  it("is once nobody on earth is still in it", () => {
+    const lastMoment = Date.parse("2026-12-27T11:59:59Z");
+    const played = (completedAtMs: number) =>
+      playedOnTheDay(DAY, { points: PERFECT, completedAtMs });
+    expect(played(lastMoment)).toBe(true);
+    expect(played(dayClosesAt(DAY))).toBe(false);
+    expect(dayClosesAt(DAY)).toBe(lastMoment + 1000);
+  });
+});
+
 describe("saved results", () => {
   it("keep the good days and drop anything malformed", () => {
     const good = finishedOn(DAY);
     expect(
       parseGameResults({
+        scoring: SCORING_VERSION,
         results: {
           [DAY]: good,
-          "2026-12-25": { points: [1001, 0, 0, 0, 0], completedAtMs: 1 },
+          "2026-12-25": { points: [201, 0, 0, 0, 0], completedAtMs: 1 },
           "2026-12-24": { points: good.points, completedAtMs: "soon" },
           "not a day": good,
           "2026-12-23": null,
@@ -221,18 +261,18 @@ describe("saved results", () => {
     });
   });
 
-  it("drop days saved under the first rules, which had marks", () => {
-    expect(
-      parseGameResults({
-        results: { [DAY]: { marks: Array(5).fill("111"), completedAtMs: 1 } },
-      })
-    ).toEqual({});
+  it("drop days scored under other rules, which can't be compared", () => {
+    const results = { [DAY]: finishedOn(DAY) };
+    expect(parseGameResults({ results })).toEqual({});
+    expect(parseGameResults({ scoring: SCORING_VERSION - 1, results })).toEqual(
+      {}
+    );
   });
 
-  it("turn into faces and percentages for a message", () => {
-    expect(pointsToEmoji([100, 99, 160, 125, 0])).toBe(
-      "🌟100 🎯99 🔥80 🙂50 🙈0"
+  it("turn into faces that each say what the guess got right", () => {
+    expect(pointsToEmoji([200, 190, 180, 176, 140])).toBe(
+      "🌟100 🎯95 🎯90 🔥88 🔥70"
     );
-    expect(emojiFor(percentOf(35, 4))).toBe("😬");
+    expect(pointsToEmoji([80, 30, 0])).toBe("🤔40 😬15 🙈0");
   });
 });

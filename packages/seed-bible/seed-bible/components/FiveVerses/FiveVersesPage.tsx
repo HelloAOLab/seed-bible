@@ -22,6 +22,7 @@ import {
   VERSES_PER_DAY,
   type PuzzleVerse,
 } from "../../managers/fiveVerses/puzzle";
+import { parseChallenger } from "../../managers/fiveVerses/FiveVersesManager";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import type { TodayPassageTarget } from "../../managers/TodayManager";
 import { Button } from "../Button/Button";
@@ -33,6 +34,7 @@ import {
   Bookshelf,
   NumberTiles,
   SectionKey,
+  sectionNames,
   shelfBooks,
 } from "./ChoicePicker";
 import { ChallengeBanner, FiveVersesResults } from "./FiveVersesResults";
@@ -55,12 +57,12 @@ export function FiveVersesPage(props: {
   state: SeedBibleState;
   /** The day asked for, straight from the address. */
   requestedDate: string;
-  /** Whose score to beat, or the score itself, when opened from a link. */
+  /** The score to beat, straight from the address, when opened from a link. */
   challenger: string | null;
   onOpenPassage: (target: TodayPassageTarget) => void;
   onOpenDate: (date: string) => void;
 }) {
-  const { state, challenger } = props;
+  const { state } = props;
   const { fiveVerses, today, bibleData } = state;
   const { t, language } = useI18n();
   const date = resolveGameDate(props.requestedDate, gameDateToday());
@@ -74,6 +76,10 @@ export function FiveVersesPage(props: {
   const game = fiveVerses.getGame(date);
   const finished = game.guesses.length;
   const isPractice = isPracticeGame(date);
+  const userId = state.login.userId.value;
+  const challenger = props.challenger
+    ? parseChallenger(props.challenger)
+    : null;
   const result = isPractice
     ? game.completedAtMs === undefined
       ? undefined
@@ -157,11 +163,10 @@ export function FiveVersesPage(props: {
         </header>
         {challenger &&
           !isPractice &&
-          challenger !== state.login.userId.value && (
+          !(challenger.userId && challenger.userId === userId) && (
             <ChallengeBanner
               state={state}
               challenger={challenger}
-              date={date}
               ownScore={result ? scoreOf(result.points) : null}
             />
           )}
@@ -192,7 +197,6 @@ export function FiveVersesPage(props: {
               answer={puzzle[Math.min(shown, VERSES_PER_DAY - 1)]!}
               guess={game.guesses[shown]}
               points={pointsOf(game, puzzle)[shown] ?? 0}
-              worth={VERSE_POINTS[shown]!}
               books={books.value}
               bookName={bookName}
               translationId={translationId}
@@ -251,7 +255,7 @@ function TranslationPicker(props: {
   );
 }
 
-/** One segment per verse, as long as it is worth, and the points so far. */
+/** One segment per verse, and the points so far. */
 function Progress(props: { points: number[]; current: number }) {
   const { t } = useI18n();
   return (
@@ -273,7 +277,6 @@ function Progress(props: { points: number[]; current: number }) {
         {Array.from({ length: VERSES_PER_DAY }, (_, index) => (
           <span
             key={index}
-            style={{ flexGrow: VERSE_POINTS[index] }}
             data-state={
               index === props.current
                 ? "current"
@@ -316,14 +319,13 @@ function VerseRound(props: {
   /** The guess, once it's in; until then the verse is still to play. */
   guess: PuzzleVerse | undefined;
   points: number;
-  worth: number;
   books: TranslationBook[] | null;
   bookName: (bookId: string) => string;
   translationId: string;
   isLast: boolean;
   onNext: () => void;
 }) {
-  const { answer, guess, worth, books, bookName, translationId } = props;
+  const { answer, guess, books, bookName, translationId } = props;
   const { fiveVerses } = props.state;
   const { t } = useI18n();
   const loaded = useSignal<VerseText>({ status: "loading" });
@@ -439,17 +441,9 @@ function VerseRound(props: {
       <blockquote className="sb-five-verses-verse" dir="auto">
         {current.status === "ready" && current.text}
       </blockquote>
-      <div className="sb-five-verses-question">
-        <h3>
-          {t("five-verses-question", { defaultValue: "Where does it live?" })}
-        </h3>
-        <span>
-          {t("five-verses-worth", {
-            count: worth,
-            defaultValue: "Worth {{count}} points",
-          })}
-        </span>
-      </div>
+      <h3>
+        {t("five-verses-question", { defaultValue: "Where does it live?" })}
+      </h3>
       <Bookshelf
         books={books}
         picked={bookId}
@@ -464,7 +458,7 @@ function VerseRound(props: {
           <p className="sb-five-verses-outcome-points">
             <strong>{props.points}</strong>{" "}
             {t("five-verses-of", {
-              max: worth,
+              max: VERSE_POINTS,
               defaultValue: "of {{max}}",
             })}
           </p>
@@ -472,7 +466,7 @@ function VerseRound(props: {
             {bookName(answer.bookId)} {answer.chapter}:{answer.verse}
           </strong>
           <p>
-            <Distance answer={answer} guess={guess} bookName={bookName} />
+            <Distance answer={answer} guess={guess} />
           </p>
           <BibleBar answer={answer} guess={guess} />
           <Button
@@ -591,15 +585,10 @@ function promptFor(t: Translate, step: Step): string {
   }
 }
 
-/** How far off the guess was, in words. */
-function Distance(props: {
-  answer: PuzzleVerse;
-  guess: PuzzleVerse;
-  bookName: (bookId: string) => string;
-}) {
-  const { answer, guess, bookName } = props;
+/** How far off the guess was, in words: what was right, then what wasn't. */
+function Distance(props: { answer: PuzzleVerse; guess: PuzzleVerse }) {
   const { t } = useI18n();
-  const miss = missOf(answer, guess);
+  const miss = missOf(props.answer, props.guess);
   switch (miss.by) {
     case "nothing":
       return (
@@ -627,14 +616,28 @@ function Distance(props: {
           })}
         </>
       );
-    case "books":
+    case "book":
       return (
         <>
-          {t("five-verses-off-books", {
-            count: miss.count,
-            guess: bookName(guess.bookId),
-            answer: bookName(answer.bookId),
-            defaultValue: "{{guess}} is {{count}} books from {{answer}}.",
+          {t("five-verses-off-book", {
+            section: sectionNames(t)[miss.section],
+            defaultValue: "Right section ({{section}}), wrong book.",
+          })}
+        </>
+      );
+    case "section":
+      return (
+        <>
+          {t("five-verses-off-section", {
+            defaultValue: "Right testament, wrong section.",
+          })}
+        </>
+      );
+    case "testament":
+      return (
+        <>
+          {t("five-verses-off-testament", {
+            defaultValue: "Wrong testament.",
           })}
         </>
       );

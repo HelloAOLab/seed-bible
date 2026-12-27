@@ -4,6 +4,7 @@ import {
   groupDailyReading,
   noteFeedItems,
   startOfLocalDay,
+  gameFeedItems,
   type GameFeedItem,
 } from "@packages/seed-bible/seed-bible/managers/TodayCommunityFeed";
 import type { ReadingEvent } from "@packages/seed-bible/seed-bible/managers/ReadingHistoryManager";
@@ -346,8 +347,8 @@ describe("buildCommunityFeed", () => {
       points,
       completedAtMs: (dayAt(offset) + hour * HOUR) * 1000,
     });
-    const GOOD = [100, 100, 200, 250, 350];
-    const FAIR = [100, 50, 20, 0, 0];
+    const GOOD = [200, 200, 200, 200, 200];
+    const FAIR = [200, 80, 30, 0, 0];
     const games = (nowOffset: number, span = WIDE_SPAN) =>
       buildCommunityFeed({
         eventsByReader: new Map(),
@@ -387,19 +388,40 @@ describe("buildCommunityFeed", () => {
       });
     });
 
-    it("comes back the next morning, when somebody has won", () => {
-      expect(games(1)[0]).toMatchObject({
-        date: "2026-05-17",
-        isOver: true,
-        time: dayAt(1),
-      });
+    it("names a winner only once the day is over everywhere", () => {
+      const closes = Date.parse("2026-05-18T12:00:00Z");
+      const on = "2026-05-17";
+      const rowAt = (nowMs: number, results: Record<string, number>) =>
+        gameFeedItems(
+          new Map(
+            Object.entries(results).map(([userId, completedAtMs]) => [
+              userId,
+              {
+                [on]: { points: userId === "cal" ? GOOD : FAIR, completedAtMs },
+              },
+            ])
+          ),
+          { from: 0, to: nowMs / 1000 },
+          nowMs
+        )[0]!;
+      const ann = { ann: closes - 20 * 3600_000, ben: closes - 19 * 3600_000 };
+
+      // Past midnight for most, but Cal, further west, still has time.
+      expect(rowAt(closes - 5 * 3600_000, ann).isOver).toBe(false);
+      const withCal = { ...ann, cal: closes - 3600_000 };
+      const settled = rowAt(closes, withCal);
+      expect(settled).toMatchObject({ isOver: true, time: closes / 1000 });
+      expect(settled.scores[0]!.userId).toBe("cal");
+      // Too late to take it.
+      expect(rowAt(closes + 1, { ...ann, cal: closes }).scores).toHaveLength(2);
     });
 
     it("is in only one stretch of the feed", () => {
-      const older = { from: dayAt(-30), to: dayAt(1) - 1 };
-      const newer = { from: dayAt(1), to: dayAt(3) };
-      expect(games(1, older).map(({ date }) => date)).toEqual(["2026-05-10"]);
-      expect(games(1, newer).map(({ date }) => date)).toEqual(["2026-05-17"]);
+      const closes = Date.parse("2026-05-18T12:00:00Z") / 1000;
+      const older = { from: dayAt(-30), to: closes - 1 };
+      const newer = { from: closes, to: dayAt(3) };
+      expect(games(2, older).map(({ date }) => date)).toEqual(["2026-05-10"]);
+      expect(games(2, newer).map(({ date }) => date)).toEqual(["2026-05-17"]);
     });
   });
 

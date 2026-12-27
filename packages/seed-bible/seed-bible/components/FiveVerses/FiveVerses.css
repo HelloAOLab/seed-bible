@@ -147,18 +147,6 @@ html:not([data-sb-app-layout="mobile"])
   line-height: 1.5;
 }
 
-.sb-five-verses-question {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
-.sb-five-verses-question > span {
-  font-size: var(--sb-font-size-14);
-  color: var(--sb-five-verses-muted);
-}
-
 /* The sections of the Bible take the theme's highlight colours, so they can
    be changed with the rest of a theme and suit light and dark. */
 .sb-five-verses [data-section] {
@@ -177,7 +165,7 @@ html:not([data-sb-app-layout="mobile"])
   --sb-five-verses-section: var(--sb-highlight-pink-color);
 }
 
-.sb-five-verses [data-section="prophets"] {
+.sb-five-verses [data-section="major-prophets"] {
   --sb-five-verses-section: var(--sb-highlight-blue-color);
 }
 
@@ -189,8 +177,12 @@ html:not([data-sb-app-layout="mobile"])
   --sb-five-verses-section: var(--sb-highlight-red-color);
 }
 
-.sb-five-verses [data-section="letters"] {
+.sb-five-verses [data-section="pauls-letters"] {
   --sb-five-verses-section: var(--sb-highlight-cyan-color);
+}
+
+.sb-five-verses [data-section="minor-prophets"] {
+  --sb-five-verses-section: var(--sb-highlight-tan-color);
 }
 
 .sb-five-verses [data-section="revelation"] {
@@ -536,6 +528,12 @@ html:not([data-sb-app-layout="mobile"])
   flex-direction: column;
   gap: 1.5rem;
   animation: sb-five-verses-in var(--sb-duration-slow) ease-out;
+}
+
+.sb-five-verses-hits {
+  margin: 0;
+  font-weight: 600;
+  text-align: center;
 }
 
 .sb-five-verses-read-on {

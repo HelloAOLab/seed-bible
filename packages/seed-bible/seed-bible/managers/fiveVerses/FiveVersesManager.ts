@@ -13,6 +13,7 @@ import {
   isFriendContentStale,
   type FriendReadLimiter,
 } from "../friendContentFreshness";
+import { FRIENDS_PERMISSION } from "../FriendsManager";
 import type { TranslationBook } from "../FreeUseBibleAPI";
 import type { LoginManager } from "../LoginManager";
 import type { CasualOSManager } from "../OsManager";
@@ -22,11 +23,13 @@ import {
   gameDateToday,
   isPracticeGame,
   isRealVerse,
+  MAX_SCORE,
   mergeGameResults,
   parseGameDate,
   parseGameResults,
   pointsOf,
   puzzleFor,
+  SCORING_VERSION,
   type GameProgress,
   type GameResults,
 } from "./game";
@@ -36,11 +39,26 @@ import { VERSES_PER_DAY, type PuzzleVerse } from "./puzzle";
 export const FIVE_VERSES_PARAM = "five-verses";
 
 /**
- * `?challenger=<userId>`, beside the date: whose score to beat. A player who
- * isn't signed in has no saved results to look up, so theirs is the score
- * itself.
+ * `?challenger=<score>` or `<score>.<userId>`, beside the date: the score to
+ * beat, and whose it is. The score is in the link because only friends can
+ * read someone's saved results, and a link can reach anyone.
  */
 export const FIVE_VERSES_CHALLENGER_PARAM = "challenger";
+
+export function formatChallenger(score: number, userId: string | null): string {
+  return userId ? `${score}.${userId}` : String(score);
+}
+
+/** Null for anything that isn't a score someone could have. */
+export function parseChallenger(
+  text: string
+): { score: number; userId: string | null } | null {
+  const match = /^(\d{1,4})(?:\.(.+))?$/.exec(text);
+  const score = Number(match?.[1]);
+  return match && score <= MAX_SCORE
+    ? { score, userId: match[2] ?? null }
+    : null;
+}
 
 /**
  * Where a player's finished days are saved in their own record: one item for
@@ -48,17 +66,21 @@ export const FIVE_VERSES_CHALLENGER_PARAM = "challenger";
  * where the choice to share is kept.
  */
 export const FIVE_VERSES_ADDRESS = "five-verses/results";
-export const SHARED_RESULTS_MARKER = "publicRead:fiveVerses";
+export const SHARED_RESULTS_MARKER = FRIENDS_PERMISSION.marker;
 export const PRIVATE_RESULTS_MARKER = "private:fiveVerses";
 
-/** Finished days kept, newest first; about a year of them. */
+/** Finished days kept, the last ones finished; about a year of them. */
 const MAX_SAVED_RESULTS = 400;
 
-/** Days of guesses kept on the device, to reopen a day and see its verses. */
+/**
+ * Days of guesses kept on the device, to reopen a day and see its verses: the
+ * ones played last, whichever days they were for.
+ */
 const MAX_SAVED_GAMES = 60;
 
 const EMPTY_GAME: GameProgress = { guesses: [] };
 
+/** By date, in the order they were last played. */
 type Games = Record<string, GameProgress>;
 
 /** What the device keeps for one player. */
@@ -103,9 +125,12 @@ function readSaved(userId: string | null): SavedGames {
   const raw = safeLocalStorage.getItem(storageKey(userId));
   if (!raw) return empty;
   try {
-    const saved = JSON.parse(raw) as Partial<SavedGames> | null;
+    const saved = JSON.parse(raw) as
+      | (Partial<SavedGames> & { scoring?: unknown })
+      | null;
+    if (saved?.scoring !== SCORING_VERSION) return empty;
     const games: Games = {};
-    for (const [date, game] of Object.entries(saved?.games ?? {})) {
+    for (const [date, game] of Object.entries(saved.games ?? {})) {
       if (
         parseGameDate(date) &&
         Array.isArray(game?.guesses) &&
@@ -121,14 +146,15 @@ function readSaved(userId: string | null): SavedGames {
   }
 }
 
-function newestEntries<T>(
-  entries: Record<string, T>,
-  count: number
-): Record<string, T> {
+function lastPlayed(games: Games): Games {
+  return Object.fromEntries(Object.entries(games).slice(-MAX_SAVED_GAMES));
+}
+
+function lastFinished(results: GameResults): GameResults {
   return Object.fromEntries(
-    Object.entries(entries)
-      .sort(([a], [b]) => (a < b ? 1 : -1))
-      .slice(0, count)
+    Object.entries(results)
+      .sort(([, a], [, b]) => b.completedAtMs - a.completedAtMs)
+      .slice(0, MAX_SAVED_RESULTS)
   );
 }
 
@@ -164,13 +190,13 @@ export function createFiveVersesManager(options: {
 
   const store = (next: SavedGames) => {
     const kept: SavedGames = {
-      games: newestEntries(next.games, MAX_SAVED_GAMES),
-      results: newestEntries(next.results, MAX_SAVED_RESULTS),
+      games: lastPlayed(next.games),
+      results: lastFinished(next.results),
     };
     saved.value = kept;
     safeLocalStorage.setItem(
       storageKey(login.userId.peek()),
-      JSON.stringify(kept)
+      JSON.stringify({ scoring: SCORING_VERSION, ...kept })
     );
   };
 
@@ -201,7 +227,7 @@ export function createFiveVersesManager(options: {
     const result = await os.recordData(
       userId,
       FIVE_VERSES_ADDRESS,
-      { results: toSave },
+      { scoring: SCORING_VERSION, results: toSave },
       { marker: shared ? SHARED_RESULTS_MARKER : PRIVATE_RESULTS_MARKER }
     );
     if (!result.success) throw new Error(result.errorCode);
@@ -226,9 +252,8 @@ export function createFiveVersesManager(options: {
       if (!isCurrent()) return;
       const remote = await readRemote(userId);
       if (!isCurrent()) return;
-      const merged = newestEntries(
-        mergeGameResults(remote.results, saved.peek().results),
-        MAX_SAVED_RESULTS
+      const merged = lastFinished(
+        mergeGameResults(remote.results, saved.peek().results)
       );
       const shared = share ?? remote.shared ?? true;
       if (share === undefined) sharing.value = shared;
@@ -318,7 +343,9 @@ export function createFiveVersesManager(options: {
     const game = current.games[date] ?? EMPTY_GAME;
     const next = applyGuess(game, value, Date.now());
     if (next === game) return;
-    const games = { ...current.games, [date]: next };
+    // Taken out first, so that it goes back in as the last one played.
+    const { [date]: _, ...others } = current.games;
+    const games = { ...others, [date]: next };
     if (next.completedAtMs === undefined) {
       store({ ...current, games });
       return;

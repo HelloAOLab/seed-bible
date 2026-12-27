@@ -4,22 +4,29 @@ import { useI18n } from "../../i18n";
 import {
   FIVE_VERSES_CHALLENGER_PARAM,
   FIVE_VERSES_PARAM,
+  formatChallenger,
 } from "../../managers/fiveVerses/FiveVersesManager";
 import {
   FIRST_GAME_DATE,
   gameDateToday,
   emojiFor,
   formatGameDate,
+  hitsIn,
   isPracticeGame,
   pointsToEmoji,
   MAX_SCORE,
   newPracticeGame,
   percentOf,
+  playedOnTheDay,
   scoreOf,
   shiftGameDate,
   VERSE_POINTS,
   type GameResult,
 } from "../../managers/fiveVerses/game";
+import {
+  ORIGINAL_VERSE_POINTS,
+  originalPointsOf,
+} from "../../managers/fiveVerses/originalScoring";
 import type { PuzzleVerse } from "../../managers/fiveVerses/puzzle";
 import { toFriendProfile } from "../../managers/FriendsManager";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
@@ -31,64 +38,24 @@ import { openLinkShareModal } from "../ShareModal/openLinkShareModal";
 import { Switch } from "../Switch/Switch";
 import { ScoreList } from "./ScoreList";
 
-/** Someone's result for `date`: undefined while loading, null if there's none to see. */
-function useResultOf(state: SeedBibleState, userId: string, date: string) {
-  const result = useSignal<GameResult | null | undefined>(undefined);
-  useEffect(() => {
-    let isActive = true;
-    result.value = undefined;
-    void state.fiveVerses.getResults(userId).then((results) => {
-      if (isActive) result.value = results[date] ?? null;
-    });
-    return () => {
-      isActive = false;
-    };
-  }, [userId, date]);
-  return result.value;
-}
-
 /** The score to beat, above a game opened from someone's link. */
 export function ChallengeBanner(props: {
   state: SeedBibleState;
-  /** From the link: who it is, or just their score if they weren't signed in. */
-  challenger: string;
-  date: string;
+  challenger: { score: number; userId: string | null };
   /** The player's own score, once they've finished. */
   ownScore: number | null;
 }) {
-  const { challenger, ownScore } = props;
-  if (/^\d{1,4}$/.test(challenger)) {
-    const score = Number(challenger);
-    return score <= MAX_SCORE ? (
-      <ChallengeMessage name={null} score={score} ownScore={ownScore} />
-    ) : null;
-  }
-  return (
-    <MemberChallenge
-      state={props.state}
-      challengerId={challenger}
-      date={props.date}
-      ownScore={ownScore}
-    />
-  );
-}
-
-function MemberChallenge(props: {
-  state: SeedBibleState;
-  challengerId: string;
-  date: string;
-  ownScore: number | null;
-}) {
-  const { state, challengerId, ownScore } = props;
+  const { state, challenger, ownScore } = props;
+  const { score, userId } = challenger;
   const { t } = useI18n();
-  const result = useResultOf(state, challengerId, props.date);
   const fetchedName = useSignal<string | null>(null);
   const friend = state.friends.friends.value.find(
-    (candidate) => candidate.userId === challengerId
+    (candidate) => candidate.userId === userId
   );
   useEffect(() => {
+    if (!userId) return;
     let isActive = true;
-    state.login.getPublicProfile(challengerId).then(
+    state.login.getPublicProfile(userId).then(
       (profile) => {
         if (isActive) fetchedName.value = toFriendProfile(profile).name;
       },
@@ -98,20 +65,22 @@ function MemberChallenge(props: {
     );
     return () => {
       isActive = false;
+      fetchedName.value = null;
     };
-  }, [challengerId]);
+  }, [userId]);
 
-  if (!result) return null;
-  const score = scoreOf(result.points);
-  const name = displayNameOf(
-    { userId: challengerId, name: friend?.name ?? fetchedName.value },
-    t
+  const name = friend?.name ?? fetchedName.value;
+  return (
+    <ChallengeMessage
+      name={userId && name ? displayNameOf({ userId, name }, t) : null}
+      score={score}
+      ownScore={ownScore}
+    />
   );
-  return <ChallengeMessage name={name} score={score} ownScore={ownScore} />;
 }
 
 function ChallengeMessage(props: {
-  /** Null when all the link said was the score. */
+  /** Null when there's only a score to go by. */
   name: string | null;
   score: number;
   ownScore: number | null;
@@ -200,20 +169,19 @@ export function FiveVersesResults(props: {
   const isPractice = isPracticeGame(date);
   const streak = fiveVerses.streak(today);
   const previousDate = shiftGameDate(date, -1);
+  // Only on a branch's preview build, while the new scoring is tried out.
+  const original =
+    state.navigation.basePath && props.guesses.length === props.puzzle.length
+      ? originalPointsOf(props.guesses, props.puzzle)
+      : null;
   const referenceOf = (verse: PuzzleVerse) =>
     `${props.bookName(verse.bookId)} ${verse.chapter}:${verse.verse}`;
 
   const share = () => {
-    // Others can only see a member's score to beat when results are shared.
-    const challenger = !userId
-      ? String(score)
-      : fiveVerses.sharing.value
-        ? userId
-        : null;
     const url = state.navigation.toShareableUrl(
       state.navigation.linkToBareRoot({
         [FIVE_VERSES_PARAM]: date,
-        [FIVE_VERSES_CHALLENGER_PARAM]: challenger,
+        [FIVE_VERSES_CHALLENGER_PARAM]: formatChallenger(score, userId),
       })
     );
     openLinkShareModal({
@@ -296,6 +264,18 @@ export function FiveVersesResults(props: {
         )}
       </div>
 
+      <p className="sb-five-verses-hits">
+        <Hits points={result.points} />
+      </p>
+      {original && (
+        <p className="sb-five-verses-read-on">
+          {t("five-verses-original-score", {
+            score: scoreOf(original),
+            defaultValue:
+              "Test build: the original game's scoring would give you {{score}} for the same guesses. Which one feels fairer?",
+          })}
+        </p>
+      )}
       <p className="sb-five-verses-read-on">
         {t("five-verses-read-on", {
           defaultValue: "Tap a verse to read it in its chapter.",
@@ -306,7 +286,7 @@ export function FiveVersesResults(props: {
           <li key={index}>
             <button type="button" onClick={() => props.onOpenVerse(verse)}>
               <span className="sb-five-verses-answers-emoji" aria-hidden="true">
-                {emojiFor(percentOf(result.points[index]!, index))}
+                {emojiFor(percentOf(result.points[index]!))}
               </span>
               <span className="sb-five-verses-answers-reference">
                 <span dir="auto">{referenceOf(verse)}</span>
@@ -320,14 +300,24 @@ export function FiveVersesResults(props: {
                 )}
               </span>
               <span className="sb-five-verses-answers-score">
-                {percentOf(result.points[index]!, index)}%
+                {percentOf(result.points[index]!)}%
                 <small>
                   {t("five-verses-points-of", {
                     points: result.points[index],
-                    max: VERSE_POINTS[index],
+                    max: VERSE_POINTS,
                     defaultValue: "{{points}} of {{max}} points",
                   })}
                 </small>
+                {original && (
+                  <small>
+                    {t("five-verses-original-percent", {
+                      percent: Math.round(
+                        (original[index]! / ORIGINAL_VERSE_POINTS[index]!) * 100
+                      ),
+                      defaultValue: "Original: {{percent}}%",
+                    })}
+                  </small>
+                )}
               </span>
               <MaterialIcon aria-hidden="true" className="rtl-mirror">
                 chevron_right
@@ -396,7 +386,35 @@ export function FiveVersesResults(props: {
   );
 }
 
-/** How the player's friends did on the same verses, best first. */
+/** "4 correct books · 3 correct chapters · 1 exact verse". */
+function Hits(props: { points: readonly number[] }) {
+  const { t } = useI18n();
+  const { books, chapters, verses } = hitsIn(props.points);
+  return (
+    <>
+      {[
+        t("five-verses-hits-books", {
+          count: books,
+          defaultValue: "{{count}} correct books",
+        }),
+        t("five-verses-hits-chapters", {
+          count: chapters,
+          defaultValue: "{{count}} correct chapters",
+        }),
+        t("five-verses-hits-verses", {
+          count: verses,
+          defaultValue: "{{count}} exact verses",
+        }),
+      ].join(" · ")}
+    </>
+  );
+}
+
+/**
+ * How the player's friends did on the same verses, best first. Like the feed's
+ * list, only of those who played on the day; a player who caught up later sees
+ * themselves under it.
+ */
 function Leaderboard(props: {
   state: SeedBibleState;
   date: string;
@@ -415,7 +433,7 @@ function Leaderboard(props: {
     for (const friendId of friendIds ? friendIds.split(" ") : []) {
       void state.fiveVerses.getResults(friendId).then((results) => {
         const result = results[date];
-        if (isActive && result) {
+        if (isActive && result && playedOnTheDay(date, result)) {
           friendResults.value = new Map(friendResults.peek()).set(
             friendId,
             result
@@ -428,6 +446,7 @@ function Leaderboard(props: {
     };
   }, [friendIds, date]);
 
+  const isLate = !playedOnTheDay(date, ownResult);
   const rows = useMemo(() => {
     const played = friends.flatMap((friend) => {
       const result = friendResults.value.get(friend.userId);
@@ -441,10 +460,10 @@ function Leaderboard(props: {
       pictureUrl: state.login.profile.value?.pictureUrl ?? null,
       points: ownResult.points,
     };
-    return [own, ...played].sort(
-      (a, b) => scoreOf(b.points) - scoreOf(a.points)
-    );
-  }, [friends, friendResults.value, ownResult, userId, t]);
+    const best = (a: typeof own, b: typeof own) =>
+      scoreOf(b.points) - scoreOf(a.points);
+    return isLate ? [...played.sort(best), own] : [own, ...played].sort(best);
+  }, [friends, friendResults.value, ownResult, isLate, userId, t]);
 
   if (!userId) {
     return (
@@ -466,6 +485,14 @@ function Leaderboard(props: {
     <section className="sb-five-verses-board">
       <h3>{t("friends", { defaultValue: "Friends" })}</h3>
       <ScoreList scores={rows} selfUserId={userId} />
+      {isLate && (
+        <p className="sb-five-verses-read-on">
+          {t("five-verses-late", {
+            defaultValue:
+              "You played this one after the day was over, so your score isn't ranked.",
+          })}
+        </p>
+      )}
       {rows.length === 1 && (
         <div className="sb-five-verses-notice">
           <p>

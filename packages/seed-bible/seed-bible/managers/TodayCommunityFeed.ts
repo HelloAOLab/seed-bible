@@ -2,7 +2,7 @@ import type { ReadingEvent } from "./ReadingHistoryManager";
 import { annotationVerseNumbers, type Annotation } from "./AnnotationsManager";
 import type { Timespan } from "./TodayReadingHistory";
 import {
-  gameDateToday,
+  dayClosesAt,
   playedOnTheDay,
   scoreOf,
   type GameResults,
@@ -65,9 +65,8 @@ export interface GameFeedItem {
   /** Whether the day is over, so whoever is ahead has won. */
   isOver: boolean;
   /**
-   * Unix seconds. Once a day that several people played is over, the start of
-   * the next, so that who won is news in the morning. Otherwise, when the last
-   * of them finished.
+   * Unix seconds. Once a day that several people played is over, when it
+   * closed, so that who won is news. Otherwise, when the last of them finished.
    */
   time: number;
 }
@@ -324,7 +323,6 @@ export function gameFeedItems(
   span: Timespan,
   nowMs: number
 ): GameFeedItem[] {
-  const today = gameDateToday(nowMs);
   const days = new Map<string, GameFeedItem>();
   for (const [userId, results] of gamesByUser) {
     for (const [date, result] of Object.entries(results)) {
@@ -340,7 +338,7 @@ export function gameFeedItems(
           id: `game:${date}`,
           date,
           scores: [{ userId, points: result.points }],
-          isOver: date < today,
+          isOver: nowMs >= dayClosesAt(date),
           time: finished,
         });
       }
@@ -349,8 +347,7 @@ export function gameFeedItems(
   for (const day of days.values()) {
     day.scores.sort((a, b) => scoreOf(b.points) - scoreOf(a.points));
     if (day.isOver && day.scores.length > 1) {
-      const [year, month, date] = day.date.split("-").map(Number);
-      day.time = new Date(year!, month! - 1, date! + 1).getTime() / 1000;
+      day.time = dayClosesAt(day.date) / 1000;
     }
   }
   return sortByTimeDesc(

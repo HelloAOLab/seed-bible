@@ -10,7 +10,7 @@ export function ResultMarks(props: { points: readonly number[] }) {
     <span className="sb-five-verses-marks" aria-hidden="true">
       {props.points.map((points, index) => (
         <span key={index} className="sb-five-verses-mark">
-          <span style={{ height: `${percentOf(points, index)}%` }} />
+          <span style={{ height: `${percentOf(points)}%` }} />
         </span>
       ))}
     </span>

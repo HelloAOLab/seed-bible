@@ -4,40 +4,21 @@ import type { TranslationBook } from "../../managers/FreeUseBibleAPI";
 import {
   BOOK_SPANS,
   chapterLengths,
+  groupOf,
   placeInBible,
+  SECTIONS,
+  sectionOf,
+  type SectionId,
 } from "../../managers/fiveVerses/game";
 import type { PuzzleVerse } from "../../managers/fiveVerses/puzzle";
 
 const CANON = BOOK_SPANS.map(({ bookId }) => bookId);
-
-/** The Bible's sections, by the book each starts with. */
-const SECTIONS = [
-  { id: "law", from: "GEN" },
-  { id: "history", from: "JOS" },
-  { id: "wisdom", from: "JOB" },
-  { id: "prophets", from: "ISA" },
-  { id: "gospels", from: "MAT" },
-  { id: "acts", from: "ACT" },
-  { id: "letters", from: "ROM" },
-  { id: "revelation", from: "REV" },
-] as const;
 
 const SHELVES = [
   { id: "law-history", from: "GEN" },
   { id: "wisdom-prophets", from: "JOB" },
   { id: "new-testament", from: "MAT" },
 ] as const;
-
-/** Whichever of `groups` a book falls in. */
-function groupOf<T extends { from: string }>(
-  groups: readonly T[],
-  bookId: string
-): T {
-  const index = CANON.indexOf(bookId);
-  return groups.filter(({ from }) => CANON.indexOf(from) <= index).at(-1)!;
-}
-
-export const sectionOf = (bookId: string) => groupOf(SECTIONS, bookId).id;
 
 /** The books a game can be about, in the order they stand on the shelf. */
 export function shelfBooks(
@@ -116,21 +97,37 @@ export function Bookshelf(props: {
   );
 }
 
-/** What the shelf's colours stand for. */
-export function SectionKey() {
-  const { t } = useI18n();
-  const labels = {
+export function sectionNames(
+  t: ReturnType<typeof useI18n>["t"]
+): Record<SectionId, string> {
+  return {
     law: t("five-verses-section-law", { defaultValue: "Law" }),
     history: t("five-verses-section-history", { defaultValue: "History" }),
     wisdom: t("five-verses-section-wisdom", { defaultValue: "Wisdom" }),
-    prophets: t("five-verses-section-prophets", { defaultValue: "Prophets" }),
+    "major-prophets": t("five-verses-section-major-prophets", {
+      defaultValue: "Major Prophets",
+    }),
+    "minor-prophets": t("five-verses-section-minor-prophets", {
+      defaultValue: "Minor Prophets",
+    }),
     gospels: t("five-verses-section-gospels", { defaultValue: "Gospels" }),
     acts: t("five-verses-section-acts", { defaultValue: "Acts" }),
-    letters: t("five-verses-section-letters", { defaultValue: "Letters" }),
+    "pauls-letters": t("five-verses-section-pauls-letters", {
+      defaultValue: "Paul's Letters",
+    }),
+    "other-letters": t("five-verses-section-other-letters", {
+      defaultValue: "Other Letters",
+    }),
     revelation: t("five-verses-section-revelation", {
       defaultValue: "Revelation",
     }),
   };
+}
+
+/** What the shelf's colours stand for. */
+export function SectionKey() {
+  const { t } = useI18n();
+  const labels = sectionNames(t);
   return (
     <div className="sb-five-verses-key">
       {SECTIONS.map(({ id }) => (

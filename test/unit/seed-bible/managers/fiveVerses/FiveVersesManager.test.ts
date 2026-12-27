@@ -3,20 +3,24 @@ import { signal } from "@preact/signals";
 import {
   createFiveVersesManager,
   FIVE_VERSES_ADDRESS,
+  formatChallenger,
+  parseChallenger,
   PRIVATE_RESULTS_MARKER,
   SHARED_RESULTS_MARKER,
   type FiveVersesManager,
 } from "@packages/seed-bible/seed-bible/managers/fiveVerses/FiveVersesManager";
+import { FRIENDS_PERMISSION } from "@packages/seed-bible/seed-bible/managers/FriendsManager";
 import {
   gameDateToday,
   puzzleFor,
+  SCORING_VERSION,
   shiftGameDate,
   type GameResults,
 } from "@packages/seed-bible/seed-bible/managers/fiveVerses/game";
 
 const TODAY = gameDateToday();
 const YESTERDAY = shiftGameDate(TODAY, -1);
-const PERFECT = [100, 100, 200, 250, 350];
+const PERFECT = [200, 200, 200, 200, 200];
 
 interface SavedRecord {
   data: unknown;
@@ -58,7 +62,10 @@ function fakeRecords(initial: Record<string, SavedRecord> = {}) {
         if (state.writeError) {
           return { success: false, errorCode: state.writeError };
         }
-        if (state.refusesPublishing && options.marker.startsWith("public")) {
+        if (
+          state.refusesPublishing &&
+          options.marker === SHARED_RESULTS_MARKER
+        ) {
           return { success: false, errorCode: "not_authorized" };
         }
         records.set(userId, { data, markers: [options.marker] });
@@ -70,7 +77,7 @@ function fakeRecords(initial: Record<string, SavedRecord> = {}) {
 }
 
 const shared = (results: GameResults): SavedRecord => ({
-  data: { results },
+  data: { scoring: SCORING_VERSION, results },
   markers: [SHARED_RESULTS_MARKER],
 });
 
@@ -151,7 +158,26 @@ describe("playing", () => {
     await vi.waitFor(() =>
       expect(records.of("me")?.[TODAY]?.points).toEqual(PERFECT)
     );
-    expect(records.markersOf("me")).toEqual([SHARED_RESULTS_MARKER]);
+    // What accepting a friend request lets someone read, and nobody else.
+    expect(records.markersOf("me")).toEqual([FRIENDS_PERMISSION.marker]);
+  });
+
+  it("keeps the guesses at an old day while newer ones fill the device", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const oldDay = "2026-12-01";
+    const { game } = setUp();
+    for (let day = 1; day <= 65; day++) {
+      const date = shiftGameDate(oldDay, day);
+      vi.setSystemTime(Date.parse(date));
+      finish(game, date);
+    }
+    const [first, second] = puzzleFor(oldDay);
+    game.guess(oldDay, first!);
+    finish(game, shiftGameDate(oldDay, 66));
+    game.guess(oldDay, second!);
+
+    expect(setUp().game.getGame(oldDay).guesses).toEqual([first, second]);
+    vi.useRealTimers();
   });
 
   it("doesn't let a day finished on another device be played again", async () => {
@@ -272,7 +298,10 @@ describe("sharing", () => {
     const { game } = setUp({
       userId: "me",
       records: fakeRecords({
-        me: { data: { results: {} }, markers: [PRIVATE_RESULTS_MARKER] },
+        me: {
+          data: { scoring: SCORING_VERSION, results: {} },
+          markers: [PRIVATE_RESULTS_MARKER],
+        },
       }),
     });
     await vi.waitFor(() => expect(game.sharing.value).toBe(false));
@@ -329,6 +358,18 @@ describe("friends' results", () => {
     vi.spyOn(Date, "now").mockReturnValue(later);
     records.readError = "server_error";
     expect(await game.getResults("ada")).toEqual(ada);
+  });
+});
+
+describe("the score to beat in a link", () => {
+  it.each([
+    [formatChallenger(742, null), { score: 742, userId: null }],
+    [formatChallenger(742, "a.b-1"), { score: 742, userId: "a.b-1" }],
+    ["1001", null],
+    ["ada", null],
+    ["-5", null],
+  ])("from %s", (text, challenger) => {
+    expect(parseChallenger(text)).toEqual(challenger);
   });
 });
 
