@@ -126,6 +126,8 @@ import {
   FiveVersesPage,
   FiveVersesPaneTitle,
 } from "../components/FiveVerses/FiveVersesPage";
+import { FiveVersesIcon } from "../components/FiveVerses/FiveVersesIcon";
+import { FiveVersesSettingsButton } from "../components/FiveVerses/FiveVersesSettings";
 import {
   createFiveVersesManager,
   FIVE_VERSES_CHALLENGER_PARAM,
@@ -866,6 +868,15 @@ export interface SeedBibleState {
   isFriendsOpen: ReadonlySignal<boolean>;
   /** Opens Friends (reflected in the URL as `?friends=open`). */
   openFriends: () => void;
+  /** The Chapter and Verse Guessing Game's tab, beside the reader's own. */
+  fiveVersesTab: {
+    /** The day or practice round it holds. Null when there's no game open. */
+    tab: ReadonlySignal<{ date: string } | null>;
+    /** Whether the game is what's on screen. */
+    isOpen: ReadonlySignal<boolean>;
+    open: () => void;
+    close: () => void;
+  };
   /** Closes Friends (clears `friends` from the URL). */
   closeFriends: () => void;
 
@@ -1746,6 +1757,18 @@ export function createSeedBibleState(
       fiveVersesChallenger.value = null;
     });
   };
+  // The game's place among the tabs. It stays while something else is on
+  // screen, to go back to, until the player closes the game.
+  const fiveVersesTab = signal<{
+    date: string;
+    challenger: string | null;
+  } | null>(null);
+  effect(() => {
+    const date = fiveVersesDate.value;
+    const challenger = fiveVersesChallenger.value;
+    if (date !== null) fiveVersesTab.value = { date, challenger };
+  });
+  const isFiveVersesOpen = computed(() => fiveVersesDate.value !== null);
 
   // The full-screen Admin page, bound to `?admin=open`. Kept out of SSR
   // like Profile below: it renders account data.
@@ -3669,6 +3692,20 @@ export function createSeedBibleState(
     });
   };
 
+  const openFiveVersesTab = () => {
+    const tab = fiveVersesTab.peek();
+    if (!tab) return;
+    navigateFromSidebar(() => {
+      if (isFiveVersesOpen.peek()) return;
+      openFiveVerses(tab.date);
+      fiveVersesChallenger.value = tab.challenger;
+    });
+  };
+  const closeFiveVersesTab = () => {
+    closeFiveVerses();
+    fiveVersesTab.value = null;
+  };
+
   const handleAddTab = () => {
     closeSidebarAndSettings();
     const targetSlot =
@@ -5097,6 +5134,12 @@ export function createSeedBibleState(
     closePlaylistHistory,
     isFriendsOpen,
     openFriends,
+    fiveVersesTab: {
+      tab: fiveVersesTab,
+      isOpen: isFiveVersesOpen,
+      open: openFiveVersesTab,
+      close: closeFiveVersesTab,
+    },
     closeFriends,
     friendContent,
     fiveVerses,
@@ -5918,10 +5961,15 @@ export function createSeedBibleState(
         challenger={fiveVersesChallenger.value}
         onOpenPassage={openPassageFromFiveVerses}
         onOpenDate={openFiveVerses}
+        onDone={() => panes.closePane(FIVE_VERSES_PANE_ID, "user")}
       />
     );
   };
+  const renderFiveVersesPaneIcon = () => <FiveVersesIcon size={20} />;
   const renderFiveVersesPaneTitle = () => <FiveVersesPaneTitle />;
+  const renderFiveVersesPaneHeader = () => (
+    <FiveVersesSettingsButton state={state} />
+  );
 
   effect(() => {
     if (fiveVersesDate.value !== null) {
@@ -5929,14 +5977,17 @@ export function createSeedBibleState(
         id: FIVE_VERSES_PANE_ID,
         placement: "fullscreen",
         hidesToolbar: true,
+        // A phone needs the room for the name.
+        icon: isMobile.peek() ? undefined : renderFiveVersesPaneIcon,
         title: renderFiveVersesPaneTitle,
+        header: renderFiveVersesPaneHeader,
         component: renderFiveVersesPane,
         onClose: (reason) => {
           navigation.batchWrites(() => {
             closeFiveVerses();
-            if (fiveVersesReturnsToToday && reason === "user") {
-              today.open();
-            }
+            if (reason !== "user") return;
+            fiveVersesTab.value = null;
+            if (fiveVersesReturnsToToday) today.open();
           });
         },
       });

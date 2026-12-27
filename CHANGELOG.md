@@ -4,12 +4,14 @@
 
 ### ✨ Added
 
-- Play the Chapter and Verse Guessing Game from Today: five verses a day, one guess at each, with points for the right testament, section, book, chapter and verse, up to 1,000. ([#2517](https://github.com/HelloAOLab/seed-bible/pull/2517))
+- Play the Chapter and Verse Guessing Game from Today: five verses a day, one guess at each, with points for the right testament, section, book, chapter and verse, up to 1,500 with a bonus for each exact verse. ([#2517](https://github.com/HelloAOLab/seed-bible/pull/2517))
   - Play in the AAB, the BSB or any other translation, or practice with as many extra rounds as you like.
   - Friends' scores show in Today's community feed on their own, one row a day that opens to everyone's, and the next morning it says who won. You can stop sharing yours.
   - Play it all, and copy your result to share, without signing in. Sign in later and your streak comes with you.
   - The toolbar steps out of the way while you play. Close the game to bring it back.
   - Challenge anyone with a link to the same verses and your score to beat.
+  - The game has a tab of its own beside your chapters, so you can look something up and come back to it.
+  - The gear at the top holds the game's translation, book order and sharing.
   - Line the books up in the Contemporary or the Tanakh order (Torah, Prophets, Writings). Settings now calls the first one Contemporary too. The order never changes your score.
 
 ### 🔧 Changed

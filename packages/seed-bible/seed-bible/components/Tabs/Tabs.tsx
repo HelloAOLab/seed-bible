@@ -101,6 +101,7 @@ import {
 import { CloseButton } from "../CloseButton/CloseButton";
 import { Button } from "../Button/Button";
 import { TextInput } from "../TextField/TextField";
+import { FiveVersesTab, useFiveVersesTab } from "../FiveVerses/FiveVersesTab";
 import { IconButton } from "../IconButton/IconButton";
 import { SettingRow } from "../SettingRow/SettingRow";
 import { Checkbox } from "../Checkbox/Checkbox";
@@ -2649,7 +2650,9 @@ export function Tabs(props: TabsProps) {
   // Slot-only tabs back an "open in new panel" clone and are intentionally
   // hidden from the tab strip.
   const tabs = tabsManager.tabs.value.filter((tab) => !tab.slotOnly);
-  const selectedTabId = tabsManager.selectedTabId.value;
+  const { isSelected: isGameSelected } = useFiveVersesTab(state);
+  // The game has a tab of its own, so no reader tab is selected behind it.
+  const selectedTabId = isGameSelected ? null : tabsManager.selectedTabId.value;
   // Mobile shows one reader at a time, so a tab has no other panel to open in.
   const panelsEnabled = app.panelsEnabled.value && !app.isMobile.value;
   const isSavesFilterActive = saves.isFilterActive.value;
@@ -2748,6 +2751,11 @@ export function Tabs(props: TabsProps) {
             </TooltipTrigger>
           );
         })}
+        <FiveVersesTab
+          state={state}
+          collapsed
+          closeLayoutMenu={closeLayoutMenu}
+        />
         <IconButton
           onClick={() => {
             app.addTab();
@@ -2858,6 +2866,11 @@ export function Tabs(props: TabsProps) {
           />
         );
       })}
+      <FiveVersesTab
+        state={state}
+        collapsed={false}
+        closeLayoutMenu={closeLayoutMenu}
+      />
     </div>
   );
 

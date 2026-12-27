@@ -20,7 +20,7 @@ import {
 
 const TODAY = gameDateToday();
 const YESTERDAY = shiftGameDate(TODAY, -1);
-const PERFECT = [200, 200, 200, 200, 200];
+const PERFECT = [300, 300, 300, 300, 300];
 
 interface SavedRecord {
   data: unknown;
@@ -365,7 +365,7 @@ describe("the score to beat in a link", () => {
   it.each([
     [formatChallenger(742, null), { score: 742, userId: null }],
     [formatChallenger(742, "a.b-1"), { score: 742, userId: "a.b-1" }],
-    ["1001", null],
+    ["1501", null],
     ["ada", null],
     ["-5", null],
   ])("from %s", (text, challenger) => {

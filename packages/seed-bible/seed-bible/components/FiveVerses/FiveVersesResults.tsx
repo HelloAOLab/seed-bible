@@ -11,6 +11,7 @@ import {
   FIRST_GAME_DATE,
   gameDateToday,
   emojiFor,
+  EXACT_BONUS,
   formatGameDate,
   hitsIn,
   isPracticeGame,
@@ -34,9 +35,8 @@ import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import { displayNameOf } from "../../managers/Utils";
 import { Button } from "../Button/Button";
 import { MaterialIcon } from "../icons";
-import { SettingRow } from "../SettingRow/SettingRow";
 import { openLinkShareModal } from "../ShareModal/openLinkShareModal";
-import { Switch } from "../Switch/Switch";
+import { SharingSetting } from "./FiveVersesSettings";
 import { ScoreList } from "./ScoreList";
 
 /** The score to beat, above a game opened from someone's link. */
@@ -160,6 +160,8 @@ export function FiveVersesResults(props: {
   bookName: (bookId: string) => string;
   onOpenVerse: (verse: PuzzleVerse) => void;
   onOpenDate: (date: string) => void;
+  /** Ends the game, taking its tab with it. */
+  onDone: () => void;
 }) {
   const { state, date, result } = props;
   const { fiveVerses, login } = state;
@@ -212,16 +214,6 @@ export function FiveVersesResults(props: {
     });
   };
 
-  const changeSharing = async (sharing: boolean) => {
-    if (!(await fiveVerses.setSharing(sharing))) {
-      state.app.toast(
-        t("five-verses-sharing-failed", {
-          defaultValue: "Couldn't change who sees your results",
-        })
-      );
-    }
-  };
-
   return (
     <div className="sb-five-verses-results">
       <div className="sb-five-verses-total">
@@ -269,11 +261,11 @@ export function FiveVersesResults(props: {
         <Hits points={result.points} />
       </p>
       {original && (
-        <p className="sb-five-verses-read-on">
+        <p className="sb-five-verses-read-on sb-five-verses-compare">
           {t("five-verses-original-score", {
             score: scoreOf(original),
             defaultValue:
-              "Test build: the original game's scoring would give you {{score}} for the same guesses. Which one feels fairer?",
+              "Test build: the original game's scoring would give you {{score}} out of 1000 for the same guesses. Which one feels fairer?",
           })}
         </p>
       )}
@@ -301,14 +293,18 @@ export function FiveVersesResults(props: {
                 )}
               </span>
               <span className="sb-five-verses-answers-score">
-                {percentOf(result.points[index]!)}%
-                <small>
-                  {t("five-verses-points-of", {
-                    points: result.points[index],
-                    max: VERSE_POINTS,
-                    defaultValue: "{{points}} of {{max}} points",
-                  })}
-                </small>
+                {t("five-verses-points", {
+                  count: result.points[index],
+                  defaultValue: "{{count}} points",
+                })}
+                {result.points[index] === VERSE_POINTS && (
+                  <small>
+                    {t("five-verses-bonus", {
+                      bonus: EXACT_BONUS,
+                      defaultValue: "Includes {{bonus}} bonus",
+                    })}
+                  </small>
+                )}
                 {original && (
                   <small>
                     {t("five-verses-original-percent", {
@@ -332,57 +328,46 @@ export function FiveVersesResults(props: {
         <Leaderboard state={state} date={date} ownResult={result} />
       )}
 
-      {userId && !isPractice ? (
-        <SettingRow
-          label={t("five-verses-sharing", {
-            defaultValue: "Share my results",
-          })}
-          description={t("five-verses-sharing-description", {
-            defaultValue:
-              "Friends see your scores here and on their Today page. Never which verses they were.",
-          })}
-        >
-          <Switch
-            checked={fiveVerses.sharing.value}
-            onToggled={(sharing) => void changeSharing(sharing)}
-          />
-        </SettingRow>
-      ) : null}
+      {userId && !isPractice ? <SharingSetting state={state} /> : null}
 
-      {!isPractice && (
-        <div className="sb-five-verses-more">
-          <span>
-            {date >= today
-              ? t("five-verses-tomorrow", {
-                  defaultValue: "Five new verses tomorrow.",
-                })
-              : null}
-          </span>
-          {date < today && (
-            <Button onClick={() => props.onOpenDate(today)}>
-              {t("five-verses-play-today", {
-                defaultValue: "Play today's verses",
-              })}
-            </Button>
-          )}
-          {previousDate >= FIRST_GAME_DATE && (
-            <Button
-              variant="ghost"
-              onClick={() => props.onOpenDate(previousDate)}
-            >
-              {t("five-verses-previous-day", {
-                defaultValue: "The day before",
-              })}
-            </Button>
-          )}
-          <Button
-            variant="ghost"
-            onClick={() => props.onOpenDate(newPracticeGame())}
-          >
-            {t("five-verses-practice", { defaultValue: "Practice" })}
-          </Button>
-        </div>
-      )}
+      <div className="sb-five-verses-end">
+        {!isPractice && date >= today && (
+          <p>
+            {t("five-verses-tomorrow", {
+              defaultValue: "Five new verses tomorrow.",
+            })}
+          </p>
+        )}
+        <Button variant="primary" size="lg" shape="pill" onClick={props.onDone}>
+          {t("done", { defaultValue: "Done" })}
+        </Button>
+        {!isPractice && (
+          <div className="sb-five-verses-end-days">
+            {date < today && (
+              <Button
+                variant="ghost"
+                shape="pill"
+                onClick={() => props.onOpenDate(today)}
+              >
+                {t("five-verses-play-today", {
+                  defaultValue: "Play today's verses",
+                })}
+              </Button>
+            )}
+            {previousDate >= FIRST_GAME_DATE && (
+              <Button
+                variant="ghost"
+                shape="pill"
+                onClick={() => props.onOpenDate(previousDate)}
+              >
+                {t("five-verses-previous-day", {
+                  defaultValue: "Play the day before",
+                })}
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

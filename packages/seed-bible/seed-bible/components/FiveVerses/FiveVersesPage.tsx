@@ -5,6 +5,8 @@ import { useI18n } from "../../i18n";
 import type { TranslationBook } from "../../managers/FreeUseBibleAPI";
 import {
   chapterLengths,
+  CLOSENESS_POINTS,
+  EXACT_BONUS,
   formatGameDate,
   gameDateToday,
   isPracticeGame,
@@ -26,11 +28,11 @@ import type { TodayPassageTarget } from "../../managers/TodayManager";
 import { prefersReducedMotion } from "../prefersReducedMotion";
 import { Button } from "../Button/Button";
 import { FilterPills } from "../FilterPills/FilterPills";
-import { SearchableSelect } from "../SearchableSelect/SearchableSelect";
+import { MaterialIcon } from "../icons";
+import { Popover } from "../Popover/Popover";
 import { Skeleton, SkeletonContainer } from "../Skeleton/Skeleton";
 import {
   BibleBar,
-  BookOrderPicker,
   Bookshelf,
   NumberTiles,
   SectionKey,
@@ -38,11 +40,9 @@ import {
   shelfBooks,
 } from "./ChoicePicker";
 import { ChallengeBanner, FiveVersesResults } from "./FiveVersesResults";
+import { gameTranslationId } from "./FiveVersesSettings";
 
 export const FIVE_VERSES_PANE_ID = "five-verses-pane";
-
-/** Offered first, ahead of every other translation in the API. */
-const FEATURED_TRANSLATIONS = ["AAB", "BSB"];
 
 type Translate = ReturnType<typeof useI18n>["t"];
 
@@ -61,17 +61,15 @@ export function FiveVersesPage(props: {
   challenger: string | null;
   onOpenPassage: (target: TodayPassageTarget) => void;
   onOpenDate: (date: string) => void;
+  /** Closes the game as its close button does. */
+  onDone: () => void;
 }) {
   const { state } = props;
-  const { fiveVerses, today, bibleData } = state;
+  const { fiveVerses, today } = state;
   const { t, language } = useI18n();
   const date = resolveGameDate(props.requestedDate, gameDateToday());
   const puzzle = useMemo(() => puzzleFor(date), [date]);
-  const translationId =
-    fiveVerses.translationId.value ??
-    today.lastTranslationId.value ??
-    today.getDefaultTranslation() ??
-    FEATURED_TRANSLATIONS[0]!;
+  const translationId = gameTranslationId(state);
 
   const game = fiveVerses.getGame(date);
   const finished = game.guesses.length;
@@ -111,14 +109,6 @@ export function FiveVersesPage(props: {
       isActive = false;
     };
   }, [translationId, retry.value]);
-
-  useEffect(() => {
-    // The full list, for the translation picker. Without it the picker still
-    // offers the featured ones.
-    bibleData.getTranslations().catch((error: unknown) => {
-      console.warn("[FiveVerses] Could not load the translations.", error);
-    });
-  }, []);
 
   const bookName = (bookId: string) =>
     books.value?.find((book) => book.id === bookId)?.name ??
@@ -162,11 +152,6 @@ export function FiveVersesPage(props: {
               );
             }}
           />
-          <TranslationPicker
-            state={state}
-            value={translationId}
-            onChange={fiveVerses.setTranslation}
-          />
         </header>
         {challenger &&
           !isPractice &&
@@ -189,6 +174,7 @@ export function FiveVersesPage(props: {
               props.onOpenPassage({ ...verse, translationId })
             }
             onOpenDate={props.onOpenDate}
+            onDone={props.onDone}
           />
         ) : (
           <>
@@ -223,49 +209,6 @@ export function FiveVersesPage(props: {
           </>
         )}
       </div>
-    </div>
-  );
-}
-
-function TranslationPicker(props: {
-  state: SeedBibleState;
-  value: string;
-  onChange: (translationId: string) => void;
-}) {
-  const { t } = useI18n();
-  const catalog = props.state.bibleData.availableTranslations.value;
-  const options = useMemo(() => {
-    const byId = new Map(catalog.map((entry) => [entry.id, entry]));
-    const ids = new Set([
-      ...FEATURED_TRANSLATIONS,
-      props.value,
-      ...catalog.map((entry) => entry.id),
-    ]);
-    return [...ids].map((id) => {
-      const entry = byId.get(id);
-      return {
-        id,
-        label: entry ? `${entry.shortName || id} · ${entry.name}` : id,
-      };
-    });
-  }, [catalog, props.value]);
-  return (
-    <div
-      className="sb-five-verses-translation"
-      role="group"
-      aria-label={t("translation", { defaultValue: "Translation" })}
-    >
-      <SearchableSelect
-        value={props.value}
-        options={options}
-        onChange={props.onChange}
-        searchPlaceholder={t("five-verses-search-translations", {
-          defaultValue: "Search translations",
-        })}
-        emptyLabel={t("five-verses-no-translations", {
-          defaultValue: "No translations found",
-        })}
-      />
     </div>
   );
 }
@@ -357,8 +300,7 @@ function VerseRound(props: {
   const returnChapter = useRef<number | null>(null);
   const returnBook = useRef<string | null>(null);
   const draft = useSignal<Draft>(NOTHING_PICKED);
-  const { settings } = props.state;
-  const order = settings.settings.value.bookOrientation;
+  const order = props.state.settings.settings.value.bookOrientation;
   const top = useRef<HTMLDivElement>(null);
   const clue = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLDivElement>(null);
@@ -454,7 +396,7 @@ function VerseRound(props: {
           {current.status === "missing"
             ? t("five-verses-missing", {
                 defaultValue:
-                  "This translation doesn't have this verse. Pick another one above to keep playing.",
+                  "This translation doesn't have this verse. Pick another one in the game's settings to keep playing.",
               })
             : t("five-verses-load-failed", {
                 defaultValue: "Couldn't load the verse.",
@@ -552,30 +494,15 @@ function VerseRound(props: {
                 defaultValue: "Which book is this verse from?",
               })}
         </h3>
-        <BookOrderPicker settings={settings} />
+        <ScoringHelp />
       </div>
-      {!guess && (
-        <div className="sb-five-verses-help">
-          {fiveVerses.getGame(props.date).guesses.length === 0 && (
-            <span>
-              {t("five-verses-one-guess", {
-                defaultValue:
-                  "One guess per verse. You can change it until you lock it in.",
-              })}
-            </span>
-          )}
-          <details>
-            <summary>
-              {t("five-verses-scoring", { defaultValue: "How scoring works" })}
-            </summary>
-            <p>
-              {t("five-verses-score-guide", {
-                defaultValue:
-                  "Only your best match counts. The exact verse earns 200 points, the right chapter 180–190, the right book 140–176, the right section 80 and the right testament 30. The wrong testament earns 0.",
-              })}
-            </p>
-          </details>
-        </div>
+      {!guess && fiveVerses.getGame(props.date).guesses.length === 0 && (
+        <p className="sb-five-verses-hint">
+          {t("five-verses-one-guess", {
+            defaultValue:
+              "One guess per verse. You can change it until you lock it in.",
+          })}
+        </p>
       )}
       <Bookshelf
         books={books}
@@ -724,6 +651,108 @@ function VerseRound(props: {
   );
 }
 
+/** Opens over the shelves, so neither it nor they move. */
+function ScoringHelp() {
+  const { t, isRtl } = useI18n();
+  const open = useSignal(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const label = t("five-verses-scoring", { defaultValue: "How scoring works" });
+  const steps = [
+    {
+      name: t("five-verses-score-exact", { defaultValue: "The exact verse" }),
+      detail: t("five-verses-score-exact-detail", {
+        points: CLOSENESS_POINTS,
+        bonus: EXACT_BONUS,
+        defaultValue: "{{points}}, plus a {{bonus}}-point bonus",
+      }),
+      points: String(VERSE_POINTS),
+    },
+    {
+      name: t("five-verses-score-chapter", {
+        defaultValue: "The right chapter",
+      }),
+      detail: t("five-verses-score-chapter-detail", {
+        defaultValue: "More the nearer you are to the verse",
+      }),
+      points: "180–190",
+    },
+    {
+      name: t("five-verses-score-book", { defaultValue: "The right book" }),
+      detail: t("five-verses-score-book-detail", {
+        defaultValue: "More the nearer you are to the chapter",
+      }),
+      points: "140–176",
+    },
+    {
+      name: t("five-verses-score-section", {
+        defaultValue: "The right section",
+      }),
+      detail: t("five-verses-score-section-detail", {
+        defaultValue: "Another book of the same color",
+      }),
+      points: "80",
+    },
+    {
+      name: t("five-verses-score-testament", {
+        defaultValue: "The right testament",
+      }),
+      points: "30",
+    },
+    {
+      name: t("five-verses-score-wrong-testament", {
+        defaultValue: "The wrong testament",
+      }),
+      points: "0",
+    },
+  ];
+  return (
+    <>
+      <button
+        ref={button}
+        type="button"
+        className="sb-five-verses-scoring"
+        aria-haspopup="dialog"
+        aria-expanded={open.value}
+        onClick={() => (open.value = !open.value)}
+      >
+        <MaterialIcon aria-hidden="true">help</MaterialIcon>
+        {label}
+      </button>
+      <Popover
+        open={open.value}
+        onClose={() => (open.value = false)}
+        anchorRef={button}
+        returnFocusRef={button}
+        className="sb-five-verses-scoring-guide"
+        role="dialog"
+        aria-label={label}
+        dir={isRtl ? "rtl" : "ltr"}
+      >
+        <p>
+          {t("five-verses-score-closer", {
+            max: VERSE_POINTS,
+            defaultValue:
+              "The closer your guess, the more you score, up to {{max}} points a verse.",
+          })}
+        </p>
+        <ul>
+          {steps.map(({ name, detail, points }) => (
+            <li key={name}>
+              <span>
+                <strong>{name}</strong>
+                {detail && <small>{detail}</small>}
+              </span>
+              <span className="sb-five-verses-scoring-points" dir="ltr">
+                {points}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </Popover>
+    </>
+  );
+}
+
 function promptFor(t: Translate, step: "chapter" | "verse"): string {
   return step === "chapter"
     ? t("five-verses-pick-chapter", { defaultValue: "Pick a chapter" })
@@ -739,7 +768,8 @@ function Distance(props: { answer: PuzzleVerse; guess: PuzzleVerse }) {
       return (
         <>
           {t("five-verses-exact", {
-            defaultValue: "Exactly right!",
+            bonus: EXACT_BONUS,
+            defaultValue: "Exactly right! That's {{bonus}} bonus points.",
           })}
         </>
       );

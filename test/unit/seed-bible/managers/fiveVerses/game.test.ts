@@ -121,9 +121,9 @@ describe("guessing", () => {
     expect(applyGuess(done, wrong, NOW + 1)).toBe(done);
   });
 
-  it("gives 1,000 points for five exact verses", () => {
-    expect(scoreOf(pointsOf(play(...PUZZLE), PUZZLE))).toBe(1000);
-    expect(MAX_SCORE).toBe(1000);
+  it("gives 1,500 points for five exact verses", () => {
+    expect(scoreOf(pointsOf(play(...PUZZLE), PUZZLE))).toBe(1500);
+    expect(MAX_SCORE).toBe(1500);
   });
 
   it.each(["GEN.51:1", "GEN.1:32", "GEN.1:0", "TOB.1:1"])(
@@ -140,7 +140,7 @@ describe("points", () => {
     pointsFor(verse(answer), verse(guess));
 
   it.each([
-    ["the exact verse", "PSA.149:4", "PSA.149:4", 200],
+    ["the exact verse", "PSA.149:4", "PSA.149:4", 300],
     ["the verse beside it", "PSA.149:4", "PSA.149:3", 190],
     ["the right chapter, far off", "PSA.119:1", "PSA.119:176", 180],
     ["the next chapter", "PSA.149:4", "PSA.150:4", 176],
@@ -157,7 +157,7 @@ describe("points", () => {
   });
 
   it("tell how many books, chapters and verses were right", () => {
-    expect(hitsIn([200, 180, 176, 140, 80])).toEqual({
+    expect(hitsIn([300, 180, 176, 140, 80])).toEqual({
       books: 4,
       chapters: 2,
       verses: 1,
@@ -253,6 +253,17 @@ describe("saved results", () => {
     expect(parseGameResults("results")).toEqual({});
   });
 
+  it("add the bonus to exact verses saved before there was one", () => {
+    expect(
+      parseGameResults({
+        scoring: SCORING_VERSION,
+        results: {
+          [DAY]: { points: [200, 190, 80, 0, 300], completedAtMs: 1 },
+        },
+      })[DAY]!.points
+    ).toEqual([300, 190, 80, 0, 300]);
+  });
+
   it("keep the first finish when a day was played on two devices", () => {
     const first = { points: [1, 1, 1, 1, 1], completedAtMs: 1 };
     const second = { points: [2, 2, 2, 2, 2], completedAtMs: 2 };
@@ -270,7 +281,7 @@ describe("saved results", () => {
   });
 
   it("turn into faces that each say what the guess got right", () => {
-    expect(pointsToEmoji([200, 190, 180, 176, 140])).toBe(
+    expect(pointsToEmoji([300, 190, 180, 176, 140])).toBe(
       "🌟100 🎯95 🎯90 🔥88 🔥70"
     );
     expect(pointsToEmoji([80, 30, 0])).toBe("🤔40 😬15 🙈0");

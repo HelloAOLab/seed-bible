@@ -28,7 +28,7 @@ export function shelfBooks(
   return books.filter((book) => CANON.includes(book.id));
 }
 
-/** Chooses the order the books stand in, here and in Settings alike. */
+/** Chooses the order the books stand in, for the game and the whole app. */
 export function BookOrderPicker(props: { settings: SettingsManager }) {
   const { settings } = props;
   const { t } = useI18n();
@@ -70,9 +70,12 @@ export function Bookshelf(props: {
     "wisdom-prophets": t("five-verses-shelf-wisdom-prophets", {
       defaultValue: "Wisdom and Prophets",
     }),
-    torah: t("five-verses-shelf-torah", { defaultValue: "Torah" }),
-    prophets: t("five-verses-shelf-prophets", { defaultValue: "Prophets" }),
-    writings: t("five-verses-shelf-writings", { defaultValue: "Writings" }),
+    "torah-prophets": t("five-verses-shelf-torah-prophets", {
+      defaultValue: "Torah and Prophets",
+    }),
+    "twelve-writings": t("five-verses-shelf-twelve-writings", {
+      defaultValue: "The Twelve and Writings",
+    }),
     "new-testament": t("new-testament", { defaultValue: "New Testament" }),
   };
   return (
@@ -111,11 +114,11 @@ export function Bookshelf(props: {
                   disabled={!!reveal}
                   style={
                     {
-                      // Bigger books take more of the shelf.
-                      "--sb-five-verses-book-length": Math.sqrt(
+                      // Its verses, as a share of about the longest book's.
+                      "--sb-five-verses-book-length": (
                         chapterLengths(book.id).reduce((sum, n) => sum + n, 0) /
-                          2500
-                      ).toFixed(2),
+                        2500
+                      ).toFixed(3),
                     } as CSSProperties
                   }
                   onClick={() => props.onPick(book.id)}

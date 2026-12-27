@@ -8,15 +8,21 @@ import {
   type PuzzleVerse,
 } from "./puzzle";
 
-/** What the exact verse is worth, the same for all five. */
-export const VERSE_POINTS = 200;
+/** The most a guess gets for being close, the same for all five verses. */
+export const CLOSENESS_POINTS = 200;
+
+/** What the exact verse gets on top. */
+export const EXACT_BONUS = 100;
+
+export const VERSE_POINTS = CLOSENESS_POINTS + EXACT_BONUS;
 
 export const MAX_SCORE = VERSE_POINTS * VERSES_PER_DAY;
 
 /**
  * Saved beside results. Raise it with any change to the scoring or to verses
  * already played: results from other rules can't be compared, so they're
- * left out.
+ * left out. The bonus came without raising it, since `parseGameResults` can
+ * add it to results saved before.
  */
 export const SCORING_VERSION = 2;
 
@@ -222,9 +228,9 @@ export function hitsIn(points: readonly number[]) {
   };
 }
 
-/** A verse's points out of 100. */
+/** How close a guess came, out of 100. The bonus adds nothing to this. */
 export function percentOf(points: number): number {
-  return Math.round((points / VERSE_POINTS) * 100);
+  return Math.round(Math.min(points / CLOSENESS_POINTS, 1) * 100);
 }
 
 /** Whether the verse exists, going by the usual chapters and verses. */
@@ -268,11 +274,15 @@ export function scoreOf(points: readonly number[]): number {
 }
 
 /** "December 26", in the reader's language. */
-export function formatGameDate(date: string, language: string): string {
+export function formatGameDate(
+  date: string,
+  language: string,
+  month: "long" | "short" = "long"
+): string {
   const parsed = parseGameDate(date);
   return parsed
     ? new Intl.DateTimeFormat(language, {
-        month: "long",
+        month,
         day: "numeric",
       }).format(new Date(parsed.year, parsed.month - 1, parsed.day))
     : date;
@@ -338,12 +348,20 @@ export function parseGameResults(data: unknown): GameResults {
       Array.isArray(points) &&
       points.length === VERSES_PER_DAY &&
       points.every(
-        (each) => Number.isInteger(each) && each >= 0 && each <= VERSE_POINTS
+        (each) =>
+          each === VERSE_POINTS ||
+          (Number.isInteger(each) && each >= 0 && each <= CLOSENESS_POINTS)
       ) &&
       typeof completedAtMs === "number" &&
       Number.isFinite(completedAtMs)
     ) {
-      results[date] = { points, completedAtMs };
+      results[date] = {
+        // Saved before exact verses got their bonus. Nothing else gets 200.
+        points: points.map((each) =>
+          each === CLOSENESS_POINTS ? VERSE_POINTS : each
+        ),
+        completedAtMs,
+      };
     }
   }
   return results;

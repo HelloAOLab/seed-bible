@@ -10,8 +10,8 @@ const groups = <Id extends string>(list: Record<Id, string>) =>
   }));
 
 /**
- * The Bible's books in each order a reader can choose, in the groups that
- * order puts them in. Both hold the same 66 books: ones the Tanakh counts
+ * The Bible's books in each order a reader can choose, on shelves of about the
+ * same length, so sections run on from one to the next. Both hold the same 66 books: ones the Tanakh counts
  * together (such as 1 and 2 Kings) stay apart, since translations keep them so.
  */
 export const BOOK_ORDERS = {
@@ -23,10 +23,9 @@ export const BOOK_ORDERS = {
     "new-testament": NEW_TESTAMENT,
   }),
   tanakh: groups({
-    torah: "GEN EXO LEV NUM DEU",
-    prophets:
-      "JOS JDG 1SA 2SA 1KI 2KI ISA JER EZK HOS JOL AMO OBA JON MIC NAM HAB ZEP HAG ZEC MAL",
-    writings: "PSA PRO JOB SNG RUT LAM ECC EST DAN EZR NEH 1CH 2CH",
+    "torah-prophets": "GEN EXO LEV NUM DEU JOS JDG 1SA 2SA 1KI 2KI ISA JER EZK",
+    "twelve-writings":
+      "HOS JOL AMO OBA JON MIC NAM HAB ZEP HAG ZEC MAL PSA PRO JOB SNG RUT LAM ECC EST DAN EZR NEH 1CH 2CH",
     "new-testament": NEW_TESTAMENT,
   }),
 } satisfies Record<BookOrientation, unknown>;
