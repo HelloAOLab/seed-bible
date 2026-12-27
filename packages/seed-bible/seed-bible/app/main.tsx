@@ -407,15 +407,18 @@ function MainContent(props: {
           className={`${webkitClass}`}
         />
 
-        <TutorialPrompt
-          tutorial={state.tutorial}
-          className={`${webkitClass}`}
-          customizationName={
-            state.customizations.activeCustomization.value?.name
-          }
-        />
+        {/* A game has the screen to itself; these wait until it's closed. */}
+        {!fullscreenPane?.hidesToolbar && (
+          <TutorialPrompt
+            tutorial={state.tutorial}
+            className={`${webkitClass}`}
+            customizationName={
+              state.customizations.activeCustomization.value?.name
+            }
+          />
+        )}
 
-        {!isMinimalEmbed && (
+        {!isMinimalEmbed && !fullscreenPane?.hidesToolbar && (
           <ChristmasThemePrompt
             theme={theme}
             tutorial={state.tutorial}

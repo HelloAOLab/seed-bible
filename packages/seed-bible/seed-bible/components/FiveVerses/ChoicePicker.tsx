@@ -17,6 +17,10 @@ import { FilterPills } from "../FilterPills/FilterPills";
 
 const CANON = BOOK_ORDERS.traditional.flatMap(({ books }) => books);
 
+/** Scripts whose letters stand upright in a vertical line, unlike Latin's. */
+const UPRIGHT_SCRIPT =
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+
 /** The books a game can be about. */
 export function shelfBooks(
   books: readonly TranslationBook[]
@@ -116,7 +120,12 @@ export function Bookshelf(props: {
                   }
                   onClick={() => props.onPick(book.id)}
                 >
-                  <span className="sb-five-verses-book-name">{book.name}</span>
+                  <span
+                    className="sb-five-verses-book-name"
+                    data-upright={UPRIGHT_SCRIPT.test(book.name) || undefined}
+                  >
+                    {book.name}
+                  </span>
                 </button>
               ))}
             </div>

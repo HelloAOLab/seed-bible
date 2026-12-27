@@ -1,3 +1,4 @@
+import { Fragment } from "preact";
 import { useSignal } from "@preact/signals";
 import { useEffect, useMemo } from "preact/hooks";
 import { useI18n } from "../../i18n";
@@ -405,7 +406,12 @@ function Hits(props: { points: readonly number[] }) {
           count: verses,
           defaultValue: "{{count}} exact verses",
         }),
-      ].join(" · ")}
+      ].map((hit, index) => (
+        <Fragment key={index}>
+          {index > 0 && " · "}
+          <span>{hit}</span>
+        </Fragment>
+      ))}
     </>
   );
 }

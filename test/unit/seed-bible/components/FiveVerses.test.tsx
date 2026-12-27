@@ -424,6 +424,26 @@ describe("Chapter and Verse Guessing Game", () => {
     ]);
   });
 
+  it("reads the answer in its chapter, then carries on from the next verse", async () => {
+    await open({ query: `five-verses=${TODAY}` });
+    await seeText(verseText("AAB", 0));
+    guess(PUZZLE[0]!);
+    const { bookId, chapter } = PUZZLE[0]!;
+    await seeText(`Read Book ${bookId} ${chapter}`);
+    press(`Read Book ${bookId} ${chapter}`);
+    await vi.waitFor(() => expect(pane()).toBeUndefined());
+    const { currentUrl } = state.navigation;
+    expect(currentUrl.value.pathname).toMatch(
+      new RegExp(`/AAB/[^/]+/${chapter}$`)
+    );
+    expect(currentUrl.value.searchParams.has("five-verses")).toBe(false);
+
+    act(() => window.history.back());
+    await vi.waitFor(() => expect(pane()).toBeDefined());
+    await draw();
+    await seeText(verseText("AAB", 1));
+  });
+
   it("skips the chapters of a book that has only one", async () => {
     await open({ query: `five-verses=${TODAY}` });
     await seeText(verseText("AAB", 0));

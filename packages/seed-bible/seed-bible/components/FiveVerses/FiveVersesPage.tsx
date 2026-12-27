@@ -210,6 +210,12 @@ export function FiveVersesPage(props: {
               bookName={bookName}
               translationId={translationId}
               isLast={shown >= VERSES_PER_DAY - 1}
+              onOpenAnswer={() =>
+                props.onOpenPassage({
+                  ...puzzle[Math.min(shown, VERSES_PER_DAY - 1)]!,
+                  translationId,
+                })
+              }
               onNext={() => {
                 reached.value = finished;
               }}
@@ -340,6 +346,8 @@ function VerseRound(props: {
   translationId: string;
   isLast: boolean;
   onNext: () => void;
+  /** Opens the answer in the reader, in its chapter. */
+  onOpenAnswer: () => void;
 }) {
   const { answer, guess, books, bookName, translationId } = props;
   const { fiveVerses } = props.state;
@@ -352,6 +360,7 @@ function VerseRound(props: {
   const { settings } = props.state;
   const order = settings.settings.value.bookOrientation;
   const top = useRef<HTMLDivElement>(null);
+  const clue = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLDivElement>(null);
   const outcome = useRef<HTMLDivElement>(null);
 
@@ -380,6 +389,14 @@ function VerseRound(props: {
     if (!ready || guess) return;
     const root = top.current;
     if (!root) return;
+    // The verse stays pinned over the top, so whatever is scrolled to stops
+    // below it. Unpinned on a short screen.
+    const pane = root.closest<HTMLElement>(".sb-five-verses");
+    const pinned =
+      clue.current && getComputedStyle(clue.current).position === "sticky"
+        ? clue.current.offsetHeight
+        : 0;
+    if (pane) pane.style.scrollPaddingTop = `${pinned}px`;
     if (bookId && !books?.some((book) => book.id === bookId)) {
       // A partial translation may no longer offer the old selection.
       draft.value = NOTHING_PICKED;
@@ -393,13 +410,11 @@ function VerseRound(props: {
       const tiles = panel.querySelectorAll<HTMLButtonElement>(
         ".sb-five-verses-number"
       );
-      const target = keyboard.current
-        ? (draft.peek().verse ?? returnChapter.current ?? 1)
-        : 1;
+      const target = draft.peek().verse ?? returnChapter.current ?? 1;
       returnChapter.current = null;
       const tile = tiles[target - 1];
       if (keyboard.current) tile?.focus({ preventScroll: true });
-      const screen = root.closest(".sb-five-verses")?.clientHeight ?? 0;
+      const screen = (pane?.clientHeight ?? 0) - pinned;
       if (panel.offsetHeight < screen) {
         panel.scrollIntoView?.(scrollTo("nearest"));
       } else if (chapter === null && !keyboard.current) {
@@ -420,6 +435,8 @@ function VerseRound(props: {
   }, [ready, bookId, chapter, !!guess]);
   useEffect(() => {
     if (!guess || !ready) return;
+    const pane = top.current?.closest<HTMLElement>(".sb-five-verses");
+    if (pane) pane.style.scrollPaddingTop = "";
     const panel = outcome.current;
     panel?.focus({ preventScroll: true });
     panel?.scrollIntoView?.(scrollTo("nearest"));
@@ -518,9 +535,15 @@ function VerseRound(props: {
         }
       }}
     >
-      <blockquote className="sb-five-verses-verse" dir="auto">
-        {current.status === "ready" && current.text}
-      </blockquote>
+      <div
+        className="sb-five-verses-clue"
+        data-pinned={guess ? undefined : ""}
+        ref={clue}
+      >
+        <blockquote className="sb-five-verses-verse" dir="auto">
+          {current.status === "ready" && current.text}
+        </blockquote>
+      </div>
       <div className="sb-five-verses-question">
         <h3>
           {guess
@@ -687,6 +710,13 @@ function VerseRound(props: {
             {props.isLast
               ? t("five-verses-see-score", { defaultValue: "See your score" })
               : t("five-verses-next", { defaultValue: "Next verse" })}
+          </Button>
+          <Button variant="ghost" shape="pill" onClick={props.onOpenAnswer}>
+            {t("read-book-chapter-button", {
+              bookName: bookName(answer.bookId),
+              chapterNumber: answer.chapter,
+              defaultValue: "Read {{bookName}} {{chapterNumber}}",
+            })}
           </Button>
         </div>
       )}

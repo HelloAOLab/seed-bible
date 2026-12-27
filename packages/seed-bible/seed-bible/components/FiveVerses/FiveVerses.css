@@ -180,6 +180,24 @@ html:not([data-sb-app-layout="mobile"])
   }
 }
 
+/* Pinned while picking, so the verse is there to reread beside a tall grid.
+   The strip above and below it hides the books passing behind. */
+@media (min-height: 32rem) {
+  .sb-five-verses-clue[data-pinned] {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    margin-block: -0.5rem;
+    padding-block: 0.5rem;
+    background: var(--sb-reader-background);
+  }
+
+  .sb-five-verses-clue[data-pinned] > .sb-five-verses-verse {
+    max-height: 35vh;
+    overflow-y: auto;
+  }
+}
+
 .sb-five-verses-verse {
   display: flex;
   flex-direction: column;
@@ -346,6 +364,14 @@ html:not([data-sb-app-layout="mobile"])
     opacity var(--sb-duration-slow) ease;
 }
 
+/* Read downwards, so not turned: the top edge is the top border. */
+.sb-five-verses-book-name[data-upright] {
+  transform: none;
+  border-top: 0.3125rem solid var(--sb-five-verses-section);
+  border-bottom: none;
+  border-radius: var(--sb-radius-xs) var(--sb-radius-xs) 0 0;
+}
+
 /* A hover can never shorten the lift of a selected spine. */
 @media (hover: hover) and (pointer: fine) {
   .sb-five-verses-book:enabled[aria-pressed="false"]:hover
@@ -459,6 +485,13 @@ html:not([data-sb-app-layout="mobile"])
   border-bottom: 1px solid var(--sb-divider-color);
   /* Leaves a row of the shelf in sight above. */
   scroll-margin-top: 10.5rem;
+}
+
+/* Every bit of a phone's height goes to the grid instead. */
+@container (max-width: 35rem) {
+  .sb-five-verses-picker {
+    scroll-margin-top: 0;
+  }
 }
 
 .sb-five-verses-trail > span {
@@ -660,6 +693,11 @@ html:not([data-sb-app-layout="mobile"])
   text-wrap: balance;
   font-weight: 600;
   text-align: center;
+}
+
+/* A line break falls between two counts, never inside one. */
+.sb-five-verses-hits > span {
+  white-space: nowrap;
 }
 
 .sb-five-verses-read-on {
