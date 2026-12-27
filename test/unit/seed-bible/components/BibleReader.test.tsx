@@ -5,7 +5,7 @@ import {
 import { currentScriptureNoteItem } from "@packages/seed-bible/seed-bible/components/ScriptureNote/ScriptureNote";
 import { render } from "preact";
 import { act, setupRerender, teardown } from "preact/test-utils";
-import { computed, signal, type Signal } from "@preact/signals";
+import { computed, effect, signal, type Signal } from "@preact/signals";
 import {
   BibleReader,
   resetLastVersePointerTypeForTests,
@@ -30,6 +30,7 @@ import {
   type TranslationBookChapter,
 } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
 import type { DownloadedTranslation } from "@packages/seed-bible/seed-bible/managers/OfflineTranslationStore";
+import type { DiscoverScrollTarget } from "@packages/seed-bible/seed-bible/managers/DiscoverManager";
 import { createBibleToolsManager } from "@packages/seed-bible/seed-bible/managers/BibleToolsManager";
 import {
   createPlayingState,
@@ -3997,6 +3998,85 @@ describe("BibleReader", () => {
         // The player keeps its pane; the popup opens over it.
         expect(state.discover.view.value).toBe("play_playlist");
         expect(openSearchPanel).toHaveBeenCalledTimes(1);
+      }
+    }
+  );
+
+  it.each([
+    ["the playlist editor", "create_playlist"],
+    ["the player of the split view's other side", "play_playlist"],
+  ] as const)(
+    "clicking an annotated verse number on desktop shows its note while %s is open at the side",
+    (_what, view) => {
+      const { selectorState, readingState } = createFixture();
+      const slot: TabSlot = {
+        id: "slot-1",
+        tab: { id: "tab-1", readingState } as any,
+      };
+      const base = createStateWithAnnotatedVerse("GEN", 1, 1, false);
+      const openSearchPanel = vi.fn();
+      const selectedTabId = signal(
+        view === "play_playlist" ? "tab-2" : "tab-1"
+      );
+      const state = {
+        ...base,
+        app: {
+          ...base.app,
+          isDiscoverOpen: computed(() => base.discover.view.value !== null),
+          selectSlot: () => {
+            selectedTabId.value = "tab-1";
+          },
+        },
+        tabs: { ...base.tabs, tabs: signal([slot.tab]), selectedTabId },
+        sidebar: { ...base.sidebar, openSearchPanel },
+        discover: {
+          ...base.discover,
+          focusSearch: signal(false),
+          contentTypes: signal([]),
+        },
+        annotations: { ...base.annotations, openThreadIds: signal(new Set()) },
+      } as any as SeedBibleState;
+      state.discover.view.value = view;
+      // Kept here because the panel clears the target once it has used it.
+      let target: DiscoverScrollTarget | null = null;
+      const stopWatching = effect(() => {
+        target = state.discover.scrollToAnnotation.value ?? target;
+      });
+
+      act(() => {
+        render(
+          <BibleReader
+            currentSlot={slot}
+            selectorState={selectorState}
+            readingState={readingState}
+            state={state}
+          />,
+          container
+        );
+      });
+      const panel = () =>
+        container.querySelector(".sb-bible-reader-discover-panel");
+      expect(panel()).toBeNull();
+      act(() => {
+        container
+          .querySelector(
+            '.sb-verse[data-verse-number="1"] .sb-verse-number-annotated'
+          )!
+          .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+
+      stopWatching();
+
+      expect(selectedTabId.value).toBe("tab-1");
+      // Names its tab, or a split view's other side could take it.
+      expect(target).toMatchObject({ verseNumber: 1, tabId: "tab-1" });
+      if (view === "create_playlist") {
+        // The editor keeps its pane; the popup opens over it.
+        expect(state.discover.view.value).toBe("create_playlist");
+        expect(openSearchPanel).toHaveBeenCalledTimes(1);
+      } else {
+        expect(panel()).not.toBeNull();
+        expect(openSearchPanel).not.toHaveBeenCalled();
       }
     }
   );

@@ -483,7 +483,11 @@ export interface SandboxSessionOptions {
 
 const DEFAULT_HEARTBEAT_INTERVAL_MS = 15_000;
 
-/** How long after selecting one of its tools an extension may ask for permissions. */
+/**
+ * How long after the user selects one of its tools or Discover results what an
+ * extension does still counts as their doing. Selecting a tool also lets it ask
+ * for permissions that long.
+ */
 const TOOL_INTERACTION_WINDOW_MS = 5000;
 
 /** The browser's own record of whether the user just clicked or typed in the page. */
@@ -537,6 +541,7 @@ export function startSandboxSession(
   const declined = new Set<SandboxPermission>();
   let permissionRequestOpen = false;
   let lastToolSelectAt = -Infinity;
+  let lastResultSelectAt = -Infinity;
 
   const connections = new Set<SandboxFrameConnection>();
   let background: SandboxFrameConnection | null = null;
@@ -911,6 +916,9 @@ export function startSandboxSession(
     has,
     requestFromBackground,
     sendToBackground: (event) => {
+      if (event.type === "event" && event.name === "discover.select") {
+        lastResultSelectAt = Date.now();
+      }
       if (background) {
         post(background, event);
       }
@@ -1098,11 +1106,21 @@ export function startSandboxSession(
       }
       case "reading.open": {
         const ref = params as SandboxMethods["reading.open"]["params"];
-        void context.app.openVerseReference({
-          book: ref.bookId as BookId,
-          chapter: ref.chapter,
-          verse: ref.verse,
-        });
+        // An extension can also move the reader by itself (following audio,
+        // say), which mustn't close the Discover popup under someone using it.
+        // Choosing a result isn't part of `userIsInteractingWithExtension`,
+        // since that also decides who may ask for permissions.
+        const askedFor =
+          Date.now() - lastResultSelectAt < TOOL_INTERACTION_WINDOW_MS ||
+          userIsInteractingWithExtension();
+        void context.app.openVerseReference(
+          {
+            book: ref.bookId as BookId,
+            chapter: ref.chapter,
+            verse: ref.verse,
+          },
+          { keepDiscoverPopup: !askedFor }
+        );
         return null;
       }
       case "storage.get": {

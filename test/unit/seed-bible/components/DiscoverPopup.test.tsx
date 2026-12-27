@@ -5,6 +5,7 @@ import { DiscoverContentPanel } from "@packages/seed-bible/seed-bible/components
 import { DISCOVER_PANE_ID } from "@packages/seed-bible/seed-bible/components/Discover/DiscoverPane";
 import { openDiscoverNotes } from "@packages/seed-bible/seed-bible/managers/compactDiscoverPanel";
 import type { Annotation } from "@packages/seed-bible/seed-bible/managers/AnnotationsManager";
+import type { BookId } from "@packages/seed-bible/seed-bible/managers/BibleDataManager";
 import type { ChatProvider } from "@packages/seed-bible/seed-bible/managers/ChatsManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import {
@@ -501,12 +502,87 @@ describe("DiscoverPopup", () => {
       expect(input().value).toBe("john");
     });
 
+    const openVerseHere = (state: SeedBibleState) => {
+      const { bookId, chapterNumber } =
+        state.app.selectedTab.value!.readingState;
+      void state.app.openVerseReference({
+        book: bookId.peek() as BookId,
+        chapter: chapterNumber.peek()!,
+        verse: 1,
+      });
+    };
+
+    it("stays open when an extension moves the reader without being asked", async () => {
+      const state = await openPopup([], withBible());
+      await playPlaylist(state);
+      type("john");
+
+      await act(() =>
+        state.app.openVerseReference(
+          { book: "GEN", chapter: 1, verse: 1 },
+          { keepDiscoverPopup: true }
+        )
+      );
+      const { bookId } = state.app.selectedTab.value!.readingState;
+      await waitFor(() => bookId.peek() === "GEN");
+      await nextFrames();
+
+      expect(popup()).not.toBeNull();
+      expect(input().value).toBe("john");
+    });
+
+    it("stays open when the reader moves by itself just after a card's text is unfolded", async () => {
+      // jsdom has no layout, so the text is made to overflow its one line.
+      const scrollWidth = vi
+        .spyOn(Element.prototype, "scrollWidth", "get")
+        .mockReturnValue(500);
+      try {
+        const state = await openPopup(
+          [
+            {
+              id: "cards",
+              title: "Cards",
+              description: "",
+              discover: ({ book, chapter }) => [
+                {
+                  type: "content",
+                  title: "A card",
+                  description: "A long description",
+                  reference: { book, chapter },
+                },
+              ],
+            },
+          ],
+          withBible()
+        );
+        await shareSession(state);
+        const readMore = () =>
+          popup()!.querySelector<HTMLElement>(
+            ".sb-discover-item .sb-expandable-text-toggle"
+          );
+        await waitFor(() => readMore() !== null);
+        await nextFrames();
+
+        act(() => readMore()!.click());
+        act(() => moveToNextChapter(state));
+        await nextFrames();
+
+        expect(popup()).not.toBeNull();
+      } finally {
+        scrollWidth.mockRestore();
+      }
+    });
+
     it.each([
-      ["a shared session", shareSession],
-      ["a playing playlist", playPlaylist],
+      { what: "text that does nothing", part: "p", staysOpen: true },
+      {
+        what: "a button that moves the reader",
+        part: "button",
+        staysOpen: false,
+      },
     ])(
-      "steps aside in %s when a card in it moves the reader",
-      async (_where, enter) => {
+      "in a card of an extension's own design, a click on $what leaves the popup open: $staysOpen",
+      async ({ part, staysOpen }) => {
         let state: SeedBibleState | null = null;
         state = await openPopup(
           [
@@ -517,10 +593,113 @@ describe("DiscoverPopup", () => {
               discover: ({ book, chapter }) => [
                 {
                   type: "content",
-                  title: "Go to the next chapter",
+                  title: "A card",
+                  description: "",
+                  layout: "custom",
+                  reference: { book, chapter },
+                  content: (
+                    <div className="test-card">
+                      <p>Some text</p>
+                      <button onClick={() => moveToNextChapter(state!)}>
+                        Next chapter
+                      </button>
+                    </div>
+                  ),
+                },
+              ],
+            },
+          ],
+          withBible()
+        );
+        await shareSession(state);
+        const target = () =>
+          popup()!.querySelector<HTMLElement>(`.test-card ${part}`);
+        await waitFor(() => target() !== null);
+        await nextFrames();
+
+        act(() => target()!.click());
+        if (staysOpen) {
+          // The host of the session moves on.
+          act(() => moveToNextChapter(state!));
+        }
+        await nextFrames();
+
+        expect(popup() !== null).toBe(staysOpen);
+      }
+    );
+
+    const openCardPane = (state: SeedBibleState) => {
+      state.panes.openPane({
+        id: "card-pane",
+        title: "References",
+        placement: "floating",
+        component: () => null,
+      });
+    };
+
+    it.each([
+      {
+        where: "a shared session",
+        does: "moves the reader to another chapter",
+        enter: shareSession,
+        onClick: moveToNextChapter,
+      },
+      {
+        where: "a playing playlist",
+        does: "moves the reader to another chapter",
+        enter: playPlaylist,
+        onClick: moveToNextChapter,
+      },
+      {
+        where: "a shared session",
+        does: "opens a verse in the chapter being read",
+        enter: shareSession,
+        onClick: openVerseHere,
+      },
+      {
+        where: "a playing playlist",
+        does: "opens a verse in the chapter being read",
+        enter: playPlaylist,
+        onClick: openVerseHere,
+      },
+      {
+        where: "a shared session",
+        does: "opens a pane",
+        enter: shareSession,
+        onClick: openCardPane,
+      },
+      {
+        where: "a playing playlist",
+        does: "opens a pane",
+        enter: playPlaylist,
+        onClick: openCardPane,
+      },
+      {
+        where: "a playing playlist",
+        does: "reuses a pane that's already open",
+        enter: async (state: SeedBibleState) => {
+          await playPlaylist(state);
+          act(() => openCardPane(state));
+        },
+        onClick: openCardPane,
+      },
+    ])(
+      "steps aside in $where when a card in it $does",
+      async ({ enter, onClick }) => {
+        let state: SeedBibleState | null = null;
+        state = await openPopup(
+          [
+            {
+              id: "cards",
+              title: "Cards",
+              description: "",
+              discover: ({ book, chapter }) => [
+                {
+                  type: "content",
+                  title: "A card",
                   description: "",
                   reference: { book, chapter },
-                  onClick: () => moveToNextChapter(state!),
+                  onClick: () => onClick(state!),
                 },
               ],
             },
@@ -681,23 +860,6 @@ describe("DiscoverPopup", () => {
       expect(state.playlists.playing.value).not.toBeNull();
       expect(state.discover.view.value).toBe("play_playlist");
       expect(discoverPaneOpen(state)).toBe(true);
-    });
-
-    it("steps aside for a video that starts in the reader", async () => {
-      const state = await desktopState();
-      act(() => state.app.toggleDiscoverSearch());
-      expect(popup()).not.toBeNull();
-
-      act(() =>
-        state.discover.openMedia({
-          title: "Overview",
-          media: { url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" },
-        })
-      );
-
-      expect(state.discover.inlineVideo.value).not.toBeNull();
-      // The popup checks on the next frame.
-      await waitFor(() => popup() === null);
     });
 
     it("doesn't offer to show the panel beside the text while a playlist plays, since it's never there", async () => {

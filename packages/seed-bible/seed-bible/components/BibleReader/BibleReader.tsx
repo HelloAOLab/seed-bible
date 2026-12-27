@@ -3791,14 +3791,25 @@ export function BibleReader(props: BibleReaderProps) {
       return;
     }
 
-    if (hasCompactDiscoverPanel(state, currentSlot.tab)) {
-      // Inline panel: no view change, so no note is at risk.
+    const showBesideText = () => {
       readingState.discoverContentPanelInline.value = true;
       state.discover.scrollToAnnotation.value = {
         bookId: verse.bookId,
         chapterNumber: verse.chapterNumber,
         verseNumber,
+        // The other side of a split view may show the same chapter.
+        tabId: currentSlot.tab?.id,
       };
+    };
+
+    // The panel gives way to the Discover pane, so it may be allowed here
+    // without being on screen.
+    if (
+      !state.app.isDiscoverOpen.value &&
+      hasCompactDiscoverPanel(state, currentSlot.tab)
+    ) {
+      // Inline panel: no view change, so no note is at risk.
+      showBesideText();
       return;
     }
 
@@ -3810,6 +3821,18 @@ export function BibleReader(props: BibleReaderProps) {
       const tab = currentSlot.tab;
       if (tab && state.tabs.selectedTabId.peek() !== tab.id) {
         state.app.selectSlot(currentSlot.id);
+      }
+      // Only the playlist editor still needs the pane: a tab with a compact
+      // panel isn't playing, so the player's pane has nothing to show for it.
+      // Closing the pane brings the panel back, and the playlist plays on in
+      // its own tab.
+      if (
+        hasCompactDiscoverPanel(state, tab) &&
+        state.discover.view.peek() !== "create_playlist"
+      ) {
+        state.discover.view.value = null;
+        showBesideText();
+        return;
       }
       openDiscoverNotes(state);
       // AnnotationsSection's shared effect reacts to this target —

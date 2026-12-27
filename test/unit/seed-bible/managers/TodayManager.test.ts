@@ -5,7 +5,6 @@ import {
   openTodayFeatured,
   openTodayPassage,
 } from "@packages/seed-bible/seed-bible/managers/TodayManager";
-import { hasCompactDiscoverPanel } from "@packages/seed-bible/seed-bible/managers/compactDiscoverPanel";
 import { PLAYLIST_READING_EXTENSION_ID } from "@packages/seed-bible/seed-bible/managers/playlistReadingExtensionId";
 import type { Annotation } from "@packages/seed-bible/seed-bible/managers/AnnotationsManager";
 import type { ReaderTab } from "@packages/seed-bible/seed-bible/managers/TabsManager";
@@ -705,16 +704,15 @@ describe("Today pane wiring", () => {
         return { state, playingTab };
       }
 
-      it("shows the note beside the text of a tab of its own, not in the playlist's, which has no panel", async () => {
+      it("shows the note in the side pane, in place of the player, for a tab of its own", async () => {
         const { state, playingTab } = await playingState(true);
 
         openTodayAnnotationThread(state, state.today, reply);
 
         const tab = selectedTab(state);
         expect(tab.id).not.toBe(playingTab.id);
-        expect(hasCompactDiscoverPanel(state, playingTab)).toBe(false);
-        expect(hasCompactDiscoverPanel(state, tab)).toBe(true);
-        expect(tab.readingState.discoverContentPanelInline.value).toBe(true);
+        expect(state.app.isDiscoverOpen.value).toBe(true);
+        expect(state.playlists.actualView.value).toBe("discover");
         expect(state.discover.scrollToAnnotation.value?.tabId).toBe(tab.id);
         expect(state.sidebar.isSearchPanelOpen.value).toBe(false);
       });

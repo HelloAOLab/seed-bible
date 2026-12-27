@@ -658,8 +658,15 @@ export interface AppState {
   /** Opens a chat session. */
   openChat: (sharedChat: ChatSession) => void;
 
-  /** Opens a verse reference. */
-  openVerseReference: (ref: VerseRef) => Promise<void>;
+  /**
+   * Opens a verse reference, closing the Discover popup that would cover it.
+   * `keepDiscoverPopup` leaves the popup be, for a move the user didn't ask
+   * for.
+   */
+  openVerseReference: (
+    ref: VerseRef,
+    options?: { keepDiscoverPopup?: boolean }
+  ) => Promise<void>;
 
   /** Whether the Discover panel is currently open. */
   isDiscoverOpen: ReadonlySignal<boolean>;
@@ -4185,7 +4192,15 @@ export function createSeedBibleState(
     }
   };
 
-  const handleOpenVerseReference = async (ref: VerseRef) => {
+  const handleOpenVerseReference: AppState["openVerseReference"] = async (
+    ref,
+    options
+  ) => {
+    // The Discover popup covers the reader, and can't tell by itself that the
+    // reader moved when the verse is in the chapter already open.
+    if (!options?.keepDiscoverPopup) {
+      sidebar.closeSearchPanel();
+    }
     panes.closeFullscreenPanes();
     let tab = selectedTab.value;
 
