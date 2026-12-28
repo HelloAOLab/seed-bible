@@ -23,10 +23,6 @@ import {
   VERSE_POINTS,
   type GameResult,
 } from "../../managers/fiveVerses/game";
-import {
-  ORIGINAL_VERSE_POINTS,
-  originalPointsOf,
-} from "../../managers/fiveVerses/originalScoring";
 import type { PuzzleVerse } from "../../managers/fiveVerses/puzzle";
 import { toFriendProfile } from "../../managers/FriendsManager";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
@@ -181,11 +177,6 @@ export function FiveVersesResults(props: {
   const today = gameDateToday();
   const isPractice = isPracticeGame(date);
   const streak = fiveVerses.streak(today);
-  // Only on a branch's preview build, while the new scoring is tried out.
-  const original =
-    state.navigation.basePath && props.guesses.length === props.puzzle.length
-      ? originalPointsOf(props.guesses, props.puzzle)
-      : null;
   const referenceOf = (verse: PuzzleVerse) =>
     `${props.bookName(verse.bookId)} ${verse.chapter}:${verse.verse}`;
 
@@ -276,15 +267,6 @@ export function FiveVersesResults(props: {
         )}
       </div>
 
-      {original && (
-        <p className="sb-five-verses-read-on sb-five-verses-compare">
-          {t("five-verses-original-score", {
-            score: scoreOf(original),
-            defaultValue:
-              "Test build: the original game's scoring would give you {{score}} out of 1000 for the same guesses. Which one feels fairer?",
-          })}
-        </p>
-      )}
       <p className="sb-five-verses-read-on">
         {t("five-verses-read-on", {
           defaultValue: "Tap a verse to read it in its chapter.",
@@ -323,16 +305,6 @@ export function FiveVersesResults(props: {
                     {t("five-verses-bonus", {
                       bonus: EXACT_BONUS,
                       defaultValue: "Bonus +{{bonus}}",
-                    })}
-                  </small>
-                )}
-                {original && (
-                  <small>
-                    {t("five-verses-original-percent", {
-                      percent: Math.round(
-                        (original[index]! / ORIGINAL_VERSE_POINTS[index]!) * 100
-                      ),
-                      defaultValue: "Original: {{percent}}%",
                     })}
                   </small>
                 )}
@@ -439,7 +411,7 @@ function Leaderboard(props: {
         <p>
           {t("five-verses-signed-out", {
             defaultValue:
-              "Sign in or create an account to save your progress and share daily scores with your friends automatically.",
+              "You can share your results without an account. Sign in to save your progress and let friends see your daily scores automatically.",
           })}
         </p>
         <Button onClick={() => void state.login.login()}>

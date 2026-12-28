@@ -250,12 +250,8 @@ describe("Chapter and Verse Guessing Game", () => {
     }
   }
 
-  /** Through the share sheet the results open. */
-  async function copyResult() {
-    const share = Array.from(container.querySelectorAll("button")).find((b) =>
-      b.textContent?.includes("Share your results")
-    )!;
-    act(() => share.click());
+  /** Draws the newest dialog, which the page alone doesn't. */
+  async function renderTopModal() {
     const sheet = document.createElement("div");
     container.appendChild(sheet);
     const { I18nProvider } =
@@ -268,11 +264,26 @@ describe("Chapter and Verse Guessing Game", () => {
         sheet
       );
     });
+    return sheet;
+  }
+
+  /** Through the share sheet the results open. */
+  async function pressCopyResult() {
+    const share = Array.from(container.querySelectorAll("button")).find((b) =>
+      b.textContent?.includes("Share your results")
+    )!;
+    act(() => share.click());
+    const sheet = await renderTopModal();
     press(
       Array.from(sheet.querySelectorAll("button"))
         .map((b) => b.textContent!.trim())
         .find((label) => label.includes("Copy result"))!
     );
+    return sheet;
+  }
+
+  async function copyResult() {
+    const sheet = await pressCopyResult();
     await vi.waitFor(() => expect(copied).toHaveLength(1));
     act(() => render(null, sheet));
   }
@@ -501,8 +512,6 @@ describe("Chapter and Verse Guessing Game", () => {
     await playThrough(1);
 
     await seeText("You said Book REV 1:1");
-    // The comparison is for trying the scoring out, not for the real site.
-    expect(text()).not.toContain("original");
     expect(text()).toContain("Includes 400 bonus points");
     expect(text()).toContain("200 pointsBonus +100");
     expect(text()).not.toContain("300 points");
@@ -618,6 +627,27 @@ describe("Chapter and Verse Guessing Game", () => {
     const link = new URL(copied[0]!.split("\n").at(-1)!);
     expect(link.searchParams.get("five-verses")).toBe(TODAY);
     expect(link.searchParams.get("challenger")).toBe(`1500.${ME}`);
+  });
+
+  it("offers the result to copy by hand where the browser won't copy it", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    Object.defineProperty(window.navigator, "clipboard", {
+      configurable: true,
+      value: undefined,
+    });
+    await open({ query: `five-verses=${TODAY}` });
+    await playThrough();
+    await seeText("out of 1000");
+    await pressCopyResult();
+    await vi.waitFor(() =>
+      expect(state.modals.modals.value.at(-1)!.id).toBe(
+        "share-five-verses-by-hand"
+      )
+    );
+    const byHand = await renderTopModal();
+    const shown = byHand.querySelector("textarea")!.value;
+    expect(shown).toContain("1500/1000");
+    expect(shown).toContain("challenger=1500");
   });
 
   it("challenges a friend without anyone signing in", async () => {

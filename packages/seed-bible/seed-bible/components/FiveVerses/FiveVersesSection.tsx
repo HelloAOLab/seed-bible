@@ -64,8 +64,7 @@ export function FiveVersesSection(props: {
               </strong>
               <span className="sb-five-verses-card-hint">
                 {t("five-verses-card-hint", {
-                  defaultValue:
-                    "Find the book, chapter and verse. Each one is harder than the last.",
+                  defaultValue: "Find the book, chapter and verse.",
                 })}
               </span>
             </>

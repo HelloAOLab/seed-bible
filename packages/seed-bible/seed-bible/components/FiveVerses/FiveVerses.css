@@ -775,11 +775,6 @@
   font-size: var(--sb-font-size-14);
 }
 
-.sb-five-verses-compare {
-  text-align: center;
-  text-wrap: balance;
-}
-
 .sb-five-verses-total {
   display: flex;
   flex-direction: column;

@@ -21,7 +21,6 @@ import {
   type GameProgress,
   type GameResult,
 } from "@packages/seed-bible/seed-bible/managers/fiveVerses/game";
-import { originalPointsFor } from "@packages/seed-bible/seed-bible/managers/fiveVerses/originalScoring";
 import {
   parseQueueDay,
   VERSE_QUEUE,
@@ -159,19 +158,6 @@ describe("points", () => {
   it("tell how much of a score was bonuses", () => {
     expect(bonusIn([300, 190, 176, 300, 80])).toBe(200);
     expect(bonusIn([190, 180, 176, 140, 80])).toBe(0);
-  });
-});
-
-describe("the original game's scoring", () => {
-  // What chapandverse.netlify.app gives for the same guesses.
-  it.each([
-    ["1TH.5:18", "1TH.5:18", 100, 100],
-    ["AMO.5:24", "AMO.4:1", 200, 197],
-    ["GEN.16:13", "EXO.1:1", 250, 149],
-    ["LEV.11:44", "REV.1:1", 350, 0],
-    ["PSA.46:10", "PSA.46:7", 100, 100],
-  ])("for %s, a guess of %s out of %i gets %i", (answer, guess, worth, got) => {
-    expect(originalPointsFor(verse(answer), verse(guess), worth)).toBe(got);
   });
 });
 

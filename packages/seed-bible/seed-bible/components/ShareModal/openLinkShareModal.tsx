@@ -2,6 +2,8 @@ import type { ModalManager } from "../../managers/ModalManager";
 import type { AppState } from "../../managers/SeedBibleStateManager";
 import type { BibleReadingSession } from "../../managers/SessionsManager";
 import type { QRCodeKind } from "../SessionQRCode/SessionQRCode";
+import { copyText } from "../../app/copyText";
+import { CopyByHand } from "./CopyByHand";
 import { ShareModal } from "./shareModal";
 
 /**
@@ -34,17 +36,21 @@ export function openLinkShareModal(options: {
   const close = () => modals.closeModal(id);
 
   const copyLink = async () => {
-    try {
-      await navigator.clipboard.writeText(
-        options.text ? `${options.text}\n\n${url}` : url
-      );
-    } catch (error) {
-      // Also covers no clipboard at all (an insecure origin, some webviews).
-      console.error("Failed to copy the share link.", error);
-      app.toast(options.copyFailedMessage);
+    const text = options.text ? `${options.text}\n\n${url}` : url;
+    if (await copyText(text)) {
+      app.toast(options.copiedMessage);
       return;
     }
-    app.toast(options.copiedMessage);
+    app.toast(options.copyFailedMessage);
+    modals.openModal({
+      id: `${id}-by-hand`,
+      title: {
+        key: "share-copy-by-hand-title",
+        defaultValue: "Copy it from here",
+      },
+      mobileSheet: true,
+      content: () => <CopyByHand text={text} />,
+    });
   };
 
   modals.openModal({
