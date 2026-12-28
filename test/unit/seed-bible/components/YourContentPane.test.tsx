@@ -2372,7 +2372,7 @@ describe("YourContentPane", () => {
     expect(onOpenPassage).toHaveBeenCalledWith({
       bookId: "PSA",
       chapter: 23,
-      verse: 3,
+      verse: [3],
       translationId: "BSB",
     });
   });
@@ -2390,9 +2390,46 @@ describe("YourContentPane", () => {
     expect(onOpenPassage).toHaveBeenCalledWith({
       bookId: "JHN",
       chapter: 1,
-      verse: 1,
+      verse: [1],
       translationId: "BSB",
     });
+  });
+
+  it("opens every verse of a multi-verse save", () => {
+    const { state } = createState({
+      saves: [{ ...save("range"), verse: [4, 6] } as unknown as Save],
+    });
+    renderPane(state);
+
+    act(() => {
+      (
+        container.querySelector(".sb-content-save") as HTMLButtonElement
+      ).click();
+    });
+
+    expect(onOpenPassage).toHaveBeenCalledWith(
+      expect.objectContaining({ verse: [4, 5, 6] })
+    );
+  });
+
+  it("opens every verse of a multi-verse highlight", () => {
+    const stored = highlight("JHN");
+    const { state } = createState({
+      highlights: [
+        { ...stored, highlight: { ...stored.highlight, verse: [1, 3] } },
+      ],
+    });
+    renderPane(state);
+
+    act(() => {
+      (
+        container.querySelector(".sb-content-highlight") as HTMLButtonElement
+      ).click();
+    });
+
+    expect(onOpenPassage).toHaveBeenCalledWith(
+      expect.objectContaining({ verse: [1, 2, 3] })
+    );
   });
 
   it("shows a highlight's reference by book name", () => {

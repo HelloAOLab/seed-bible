@@ -407,7 +407,6 @@ function SavePill(props: {
   const { state, save } = props;
   const { language } = useI18n();
   const bookNames = state.today.bookNames.value;
-  const verse = verseNumbersOf(save.verse)[0];
   const book = bookNames.get(save.bookId) ?? save.bookId;
   const translation = useTranslationShortName(
     state.bibleData,
@@ -445,7 +444,7 @@ function SavePill(props: {
         props.onOpenPassage({
           bookId: save.bookId,
           chapter: save.chapterNumber,
-          verse,
+          verse: verseNumbersOf(save.verse),
           translationId: save.translationId,
         })
       }

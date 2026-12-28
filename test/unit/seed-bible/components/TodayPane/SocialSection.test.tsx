@@ -1076,7 +1076,7 @@ describe("SocialSection", () => {
       expect(onOpenPassage).toHaveBeenCalledWith({
         bookId: "COL",
         chapter: 3,
-        verse: 12,
+        verse: [12],
       });
     });
 
@@ -1105,8 +1105,22 @@ describe("SocialSection", () => {
       expect(onOpenPassage).toHaveBeenCalledWith({
         bookId: "COL",
         chapter: 3,
-        verse: 12,
+        verse: [12],
         translationId: "arb_vdv",
+      });
+    });
+
+    it("open every verse of a note on several verses", async () => {
+      getCommunityFeed.mockResolvedValue([noteItem({ verses: [3, 4, 5, 7] })]);
+      setup();
+      await flush();
+
+      act(() => q<HTMLButtonElement>(".sb-today-feed-reference")!.click());
+
+      expect(onOpenPassage).toHaveBeenCalledWith({
+        bookId: "COL",
+        chapter: 3,
+        verse: [3, 4, 5, 7],
       });
     });
 

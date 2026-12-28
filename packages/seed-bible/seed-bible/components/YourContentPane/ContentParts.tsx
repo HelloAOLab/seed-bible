@@ -436,7 +436,7 @@ export function HighlightRow(props: {
           props.onOpenPassage({
             bookId: stored.bookId,
             chapter: stored.chapterNumber,
-            verse: verses[0],
+            verse: verses,
             translationId: stored.translationId,
           })
         }

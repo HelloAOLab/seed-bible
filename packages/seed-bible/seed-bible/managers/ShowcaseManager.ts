@@ -24,6 +24,7 @@ import {
   type SharedPageKind,
 } from "./SharedPagePath";
 import { buildStaticPagePath } from "./StaticPagePath";
+import { formatVerseSelection } from "./TabsManager";
 
 /** Where the page's reader frames open when its showcase names no passage. */
 export const DEFAULT_SHOWCASE_PASSAGE: ShowcasePassage = {
@@ -563,12 +564,13 @@ export function showcasePassageUrl(options: {
   translationId: string;
   bookId: string;
   chapter: number;
-  verse?: number;
+  verse?: number | number[];
   customizationLocator: string;
 }): string {
   const params = new URLSearchParams();
-  if (options.verse !== undefined) {
-    params.set("verse", String(options.verse));
+  const verse = formatVerseSelection([options.verse ?? []].flat());
+  if (verse) {
+    params.set("verse", verse);
   }
   params.set(EMBED_CUSTOMIZATION_QUERY_PARAM, options.customizationLocator);
   return `${options.basePath}${buildReadingPath({

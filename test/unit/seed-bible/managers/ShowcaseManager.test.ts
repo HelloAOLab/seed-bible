@@ -5,6 +5,7 @@ import {
   showcaseCustomizationLocator,
   showcaseFrameUrl,
   showcaseMeta,
+  showcasePassageUrl,
 } from "@packages/seed-bible/seed-bible/managers/ShowcaseManager";
 import type { Showcase } from "@packages/seed-bible/seed-bible/managers/customContent/importApi";
 
@@ -425,5 +426,32 @@ describe("a showcase page's title and description", () => {
     expect(meta({ status: "error" }).title).toBe(
       "This preview couldn't be loaded | Grace Fellowship"
     );
+  });
+});
+
+describe("showcasePassageUrl", () => {
+  const verseParam = (verse?: number | number[]) =>
+    new URL(
+      showcasePassageUrl({
+        basePath: "",
+        language: "en",
+        translationId: "BSB",
+        bookId: "JHN",
+        chapter: 3,
+        verse,
+        customizationLocator: "studio.branding",
+      }),
+      "https://seedbible.org"
+    ).searchParams.get("verse");
+
+  it("links to every verse of a passage", () => {
+    expect(verseParam([1, 2, 3])).toBe("1-3");
+    expect(verseParam([1, 3])).toBe("1,3");
+    expect(verseParam(16)).toBe("16");
+  });
+
+  it("links to the whole chapter when there are no verses", () => {
+    expect(verseParam([])).toBeNull();
+    expect(verseParam()).toBeNull();
   });
 });

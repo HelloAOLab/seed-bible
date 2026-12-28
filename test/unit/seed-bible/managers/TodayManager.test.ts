@@ -289,6 +289,43 @@ describe("Today pane wiring", () => {
       await waitFor(() => opened.readingState.scrollToVerse.value === 3);
     });
 
+    it("emphasizes every verse of a range and scrolls to the first", async () => {
+      window.history.replaceState(
+        null,
+        "",
+        "/en/AAB/genesis/1?useFreeBibleAPI"
+      );
+      const state = await createTestSeedBibleState();
+      const [readerTab] = state.tabs.tabs.value;
+      await waitFor(() => !!readerTab!.readingState.chapterData.value);
+
+      const opened = openTodayPassage(state, state.today, {
+        bookId: "GEN",
+        chapter: 1,
+        verse: [2, 3],
+        translationId: "AAB",
+      });
+
+      expect(
+        opened.readingState.decorations.value.map(({ verses }) => verses)
+      ).toEqual([[2, 3]]);
+      await waitFor(() => opened.readingState.scrollToVerse.value === 2);
+    });
+
+    it("emphasizes nothing when the verse list is empty", async () => {
+      window.history.replaceState(null, "", "/en/AAB/genesis/1");
+      const state = await createTestSeedBibleState();
+
+      const opened = openTodayPassage(state, state.today, {
+        bookId: "GEN",
+        chapter: 1,
+        verse: [],
+        translationId: "AAB",
+      });
+
+      expect(opened.readingState.decorations.value).toEqual([]);
+    });
+
     it("keeps Today one Back press away after a verse card reuses a tab", async () => {
       window.history.replaceState(
         null,
@@ -573,6 +610,26 @@ describe("Today pane wiring", () => {
         tabId: tab.id,
       });
       expect(tab.readingState.discoverContentPanelInline.value).toBe(true);
+    });
+
+    it("emphasizes the note's whole verse range", async () => {
+      window.history.replaceState(null, "", "/en/AAB/genesis/1");
+      const state = await createTestSeedBibleState();
+
+      openTodayAnnotationThread(state, state.today, {
+        id: "note",
+        bookId: "EXO",
+        chapterNumber: 2,
+        verseNumber: 1,
+        endVerseNumber: 3,
+        data: { type: "comment", html: "<p>A thought</p>" },
+      } as Annotation);
+
+      expect(
+        selectedTab(state).readingState.decorations.value.map(
+          ({ verses }) => verses
+        )
+      ).toEqual([[1, 2, 3]]);
     });
 
     it("opens a note that isn't a reply the same way, unfolding its own thread", async () => {
