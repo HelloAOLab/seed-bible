@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { randomBytes } from "node:crypto";
 import {
   createServer,
   request as httpRequest,
@@ -10,7 +11,6 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import sharp from "sharp";
-import { formatV1SessionKey } from "@casual-simulation/aux-common/records/AuthUtils";
 import { BRANDING_ICONS } from "../../../packages/seed-bible/seed-bible/app/brandingIcons";
 
 // The made-up logo host has no real address; give it a public one, as a real
@@ -190,12 +190,9 @@ describe("production host: custom domains", () => {
       APPLE_TEAM_ID: "TEAM123",
       INVALIDATION_SECRET: "",
       BRANDING_LOGO_HOSTS: "files.test",
-      NOTIFIER_SESSION_KEY: formatV1SessionKey(
-        "notifier",
-        "session-1",
-        "secret-1",
-        Date.now() + 60 * 60 * 1000
-      ),
+      NOTIFIER_USER_ID: "notifier",
+      NOTIFIER_SERVICE_KEY_ID: "push-test",
+      NOTIFIER_SERVICE_PRIVATE_KEY: randomBytes(32).toString("base64"),
     });
     // A logo lives elsewhere on the web, over https, which a stand-in server
     // here can't be.

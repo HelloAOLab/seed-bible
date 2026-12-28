@@ -191,6 +191,11 @@ copy of the state has loaded (or failed to). Otherwise it would announce
 notifications that another device has already marked as seen, or announce
 "1 new" and then "2 new" a moment later.
 
+It also waits until it can be seen. A toast is gone in a few seconds, so a tab
+in the background holds it until someone comes back to it, or leaves it to the
+tab in front; a showcase page, which draws no toasts, holds it until the reader
+is showing.
+
 No toast while the list is open: the person is already looking at it. Opening
 the list, from the bell or the toast, also takes away a toast still on screen
 announcing new notifications.
@@ -377,7 +382,7 @@ refused unread):
 | 429 `rate_limited` (with `Retry-After`)                                                              | Over a limit: see "Limits" below                                                                                                                                                                    |
 | 502 `upstream_error`                                                                                 | CasualOS couldn't be reached or failed while checking the sender's request; the detail is only in the server log                                                                                    |
 | 503 `busy` (with `Retry-After: 1`)                                                                   | 8 checks are already waiting on CasualOS                                                                                                                                                            |
-| 503 `push_relay_off`                                                                                 | No notifier configured, or its key has expired                                                                                                                                                      |
+| 503 `push_relay_off`                                                                                 | No notifier configured                                                                                                                                                                              |
 
 Errors are `{ "error": "<code>" }`. What CasualOS said is never passed on.
 
@@ -483,22 +488,54 @@ list, toasts, update notices — works everywhere.
 
 ### 7.4 Server configuration
 
-The relay is off until it's given a notifier account:
+The relay is off until it's given a notifier account. The notifier is a
+CasualOS **service account**: an account that belongs to a program rather than
+a person, with no email or password (casual-simulation/casualos#941). The relay
+holds a private key, CasualOS's config holds the matching public one, and the
+relay signs a request with its key to get a session, which lasts about an hour.
+It gets the first at startup, replaces each before it runs out, and gets
+another if CasualOS ends one early, so nobody has to renew anything.
 
-| Variable                    | Default                      | What it's for                                                                   |
-| --------------------------- | ---------------------------- | ------------------------------------------------------------------------------- |
-| `NOTIFIER_SESSION_KEY`      | _(unset — push relay off)_   | Session key of the account that sends pushes. Its user id is read from the key. |
-| `CASUALOS_AUTH_ENDPOINT`    | `https://auth.seedbible.org` | The CasualOS records server.                                                    |
-| `NOTIFICATIONS_SITE_ORIGIN` | `https://seedbible.org`      | Where tapping a push goes, and the `Origin` CasualOS checks on API calls.       |
+| Variable                       | Default                                | What it's for                                                                               |
+| ------------------------------ | -------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `NOTIFIER_USER_ID`             | _(unset — push relay off)_             | The service account's user id, which people who turn push on allow to send to them.         |
+| `NOTIFIER_SERVICE_KEY_ID`      | _(unset — push relay off)_             | The key's `keyId` in CasualOS's `serviceAccounts.keys`.                                     |
+| `NOTIFIER_SERVICE_PRIVATE_KEY` | _(unset — push relay off)_             | The private key: base64 of a 32-byte Ed25519 seed. A secret; keep it out of the repository. |
+| `CASUALOS_SERVICE_AUDIENCE`    | the origin of `CASUALOS_AUTH_ENDPOINT` | Must match CasualOS's `serviceAccounts.audience`.                                           |
+| `CASUALOS_AUTH_ENDPOINT`       | `https://auth.seedbible.org`           | The CasualOS records server.                                                                |
+| `NOTIFICATIONS_SITE_ORIGIN`    | `https://seedbible.org`                | Where tapping a push goes, and the `Origin` CasualOS checks on API calls.                   |
 
 `GET /api/notifications/config` tells the app whether push is available and
 which account to allow as the notifier. When the relay is off, the app doesn't
 offer push at all.
 
-A value that can't be used (a key that isn't a session key, an origin that
-isn't a URL) turns the relay off with an error in the log rather than stopping
-the server. So does a notifier key that has expired: CasualOS session keys
-carry their expiry, and the relay reads it.
+A value that can't be used (a private key that isn't one, an origin that isn't
+a URL, only some of the `NOTIFIER_` settings) turns the relay off with an error
+in the log rather than stopping the server. Settings that look right but that
+CasualOS refuses leave it on: the log then says at startup that CasualOS didn't
+give the notifier a session, and pushes fail until that's fixed.
+
+**Setting up the account**, once per environment. Alpha and production share
+one CasualOS server, so give each its own key and `serviceId`; with a shared
+one, alpha's key could send as production.
+
+1. Make a key with
+   `pnpm tsx workers/content-import/scripts/generateServiceKey.ts <keyId> <serviceId>`,
+   for example `seed-bible-push-alpha-2026-12 seed-bible-push-alpha`. Ignore the
+   `wrangler` commands it prints; those are for the import worker. It shows the
+   private key on screen, so run it somewhere private.
+2. Add the entry it prints to `serviceAccounts.keys` in CasualOS's config, and
+   apply that.
+3. With `NOTIFIER_SERVICE_KEY_ID` and `NOTIFIER_SERVICE_PRIVATE_KEY` set in the
+   environment, run `pnpm tsx script/create-notifier-account.ts`. It prints the
+   new account's user id. Run it once only: each run makes another account.
+4. Set the three `NOTIFIER_` settings on the host. The log should say
+   `Signed in to CasualOS as the notifier.`
+
+To change the key, add a new one with the **same `serviceId`** to CasualOS's
+config, switch the host to it, then remove the old entry. The account belongs
+to the service, not the key, so its user id stays the same. If a key leaks,
+remove its entry: its sessions stop working too.
 
 **Before turning it on in production**, someone with access to
 `auth.seedbible.org` should check that:
@@ -508,15 +545,15 @@ carry their expiry, and the relay reads it.
 - the default subscription tier allows notifications, with sensible
   `maxSentPushNotificationsPerPeriod` limits;
 - `https://seedbible.org` is an allowed API origin;
-- a dedicated notifier account exists, and its session key is stored as a
-  server secret (not in the repository). Session keys expire, so either use
-  a long-lived session or plan to replace the key; the startup log says
-  `push relay: on` or `off`.
+- the notifier account is set up as above, and the startup log says
+  `push relay: on` and that it signed in.
 
 None of this could be tried against the real server while it was built (the
 build sandbox can't reach `auth.seedbible.org`), so on a first deploy also
 check, with two test accounts on two devices:
 
+- the relay signs in as the notifier, and CasualOS lets a service account send
+  notifications;
 - turning push on succeeds, and the `grantPermission` call for the notifier
   (a per-resource grant with no `options`) is accepted;
 - turning it on a second time, on the same or another device, works (the
@@ -531,7 +568,7 @@ check, with two test accounts on two devices:
 
 **Custom Branding domains.** Push is off on a branding's own domain
 (`bible.church.org`; see [custom-domains.md](custom-domains.md)), whatever
-`NOTIFIER_SESSION_KEY` says: there `GET /api/notifications/config` answers
+the `NOTIFIER_` settings say: there `GET /api/notifications/config` answers
 `{ "push": null }`. Accounts on such a domain belong to the branding's studio
 rather than to seedbible.org, a push's link opens the main site, and the relay
 calls CasualOS in the main site's name. The bell, the list and toasts work

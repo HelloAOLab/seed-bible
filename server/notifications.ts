@@ -6,7 +6,7 @@
  * short: CasualOS stores push subscriptions and sends web pushes, but nothing
  * there lets a stranger send to someone. Each person who turns push on lets
  * one account, the notifier, send to their `inbox` notification; this relay
- * holds the notifier's session and only sends what it wrote itself.
+ * signs in as the notifier and only sends what it wrote itself.
  *
  * Kept free of app code (the server bundle must not pull in the client), and
  * written against injected `fetch`/`now` so it can be tested without a
@@ -14,6 +14,11 @@
  */
 import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import {
+  parseServicePrivateKey,
+  signServiceRequest,
+  type ServiceKey,
+} from "./serviceAccount";
 
 export const NOTIFICATIONS_CONFIG_PATH = "/api/notifications/config";
 export const FRIEND_REQUEST_PUSH_PATH = "/api/notifications/friend-request";
@@ -60,12 +65,23 @@ const MAX_REQUEST_ID_LENGTH = 200;
 const MAX_NAME_LENGTH = 60;
 const CASUALOS_TIMEOUT_MS = 10_000;
 
+/** A notifier session is replaced once less than this is left of it. */
+const SESSION_RENEW_MARGIN_MS = 5 * MINUTE_MS;
+
 const PUSH_ICON = "https://favicon.ao.bot/pwa/pwa-192x192.png";
 const FALLBACK_SENDER_NAME = "Someone";
 
+/** The CasualOS service account that sends pushes. */
+export interface NotifierAccount {
+  /** Its user id, which people who turn push on allow to send to them. */
+  userId: string;
+  /** Signs the requests for its sessions. */
+  key: ServiceKey;
+}
+
 export interface NotificationsRelayConfig {
-  /** Session key of the account that sends pushes; null turns the relay off. */
-  notifierSessionKey: string | null;
+  /** Null turns the relay off. */
+  notifier: NotifierAccount | null;
   /** The CasualOS records server, without a trailing slash. */
   casualosEndpoint: string;
   /** Where a tapped push goes, and the `Origin` CasualOS checks on API calls. */
@@ -145,8 +161,13 @@ export interface RelayResponse {
 }
 
 export interface NotificationsRelay {
-  /** Whether pushes can be sent right now (a notifier is set and unexpired). */
+  /** Whether a notifier is set. */
   isEnabled: () => boolean;
+  /**
+   * Gets the notifier's first session, and logs whether that worked, so a
+   * wrong key shows up when the server starts rather than at the first push.
+   */
+  signIn: () => Promise<void>;
   /** Whether `pathname` is one of the relay's routes. */
   handles: (pathname: string) => boolean;
   handle: (request: RelayRequest) => Promise<RelayResponse>;
@@ -196,10 +217,10 @@ export function readNotificationsConfig(
   env: Record<string, string | undefined> = process.env,
   log: Pick<Console, "error"> = console
 ): NotificationsRelayConfig {
-  let notifierSessionKey = env.NOTIFIER_SESSION_KEY?.trim() || null;
   const casualosEndpoint = (
     env.CASUALOS_AUTH_ENDPOINT?.trim() || "https://auth.seedbible.org"
   ).replace(/\/+$/, "");
+  let notifier = readNotifier(env, casualosEndpoint, log);
   let siteOrigin = "https://seedbible.org";
   try {
     siteOrigin = new URL(env.NOTIFICATIONS_SITE_ORIGIN?.trim() || siteOrigin)
@@ -208,16 +229,71 @@ export function readNotificationsConfig(
     log.error(
       "[notifications] NOTIFICATIONS_SITE_ORIGIN is not a URL; the push relay is off."
     );
-    notifierSessionKey = null;
+    notifier = null;
   }
-  if (notifierSessionKey && !parseSessionKey(notifierSessionKey)) {
-    log.error(
-      "[notifications] NOTIFIER_SESSION_KEY is not a CasualOS session key; the push relay is off."
-    );
-    notifierSessionKey = null;
-  }
-  return { notifierSessionKey, casualosEndpoint, siteOrigin };
+  return { notifier, casualosEndpoint, siteOrigin };
 }
+
+function readNotifier(
+  env: Record<string, string | undefined>,
+  casualosEndpoint: string,
+  log: Pick<Console, "error">
+): NotifierAccount | null {
+  const settings = {
+    NOTIFIER_USER_ID: env.NOTIFIER_USER_ID?.trim(),
+    NOTIFIER_SERVICE_KEY_ID: env.NOTIFIER_SERVICE_KEY_ID?.trim(),
+    NOTIFIER_SERVICE_PRIVATE_KEY: env.NOTIFIER_SERVICE_PRIVATE_KEY?.trim(),
+  };
+  const missing = Object.entries(settings)
+    .filter(([, value]) => !value)
+    .map(([name]) => name);
+  if (missing.length > 0) {
+    if (missing.length < Object.keys(settings).length) {
+      log.error(
+        `[notifications] ${missing.join(" and ")} not set; the push relay is off.`
+      );
+    }
+    return null;
+  }
+  const key = readServiceKey(
+    settings.NOTIFIER_SERVICE_KEY_ID!,
+    settings.NOTIFIER_SERVICE_PRIVATE_KEY!,
+    env.CASUALOS_SERVICE_AUDIENCE,
+    casualosEndpoint
+  );
+  if ("problem" in key) {
+    log.error(`[notifications] ${key.problem}; the push relay is off.`);
+    return null;
+  }
+  return { userId: settings.NOTIFIER_USER_ID!, key };
+}
+
+/** The key that signs the notifier's requests, or what's wrong with it. */
+export function readServiceKey(
+  keyId: string,
+  privateKeyBase64: string,
+  audience: string | undefined,
+  casualosEndpoint: string
+): ServiceKey | { problem: string } {
+  const privateKey = parseServicePrivateKey(privateKeyBase64);
+  if (!privateKey) {
+    return {
+      problem:
+        "NOTIFIER_SERVICE_PRIVATE_KEY is not base64 of a 32-byte Ed25519 seed",
+    };
+  }
+  let resolvedAudience = audience?.trim();
+  if (!resolvedAudience) {
+    try {
+      resolvedAudience = new URL(casualosEndpoint).origin;
+    } catch {
+      return { problem: "CASUALOS_AUTH_ENDPOINT is not a URL" };
+    }
+  }
+  return { keyId, audience: resolvedAudience, privateKey };
+}
+
+type NotifierSession = { sessionKey: string } | { failure: string };
 
 type CasualOSResult =
   | ({ success: true } & Record<string, unknown>)
@@ -487,9 +563,7 @@ export function createNotificationsRelay(
   const log = options.log ?? console;
   const limits = { ...DEFAULT_RELAY_LIMITS, ...options.limits };
 
-  const notifier = config.notifierSessionKey
-    ? parseSessionKey(config.notifierSessionKey)
-    : null;
+  const { notifier } = config;
 
   const kindLimiters = Object.fromEntries(
     PUSH_KINDS.map((kind) => {
@@ -548,24 +622,25 @@ export function createNotificationsRelay(
   let floodWarnedAtMs = -Infinity;
   const deliveries = new Set<Promise<void>>();
 
-  const isEnabled = () =>
-    !!notifier &&
-    (notifier.expireTimeMs === null || notifier.expireTimeMs > now());
-
-  if (notifier && !isEnabled()) {
-    log.error(
-      "[notifications] NOTIFIER_SESSION_KEY has expired; the push relay is off."
-    );
-  }
-
   /**
    * Calls a CasualOS procedure the way its records client does (one POST to
    * `/api/v3/callProcedure`), with the `Origin` header its API requires.
    */
-  const callProcedure = async (
+  const callProcedure = (
     procedure: string,
     input: unknown,
     sessionKey: string | null
+  ): Promise<CasualOSResult> =>
+    postProcedure(
+      procedure,
+      JSON.stringify({ procedure, input }),
+      sessionKey ? { Authorization: `Bearer ${sessionKey}` } : {}
+    );
+
+  const postProcedure = async (
+    procedure: string,
+    body: string,
+    authHeaders: Record<string, string>
   ): Promise<CasualOSResult> => {
     try {
       const response = await fetchImpl(
@@ -576,9 +651,9 @@ export function createNotificationsRelay(
             "Content-Type": "application/json;charset=UTF-8",
             Accept: "application/json",
             Origin: config.siteOrigin,
-            ...(sessionKey ? { Authorization: `Bearer ${sessionKey}` } : {}),
+            ...authHeaders,
           },
-          body: JSON.stringify({ procedure, input }),
+          body,
           signal: AbortSignal.timeout(CASUALOS_TIMEOUT_MS),
         }
       );
@@ -602,6 +677,91 @@ export function createNotificationsRelay(
     } catch (error) {
       log.warn(`[notifications] ${procedure} didn't reach CasualOS:`, error);
       return { success: false, errorCode: "network_error" };
+    }
+  };
+
+  let session: { key: string; expireTimeMs: number } | null = null;
+  let newSession: Promise<NotifierSession> | null = null;
+
+  const requestSession = async (
+    account: NotifierAccount
+  ): Promise<NotifierSession> => {
+    const procedure = "issueServiceAccountSession";
+    const { body, headers } = signServiceRequest(
+      account.key,
+      procedure,
+      { userId: account.userId },
+      now()
+    );
+    const issued = await postProcedure(procedure, body, headers);
+    if (!issued.success) {
+      return { failure: issued.errorCode };
+    }
+    const { sessionKey, expireTimeMs } = issued;
+    if (typeof sessionKey !== "string" || typeof expireTimeMs !== "number") {
+      return { failure: "invalid_response" };
+    }
+    session = { key: sessionKey, expireTimeMs };
+    return { sessionKey };
+  };
+
+  /**
+   * A session key for the notifier: the one it has while that has a while
+   * left, otherwise a new one. Pushes sent at the same time share one request.
+   */
+  const notifierSession = async (
+    account: NotifierAccount
+  ): Promise<NotifierSession> => {
+    if (session && session.expireTimeMs - now() > SESSION_RENEW_MARGIN_MS) {
+      return { sessionKey: session.key };
+    }
+    newSession ??= requestSession(account).finally(() => {
+      newSession = null;
+    });
+    return newSession;
+  };
+
+  /** Calls a procedure as the notifier. */
+  const callAsNotifier = async (
+    account: NotifierAccount,
+    procedure: string,
+    input: unknown
+  ): Promise<CasualOSResult> => {
+    for (let attempt = 1; ; attempt++) {
+      const current = await notifierSession(account);
+      if ("failure" in current) {
+        return {
+          success: false,
+          errorCode: `no_notifier_session: ${current.failure}`,
+        };
+      }
+      const result = await callProcedure(procedure, input, current.sessionKey);
+      if (
+        result.success ||
+        attempt > 1 ||
+        !SESSION_ERROR_CODES.has(result.errorCode)
+      ) {
+        return result;
+      }
+      // CasualOS ended the session early. Another push may have replaced it
+      // already.
+      if (session?.key === current.sessionKey) {
+        session = null;
+      }
+    }
+  };
+
+  const signIn = async (): Promise<void> => {
+    if (!notifier) {
+      return;
+    }
+    const result = await notifierSession(notifier);
+    if ("failure" in result) {
+      log.error(
+        `[notifications] CasualOS didn't give the notifier a session (${result.failure}), so no push can be sent. Check the NOTIFIER_ settings against serviceAccounts in CasualOS's config.`
+      );
+    } else {
+      log.info("[notifications] Signed in to CasualOS as the notifier.");
     }
   };
 
@@ -673,33 +833,30 @@ export function createNotificationsRelay(
    * doesn't use up the recipient's allowance.
    */
   const deliver = async (
+    account: NotifierAccount,
     senderId: string,
     recipientId: string,
     requestId: string,
     giveBack: () => void
   ): Promise<void> => {
     const name = await senderName(senderId);
-    const result = await callProcedure(
-      "sendNotification",
-      {
-        recordName: recipientId,
-        address: INBOX_ADDRESS,
-        payload: {
-          title: "New friend request",
-          body: `${name} wants to be your friend on Seed Bible.`,
-          icon: PUSH_ICON,
-          // A browser silently replaces a shown notification that has the
-          // same tag, so each request gets its own.
-          tag: `friend-request:${requestId}`,
-          timestamp: now(),
-          action: {
-            type: "open_url",
-            url: `${config.siteOrigin}/?notifications=open`,
-          },
+    const result = await callAsNotifier(account, "sendNotification", {
+      recordName: recipientId,
+      address: INBOX_ADDRESS,
+      payload: {
+        title: "New friend request",
+        body: `${name} wants to be your friend on Seed Bible.`,
+        icon: PUSH_ICON,
+        // A browser silently replaces a shown notification that has the
+        // same tag, so each request gets its own.
+        tag: `friend-request:${requestId}`,
+        timestamp: now(),
+        action: {
+          type: "open_url",
+          url: `${config.siteOrigin}/?notifications=open`,
         },
       },
-      config.notifierSessionKey
-    );
+    });
     if (result.success) {
       return;
     }
@@ -713,19 +870,24 @@ export function createNotificationsRelay(
     }
     giveBack();
     log.error(
-      SESSION_ERROR_CODES.has(result.errorCode)
-        ? `[notifications] CasualOS refused the notifier's session (${result.errorCode}); check NOTIFIER_SESSION_KEY.`
-        : `[notifications] Couldn't send a friend request push to ${recipientId}: ${result.errorCode}`
+      `[notifications] Couldn't send a friend request push to ${recipientId}: ${result.errorCode}`
     );
   };
 
   const deliverInBackground = (
+    account: NotifierAccount,
     senderId: string,
     recipientId: string,
     requestId: string,
     giveBack: () => void
   ) => {
-    const delivery = deliver(senderId, recipientId, requestId, giveBack)
+    const delivery = deliver(
+      account,
+      senderId,
+      recipientId,
+      requestId,
+      giveBack
+    )
       .catch((error: unknown) => {
         giveBack();
         log.error(
@@ -743,7 +905,7 @@ export function createNotificationsRelay(
     request: RelayRequest
   ): Promise<RelayResponse> => {
     const { senders, recipients, pairs } = kindLimiters["friend-request"];
-    if (!isEnabled() || !config.notifierSessionKey) {
+    if (!notifier) {
       return refusal(503, "push_relay_off");
     }
 
@@ -862,7 +1024,7 @@ export function createNotificationsRelay(
     // Answered before sending, and the same whatever happens next: how long
     // the send takes, or whether it fails, would show whether the recipient
     // has push on, which is theirs to know, not the sender's.
-    deliverInBackground(sender.userId, recipientId, requestId, () => {
+    deliverInBackground(notifier, sender.userId, recipientId, requestId, () => {
       pushed.delete(requestId);
       giveBackRecipient();
       giveBackPair();
@@ -876,8 +1038,8 @@ export function createNotificationsRelay(
         return refusal(405, "method_not_allowed", { allow: "GET" });
       }
       return json(200, {
-        push: isEnabled()
-          ? { notifierUserId: notifier!.userId, inboxAddress: INBOX_ADDRESS }
+        push: notifier
+          ? { notifierUserId: notifier.userId, inboxAddress: INBOX_ADDRESS }
           : null,
       });
     }
@@ -891,7 +1053,8 @@ export function createNotificationsRelay(
   };
 
   return {
-    isEnabled,
+    isEnabled: () => !!notifier,
+    signIn,
     handles: (pathname) =>
       pathname === NOTIFICATIONS_CONFIG_PATH ||
       pathname === FRIEND_REQUEST_PUSH_PATH,

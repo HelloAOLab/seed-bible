@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { generateKeyPairSync, verify } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import {
@@ -30,7 +31,24 @@ const sessionKey = (userId: string, expireTimeMs: number | null = null) =>
     expireTimeMs === null ? "Infinity" : String(expireTimeMs)
   )}`;
 
-const NOTIFIER_KEY = sessionKey(NOTIFIER);
+const HOUR = 60 * 60 * 1000;
+const KEY_ID = "push-test-2026-12";
+const servicePair = generateKeyPairSync("ed25519");
+/** As `generateServiceKey.ts` prints it. */
+const SERVICE_PRIVATE_KEY = Buffer.from(
+  servicePair.privateKey.export({ format: "jwk" }).d!,
+  "base64url"
+).toString("base64");
+
+const NOTIFIER_ENV = {
+  NOTIFIER_USER_ID: NOTIFIER,
+  NOTIFIER_SERVICE_KEY_ID: KEY_ID,
+  NOTIFIER_SERVICE_PRIVATE_KEY: SERVICE_PRIVATE_KEY,
+  CASUALOS_AUTH_ENDPOINT: ENDPOINT,
+  NOTIFICATIONS_SITE_ORIGIN: SITE,
+};
+const RELAY_ON = readNotificationsConfig(NOTIFIER_ENV);
+const RELAY_OFF = { ...RELAY_ON, notifier: null };
 
 interface SentRow {
   id: string;
@@ -46,6 +64,8 @@ interface Call {
   procedure: string;
   input: Record<string, unknown>;
   headers: Record<string, string>;
+  /** The body as sent, which service requests are signed over. */
+  body: string;
 }
 
 type ProcedureResult = Record<string, unknown> & { success: boolean };
@@ -65,7 +85,9 @@ const fakeLog = () => ({
  * the `Authorization` header.
  */
 function fakeCasualOS(clock: { now: number }) {
-  const sessions = new Set<string>([NOTIFIER_KEY]);
+  const sessions = new Set<string>();
+  const usedRequestIds = new Set<unknown>();
+  let issued = 0;
   const sent: SentRow[] = [];
   const profiles = new Map<string, unknown>();
   /** Recipients who turned push on, and whom they let send to their inbox. */
@@ -85,7 +107,10 @@ function fakeCasualOS(clock: { now: number }) {
 
   const userFor = (headers: Record<string, string>) => {
     const key = headers.Authorization?.replace(/^Bearer /, "");
-    return key && sessions.has(key) ? parseSessionKey(key)!.userId : null;
+    const parsed = key && sessions.has(key) ? parseSessionKey(key) : null;
+    return parsed && (parsed.expireTimeMs ?? Infinity) > clock.now
+      ? parsed.userId
+      : null;
   };
 
   const procedures: Record<string, (call: Call) => ProcedureResult> = {
@@ -107,6 +132,46 @@ function fakeCasualOS(clock: { now: number }) {
       return profile === undefined
         ? failure("data_not_found")
         : { success: true, data: profile };
+    },
+    issueServiceAccountSession: (call) => {
+      const timestamp = call.headers["X-CasualOS-Timestamp"]!;
+      const [version, signature] =
+        call.headers["X-CasualOS-Signature"]!.split(".");
+      const message = [
+        "casualos-service-request-v1",
+        ENDPOINT,
+        KEY_ID,
+        "issueServiceAccountSession",
+        timestamp,
+        call.body,
+      ].join("\n");
+      if (
+        call.headers["X-CasualOS-Key-Id"] !== KEY_ID ||
+        version !== "vS1" ||
+        !verify(
+          null,
+          Buffer.from(message),
+          servicePair.publicKey,
+          Buffer.from(signature!, "base64")
+        )
+      ) {
+        return failure("invalid_signature");
+      }
+      if (Math.abs(clock.now - Number(timestamp)) > 5 * 60 * 1000) {
+        return failure("request_expired");
+      }
+      if (!call.input.requestId || usedRequestIds.has(call.input.requestId)) {
+        return failure("request_replayed");
+      }
+      usedRequestIds.add(call.input.requestId);
+      if (call.input.userId !== NOTIFIER) return failure("not_authorized");
+      const expireTimeMs = clock.now + HOUR;
+      const key = `${sessionKey(NOTIFIER, expireTimeMs)}`.replace(
+        b64(`session-${NOTIFIER}`),
+        b64(`session-${++issued}`)
+      );
+      sessions.add(key);
+      return { success: true, userId: NOTIFIER, sessionKey: key, expireTimeMs };
     },
     sendNotification: (call) => {
       const userId = userFor(call.headers);
@@ -134,6 +199,7 @@ function fakeCasualOS(clock: { now: number }) {
       procedure,
       input,
       headers: init?.headers as Record<string, string>,
+      body: String(init?.body),
     };
     calls.push(call);
     const handler = overrides.get(procedure) ?? procedures[procedure];
@@ -180,6 +246,12 @@ function fakeCasualOS(clock: { now: number }) {
     },
     signOut: (key: string) => {
       sessions.delete(key);
+    },
+    /** Ends every session the notifier has, before they expire. */
+    revokeNotifier: () => {
+      for (const key of sessions) {
+        if (parseSessionKey(key)!.userId === NOTIFIER) sessions.delete(key);
+      }
     },
     /** `userId` turned push on, allowing the notifier to send to them. */
     turnOnPush: (userId: string, notifier = NOTIFIER) => {
@@ -269,43 +341,74 @@ describe("createWindowLimiter", () => {
 
 describe("readNotificationsConfig", () => {
   it("is off with the CasualOS and site defaults when nothing is set", () => {
-    expect(readNotificationsConfig({})).toEqual({
-      notifierSessionKey: null,
+    const log = { error: vi.fn() };
+    expect(readNotificationsConfig({}, log)).toEqual({
+      notifier: null,
       casualosEndpoint: "https://auth.seedbible.org",
       siteOrigin: "https://seedbible.org",
     });
+    expect(log.error).not.toHaveBeenCalled();
   });
 
-  it("reads the notifier key, endpoint and site origin", () => {
+  it("reads the notifier, endpoint and site origin", () => {
     expect(
       readNotificationsConfig({
-        NOTIFIER_SESSION_KEY: ` ${NOTIFIER_KEY} `,
-        CASUALOS_AUTH_ENDPOINT: "https://auth.example.test/",
-        NOTIFICATIONS_SITE_ORIGIN: "https://seedbible.example.test/some/path",
+        ...NOTIFIER_ENV,
+        NOTIFIER_USER_ID: ` ${NOTIFIER} `,
+        CASUALOS_AUTH_ENDPOINT: `${ENDPOINT}/`,
+        NOTIFICATIONS_SITE_ORIGIN: `${SITE}/some/path`,
       })
-    ).toEqual({
-      notifierSessionKey: NOTIFIER_KEY,
-      casualosEndpoint: "https://auth.example.test",
-      siteOrigin: "https://seedbible.example.test",
+    ).toMatchObject({
+      notifier: {
+        userId: NOTIFIER,
+        key: { keyId: KEY_ID, audience: ENDPOINT },
+      },
+      casualosEndpoint: ENDPOINT,
+      siteOrigin: SITE,
     });
   });
 
-  it("turns the relay off, loudly, when a setting can't be used", () => {
+  it("signs for another audience when it's told to", () => {
+    expect(
+      readNotificationsConfig({
+        ...NOTIFIER_ENV,
+        CASUALOS_SERVICE_AUDIENCE: "https://api.example.test",
+      }).notifier?.key.audience
+    ).toBe("https://api.example.test");
+  });
+
+  it.each([
+    [
+      "one of the notifier's settings is missing",
+      { NOTIFIER_USER_ID: "" },
+      "NOTIFIER_USER_ID",
+    ],
+    [
+      "the private key isn't one",
+      { NOTIFIER_SERVICE_PRIVATE_KEY: "nonsense" },
+      "NOTIFIER_SERVICE_PRIVATE_KEY",
+    ],
+    [
+      "the site origin isn't a URL",
+      { NOTIFICATIONS_SITE_ORIGIN: "not a url" },
+      "NOTIFICATIONS_SITE_ORIGIN",
+    ],
+    [
+      "the endpoint isn't a URL",
+      { CASUALOS_AUTH_ENDPOINT: "not a url" },
+      "CASUALOS_AUTH_ENDPOINT",
+    ],
+  ])("turns the relay off, loudly, when %s", (_label, setting, named) => {
     const log = { error: vi.fn() };
     expect(
-      readNotificationsConfig({ NOTIFIER_SESSION_KEY: "nonsense" }, log)
-        .notifierSessionKey
+      readNotificationsConfig({ ...NOTIFIER_ENV, ...setting }, log).notifier
     ).toBeNull();
-    expect(
-      readNotificationsConfig(
-        {
-          NOTIFIER_SESSION_KEY: NOTIFIER_KEY,
-          NOTIFICATIONS_SITE_ORIGIN: "not a url",
-        },
-        log
-      ).notifierSessionKey
-    ).toBeNull();
-    expect(log.error).toHaveBeenCalledTimes(2);
+    expect(log.error).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining(named)
+    );
+    expect(JSON.stringify(log.error.mock.calls)).not.toContain(
+      SERVICE_PRIVATE_KEY
+    );
   });
 });
 
@@ -328,11 +431,7 @@ describe("notifications relay", () => {
     overrides: Partial<NotificationsRelayOptions> = {}
   ): NotificationsRelay =>
     createNotificationsRelay({
-      config: {
-        notifierSessionKey: NOTIFIER_KEY,
-        casualosEndpoint: ENDPOINT,
-        siteOrigin: SITE,
-      },
+      config: RELAY_ON,
       fetch: casualos.fetch,
       now: () => clock.now,
       log,
@@ -370,38 +469,11 @@ describe("notifications relay", () => {
 
     it("says push is off when there's no notifier", async () => {
       const off = relay({
-        config: {
-          notifierSessionKey: null,
-          casualosEndpoint: ENDPOINT,
-          siteOrigin: SITE,
-        },
+        config: RELAY_OFF,
       });
       await expect(getConfig(off)).resolves.toMatchObject({
         status: 200,
         body: { push: null },
-      });
-    });
-
-    it("says push is off once the notifier's session has expired", async () => {
-      const expiring = relay({
-        config: {
-          notifierSessionKey: sessionKey(NOTIFIER, START + 1000),
-          casualosEndpoint: ENDPOINT,
-          siteOrigin: SITE,
-        },
-      });
-      await expect(getConfig(expiring)).resolves.toMatchObject({
-        body: { push: { notifierUserId: NOTIFIER } },
-      });
-
-      clock.now = START + 1000;
-
-      await expect(getConfig(expiring)).resolves.toMatchObject({
-        body: { push: null },
-      });
-      await expect(push(expiring, { requestId: "sp-1" })).resolves.toEqual({
-        status: 503,
-        body: { error: "push_relay_off" },
       });
     });
 
@@ -445,7 +517,10 @@ describe("notifications relay", () => {
       const send = casualos.calls.find(
         (c) => c.procedure === "sendNotification"
       )!;
-      expect(send.headers.Authorization).toBe(`Bearer ${NOTIFIER_KEY}`);
+      expect(
+        parseSessionKey(send.headers.Authorization!.replace("Bearer ", ""))
+          ?.userId
+      ).toBe(NOTIFIER);
       // A `topic` CasualOS can't pass on makes the push vanish silently.
       expect(send.input).not.toHaveProperty("topic");
     });
@@ -598,11 +673,7 @@ describe("notifications relay", () => {
 
     it("is refused when the relay is off", async () => {
       const off = relay({
-        config: {
-          notifierSessionKey: null,
-          casualosEndpoint: ENDPOINT,
-          siteOrigin: SITE,
-        },
+        config: RELAY_OFF,
       });
       await expect(push(off, { requestId: "sp-1" })).resolves.toEqual({
         status: 503,
@@ -928,6 +999,7 @@ describe("notifications relay", () => {
       await expect(
         push(target, { requestId: casualos.request(ADA, "cy").id })
       ).resolves.toMatchObject({ status: 200 });
+      await target.idle();
 
       clock.now = START + 24 * 60 * 60 * 1000;
       await expect(
@@ -1117,21 +1189,107 @@ describe("notifications relay", () => {
       );
     });
 
-    it("logs when CasualOS refuses the notifier", async () => {
-      const target = relay();
-      casualos.overrides.set("sendNotification", () =>
-        casualos.failure("session_expired")
-      );
-      const request = casualos.request(ADA, BEN);
+    describe("the notifier's session", () => {
+      const pushAndWait = async (target: NotificationsRelay, to = BEN) => {
+        await push(target, { requestId: casualos.request(ADA, to).id });
+        await target.idle();
+      };
 
-      await expect(push(target, { requestId: request.id })).resolves.toEqual({
-        status: 200,
-        body: { accepted: true },
+      it("is used again while it has a while left, then replaced", async () => {
+        const target = relay();
+        casualos.turnOnPush("cy");
+        casualos.turnOnPush("dee");
+
+        await pushAndWait(target);
+        clock.now += HOUR / 2;
+        await pushAndWait(target, "cy");
+        expect(casualos.count("issueServiceAccountSession")).toBe(1);
+
+        // Just short of the end, where a push could outlive it.
+        clock.now += HOUR / 2 - 60 * 1000;
+        await pushAndWait(target, "dee");
+        expect(casualos.count("issueServiceAccountSession")).toBe(2);
+        expect(casualos.pushes).toHaveLength(3);
       });
-      await target.idle();
-      expect(log.error).toHaveBeenCalledWith(
-        expect.stringContaining("NOTIFIER_SESSION_KEY")
-      );
+
+      it("is asked for once by pushes sent at the same time", async () => {
+        const target = relay();
+        casualos.turnOnPush("cy");
+        const release = casualos.hold("issueServiceAccountSession");
+
+        await push(target, { requestId: casualos.request(ADA, BEN).id });
+        await push(target, { requestId: casualos.request(ADA, "cy").id });
+        release();
+        await target.idle();
+
+        expect(casualos.pushes).toHaveLength(2);
+        expect(casualos.count("issueServiceAccountSession")).toBe(1);
+      });
+
+      it("is replaced when CasualOS ended it early, and the push still goes", async () => {
+        const target = relay();
+        await target.signIn();
+        casualos.revokeNotifier();
+
+        await pushAndWait(target);
+
+        expect(casualos.pushes).toHaveLength(1);
+        expect(log.error).not.toHaveBeenCalled();
+      });
+
+      it("isn't asked for over and over when CasualOS keeps refusing it", async () => {
+        const target = relay();
+        casualos.overrides.set("sendNotification", () =>
+          casualos.failure("session_expired")
+        );
+
+        await pushAndWait(target);
+
+        expect(casualos.count("issueServiceAccountSession")).toBe(2);
+        expect(log.error).toHaveBeenCalledExactlyOnceWith(
+          expect.stringContaining("session_expired")
+        );
+      });
+
+      it("can be had after a failure, and the same request then pushed", async () => {
+        const target = relay();
+        const request = casualos.request(ADA, BEN);
+        casualos.overrides.set("issueServiceAccountSession", () =>
+          casualos.failure("server_error")
+        );
+
+        await push(target, { requestId: request.id });
+        await target.idle();
+        expect(casualos.pushes).toEqual([]);
+        expect(log.error).toHaveBeenCalledExactlyOnceWith(
+          expect.stringContaining("server_error")
+        );
+
+        casualos.overrides.delete("issueServiceAccountSession");
+        await push(target, { requestId: request.id });
+        await target.idle();
+        expect(casualos.pushes).toHaveLength(1);
+      });
+
+      it("is got at startup, and a refusal is logged then", async () => {
+        await relay().signIn();
+        expect(log.error).not.toHaveBeenCalled();
+
+        await relay({
+          config: readNotificationsConfig({
+            ...NOTIFIER_ENV,
+            NOTIFIER_SERVICE_KEY_ID: "a-key-casualos-does-not-have",
+          }),
+        }).signIn();
+        expect(log.error).toHaveBeenCalledExactlyOnceWith(
+          expect.stringContaining("invalid_signature")
+        );
+      });
+
+      it("isn't asked for when the relay is off", async () => {
+        await relay({ config: RELAY_OFF }).signIn();
+        expect(casualos.calls).toEqual([]);
+      });
     });
 
     it("logs when CasualOS can't be reached for the send", async () => {
@@ -1199,11 +1357,7 @@ describe("serveNotificationsApi", () => {
     const clock = { now: Date.now() };
     const casualos = fakeCasualOS(clock);
     const relay = createNotificationsRelay({
-      config: {
-        notifierSessionKey: NOTIFIER_KEY,
-        casualosEndpoint: ENDPOINT,
-        siteOrigin: SITE,
-      },
+      config: RELAY_ON,
       fetch: casualos.fetch,
       log: fakeLog(),
     });

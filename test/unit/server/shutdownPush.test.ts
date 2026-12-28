@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { createServer, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { formatV1SessionKey } from "@casual-simulation/aux-common/records/AuthUtils";
@@ -34,6 +35,13 @@ describe("production host: shutting down with a push on its way", () => {
         const { procedure } = JSON.parse(raw) as { procedure: string };
         if (procedure === "sendNotification") {
           heldPush = res;
+        } else if (procedure === "issueServiceAccountSession") {
+          answer(res, {
+            success: true,
+            userId: "notifier",
+            sessionKey: key("notifier"),
+            expireTimeMs: Date.now() + 60 * 60 * 1000,
+          });
         } else if (procedure === "listSentSharedPermissions") {
           answer(res, {
             success: true,
@@ -59,7 +67,9 @@ describe("production host: shutting down with a push on its way", () => {
     });
     Object.assign(process.env, {
       CASUALOS_AUTH_ENDPOINT: await listen(casualos),
-      NOTIFIER_SESSION_KEY: key("notifier"),
+      NOTIFIER_USER_ID: "notifier",
+      NOTIFIER_SERVICE_KEY_ID: "push-test",
+      NOTIFIER_SERVICE_PRIVATE_KEY: randomBytes(32).toString("base64"),
     });
   });
 

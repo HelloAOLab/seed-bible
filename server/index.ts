@@ -1302,6 +1302,7 @@ export function startProdServer(port: number = PORT): Server {
     );
   });
 
+  void relay.signIn();
   installShutdownHandlers(server, telemetry);
   return server;
 }

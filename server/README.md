@@ -90,16 +90,20 @@ takes its settings from the real environment only.
 
 ### Push notification relay
 
-Off until `NOTIFIER_SESSION_KEY` is set. Both modes read these.
+Off until all three `NOTIFIER_` settings are set. Both modes read these.
 
-| Variable                    | Default                      | Description                                                                                                                                                         |
-| --------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NOTIFIER_SESSION_KEY`      | _(unset — relay off)_        | CasualOS session key of the account that sends pushes. Its user id is read from the key. A secret: keep it out of the repository. Once it expires the relay is off. |
-| `CASUALOS_AUTH_ENDPOINT`    | `https://auth.seedbible.org` | The CasualOS records server the relay calls.                                                                                                                        |
-| `NOTIFICATIONS_SITE_ORIGIN` | `https://seedbible.org`      | Where tapping a push goes (`<origin>/?notifications=open`), and the `Origin` sent to CasualOS, which must allow it. Must be the origin the service worker runs on.  |
+| Variable                       | Default                                | Description                                                                                                                                                        |
+| ------------------------------ | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `NOTIFIER_USER_ID`             | _(unset — relay off)_                  | User id of the CasualOS service account that sends pushes. Made once with `script/create-notifier-account.ts`.                                                     |
+| `NOTIFIER_SERVICE_KEY_ID`      | _(unset — relay off)_                  | `keyId` of the account's key in CasualOS's `serviceAccounts.keys`.                                                                                                 |
+| `NOTIFIER_SERVICE_PRIVATE_KEY` | _(unset — relay off)_                  | That key's private half: base64 of a 32-byte Ed25519 seed. A secret: keep it out of the repository.                                                                |
+| `CASUALOS_SERVICE_AUDIENCE`    | the origin of `CASUALOS_AUTH_ENDPOINT` | Must match CasualOS's `serviceAccounts.audience`.                                                                                                                  |
+| `CASUALOS_AUTH_ENDPOINT`       | `https://auth.seedbible.org`           | The CasualOS records server the relay calls.                                                                                                                       |
+| `NOTIFICATIONS_SITE_ORIGIN`    | `https://seedbible.org`                | Where tapping a push goes (`<origin>/?notifications=open`), and the `Origin` sent to CasualOS, which must allow it. Must be the origin the service worker runs on. |
 
 A value that can't be used turns the relay off with an error in the log; the
-startup line ends with `push relay: on` or `off`. What has to be set up on the
+startup line ends with `push relay: on` or `off`, and when it's on, another line
+says whether CasualOS gave the relay a session. What has to be set up on the
 CasualOS side first is in
 [docs/notifications.md §7.4](../docs/notifications.md#74-server-configuration).
 
