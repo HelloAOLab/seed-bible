@@ -683,6 +683,15 @@
   background: var(--sb-primary-color);
   color: var(--sb-primary-font-color);
   font-weight: 600;
+  animation: sb-five-verses-bonus-in 0.5s cubic-bezier(0.3, 1.6, 0.6, 1) 0.25s
+    both;
+}
+
+@keyframes sb-five-verses-bonus-in {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
 }
 
 .sb-five-verses-outcome-reference {
@@ -760,18 +769,6 @@
   animation: sb-five-verses-in var(--sb-duration-slow) ease-out;
 }
 
-.sb-five-verses-hits {
-  margin: 0;
-  text-wrap: balance;
-  font-weight: 600;
-  text-align: center;
-}
-
-/* A line break falls between two counts, never inside one. */
-.sb-five-verses-hits > span {
-  white-space: nowrap;
-}
-
 .sb-five-verses-read-on {
   margin: 0;
   color: var(--sb-secondary-font-color);
@@ -797,6 +794,11 @@
   font-size: 4.5rem;
   font-weight: 500;
   line-height: 1;
+}
+
+.sb-five-verses-bonus-note {
+  color: var(--sb-secondary-font-color);
+  font-size: var(--sb-font-size-14);
 }
 
 .sb-five-verses-total > .sb-button {
@@ -934,15 +936,29 @@
 .sb-five-verses-mark {
   display: flex;
   align-items: flex-end;
+  position: relative;
   width: 0.625rem;
   height: 1rem;
-  overflow: hidden;
   border-radius: 2px;
   background: color-mix(in srgb, var(--sb-primary-color), transparent 80%);
 }
 
+/* The bonus on an exact verse, over a bar that is already full. */
+.sb-five-verses-mark[data-bonus]::before {
+  position: absolute;
+  bottom: calc(100% + 0.125rem);
+  left: 50%;
+  width: 0.25rem;
+  height: 0.25rem;
+  border-radius: 50%;
+  background: var(--sb-primary-color);
+  transform: translateX(-50%);
+  content: "";
+}
+
 .sb-five-verses-mark > span {
   width: 100%;
+  border-radius: inherit;
   background: var(--sb-primary-color);
 }
 
@@ -985,6 +1001,7 @@
   .sb-five-verses-round,
   .sb-five-verses-numbers,
   .sb-five-verses-outcome,
+  .sb-five-verses-outcome > .sb-five-verses-outcome-bonus,
   .sb-five-verses-results {
     animation: none;
   }

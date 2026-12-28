@@ -49,7 +49,8 @@ import type {
 } from "../../managers/TodayManager";
 import {
   formatGameDate,
-  MAX_SCORE,
+  bonusIn,
+  FULL_SCORE,
   scoreOf,
 } from "../../managers/fiveVerses/game";
 import { displayNameOf, trimmedOrNull } from "../../managers/Utils";
@@ -689,6 +690,7 @@ function GameRow(props: {
   if (!best) return null;
 
   const score = scoreOf(best.points);
+  const bonus = bonusIn(best.points);
   // Everyone level at the top shares it.
   const leaders = item.scores
     .filter(({ points }) => scoreOf(points) === score)
@@ -700,13 +702,23 @@ function GameRow(props: {
     score,
   };
   const sentence = isAlone
-    ? t("feed-played", {
-        name: NAME_PLACEHOLDER,
-        game: REFERENCE_PLACEHOLDER,
-        score,
-        max: MAX_SCORE,
-        defaultValue: "{{name}} scored {{score}} of {{max}} in the {{game}}",
-      })
+    ? bonus
+      ? t("feed-played-bonus", {
+          name: NAME_PLACEHOLDER,
+          game: REFERENCE_PLACEHOLDER,
+          score,
+          max: FULL_SCORE,
+          bonus,
+          defaultValue:
+            "{{name}} scored {{score}} of {{max}} in the {{game}}, with {{bonus}} in bonuses",
+        })
+      : t("feed-played", {
+          name: NAME_PLACEHOLDER,
+          game: REFERENCE_PLACEHOLDER,
+          score,
+          max: FULL_SCORE,
+          defaultValue: "{{name}} scored {{score}} of {{max}} in the {{game}}",
+        })
     : item.isOver
       ? t("feed-game-won", {
           ...placeholders,

@@ -1,0 +1,38 @@
+@keyframes sb-confetti-fall {
+  0% {
+    transform: translate3d(0, -5vh, 0) rotate(0deg);
+    opacity: 1;
+  }
+
+  85% {
+    opacity: 1;
+  }
+
+  100% {
+    transform: translate3d(var(--sb-confetti-drift, 0), 105vh, 0)
+      rotate(var(--sb-confetti-spin, 540deg));
+    opacity: 0;
+  }
+}
+
+.sb-confetti {
+  position: fixed;
+  inset: 0;
+  z-index: var(--sb-layer-modal);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.sb-confetti-piece {
+  position: absolute;
+  top: 0;
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- a scrap a few pixels wide, not a box */
+  border-radius: 2px;
+  animation-name: sb-confetti-fall;
+  animation-timing-function: cubic-bezier(0.25, 0.6, 0.5, 1);
+  animation-fill-mode: both;
+}
+
+.sb-confetti-piece-round {
+  border-radius: 50%;
+}

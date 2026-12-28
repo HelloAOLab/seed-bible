@@ -253,7 +253,7 @@ describe("Chapter and Verse Guessing Game", () => {
   /** Through the share sheet the results open. */
   async function copyResult() {
     const share = Array.from(container.querySelectorAll("button")).find((b) =>
-      b.textContent?.includes("Challenge a friend")
+      b.textContent?.includes("Share your results")
     )!;
     act(() => share.click());
     const sheet = document.createElement("div");
@@ -501,12 +501,31 @@ describe("Chapter and Verse Guessing Game", () => {
     await playThrough(1);
 
     await seeText("You said Book REV 1:1");
-    expect(text()).toMatch(/4 correct books · 4 correct chapters · 4 exact/);
     // The comparison is for trying the scoring out, not for the real site.
     expect(text()).not.toContain("original");
-    expect(text()).toContain("Includes 100 bonus points");
+    expect(text()).toContain("Includes 400 bonus points");
+    expect(text()).toContain("200 pointsBonus +100");
+    expect(text()).not.toContain("300 points");
     expect(text()).toContain("Exact match");
     expect(text()).not.toContain(`You said Book ${PUZZLE[1]!.bookId}`);
+  });
+
+  it("celebrates an exact verse, and only an exact one", async () => {
+    const confetti = () => document.querySelector(".sb-confetti");
+    await open({ query: `five-verses=${TODAY}` });
+    await seeText(verseText("AAB", 0));
+    guess({ bookId: "REV", chapter: 1, verse: 1 });
+    await seeText("You said");
+    expect(confetti()).toBeNull();
+    press("Next verse");
+
+    await seeText(verseText("AAB", 1));
+    guess(PUZZLE[1]!);
+    await seeText("Exact match! Bonus +100");
+    expect(text()).toContain("200 of 200");
+    expect(confetti()).not.toBeNull();
+    press("Next verse");
+    expect(confetti()).toBeNull();
   });
 
   it("changes the translation from the settings, keeping the guess so far", async () => {
@@ -586,12 +605,14 @@ describe("Chapter and Verse Guessing Game", () => {
   it("shares a finished day as a score, squares and a link to the same verses", async () => {
     await open({ query: `five-verses=${TODAY}`, signedIn: true });
     await playThrough();
-    await seeText("out of 1500");
+    await seeText("out of 1000");
 
     await copyResult();
 
-    expect(copied[0]).toContain("1500/1500");
-    expect(copied[0]).toContain("🌟300 🌟300 🌟300 🌟300 🌟300");
+    expect(copied[0]).toContain("1500/1000");
+    expect(copied[0]).toContain(
+      "🌟200+100 🌟200+100 🌟200+100 🌟200+100 🌟200+100"
+    );
     // Which verses they were stays secret.
     expect(copied[0]).not.toContain("Book ");
     const link = new URL(copied[0]!.split("\n").at(-1)!);
@@ -602,7 +623,7 @@ describe("Chapter and Verse Guessing Game", () => {
   it("challenges a friend without anyone signing in", async () => {
     await open({ query: `five-verses=${TODAY}` });
     await playThrough();
-    await seeText("out of 1500");
+    await seeText("out of 1000");
     await copyResult();
 
     const link = new URL(copied[0]!.split("\n").at(-1)!);
@@ -671,7 +692,7 @@ describe("Chapter and Verse Guessing Game", () => {
     await open({ query: `five-verses=${TODAY}`, signedIn: true });
     await act(async () => void (await state.fiveVerses.setSharing(false)));
     await playThrough();
-    await seeText("out of 1500");
+    await seeText("out of 1000");
     await copyResult();
     expect(
       new URL(copied[0]!.split("\n").at(-1)!).searchParams.get("challenger")
@@ -897,7 +918,7 @@ describe("Chapter and Verse Guessing Game", () => {
     it("goes with Done at the end of the game", async () => {
       await open({ query: `five-verses=${TODAY}` });
       await playThrough();
-      await seeText("out of 1500");
+      await seeText("out of 1000");
       press("Done");
       expect(pane()).toBeUndefined();
       expect(state.fiveVersesTab.tab.value).toBeNull();

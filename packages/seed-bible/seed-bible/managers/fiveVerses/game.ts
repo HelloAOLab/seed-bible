@@ -11,11 +11,15 @@ import {
 /** The most a guess gets for being close, the same for all five verses. */
 export const CLOSENESS_POINTS = 200;
 
-/** What the exact verse gets on top. */
+/** What the exact verse gets on top, shown apart from the 200. */
 export const EXACT_BONUS = 100;
 
 export const VERSE_POINTS = CLOSENESS_POINTS + EXACT_BONUS;
 
+/** What a day's score is shown out of. Bonuses can take it past this. */
+export const FULL_SCORE = CLOSENESS_POINTS * VERSES_PER_DAY;
+
+/** The best a day can go, with the bonus for every verse. */
 export const MAX_SCORE = VERSE_POINTS * VERSES_PER_DAY;
 
 /**
@@ -197,7 +201,7 @@ const CHAPTER_POINTS = 180;
 /**
  * Points for a guess, by the smallest part of the Bible it got right. The
  * ranges don't overlap, so a guess in the right chapter always beats one that
- * isn't, and {@link hitsIn} can tell from points alone what was right.
+ * isn't, and points alone tell what was right.
  */
 export function pointsFor(answer: PuzzleVerse, guess: PuzzleVerse): number {
   const miss = missOf(answer, guess);
@@ -215,17 +219,6 @@ export function pointsFor(answer: PuzzleVerse, guess: PuzzleVerse): number {
     case "testament":
       return 0;
   }
-}
-
-/** How many of a day's guesses had the right book, chapter and verse. */
-export function hitsIn(points: readonly number[]) {
-  const atLeast = (least: number) =>
-    points.filter((each) => each >= least).length;
-  return {
-    books: atLeast(BOOK_POINTS),
-    chapters: atLeast(CHAPTER_POINTS),
-    verses: atLeast(VERSE_POINTS),
-  };
 }
 
 /** Whether the verse exists, going by the usual chapters and verses. */
@@ -266,6 +259,11 @@ export function pointsOf(
 
 export function scoreOf(points: readonly number[]): number {
   return sum(points);
+}
+
+/** The part of a score, or of one verse's points, that is bonuses. */
+export function bonusIn(points: readonly number[]): number {
+  return points.filter((each) => each === VERSE_POINTS).length * EXACT_BONUS;
 }
 
 /** "December 26", in the reader's language. */
@@ -393,5 +391,11 @@ export function emojiFor(points: number): string {
 
 /** The result as a line of text, for pasting into a message. */
 export function pointsToEmoji(points: readonly number[]): string {
-  return points.map((each) => `${emojiFor(each)}${each}`).join(" ");
+  return points
+    .map((each) =>
+      each === VERSE_POINTS
+        ? `${emojiFor(each)}${CLOSENESS_POINTS}+${EXACT_BONUS}`
+        : `${emojiFor(each)}${each}`
+    )
+    .join(" ");
 }

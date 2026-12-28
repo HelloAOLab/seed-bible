@@ -19,6 +19,7 @@ export {
 } from "./ContextMenu/ContextMenu";
 export * from "./Popover/Popover";
 export * from "./PortalComponent/PortalComponent";
+export * from "./Confetti/Confetti";
 export * from "./Spinner/Spinner";
 export * from "./LoadingStatus/LoadingStatus";
 export * from "./Skeleton/Skeleton";

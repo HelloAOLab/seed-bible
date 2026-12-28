@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef } from "preact/hooks";
 import { useI18n } from "../../i18n";
 import type { TranslationBook } from "../../managers/FreeUseBibleAPI";
 import {
+  bonusIn,
   chapterLengths,
   CLOSENESS_POINTS,
   EXACT_BONUS,
@@ -16,7 +17,6 @@ import {
   puzzleFor,
   resolveGameDate,
   scoreOf,
-  VERSE_POINTS,
 } from "../../managers/fiveVerses/game";
 import {
   VERSES_PER_DAY,
@@ -31,6 +31,7 @@ import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import type { TodayPassageTarget } from "../../managers/TodayManager";
 import { prefersReducedMotion } from "../prefersReducedMotion";
 import { Button } from "../Button/Button";
+import { Confetti } from "../Confetti/Confetti";
 import { FilterPills } from "../FilterPills/FilterPills";
 import { MaterialIcon } from "../icons";
 import { Popover } from "../Popover/Popover";
@@ -452,6 +453,7 @@ function VerseRound(props: {
     }
   };
   const step = chapter === null ? "chapter" : "verse";
+  const bonus = bonusIn([props.points]);
 
   return (
     <div
@@ -603,17 +605,18 @@ function VerseRound(props: {
           ref={outcome}
           tabIndex={-1}
         >
+          {bonus > 0 && <Confetti />}
           <p className="sb-five-verses-outcome-points">
-            <strong>{props.points}</strong>{" "}
+            <strong>{props.points - bonus}</strong>{" "}
             {t("five-verses-of", {
-              max: VERSE_POINTS,
+              max: CLOSENESS_POINTS,
               defaultValue: "of {{max}}",
             })}
           </p>
           <strong className="sb-five-verses-outcome-reference" dir="auto">
             {bookName(answer.bookId)} {answer.chapter}:{answer.verse}
           </strong>
-          {props.points !== VERSE_POINTS && (
+          {bonus === 0 && (
             <p dir="auto">
               {t("five-verses-you-said", {
                 guess: `${bookName(guess.bookId)} ${guess.chapter}:${guess.verse}`,
@@ -621,13 +624,7 @@ function VerseRound(props: {
               })}
             </p>
           )}
-          <p
-            className={
-              props.points === VERSE_POINTS
-                ? "sb-five-verses-outcome-bonus"
-                : undefined
-            }
-          >
+          <p className={bonus ? "sb-five-verses-outcome-bonus" : undefined}>
             <Distance answer={answer} guess={guess} />
           </p>
           <BibleBar answer={answer} guess={guess} order={order} />
@@ -664,11 +661,10 @@ function ScoringHelp() {
     {
       name: t("five-verses-score-exact", { defaultValue: "The exact verse" }),
       detail: t("five-verses-score-exact-detail", {
-        points: CLOSENESS_POINTS,
         bonus: EXACT_BONUS,
-        defaultValue: "{{points}}, plus a {{bonus}}-point bonus",
+        defaultValue: "With a {{bonus}}-point bonus",
       }),
-      points: String(VERSE_POINTS),
+      points: `${CLOSENESS_POINTS} + ${EXACT_BONUS}`,
     },
     {
       name: t("five-verses-score-chapter", {
@@ -733,7 +729,7 @@ function ScoringHelp() {
       >
         <p>
           {t("five-verses-score-closer", {
-            max: VERSE_POINTS,
+            max: CLOSENESS_POINTS,
             defaultValue:
               "The closer your guess, the more you score, up to {{max}} points a verse.",
           })}
@@ -772,7 +768,7 @@ function Distance(props: { answer: PuzzleVerse; guess: PuzzleVerse }) {
         <>
           {t("five-verses-exact", {
             bonus: EXACT_BONUS,
-            defaultValue: "Exact match! +{{bonus}} bonus points",
+            defaultValue: "Exact match! Bonus +{{bonus}}",
           })}
         </>
       );

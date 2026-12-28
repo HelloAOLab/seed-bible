@@ -1,8 +1,8 @@
 import {
+  bonusIn,
   applyGuess,
   currentStreak,
   dayClosesAt,
-  hitsIn,
   isRealVerse,
   MAX_SCORE,
   mergeGameResults,
@@ -156,12 +156,9 @@ describe("points", () => {
     expect(points(guess, answer)).toBe(expected);
   });
 
-  it("tell how many books, chapters and verses were right", () => {
-    expect(hitsIn([300, 180, 176, 140, 80])).toEqual({
-      books: 4,
-      chapters: 2,
-      verses: 1,
-    });
+  it("tell how much of a score was bonuses", () => {
+    expect(bonusIn([300, 190, 176, 300, 80])).toBe(200);
+    expect(bonusIn([190, 180, 176, 140, 80])).toBe(0);
   });
 });
 
@@ -282,7 +279,7 @@ describe("saved results", () => {
 
   it("turn into faces that each say what the guess got right", () => {
     expect(pointsToEmoji([300, 190, 180, 176, 140])).toBe(
-      "🌟300 🎯190 🎯180 🔥176 🔥140"
+      "🌟200+100 🎯190 🎯180 🔥176 🔥140"
     );
     expect(pointsToEmoji([80, 30, 0])).toBe("🤔80 😬30 🙈0");
   });

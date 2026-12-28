@@ -1,4 +1,3 @@
-import { Fragment } from "preact";
 import { useSignal } from "@preact/signals";
 import { useEffect, useMemo } from "preact/hooks";
 import { toNewestPreview } from "../../app/publicLinks";
@@ -11,11 +10,12 @@ import {
 import {
   gameDateToday,
   emojiFor,
+  bonusIn,
   EXACT_BONUS,
   formatGameDate,
-  hitsIn,
   isPracticeGame,
   pointsToEmoji,
+  FULL_SCORE,
   MAX_SCORE,
   newPracticeGame,
   playedOnTheDay,
@@ -34,6 +34,7 @@ import { displayNameOf } from "../../managers/Utils";
 import { Button } from "../Button/Button";
 import { MaterialIcon } from "../icons";
 import { openLinkShareModal } from "../ShareModal/openLinkShareModal";
+import { BonusNote } from "./BonusNote";
 import { SharingSetting } from "./FiveVersesSettings";
 import { ScoreList } from "./ScoreList";
 
@@ -212,7 +213,7 @@ export function FiveVersesResults(props: {
       text: `${t("five-verses-share-text", {
         date: formatGameDate(date, language),
         score,
-        max: MAX_SCORE,
+        max: FULL_SCORE,
         defaultValue:
           "Seed Bible Chapter and Verse Guessing Game, {{date}}: {{score}}/{{max}}",
       })}\n${pointsToEmoji(result.points)}`,
@@ -237,10 +238,11 @@ export function FiveVersesResults(props: {
         <strong>{score}</strong>
         <span>
           {t("five-verses-out-of", {
-            max: MAX_SCORE,
+            max: FULL_SCORE,
             defaultValue: "out of {{max}}",
           })}
         </span>
+        <BonusNote points={result.points} />
         {!isPractice && streak > 1 && (
           <span className="sb-five-verses-streak">
             <MaterialIcon aria-hidden="true">
@@ -269,14 +271,11 @@ export function FiveVersesResults(props: {
             icon="ios_share"
             onClick={share}
           >
-            {t("five-verses-share", { defaultValue: "Challenge a friend" })}
+            {t("five-verses-share", { defaultValue: "Share your results" })}
           </Button>
         )}
       </div>
 
-      <p className="sb-five-verses-hits">
-        <Hits points={result.points} />
-      </p>
       {original && (
         <p className="sb-five-verses-read-on sb-five-verses-compare">
           {t("five-verses-original-score", {
@@ -315,14 +314,15 @@ export function FiveVersesResults(props: {
               </span>
               <span className="sb-five-verses-answers-score">
                 {t("five-verses-points", {
-                  count: result.points[index],
+                  count:
+                    result.points[index]! - bonusIn([result.points[index]!]),
                   defaultValue: "{{count}} points",
                 })}
                 {result.points[index] === VERSE_POINTS && (
                   <small>
                     {t("five-verses-bonus", {
                       bonus: EXACT_BONUS,
-                      defaultValue: "Includes {{bonus}} bonus points",
+                      defaultValue: "Bonus +{{bonus}}",
                     })}
                   </small>
                 )}
@@ -375,35 +375,6 @@ export function FiveVersesResults(props: {
         )}
       </div>
     </div>
-  );
-}
-
-/** "4 correct books · 3 correct chapters · 1 exact verse". */
-function Hits(props: { points: readonly number[] }) {
-  const { t } = useI18n();
-  const { books, chapters, verses } = hitsIn(props.points);
-  return (
-    <>
-      {[
-        t("five-verses-hits-books", {
-          count: books,
-          defaultValue: "{{count}} correct books",
-        }),
-        t("five-verses-hits-chapters", {
-          count: chapters,
-          defaultValue: "{{count}} correct chapters",
-        }),
-        t("five-verses-hits-verses", {
-          count: verses,
-          defaultValue: "{{count}} exact verses",
-        }),
-      ].map((hit, index) => (
-        <Fragment key={index}>
-          {index > 0 && " · "}
-          <span>{hit}</span>
-        </Fragment>
-      ))}
-    </>
   );
 }
 
