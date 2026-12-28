@@ -1,15 +1,49 @@
-.sb-annotation-editor {
-  /* min-height: 8rem; */
+/* Doubled up with `.sb-text-input` (which the box also wears) so these win
+   over its `display: block` and `margin: 0` whichever stylesheet loads last;
+   losing `display: flex` would leave long notes cut off with no scroll bar. */
+.sb-text-input.sb-annotation-editor {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  /* Grows with the note, then scrolls. Half the screen still fits above a
+     phone's keyboard, which doesn't shrink `dvh` here, and keeps the verse
+     quote and Save within reach of a long note. */
+  min-height: clamp(10rem, 20dvh, 15rem);
+  max-height: 50dvh;
+  min-width: 0;
+  max-width: 100%;
   margin-bottom: 8px;
+  overflow: hidden;
 }
 
-.sb-annotation-editor--loading {
-  min-height: 8rem;
+.sb-annotation-editor > .sb-editor-content {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
-/* Matches the info banner in `AnnotationOverrideBanner.css` so it reads as a
-   notice about the form, not as text inside the textarea below it. */
-.sb-annotation-editor-offline-notice {
+/* Fills the scrolling area so a tap anywhere in the empty part of the box
+   still lands in the editor. */
+.sb-annotation-editor .ProseMirror {
+  flex: 1 0 auto;
+  overflow-wrap: anywhere;
+}
+
+/* Code blocks keep their lines, so they scroll sideways on their own rather
+   than widening the editor. */
+.sb-annotation-editor .ProseMirror pre {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+/* The editor's notices (local save, plain-text fallback). Matches the info
+   banner in `AnnotationOverrideBanner.css` so it reads as a notice about the
+   form, not as text inside the editor below it. */
+.sb-annotation-notice {
   margin: 0 0 8px;
   padding: 10px 12px;
   border-radius: var(--sb-radius-md);
@@ -18,17 +52,42 @@
   font-size: var(--sb-font-size-13);
 }
 
+.sb-annotation-local-save-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sb-annotation-local-save-notice-text {
+  flex: 1;
+  margin: 0;
+}
+
+.sb-annotation-local-save-notice-button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+/* Grows with the box and scrolls once it hits its cap. No resize handle:
+   dragging it would only fight the box's height limits. */
 .sb-annotation-editor-textarea {
   display: block;
+  flex: 1 1 auto;
+  /* Where unsupported (Firefox) the textarea keeps the box's starting height
+     and scrolls instead of growing. */
+  field-sizing: content;
   width: 100%;
-  min-height: 8rem;
+  min-height: 0;
   box-sizing: border-box;
   padding: 0;
   border: none;
   background: transparent;
   color: inherit;
   font: inherit;
-  resize: vertical;
+  overflow-wrap: anywhere;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  resize: none;
 }
 
 .sb-annotation-editor-textarea:focus {
@@ -39,6 +98,7 @@
    verse(s) being annotated) behind a fullscreen pane. */
 .sb-annotation-verse-quote {
   display: none;
+  min-width: 0;
   margin-bottom: 8px;
   padding: 0.5rem 0.625rem;
   border: 1px solid var(--sb-divider-color);
@@ -49,12 +109,75 @@
   margin: 0 0 4px;
   font-weight: 600;
   font-size: 0.85em;
+  overflow-wrap: anywhere;
 }
 
+/* A long passage scrolls inside the quote instead of pushing the editor down
+   the screen, so the editor sits in the same place for one verse or twenty. */
 .sb-annotation-verse-quote-text {
+  max-height: 6em;
   margin: 0;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
   font-size: 0.9em;
   color: var(--sb-secondary-font-color);
+}
+
+.sb-reply-parent-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  margin-bottom: 0.75rem;
+  padding: 0.625rem 0.75rem;
+  border: 1px solid var(--sb-divider-color);
+  border-radius: var(--sb-radius-md);
+}
+
+.sb-reply-parent-preview-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.sb-reply-parent-preview-header .sb-annotation-comment-author {
+  gap: 0.375rem;
+}
+
+.sb-reply-parent-preview-header .sb-tab-user-icon {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.sb-reply-parent-preview-header .sb-annotation-comment-author-name {
+  font-size: var(--sb-font-size-13);
+  font-weight: 600;
+}
+
+.sb-reply-parent-preview-reference {
+  font-size: var(--sb-font-size-12);
+  font-weight: 600;
+  color: color-mix(in srgb, var(--sb-font-color), transparent 15%);
+}
+
+.sb-reply-parent-preview .sb-annotation-item-preview {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+  font-size: var(--sb-font-size-14);
+  line-height: 1.45;
+  color: color-mix(in srgb, var(--sb-font-color), transparent 15%);
+}
+
+.sb-reply-editor-label {
+  display: block;
+  margin-bottom: 0.375rem;
+  font-size: var(--sb-font-size-13);
+  font-weight: 600;
+  color: color-mix(in srgb, var(--sb-font-color), transparent 15%);
 }
 
 /* In a narrow window the quote gets a line of its own. A width query rather
@@ -63,5 +186,10 @@
 @media (max-width: 480px) {
   .sb-annotation-verse-quote {
     display: block;
+  }
+
+  /* The verse quote above already names the passage on phones. */
+  .sb-reply-parent-preview-reference {
+    display: none;
   }
 }

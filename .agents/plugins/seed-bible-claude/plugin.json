@@ -1,0 +1,6 @@
+{
+  "name": "seed-bible-claude",
+  "displayName": "Seed Bible Claude Setup",
+  "version": "1.0.0",
+  "description": "Exposes the Seed Bible repository's Claude reviewer subagent in Antigravity."
+}

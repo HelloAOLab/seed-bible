@@ -1,3 +1,4 @@
+import type { ComponentChild } from "preact";
 import type { LoginManager } from "../../managers/LoginManager";
 import type { NotificationsManager } from "../../managers/NotificationsManager";
 import { useI18n } from "../../i18n";
@@ -19,9 +20,13 @@ import { NotificationsButton } from "./NotificationsButton";
 const NAME_PLACEHOLDER = "\uE000";
 
 export const Header = (props: {
-  login: LoginManager;
-  notifications: NotificationsManager;
-  onClose: () => void;
+  login: Pick<LoginManager, "profile">;
+  /** Without it there's no bell, as on a showcase page's made-up Today. */
+  notifications?: Pick<NotificationsManager, "unreadCount" | "openFeed">;
+  /** Without it there's no close button, for a Today that can't be left. */
+  onClose?: () => void;
+  /** Shown before the date and greeting, spanning both lines. */
+  logo?: ComponentChild;
 }) => {
   const username = trimmedOrNull(props.login.profile.value?.name);
   const { t, language } = useI18n();
@@ -79,21 +84,28 @@ export const Header = (props: {
   const [beforeName, afterName] = greeting.split(NAME_PLACEHOLDER);
 
   return (
-    <div className="sb-today-header">
-      <span>{date}</span>
+    <div
+      className={`sb-today-header${props.logo ? " sb-today-header-with-logo" : ""}`}
+    >
+      {props.logo}
+      <span className="sb-today-header-date">{date}</span>
       <h1>
         {beforeName}
         {afterName === undefined ? null : <span>{username}</span>}
         {afterName}
       </h1>
-      <NotificationsButton notifications={props.notifications} />
+      {props.notifications && (
+        <NotificationsButton notifications={props.notifications} />
+      )}
       {/* Today's pane has no header bar, so this is the way out. */}
-      <CloseButton
-        className="sb-today-close-button"
-        size="lg"
-        look="tinted"
-        onClose={props.onClose}
-      />
+      {props.onClose && (
+        <CloseButton
+          className="sb-today-close-button"
+          size="lg"
+          look="tinted"
+          onClose={props.onClose}
+        />
+      )}
     </div>
   );
 };

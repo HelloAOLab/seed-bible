@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { extractPage } from "../../../workers/content-import/src/commonCrawl/extract";
 import {
   fetchArchivedPage,

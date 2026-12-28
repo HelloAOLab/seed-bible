@@ -1,5 +1,7 @@
+// @vitest-environment jsdom
 import { batch, effect, signal } from "@preact/signals";
 import {
+  ABANDONED_AUDIO_GRACE_MS,
   COME_BACK_REQUEST_COOLDOWN_MS,
   countSessionPeople,
   GROUP_MOVE_GRACE_MS,
@@ -7,7 +9,9 @@ import {
   getUserAnimalVisual,
   isConnectedUserHost,
   resolveViewingAreaVisibility,
+  sharedAudioClockNow,
   type BibleReadingSession,
+  type SharedAudioPlayback,
   type SessionOptions,
 } from "@packages/seed-bible/seed-bible/managers/SessionsManager";
 import {
@@ -33,6 +37,7 @@ import {
   createDiscoverManager,
   type DiscoverManager,
 } from "@packages/seed-bible/seed-bible/managers/DiscoverManager";
+import { createModalManager } from "@packages/seed-bible/seed-bible/managers/ModalManager";
 
 vi.mock("@packages/seed-bible/seed-bible/managers/BibleReadingManager", () => ({
   createBibleReadingState: vi.fn(),
@@ -344,6 +349,7 @@ async function idleTicks(count: number): Promise<void> {
 
 describe("SessionsManager", () => {
   let getSharedDocumentMock: Mock;
+  let sampleServerTimeMock: Mock;
   let mockMap: ReturnType<typeof createMockSharedMap>;
   let mockOptionsMap: ReturnType<typeof createMockSharedMap>;
   let mockDecorationsMap: ReturnType<typeof createMockSharedMap>;
@@ -369,6 +375,8 @@ describe("SessionsManager", () => {
   let mockUserProfilesMap: ReturnType<typeof createMockSharedMap>;
   let mockReadingPositionsMap: ReturnType<typeof createMockSharedMap>;
   let mockExtensionsMap: ReturnType<typeof createMockSharedMap>;
+  let mockAudioMap: ReturnType<typeof createMockSharedMap>;
+  let mockAudioListenersMap: ReturnType<typeof createMockSharedMap>;
   let mockQuestionAnswersMap: ReturnType<typeof createMockSharedMap>;
   let mockComeBackRequestsMap: ReturnType<typeof createMockSharedMap>;
   let mockHighlightsManager: {
@@ -410,6 +418,8 @@ describe("SessionsManager", () => {
     mockUserProfilesMap = createMockSharedMap();
     mockReadingPositionsMap = createMockSharedMap();
     mockExtensionsMap = createMockSharedMap();
+    mockAudioMap = createMockSharedMap();
+    mockAudioListenersMap = createMockSharedMap();
     mockQuestionAnswersMap = createMockSharedMap();
     mockComeBackRequestsMap = createMockSharedMap();
     mockRemoteClients = createMockRemoteClientsObservable();
@@ -434,6 +444,14 @@ describe("SessionsManager", () => {
 
         if (name === "reading_extensions") {
           return mockExtensionsMap;
+        }
+
+        if (name === "audio_playback") {
+          return mockAudioMap;
+        }
+
+        if (name === "audio_listeners") {
+          return mockAudioListenersMap;
         }
 
         if (name === "question_answers") {
@@ -465,6 +483,11 @@ describe("SessionsManager", () => {
     // trigger a real network connection whose async events fire after the
     // test has finished and crash an unrelated, later test.
     vi.spyOn(os, "clearBranchDeviceCache").mockImplementation(() => undefined);
+    // Same reason: the server clock samples over that websocket. Unanswered,
+    // the clock stays unsynced unless a test answers it.
+    sampleServerTimeMock = vi
+      .spyOn(os, "sampleServerTime")
+      .mockImplementation(() => new Promise(() => undefined));
     mockDataManager = {};
     mockLoginManager = {
       getUserProfile: vi.fn(async (userId: string) => ({
@@ -477,7 +500,7 @@ describe("SessionsManager", () => {
       getChapterHighlights: vi.fn().mockReturnValue(signal({ highlights: [] })),
     };
     i18n = createI18nManager(createNavigationManager(), ["en"]);
-    discoverManager = createDiscoverManager();
+    discoverManager = createDiscoverManager({ modals: createModalManager() });
 
     (createBibleReadingState as Mock).mockImplementation(() =>
       createMockReadingState()
@@ -504,12 +527,13 @@ describe("SessionsManager", () => {
     expect(getSharedDocumentMock).toHaveBeenCalledWith(
       null,
       "session-123",
-      "session_data"
+      "session_data",
+      { timeoutMs: 10000 }
     );
     expect(session.id).toBe("session-123");
   });
 
-  it("createSession() stores the default session options in the options map", async () => {
+  it("createSession() stores the default session options, with only the host allowed to navigate", async () => {
     const manager = createSessionsManager(
       os,
       mockDataManager as any,
@@ -522,10 +546,12 @@ describe("SessionsManager", () => {
     const session = await manager.createSession();
 
     expect(mockDocument.getMap).toHaveBeenCalledWith("options");
-    expect(mockOptionsMap.set).toHaveBeenCalledWith("allowedNavigators", null);
+    expect(mockOptionsMap.set).toHaveBeenCalledWith("allowedNavigators", [
+      "test-config-bot-id",
+    ]);
     expect(mockOptionsMap.set).toHaveBeenCalledWith("allowedDecorators", null);
     expect(session.options.value).toEqual({
-      allowedNavigators: null,
+      allowedNavigators: ["test-config-bot-id"],
       allowedDecorators: null,
       hostUserId: "test-config-bot-id",
       highlightDurationSeconds: 16,
@@ -533,6 +559,7 @@ describe("SessionsManager", () => {
       shareTranslation: false,
       coHostUserIds: [],
       verseSelectionEffectVisibility: "hosts-only",
+      followMode: "everyone",
       viewingAreaVisibility: "auto",
     });
   });
@@ -625,7 +652,8 @@ describe("SessionsManager", () => {
     expect(getSharedDocumentMock).toHaveBeenCalledWith(
       null,
       "group-abc",
-      "session_data"
+      "session_data",
+      { timeoutMs: 10000 }
     );
     expect(session.id).toBe("group-abc");
   });
@@ -742,6 +770,7 @@ describe("SessionsManager", () => {
       shareTranslation: false,
       coHostUserIds: [],
       verseSelectionEffectVisibility: "hosts-only",
+      followMode: "everyone",
       viewingAreaVisibility: "auto",
     });
   });
@@ -778,6 +807,7 @@ describe("SessionsManager", () => {
       shareTranslation: false,
       coHostUserIds: [],
       verseSelectionEffectVisibility: "hosts-only",
+      followMode: "everyone",
       viewingAreaVisibility: "auto",
     });
     expect(mockOptionsMap.set).not.toHaveBeenCalled();
@@ -820,6 +850,7 @@ describe("SessionsManager", () => {
       shareTranslation: false,
       coHostUserIds: [],
       verseSelectionEffectVisibility: "everyone",
+      followMode: "everyone",
       viewingAreaVisibility: "auto",
     });
   });
@@ -1149,6 +1180,7 @@ describe("SessionsManager", () => {
       shareTranslation: false,
       coHostUserIds: [],
       verseSelectionEffectVisibility: "hosts-only",
+      followMode: "everyone",
       viewingAreaVisibility: "auto",
     });
   });
@@ -1599,6 +1631,135 @@ describe("SessionsManager", () => {
         chapterNumber: 4,
       });
       await waitFor(() => session.readingState.chapterNumber.value === 4);
+    });
+
+    it("stops carrying a follower along with the hosts once they've broken off", async () => {
+      const session = await joinAsFollower();
+      wanderOff(session);
+
+      moveGroup(4);
+      await idleTicks(5);
+
+      expect(session.groupPosition.value.chapterNumber).toBe(4);
+      expect(session.readingState.bookId.value).toBe("ROM");
+      expect(session.readingState.chapterNumber.value).toBe(8);
+      expect(session.isAwayFromGroup.value).toBe(true);
+    });
+
+    it("keeps a follower apart from the group after they find their own way back, until they rejoin", async () => {
+      const session = await joinAsFollower();
+      wanderOff(session);
+      session.readingState.bookId.value = "JHN";
+      session.readingState.chapterNumber.value = 3;
+
+      expect(session.isAwayFromGroup.value).toBe(true);
+
+      moveGroup(4);
+      await idleTicks(5);
+      expect(session.readingState.chapterNumber.value).toBe(3);
+      expect(session.isAwayFromGroup.value).toBe(true);
+
+      await session.rejoinGroup();
+      expect(session.readingState.chapterNumber.value).toBe(4);
+      expect(session.isAwayFromGroup.value).toBe(false);
+
+      // Back with the group, the hosts' moves carry them along again.
+      moveGroup(5);
+      await waitFor(() => session.readingState.chapterNumber.value === 5);
+      expect(session.isAwayFromGroup.value).toBe(false);
+    });
+
+    it("takes a follower who broke off back to the group when they're allowed to move it, instead of moving the group to them", async () => {
+      const session = await joinAsFollower();
+      wanderOff(session);
+      moveGroup(5);
+
+      session.updateOptions({ allowedNavigators: null });
+      await waitFor(() => session.options.value.allowedNavigators === null);
+      await waitFor(() => session.readingState.chapterNumber.value === 5);
+      await flushPublishDebounce();
+
+      expect(session.readingState.bookId.value).toBe("JHN");
+      expect(mockMap.get("bookId")).toBe("JHN");
+      expect(mockMap.get("chapterNumber")).toBe(5);
+      expect(mockMap.set).not.toHaveBeenCalledWith("bookId", "ROM");
+      expect(session.isAwayFromGroup.value).toBe(false);
+    });
+
+    it("tells everyone that a follower has broken off, even once they're back on the group's chapter", async () => {
+      const session = await joinAsFollower();
+      wanderOff(session);
+      session.readingState.bookId.value = "JHN";
+      session.readingState.chapterNumber.value = 3;
+      await flushPublishDebounce();
+
+      expect(mockReadingPositionsMap.get(os.connectionId)).toMatchObject({
+        bookId: "JHN",
+        chapterNumber: 3,
+        leftGroup: true,
+      });
+
+      await session.rejoinGroup();
+      await flushPublishDebounce();
+
+      expect(mockReadingPositionsMap.get(os.connectionId)).not.toHaveProperty(
+        "leftGroup"
+      );
+    });
+
+    it("shows hosts a follower who broke off as away while they're on the group's chapter", async () => {
+      const session = await joinAsHostWithFollowers();
+
+      mockReadingPositionsMap.set("conn-ana", {
+        bookId: "JHN",
+        chapterNumber: 3,
+        leftGroup: true,
+      });
+      mockReadingPositionsMap.emitChange();
+
+      expect(awayIds(session)).toEqual(["conn-ana", "conn-priya"]);
+    });
+
+    it("shows a host's request to a follower who broke off and is back on the group's chapter", async () => {
+      const session = await joinAsFollower();
+      wanderOff(session);
+      session.readingState.bookId.value = "JHN";
+      session.readingState.chapterNumber.value = 3;
+
+      receiveComeBackRequest("request-1");
+
+      expect(session.incomingComeBackRequest.value?.id).toBe("request-1");
+    });
+
+    it("still gives a follower who broke off the translation the group switches to", async () => {
+      const session = await joinAsFollower();
+      session.updateOptions({ shareTranslation: true });
+      await waitFor(() => session.options.value.shareTranslation === true);
+      wanderOff(session);
+
+      mockMap.set("translationId", "WEB");
+      mockMap.set("chapterNumber", 4);
+      mockMap.emitChange();
+
+      await waitFor(() => session.readingState.translationId.value === "WEB");
+      expect(session.readingState.bookId.value).toBe("ROM");
+      expect(session.readingState.chapterNumber.value).toBe(8);
+      expect(session.isAwayFromGroup.value).toBe(true);
+    });
+
+    it("still carries a follower along after one of the hosts' chapters fails to load", async () => {
+      const session = await joinAsFollower();
+      const select = session.readingState
+        .selectTranslationAndChapter as unknown as Mock;
+      select.mockRejectedValueOnce(new Error("offline"));
+
+      moveGroup(4);
+      await waitFor(() => session.readingState.error.value === "offline");
+      expect(session.readingState.chapterNumber.value).toBe(3);
+
+      moveGroup(5);
+      await waitFor(() => session.readingState.chapterNumber.value === 5);
+      expect(session.isAwayFromGroup.value).toBe(false);
     });
 
     it("doesn't report a follower as away while the hosts' new chapter is still loading", async () => {
@@ -2711,7 +2872,7 @@ describe("SessionsManager", () => {
           },
           isSelf: false,
           isActive: true,
-          visual: getUserAnimalVisual("conn-1"),
+          visual: getUserAnimalVisual("user-1"),
           joinedAtMs: null,
         },
         {
@@ -2736,7 +2897,7 @@ describe("SessionsManager", () => {
           },
           isSelf: false,
           isActive: true,
-          visual: getUserAnimalVisual("conn-1"),
+          visual: getUserAnimalVisual("user-1"),
           joinedAtMs: null,
         },
         {
@@ -2795,7 +2956,7 @@ describe("SessionsManager", () => {
           },
           isSelf: false,
           isActive: false,
-          visual: getUserAnimalVisual("conn-1"),
+          visual: getUserAnimalVisual("user-1"),
           joinedAtMs: null,
         },
       ])
@@ -3359,7 +3520,7 @@ describe("SessionsManager", () => {
           },
           isSelf: false,
           isActive: false,
-          visual: getUserAnimalVisual("conn-old"),
+          visual: getUserAnimalVisual("user-old"),
           joinedAtMs: null,
         },
       ])
@@ -3491,5 +3652,1285 @@ describe("SessionsManager", () => {
       expect(session.readingState.disableExtension).toHaveBeenCalledWith("x");
       expect(session.readingState.isExtensionEnabled("x")).toBe(false);
     });
+  });
+
+  describe("following a participant", () => {
+    async function join() {
+      const manager = createSessionsManager(
+        os,
+        mockDataManager as any,
+        mockLoginManager as any,
+        mockHighlightsManager as any,
+        i18n,
+        discoverManager
+      );
+      return manager.joinSession("group-abc");
+    }
+
+    async function connect(
+      session: BibleReadingSession,
+      connectionId: string,
+      userId: string
+    ) {
+      mockRemoteClients.emit({
+        type: "client_connected",
+        isSelf: false,
+        client: { connectionId, userId },
+      });
+      await waitFor(() =>
+        session.connectedUsers.value.some(
+          (user) => user.connectionId === connectionId
+        )
+      );
+    }
+
+    function publishPosition(
+      connectionId: string,
+      position: {
+        bookId: string;
+        chapterNumber: number;
+        firstVerse?: number;
+        lastVerse?: number;
+        following?: string;
+      }
+    ) {
+      mockReadingPositionsMap.set(connectionId, position);
+      mockReadingPositionsMap.emitChange();
+    }
+
+    it("follows the first verse a person is reading, without moving the session there", async () => {
+      const session = await join();
+      await connect(session, "conn-1", "user-1");
+      publishPosition("conn-1", {
+        bookId: "REV",
+        chapterNumber: 22,
+        firstVerse: 4,
+        lastVerse: 9,
+      });
+      await waitFor(
+        () => session.participantPositions.value.get("conn-1")?.firstVerse === 4
+      );
+
+      // Let the session publish its own starting chapter first, so the
+      // assertion below is about follow and not about that earlier write.
+      await flushPublishDebounce();
+      mockMap.set.mockClear();
+      (session.readingState.selectTranslationAndChapter as Mock).mockClear();
+
+      expect(session.followUser("conn-1")).toBe(true);
+      await waitFor(() => session.followScroll.value?.verse === 4);
+
+      expect(session.follow.value).toEqual({
+        connectionId: "conn-1",
+        status: "active",
+      });
+      expect(session.followAnchor.value).toBe(4);
+      expect(
+        session.readingState.selectTranslationAndChapter
+      ).toHaveBeenCalledWith("BSB", "REV", 22, { updateUrl: false });
+
+      await flushPublishDebounce();
+      expect(mockMap.set).not.toHaveBeenCalled();
+    });
+
+    it("moves back up with the leader while their old top verse is still on screen", async () => {
+      const session = await join();
+      await connect(session, "conn-1", "user-1");
+      publishPosition("conn-1", {
+        bookId: "GEN",
+        chapterNumber: 1,
+        firstVerse: 13,
+        lastVerse: 22,
+      });
+      await waitFor(() => session.participantPositions.value.has("conn-1"));
+
+      expect(session.followUser("conn-1")).toBe(true);
+      await waitFor(() => session.followScroll.value?.verse === 13);
+      session.readingState.visibleVerseRange.value = { first: 13, last: 18 };
+
+      // The leader scrolls up a little. Verse 13 is still in their view, but
+      // their view now starts at 10, so the follower's must too.
+      publishPosition("conn-1", {
+        bookId: "GEN",
+        chapterNumber: 1,
+        firstVerse: 10,
+        lastVerse: 19,
+      });
+
+      await waitFor(() => session.followScroll.value?.verse === 10);
+      expect(session.followAnchor.value).toBe(10);
+      expect(session.follow.value?.status).toBe("active");
+    });
+
+    it("still moves up a verse when its own range already claims that verse", async () => {
+      const session = await join();
+      await connect(session, "conn-1", "user-1");
+      publishPosition("conn-1", {
+        bookId: "GEN",
+        chapterNumber: 1,
+        firstVerse: 10,
+        lastVerse: 19,
+      });
+      await waitFor(() => session.participantPositions.value.has("conn-1"));
+      expect(session.followUser("conn-1")).toBe(true);
+      await waitFor(() => session.followScroll.value?.verse === 10);
+
+      // Verse 10 is at the top, but the end of verse 9 shares its first line,
+      // so the reader counts 9 as on screen too.
+      session.readingState.visibleVerseRange.value = { first: 9, last: 16 };
+      const token = session.followScroll.value!.token;
+
+      publishPosition("conn-1", {
+        bookId: "GEN",
+        chapterNumber: 1,
+        firstVerse: 9,
+        lastVerse: 18,
+      });
+
+      await waitFor(() => (session.followScroll.value?.token ?? 0) > token);
+      expect(session.followScroll.value?.verse).toBe(9);
+    });
+
+    it("pulls a hand scroll that stayed inside the leader's range back to their top verse when they move", async () => {
+      const session = await join();
+      await connect(session, "conn-1", "user-1");
+      publishPosition("conn-1", {
+        bookId: "GEN",
+        chapterNumber: 1,
+        firstVerse: 10,
+        lastVerse: 20,
+      });
+      await waitFor(() => session.participantPositions.value.has("conn-1"));
+
+      expect(session.followUser("conn-1")).toBe(true);
+      await waitFor(() => session.followAnchor.value === 10);
+
+      session.setFollowScrollGesture(true);
+      session.readingState.visibleVerseRange.value = { first: 13, last: 18 };
+      session.noteFollowScroll();
+      session.setFollowScrollGesture(false);
+
+      publishPosition("conn-1", {
+        bookId: "GEN",
+        chapterNumber: 1,
+        firstVerse: 12,
+        lastVerse: 22,
+      });
+
+      await waitFor(() => session.followScroll.value?.verse === 12);
+      expect(session.follow.value?.status).toBe("active");
+      expect(session.followAnchor.value).toBe(12);
+    });
+
+    it("won't follow someone who is already following this reader", async () => {
+      const session = await join();
+      await connect(session, "conn-1", "user-1");
+      publishPosition("conn-1", {
+        bookId: "GEN",
+        chapterNumber: 1,
+        following: os.connectionId,
+      });
+      await waitFor(
+        () =>
+          session.participantPositions.value.get("conn-1")?.following ===
+          os.connectionId
+      );
+
+      const peer = session.connectedUsers.value.find(
+        (user) => user.connectionId === "conn-1"
+      )!;
+      expect(session.canFollowUser(peer)).toBe(false);
+      expect(session.followUser("conn-1")).toBe(false);
+      expect(session.follow.value).toBeNull();
+
+      // Once they stop, following them is allowed again.
+      publishPosition("conn-1", { bookId: "GEN", chapterNumber: 1 });
+      await waitFor(() => session.canFollowUser(peer));
+      expect(session.followUser("conn-1")).toBe(true);
+    });
+
+    it("won't close a loop through someone who follows a person following this reader", async () => {
+      const session = await join();
+      await connect(session, "conn-1", "user-1");
+      await connect(session, "conn-2", "user-2");
+      // conn-1 follows conn-2, who follows us.
+      publishPosition("conn-2", {
+        bookId: "GEN",
+        chapterNumber: 1,
+        following: os.connectionId,
+      });
+      publishPosition("conn-1", {
+        bookId: "GEN",
+        chapterNumber: 1,
+        following: "conn-2",
+      });
+      await waitFor(
+        () =>
+          session.participantPositions.value.get("conn-1")?.following ===
+          "conn-2"
+      );
+
+      expect(session.followUser("conn-1")).toBe(false);
+      expect(session.follow.value).toBeNull();
+    });
+
+    it("tells the others who it follows", async () => {
+      const session = await join();
+      await connect(session, "conn-1", "user-1");
+      publishPosition("conn-1", { bookId: "GEN", chapterNumber: 1 });
+      await waitFor(() => session.participantPositions.value.has("conn-1"));
+
+      session.followUser("conn-1");
+      await waitFor(
+        () =>
+          (
+            mockReadingPositionsMap.get(os.connectionId) as
+              | { following?: string }
+              | undefined
+          )?.following === "conn-1"
+      );
+
+      session.stopFollowing();
+      await waitFor(
+        () =>
+          !!mockReadingPositionsMap.get(os.connectionId) &&
+          (
+            mockReadingPositionsMap.get(os.connectionId) as {
+              following?: string;
+            }
+          ).following === undefined
+      );
+    });
+
+    it("breaks a follow loop two people started at once on the same side for both of them", async () => {
+      // Connection ids sort as "0…" < ours < "~…", so the peer whose id sorts
+      // after ours is the one who lets go, and the one before it keeps going.
+      for (const [peer, weLetGo] of [
+        ["0-peer", true],
+        ["~-peer", false],
+      ] as const) {
+        const session = await join();
+        await connect(session, peer, `user-${peer}`);
+        publishPosition(peer, { bookId: "GEN", chapterNumber: 1 });
+        await waitFor(() => session.participantPositions.value.has(peer));
+        expect(session.followUser(peer)).toBe(true);
+
+        // Their follow of us lands after ours went out.
+        publishPosition(peer, {
+          bookId: "GEN",
+          chapterNumber: 1,
+          following: os.connectionId,
+        });
+        await waitFor(
+          () =>
+            session.participantPositions.value.get(peer)?.following ===
+            os.connectionId
+        );
+        if (weLetGo) {
+          await waitFor(() => session.follow.value === null);
+        } else {
+          await flushPublishDebounce();
+          expect(session.follow.value?.connectionId).toBe(peer);
+        }
+        session.dispose();
+      }
+    });
+
+    it("pauses after a hand scroll stays outside the leader, and resume jumps back", async () => {
+      const session = await join();
+      await connect(session, "conn-1", "user-1");
+      publishPosition("conn-1", {
+        bookId: "GEN",
+        chapterNumber: 1,
+        firstVerse: 10,
+        lastVerse: 20,
+      });
+      await waitFor(() => session.participantPositions.value.has("conn-1"));
+      session.followUser("conn-1");
+      await waitFor(() => session.followAnchor.value === 10);
+
+      // The alignment that just ran must not count as the user leaving.
+      session.readingState.visibleVerseRange.value = { first: 30, last: 35 };
+      session.noteFollowScroll();
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      expect(session.follow.value?.status).toBe("active");
+
+      session.setFollowScrollGesture(true);
+      session.noteFollowScroll();
+      expect(session.follow.value?.status).toBe("active");
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      expect(session.follow.value).toEqual({
+        connectionId: "conn-1",
+        status: "paused",
+      });
+
+      session.setFollowScrollGesture(false);
+      const token = session.followScroll.value?.token ?? 0;
+      session.resumeFollowing();
+      await waitFor(() => (session.followScroll.value?.token ?? 0) > token);
+      expect(session.follow.value?.status).toBe("active");
+      expect(session.followScroll.value?.verse).toBe(10);
+    });
+
+    it("publishes a chapter the user opens themselves after following", async () => {
+      const session = await join();
+      await connect(session, "conn-1", "user-1");
+      publishPosition("conn-1", {
+        bookId: "REV",
+        chapterNumber: 22,
+        firstVerse: 1,
+        lastVerse: 5,
+      });
+      await waitFor(() => session.participantPositions.value.has("conn-1"));
+      session.followUser("conn-1");
+      await waitFor(() => session.readingState.bookId.value === "REV");
+
+      mockMap.set.mockClear();
+      session.readingState.bookId.value = "EXO";
+      session.readingState.chapterNumber.value = 3;
+      await flushPublishDebounce();
+
+      expect(session.follow.value?.status).toBe("paused");
+      expect(mockMap.set).toHaveBeenCalledWith("bookId", "EXO");
+      expect(mockMap.set).toHaveBeenCalledWith("chapterNumber", 3);
+    });
+
+    it("publishes the followed chapter again after stopping, leaving, and coming back", async () => {
+      const session = await join();
+      await connect(session, "conn-1", "user-1");
+      publishPosition("conn-1", {
+        bookId: "REV",
+        chapterNumber: 22,
+        firstVerse: 1,
+        lastVerse: 5,
+      });
+      await waitFor(() => session.participantPositions.value.has("conn-1"));
+      await flushPublishDebounce();
+      mockMap.set.mockClear();
+
+      session.followUser("conn-1");
+      await waitFor(() => session.readingState.chapterNumber.value === 22);
+      await flushPublishDebounce();
+      expect(mockMap.set).not.toHaveBeenCalled();
+
+      session.stopFollowing();
+      // Still on the chapter follow opened. The lock from that move has to
+      // be gone, or this publish — and a later return to it — is dropped.
+      session.readingState.scrollToVerse.value = 8;
+      await flushPublishDebounce();
+      expect(mockMap.set).toHaveBeenCalledWith("bookId", "REV");
+      expect(mockMap.set).toHaveBeenCalledWith("chapterNumber", 22);
+
+      mockMap.set.mockClear();
+      session.readingState.bookId.value = "EXO";
+      session.readingState.chapterNumber.value = 3;
+      await flushPublishDebounce();
+      expect(mockMap.set).toHaveBeenCalledWith("bookId", "EXO");
+      expect(mockMap.set).toHaveBeenCalledWith("chapterNumber", 3);
+
+      mockMap.set.mockClear();
+      session.readingState.bookId.value = "REV";
+      session.readingState.chapterNumber.value = 22;
+      await flushPublishDebounce();
+      expect(mockMap.set).toHaveBeenCalledWith("bookId", "REV");
+      expect(mockMap.set).toHaveBeenCalledWith("chapterNumber", 22);
+    });
+
+    it("publishes a return to the chapter follow locked after the reader leaves it", async () => {
+      const session = await join();
+      await connect(session, "conn-1", "user-1");
+      publishPosition("conn-1", {
+        bookId: "REV",
+        chapterNumber: 22,
+        firstVerse: 1,
+        lastVerse: 5,
+      });
+      await waitFor(() => session.participantPositions.value.has("conn-1"));
+      await flushPublishDebounce();
+      mockMap.set.mockClear();
+
+      session.followUser("conn-1");
+      await waitFor(() => session.readingState.chapterNumber.value === 22);
+
+      session.readingState.bookId.value = "EXO";
+      session.readingState.chapterNumber.value = 3;
+      await flushPublishDebounce();
+      expect(session.follow.value?.status).toBe("paused");
+      expect(mockMap.set).toHaveBeenCalledWith("chapterNumber", 3);
+
+      mockMap.set.mockClear();
+      session.readingState.bookId.value = "REV";
+      session.readingState.chapterNumber.value = 22;
+      await flushPublishDebounce();
+      expect(mockMap.set).toHaveBeenCalledWith("bookId", "REV");
+      expect(mockMap.set).toHaveBeenCalledWith("chapterNumber", 22);
+    });
+
+    it("keeps tracking the group's chapter while following, without jumping there", async () => {
+      const session = await join();
+      await connect(session, "conn-1", "user-1");
+      publishPosition("conn-1", {
+        bookId: "GEN",
+        chapterNumber: 1,
+        firstVerse: 1,
+        lastVerse: 5,
+      });
+      await waitFor(() => session.participantPositions.value.has("conn-1"));
+      session.followUser("conn-1");
+      await waitFor(() => session.follow.value?.status === "active");
+
+      const select = session.readingState.selectTranslationAndChapter as Mock;
+      select.mockClear();
+      mockMap.set("bookId", "JHN");
+      mockMap.set("chapterNumber", 5);
+      mockMap.emitChange();
+
+      expect(session.groupPosition.value).toMatchObject({
+        bookId: "JHN",
+        chapterNumber: 5,
+      });
+      expect(session.readingState.bookId.value).toBe("GEN");
+      expect(session.readingState.chapterNumber.value).toBe(1);
+      expect(select).not.toHaveBeenCalled();
+
+      session.stopFollowing();
+      expect(session.readingState.bookId.value).toBe("GEN");
+      expect(session.readingState.chapterNumber.value).toBe(1);
+    });
+
+    it("scrolls back when the leader's view shrinks past a hand-chosen verse", async () => {
+      const session = await join();
+      await connect(session, "conn-1", "user-1");
+      publishPosition("conn-1", {
+        bookId: "GEN",
+        chapterNumber: 1,
+        firstVerse: 10,
+        lastVerse: 20,
+      });
+      await waitFor(() => session.participantPositions.value.has("conn-1"));
+      session.followUser("conn-1");
+      await waitFor(() => session.followScroll.value?.verse === 10);
+
+      session.setFollowScrollGesture(true);
+      session.readingState.visibleVerseRange.value = { first: 15, last: 18 };
+      session.noteFollowScroll();
+      expect(session.followAnchor.value).toBe(15);
+
+      const token = session.followScroll.value?.token ?? 0;
+      publishPosition("conn-1", {
+        bookId: "GEN",
+        chapterNumber: 1,
+        firstVerse: 10,
+        lastVerse: 13,
+      });
+      session.setFollowScrollGesture(false);
+
+      await waitFor(() => session.followAnchor.value === 10);
+      expect(session.follow.value?.status).toBe("active");
+      expect(session.followScroll.value?.verse).toBe(10);
+      expect(session.followScroll.value?.token ?? 0).toBeGreaterThan(token);
+    });
+
+    it("stays in follow when the leader's chapter fails to load, and retries the next one", async () => {
+      const session = await join();
+      await connect(session, "conn-1", "user-1");
+      publishPosition("conn-1", {
+        bookId: "REV",
+        chapterNumber: 22,
+        firstVerse: 1,
+        lastVerse: 5,
+      });
+      await waitFor(() => session.participantPositions.value.has("conn-1"));
+
+      const select = session.readingState.selectTranslationAndChapter as Mock;
+      select.mockRejectedValueOnce(new Error("offline"));
+      session.followUser("conn-1");
+      await waitFor(() => select.mock.calls.length >= 1);
+      await select.mock.results[0]?.value?.catch(() => undefined);
+
+      // A later signal change for the same position must not look like the
+      // reader scrolled away, and must not request the chapter again.
+      publishPosition("conn-1", {
+        bookId: "REV",
+        chapterNumber: 22,
+        firstVerse: 1,
+        lastVerse: 5,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(session.follow.value?.status).toBe("active");
+      expect(session.readingState.bookId.value).toBe("GEN");
+      expect(select.mock.calls.length).toBe(1);
+
+      publishPosition("conn-1", {
+        bookId: "EXO",
+        chapterNumber: 4,
+        firstVerse: 1,
+        lastVerse: 3,
+      });
+      await waitFor(() => session.readingState.bookId.value === "EXO");
+      expect(session.readingState.chapterNumber.value).toBe(4);
+      expect(session.follow.value?.status).toBe("active");
+    });
+
+    it("lets anyone follow anyone until the host says otherwise", async () => {
+      const session = await join();
+      await connect(session, "conn-1", "user-1");
+      expect(session.options.value.followMode).toBe("everyone");
+      expect(session.followUser("conn-1")).toBe(true);
+      expect(session.followUser("missing")).toBe(false);
+      expect(session.followUser(os.connectionId)).toBe(false);
+
+      session.updateOptions({
+        followMode: "hosts-only",
+        hostUserId: "host-user",
+      });
+      expect(session.follow.value).toBeNull();
+      expect(session.followUser("conn-1")).toBe(false);
+
+      await connect(session, "host-conn", "host-user");
+      expect(session.followUser("host-conn")).toBe(true);
+
+      session.stopFollowing();
+      session.updateOptions({ coHostUserIds: ["user-1"] });
+      expect(session.followUser("conn-1")).toBe(true);
+    });
+
+    it("follows the host on join when that policy is on, and not the host themselves", async () => {
+      const session = await join();
+      session.updateOptions({
+        followMode: "auto-host",
+        hostUserId: "host-user",
+      });
+      expect(session.follow.value).toBeNull();
+
+      await connect(session, "host-conn", "host-user");
+      await waitFor(() => session.follow.value?.connectionId === "host-conn");
+
+      session.stopFollowing();
+      expect(session.follow.value).toBeNull();
+      await connect(session, "other-conn", "other-user");
+      expect(session.follow.value).toBeNull();
+    });
+
+    it("does not auto-follow when the local user is the host", async () => {
+      mockLoginManager.userId.value = "host-user";
+      const session = await join();
+      session.updateOptions({
+        followMode: "auto-host",
+        hostUserId: "host-user",
+      });
+      mockRemoteClients.emit({
+        type: "client_connected",
+        isSelf: true,
+        client: { connectionId: os.connectionId, userId: "host-user" },
+      });
+      await waitFor(() =>
+        session.connectedUsers.value.some((user) => user.isSelf)
+      );
+      expect(session.follow.value).toBeNull();
+    });
+
+    it("drops follow when the mode turns it off or the person leaves", async () => {
+      const session = await join();
+      await connect(session, "conn-1", "user-1");
+      session.followUser("conn-1");
+      expect(session.follow.value?.connectionId).toBe("conn-1");
+
+      mockRemoteClients.emit({
+        type: "client_disconnected",
+        isSelf: false,
+        client: { connectionId: "conn-1", userId: "user-1" },
+      });
+      await waitFor(() => session.connectedUsers.value.length === 0);
+      expect(session.follow.value).toBeNull();
+
+      await connect(session, "conn-1", "user-1");
+      session.followUser("conn-1");
+      session.updateOptions({ followMode: "off" });
+      expect(session.follow.value).toBeNull();
+      expect(session.followUser("conn-1")).toBe(false);
+    });
+
+    it("loads an unknown follow mode as everyone", async () => {
+      mockOptionsMap = createMockSharedMap({ followMode: "sideways" });
+      mockDocument.getMap.mockImplementation((name: string) => {
+        if (name === "options") return mockOptionsMap;
+        if (name === "decorations") return mockDecorationsMap;
+        if (name === "user_profiles") return mockUserProfilesMap;
+        if (name === "reading_positions") return mockReadingPositionsMap;
+        if (name === "reading_extensions") return mockExtensionsMap;
+        return mockMap;
+      });
+
+      const session = await join();
+      expect(session.options.value.followMode).toBe("everyone");
+    });
+  });
+
+  describe("shared audio playback", () => {
+    const playing = {
+      playing: true,
+      bookId: "GEN",
+      chapterNumber: 1,
+      translationId: "BSB",
+      position: 12.5,
+      unit: "seconds" as const,
+      verseNumber: null,
+    };
+
+    function manager() {
+      return createSessionsManager(
+        os,
+        mockDataManager as any,
+        mockLoginManager as any,
+        mockHighlightsManager as any,
+        i18n,
+        discoverManager
+      );
+    }
+
+    it("lets the host publish play and pause, and ignores an identical repeat", async () => {
+      const session = await manager().createSession();
+
+      const started = session.publishAudioPlayback(playing);
+      expect(started).toMatchObject(playing);
+      if (!started) throw new Error("expected a shared audio command");
+      expect(started.id).toEqual(expect.any(String));
+      expect(session.sharedAudio.value).toEqual(started);
+      expect(mockAudioMap.set).toHaveBeenCalledWith("current", started);
+
+      const paused = session.publishAudioPlayback({
+        ...playing,
+        playing: false,
+        position: 20,
+      });
+      expect(paused).toMatchObject({
+        playing: false,
+        position: 20,
+      });
+      if (!paused) throw new Error("expected a shared audio command");
+      expect(paused.id).not.toBe(started.id);
+
+      mockAudioMap.set.mockClear();
+      expect(
+        session.publishAudioPlayback({
+          ...playing,
+          playing: false,
+          position: 20,
+        })
+      ).toBe(paused);
+      expect(mockAudioMap.set).not.toHaveBeenCalled();
+    });
+
+    it("lets the host clear shared audio", async () => {
+      const session = await manager().createSession();
+      session.publishAudioPlayback(playing);
+
+      expect(session.publishAudioPlayback(null)).toBeNull();
+      expect(session.sharedAudio.value).toBeNull();
+      expect(mockAudioMap.delete).toHaveBeenCalledWith("current");
+
+      mockAudioMap.delete.mockClear();
+      expect(session.publishAudioPlayback(null)).toBeNull();
+      expect(mockAudioMap.delete).not.toHaveBeenCalled();
+    });
+
+    it("ignores playback published by someone who is not the host or a co-host", async () => {
+      mockOptionsMap.set("hostUserId", "someone-else");
+      const session = await manager().joinSession("group-abc");
+
+      expect(session.publishAudioPlayback(playing)).toBe(false);
+      expect(mockAudioMap.set).not.toHaveBeenCalled();
+      expect(session.sharedAudio.value).toBeNull();
+    });
+
+    it("lets a co-host publish playback", async () => {
+      mockOptionsMap.set("hostUserId", "someone-else");
+      mockOptionsMap.set("coHostUserIds", [os.connectionId]);
+      const session = await manager().joinSession("group-abc");
+
+      expect(session.publishAudioPlayback(playing)).toMatchObject({
+        playing: true,
+      });
+    });
+
+    it("loads audio that is already in the session and follows later changes", async () => {
+      mockAudioMap = createMockSharedMap({
+        current: { ...playing, updatedAtMs: 50, id: "host:4" },
+      });
+      const session = await manager().joinSession("group-abc");
+
+      expect(session.sharedAudio.value).toMatchObject({
+        playing: true,
+        position: 12.5,
+        id: "host:4",
+      });
+
+      mockAudioMap.setEmitOnSet(true);
+      mockAudioMap.set("current", {
+        ...playing,
+        playing: false,
+        position: 3,
+        updatedAtMs: 80,
+        id: "host:5",
+      });
+
+      expect(session.sharedAudio.value).toMatchObject({
+        playing: false,
+        position: 3,
+        id: "host:5",
+      });
+
+      mockAudioMap.delete("current");
+      expect(session.sharedAudio.value).toBeNull();
+    });
+
+    async function joinWithHostAudio() {
+      const session = await manager().joinSession("group-abc");
+      session.readingState.bookId.value = "GEN";
+      session.readingState.chapterNumber.value = 1;
+      mockAudioMap.setEmitOnSet(true);
+      const play = (id: string, overrides: Record<string, unknown> = {}) =>
+        mockAudioMap.set("current", {
+          ...playing,
+          updatedAtMs: Date.now(),
+          id,
+          fromConnectionId: "host-connection",
+          ...overrides,
+        });
+      return { session, play };
+    }
+
+    it("offers the host's audio on the reader's chapter until they answer", async () => {
+      const { session, play } = await joinWithHostAudio();
+      expect(session.audioOffer.value).toBeNull();
+
+      play("host:1");
+      expect(session.audioOffer.value).toMatchObject({
+        id: "host:1",
+        fromConnectionId: "host-connection",
+      });
+      expect(session.isListeningAlong.value).toBe(false);
+
+      session.listenAlong();
+      expect(session.isListeningAlong.value).toBe(true);
+      expect(session.audioOffer.value).toBeNull();
+
+      // Following the host's next seek needs no new answer.
+      play("host:2", { position: 40 });
+      expect(session.audioOffer.value).toBeNull();
+      expect(session.isListeningAlong.value).toBe(true);
+    });
+
+    it("offers audio the host has set up paused", async () => {
+      const { session, play } = await joinWithHostAudio();
+
+      play("host:1", { playing: false, position: 0 });
+
+      expect(session.audioOffer.value).toMatchObject({
+        id: "host:1",
+        playing: false,
+      });
+    });
+
+    it("does not offer another chapter's audio, or the reader's own", async () => {
+      const { session, play } = await joinWithHostAudio();
+
+      play("host:2", { bookId: "EXO", chapterNumber: 3 });
+      expect(session.audioOffer.value).toBeNull();
+
+      play("own:1", { fromConnectionId: os.connectionId });
+      expect(session.audioOffer.value).toBeNull();
+    });
+
+    it("stays quiet about a chapter turned down, until the host stops and plays again", async () => {
+      const { session, play } = await joinWithHostAudio();
+      play("host:1");
+
+      session.dismissAudioOffer();
+      expect(session.audioOffer.value).toBeNull();
+      play("host:2", { position: 30 });
+      expect(session.audioOffer.value).toBeNull();
+
+      mockAudioMap.delete("current");
+      play("host:3");
+      expect(session.audioOffer.value).toMatchObject({ id: "host:3" });
+    });
+
+    it("ends the audio session when the host stops, so everyone is asked again", async () => {
+      const { session, play } = await joinWithHostAudio();
+      play("host:1");
+      session.listenAlong();
+      session.listenOnOwn();
+
+      mockAudioMap.delete("current");
+      expect(session.isListeningAlong.value).toBe(false);
+      expect(session.isListeningOnOwn.value).toBe(false);
+
+      play("host:2");
+      expect(session.audioOffer.value).toMatchObject({ id: "host:2" });
+    });
+
+    it("stops listening along without asking again for that chapter", async () => {
+      const { session, play } = await joinWithHostAudio();
+      play("host:1");
+      session.listenAlong();
+
+      session.stopListeningAlong();
+
+      expect(session.isListeningAlong.value).toBe(false);
+      expect(session.audioOffer.value).toBeNull();
+    });
+
+    it("tells everyone who is listening along, and stops when they do", async () => {
+      const { session, play } = await joinWithHostAudio();
+      play("host:1");
+
+      session.listenAlong();
+      expect(mockAudioListenersMap.get(os.connectionId)).toBe(true);
+
+      session.stopListeningAlong();
+      expect(mockAudioListenersMap.get(os.connectionId)).toBeUndefined();
+
+      session.listenAlong();
+      session.dispose();
+      expect(mockAudioListenersMap.get(os.connectionId)).toBeUndefined();
+    });
+
+    it("drops this reader from the listeners when the host stops the audio", async () => {
+      const { session, play } = await joinWithHostAudio();
+      play("host:1");
+      session.listenAlong();
+
+      mockAudioMap.delete("current");
+
+      expect(mockAudioListenersMap.get(os.connectionId)).toBeUndefined();
+    });
+
+    it("keeps a listener joined while the host only pauses", async () => {
+      const { session, play } = await joinWithHostAudio();
+      play("host:1");
+      session.listenAlong();
+
+      play("host:2", { playing: false, position: 20 });
+
+      expect(session.isListeningAlong.value).toBe(true);
+      expect(session.audioOffer.value).toBeNull();
+    });
+
+    it("goes off on its own only while listening along, and rejoins", async () => {
+      const { session, play } = await joinWithHostAudio();
+      play("host:1");
+
+      session.listenOnOwn();
+      expect(session.isListeningOnOwn.value).toBe(false);
+
+      session.listenAlong();
+      session.listenOnOwn();
+      expect(session.isListeningOnOwn.value).toBe(true);
+      expect(session.isListeningAlong.value).toBe(true);
+
+      session.rejoinGroupAudio();
+      expect(session.isListeningOnOwn.value).toBe(false);
+      expect(session.isListeningAlong.value).toBe(true);
+    });
+
+    it("is no longer on its own once it stops listening along", async () => {
+      const { session, play } = await joinWithHostAudio();
+      play("host:1");
+      session.listenAlong();
+      session.listenOnOwn();
+
+      session.stopListeningAlong();
+      expect(session.isListeningOnOwn.value).toBe(false);
+
+      session.listenAlong();
+      expect(session.isListeningOnOwn.value).toBe(false);
+    });
+
+    it("shows the host who has joined, leaving out anyone who disconnected", async () => {
+      const session = await manager().createSession();
+      expect(session.publishAudioPlayback(playing)).not.toBe(false);
+      expect(session.leadsSharedAudio.value).toBe(true);
+      for (const connectionId of ["conn-ruth", "conn-boaz"]) {
+        mockRemoteClients.emit({
+          type: "client_connected",
+          isSelf: false,
+          client: { connectionId, userId: null },
+        });
+      }
+      await waitFor(() => session.connectedUsers.value.length === 2);
+
+      mockAudioListenersMap.setEmitOnSet(true);
+      mockAudioListenersMap.set("conn-ruth", true);
+      // Listening once, but no longer in the session.
+      mockAudioListenersMap.set("conn-gone", true);
+
+      expect(
+        session.audioListeners.value.map((user) => user.connectionId)
+      ).toEqual(["conn-ruth"]);
+
+      mockAudioListenersMap.delete("conn-ruth");
+      expect(session.audioListeners.value).toEqual([]);
+    });
+
+    it("does not count someone else's audio as this host's own", async () => {
+      const { session, play } = await joinWithHostAudio();
+      play("host:1");
+
+      expect(session.leadsSharedAudio.value).toBe(false);
+    });
+
+    /** A server whose clock runs `offsetMs` ahead of this device's. */
+    function answerTimeRequests(offsetMs: number) {
+      let jitter = 0;
+      sampleServerTimeMock.mockImplementation(async () => {
+        jitter = (jitter + 3) % 7;
+        const clientRequestTime = Date.now();
+        const latency = 20 + jitter;
+        return {
+          clientRequestTime,
+          serverReceiveTime: clientRequestTime + latency + offsetMs,
+          serverTransmitTime: clientRequestTime + latency + offsetMs,
+          currentTime: clientRequestTime + 2 * latency,
+        };
+      });
+    }
+
+    it("stamps shared audio with the server's time once the clock has synced", async () => {
+      answerTimeRequests(90_000);
+      const session = await manager().createSession();
+      await waitFor(() => session.serverNow() !== null);
+      expect(session.serverNow()! - Date.now()).toBeGreaterThan(89_900);
+      expect(session.serverNow()! - Date.now()).toBeLessThan(90_100);
+
+      const written = session.publishAudioPlayback(playing);
+
+      expect(written).toMatchObject({ clock: "server" });
+      if (!written) throw new Error("expected a shared audio command");
+      expect(written.updatedAtMs - Date.now()).toBeGreaterThan(89_900);
+      expect(mockAudioMap.set).toHaveBeenCalledWith("current", written);
+    });
+
+    it("stamps a scheduled start a moment ahead on the server's clock", async () => {
+      answerTimeRequests(90_000);
+      const session = await manager().createSession();
+      await waitFor(() => session.serverNow() !== null);
+      const startAt = session.serverNow()! + 1000;
+
+      const written = session.publishAudioPlayback(playing, {
+        atServerMs: startAt,
+      });
+
+      expect(written).toMatchObject({ updatedAtMs: startAt, clock: "server" });
+    });
+
+    it("can't schedule a start before the clock has synced, so starts now", async () => {
+      const session = await manager().createSession();
+      const before = Date.now();
+
+      const written = session.publishAudioPlayback(playing, {
+        atServerMs: before + 60_000,
+      });
+
+      if (!written) throw new Error("expected a shared audio command");
+      expect(written.clock).toBeUndefined();
+      expect(written.updatedAtMs).toBeLessThanOrEqual(Date.now());
+    });
+
+    it("stamps shared audio with this device's time until the clock has synced", async () => {
+      const session = await manager().createSession();
+      expect(session.serverNow()).toBeNull();
+
+      const before = Date.now();
+      const written = session.publishAudioPlayback(playing);
+
+      if (!written) throw new Error("expected a shared audio command");
+      expect(written.clock).toBeUndefined();
+      expect(written.updatedAtMs).toBeGreaterThanOrEqual(before);
+      expect(written.updatedAtMs).toBeLessThanOrEqual(Date.now());
+    });
+
+    it("reads which clock a command was stamped with", async () => {
+      mockAudioMap = createMockSharedMap({
+        current: {
+          ...playing,
+          updatedAtMs: 50,
+          id: "host:server",
+          clock: "server",
+        },
+      });
+      const session = await manager().joinSession("group-abc");
+
+      expect(session.sharedAudio.value?.clock).toBe("server");
+    });
+
+    it("doesn't ask the server for the time until a session opens", async () => {
+      answerTimeRequests(0);
+      const sessions = manager();
+      expect(sampleServerTimeMock).not.toHaveBeenCalled();
+
+      const session = await sessions.createSession();
+
+      await waitFor(() => session.serverNow() !== null);
+      expect(sampleServerTimeMock).toHaveBeenCalled();
+    });
+
+    /** Live presence with just this reader in it (and anyone in `others`). */
+    async function presence(
+      session: BibleReadingSession,
+      others: string[] = []
+    ) {
+      mockRemoteClients.emit({
+        type: "client_connected",
+        isSelf: true,
+        client: { connectionId: os.connectionId, userId: null },
+      });
+      for (const connectionId of others) {
+        mockRemoteClients.emit({
+          type: "client_connected",
+          isSelf: false,
+          client: { connectionId, userId: null },
+        });
+      }
+      await waitFor(
+        () => session.connectedUsers.value.length === others.length + 1
+      );
+    }
+
+    /** Audio stored by a connection, like the host's before it reloaded. */
+    function storedAudio(fromConnectionId: string, id = "old:1") {
+      mockAudioMap.setEmitOnSet(true);
+      mockAudioMap.set("current", {
+        ...playing,
+        updatedAtMs: Date.now(),
+        id,
+        fromConnectionId,
+      });
+    }
+
+    it("doesn't offer audio whose writer has left the session", async () => {
+      const { session } = await joinWithHostAudio();
+      await presence(session, ["host-connection"]);
+      storedAudio("host-connection");
+      expect(session.audioOffer.value).not.toBeNull();
+
+      mockRemoteClients.emit({
+        type: "client_disconnected",
+        isSelf: false,
+        client: { connectionId: "host-connection", userId: null },
+      });
+      await waitFor(() => session.connectedUsers.value.length === 1);
+
+      expect(session.audioOffer.value).toBeNull();
+    });
+
+    it("lets a host clear audio left playing by a connection that has gone", async () => {
+      const session = await manager().createSession();
+      await presence(session);
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        // Written by this host before it reloaded, as another connection.
+        storedAudio("host-before-reload");
+        expect(session.sharedAudio.value?.id).toBe("old:1");
+
+        await vi.advanceTimersByTimeAsync(ABANDONED_AUDIO_GRACE_MS - 1);
+        expect(session.sharedAudio.value).not.toBeNull();
+
+        await vi.advanceTimersByTimeAsync(1);
+        expect(session.sharedAudio.value).toBeNull();
+        expect(mockAudioMap.get("current")).toBeUndefined();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("leaves audio alone whose writer comes back within the grace period", async () => {
+      const session = await manager().createSession();
+      await presence(session);
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        storedAudio("co-host-connection");
+        await vi.advanceTimersByTimeAsync(ABANDONED_AUDIO_GRACE_MS / 2);
+        mockRemoteClients.emit({
+          type: "client_connected",
+          isSelf: false,
+          client: { connectionId: "co-host-connection", userId: null },
+        });
+        await vi.advanceTimersByTimeAsync(ABANDONED_AUDIO_GRACE_MS);
+
+        expect(session.sharedAudio.value?.id).toBe("old:1");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("never has a guest clear someone else's audio", async () => {
+      const { session } = await joinWithHostAudio();
+      await presence(session);
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        storedAudio("host-connection");
+        await vi.advanceTimersByTimeAsync(ABANDONED_AUDIO_GRACE_MS * 2);
+
+        expect(session.sharedAudio.value?.id).toBe("old:1");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("stamps the host's connection on what it publishes", async () => {
+      const session = await manager().createSession();
+
+      expect(session.publishAudioPlayback(playing)).toMatchObject({
+        fromConnectionId: os.connectionId,
+      });
+    });
+
+    it("ignores a shared audio value it cannot read", async () => {
+      const session = await manager().createSession();
+      session.publishAudioPlayback(playing);
+      mockAudioMap.setEmitOnSet(true);
+
+      mockAudioMap.set("current", { playing: "yes" });
+
+      expect(session.sharedAudio.value).toMatchObject({ playing: true });
+      expect(session.sharedAudio.value?.id).toEqual(expect.any(String));
+    });
+
+    it("gives a new id after a stop, and again when playback restarts at its old position", async () => {
+      const session = await manager().createSession();
+      vi.useFakeTimers();
+      vi.setSystemTime(1_000_000);
+      try {
+        const started = session.publishAudioPlayback({
+          ...playing,
+          position: 0,
+        });
+        if (!started) throw new Error("expected a shared audio command");
+        vi.advanceTimersByTime(100);
+        expect(session.publishAudioPlayback({ ...playing, position: 0 })).toBe(
+          started
+        );
+
+        vi.advanceTimersByTime(2 * 60 * 1000);
+        const restarted = session.publishAudioPlayback({
+          ...playing,
+          position: 0,
+        });
+        if (!restarted) throw new Error("expected a shared audio command");
+        expect(restarted).not.toBe(started);
+        expect(restarted.id).not.toBe(started.id);
+
+        expect(session.publishAudioPlayback(null)).toBeNull();
+        const again = session.publishAudioPlayback({
+          ...playing,
+          position: 0,
+        });
+        if (!again) throw new Error("expected a shared audio command");
+        expect(again.id).not.toBe(restarted.id);
+        expect(session.sharedAudio.value).toEqual(again);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("publishes when the verse changes even if the clock position does not", async () => {
+      const session = await manager().createSession();
+      const started = session.publishAudioPlayback(playing);
+      const moved = session.publishAudioPlayback({
+        ...playing,
+        verseNumber: 3,
+      });
+      if (!started || !moved) {
+        throw new Error("expected a shared audio command");
+      }
+      expect(moved.id).not.toBe(started.id);
+      expect(session.sharedAudio.value?.verseNumber).toBe(3);
+    });
+
+    it("reads an audio change that arrived while the first chapter was loading", async () => {
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let selectStarted: Promise<unknown> | null = null;
+      (createBibleReadingState as Mock).mockImplementation(() => {
+        const state = createMockReadingState();
+        const select = state.selectTranslationAndChapter;
+        state.selectTranslationAndChapter = vi.fn(
+          async (...args: unknown[]) => {
+            const pending = gate.then(() => select(...args));
+            selectStarted = pending;
+            return pending;
+          }
+        );
+        return state;
+      });
+
+      mockMap = createMockSharedMap({
+        translationId: "BSB",
+        bookId: "GEN",
+        chapterNumber: 1,
+      });
+      mockAudioMap = createMockSharedMap({
+        current: { ...playing, updatedAtMs: 10, id: "host:1" },
+      });
+
+      const joining = manager().joinSession("group-abc");
+      await vi.waitFor(() => {
+        expect(selectStarted).not.toBeNull();
+      });
+
+      mockAudioMap.set("current", {
+        ...playing,
+        playing: false,
+        position: 4,
+        verseNumber: 2,
+        updatedAtMs: 20,
+        id: "host:2",
+      });
+      release();
+
+      const session = await joining;
+      expect(session.sharedAudio.value).toMatchObject({
+        id: "host:2",
+        playing: false,
+        verseNumber: 2,
+      });
+    });
+  });
+});
+
+describe("sharedAudioClockNow", () => {
+  const command: SharedAudioPlayback = {
+    playing: true,
+    bookId: "GEN",
+    chapterNumber: 1,
+    translationId: "BSB",
+    position: 0,
+    unit: "seconds",
+    verseNumber: null,
+    updatedAtMs: 0,
+    id: "a",
+  };
+
+  it("reads a server-stamped command against the server's time", () => {
+    expect(sharedAudioClockNow({ ...command, clock: "server" }, 123_456)).toBe(
+      123_456
+    );
+  });
+
+  it("reads a device-stamped command against this device's clock", () => {
+    const before = Date.now();
+    const now = sharedAudioClockNow(command, 123_456);
+    expect(now).toBeGreaterThanOrEqual(before);
+    expect(now).toBeLessThanOrEqual(Date.now());
+  });
+
+  it("falls back to this device's clock while its own hasn't synced", () => {
+    const before = Date.now();
+    const now = sharedAudioClockNow({ ...command, clock: "server" }, null);
+    expect(now).toBeGreaterThanOrEqual(before);
   });
 });

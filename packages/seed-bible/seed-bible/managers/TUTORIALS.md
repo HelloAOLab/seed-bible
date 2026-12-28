@@ -84,7 +84,7 @@ onClick={() => {
     buildCustomizationTutorialSteps(state, variantId)
   );
   if (started) {
-    customizationEditView.value = "edit"; // the main editor, where step 1 points
+    state.showCustomizationEditorSection("general"); // where step 1 points
   }
 }}
 ```

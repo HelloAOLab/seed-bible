@@ -670,6 +670,102 @@ describe("tab options menu", () => {
     vi.useRealTimers();
   });
 
+  it('ends a session with "Don\'t show this again" ticked when browser storage is full', async () => {
+    window.innerWidth = 1280;
+    const state = await createTestSeedBibleState();
+    const tab = state.tabs.tabs.value[0]!;
+    const updateOptions = vi.fn();
+    tab.sharedSession = {
+      id: "session-1",
+      connectedUsers: signal([
+        {
+          connectionId: "guest",
+          userId: "guest",
+          isSelf: false,
+          visual: { defaultIcon: "pets", color: "#60A5FA", colorName: "blue" },
+        },
+      ]),
+      options: signal({
+        hostUserId: state.os.connectionId,
+        coHostUserIds: null,
+        endedAt: null,
+      }),
+      updateOptions,
+      dispose: vi.fn(),
+      participantPositions: signal(new Map()),
+    } as unknown as NonNullable<typeof tab.sharedSession>;
+    state.sidebar.isSidebarCollapsed.value = false;
+    act(() => {
+      render(
+        <TestHost state={state}>
+          <Sidebar state={state} />
+        </TestHost>,
+        container
+      );
+    });
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>(
+          ".sb-tab-row [aria-label='Open tab menu']"
+        )!
+        .click()
+    );
+    act(() =>
+      Array.from(document.querySelectorAll<HTMLElement>(".sb-tab-menu-item"))
+        .find((item) => item.textContent?.endsWith("Close"))!
+        .click()
+    );
+
+    const modal = state.modals.modals.value.find((m) =>
+      m.id.startsWith("session-close-confirm")
+    )!;
+    const Content = modal.content as () => preact.JSX.Element;
+    act(() => {
+      render(
+        <TestHost state={state}>
+          <Content />
+        </TestHost>,
+        container
+      );
+    });
+    act(() =>
+      container
+        .querySelector<HTMLElement>(
+          ".sb-session-close-confirm-dontshow input, .sb-session-close-confirm-dontshow [role='checkbox'], button.sb-session-close-confirm-dontshow"
+        )!
+        .click()
+    );
+    const saves = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(() => {
+        throw new DOMException("Storage is full", "QuotaExceededError");
+      });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    try {
+      act(() =>
+        container
+          .querySelector<HTMLButtonElement>(".sb-session-settings-end")!
+          .click()
+      );
+      expect(saves).toHaveBeenCalledWith(
+        "sb-session-close-confirm-dismissed",
+        "true"
+      );
+    } finally {
+      saves.mockRestore();
+      warn.mockRestore();
+    }
+
+    expect(updateOptions).toHaveBeenCalledWith({
+      endedAt: expect.any(Number),
+    });
+    expect(state.tabs.tabs.value).not.toContain(tab);
+    expect(state.modals.modals.value.some((m) => m.id === modal.id)).toBe(
+      false
+    );
+  });
+
   /** Renders the sidebar at `width` and returns the first tab's menu labels. */
   async function tabMenuLabels(width: number) {
     window.innerWidth = width;
@@ -877,5 +973,84 @@ describe("Sidebar pane layout picker", () => {
     act(() => trigger.click());
 
     expect(menu()).toBeNull();
+  });
+});
+
+describe("Sidebar customization logo", () => {
+  let container: HTMLDivElement;
+
+  beforeEach(() => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+  });
+
+  afterEach(() => {
+    render(null, container);
+    container.remove();
+  });
+
+  // A background-image was drawn at the picture's natural size, so the small
+  // logo circle showed only its top-left corner; an <img> is scaled to fit.
+  it("shows the active customization's logo as an image", async () => {
+    const state = await createTestSeedBibleState();
+    state.sidebar.isSidebarCollapsed.value = false;
+    const logoUrl = "https://example.com/lion.png";
+    const customizations = {
+      ...state.customizations,
+      activeCustomization: signal({
+        id: "custom-1",
+        name: "Lion church",
+        logoUrl,
+      }),
+      activeLogoUrl: signal(logoUrl),
+    } as unknown as typeof state.customizations;
+    const stateWithLogo = { ...state, customizations };
+
+    act(() => {
+      render(
+        <TestHost state={stateWithLogo}>
+          <Sidebar state={stateWithLogo} />
+        </TestHost>,
+        container
+      );
+    });
+
+    const logo = container.querySelector(".sb-sidebar-logo img");
+    expect(logo?.getAttribute("src")).toBe(logoUrl);
+    expect(container.querySelector("a.sb-sidebar-logo")).toBeNull();
+  });
+
+  it("links the active customization's logo to its website in a new tab", async () => {
+    const state = await createTestSeedBibleState();
+    state.sidebar.isSidebarCollapsed.value = false;
+    const customizations = {
+      ...state.customizations,
+      activeCustomization: signal({
+        id: "custom-1",
+        name: "Lion church",
+        logoUrl: "https://example.com/lion.png",
+        websiteUrl: "https://lion.example.org/",
+      }),
+      activeLogoUrl: signal("https://example.com/lion.png"),
+    } as unknown as typeof state.customizations;
+    const stateWithLogo = { ...state, customizations };
+
+    act(() => {
+      render(
+        <TestHost state={stateWithLogo}>
+          <Sidebar state={stateWithLogo} />
+        </TestHost>,
+        container
+      );
+    });
+
+    const link =
+      container.querySelector<HTMLAnchorElement>("a.sb-sidebar-logo");
+    expect(link?.getAttribute("href")).toBe("https://lion.example.org/");
+    expect(link?.getAttribute("target")).toBe("_blank");
+    expect(link?.getAttribute("aria-label")).toContain("Lion church");
+    expect(link?.querySelector("img")?.getAttribute("src")).toBe(
+      "https://example.com/lion.png"
+    );
   });
 });

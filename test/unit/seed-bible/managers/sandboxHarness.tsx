@@ -333,7 +333,7 @@ function createHost() {
   const { tools, surfaces } = createRecordingTools();
   const panes = createPanes();
   const modals = createModalManager();
-  const discover = createDiscoverManager();
+  const discover = createDiscoverManager({ modals });
   const selectedVerses = signal<BibleSelectedVerse[]>([]);
   const reading = signal({
     tab: {

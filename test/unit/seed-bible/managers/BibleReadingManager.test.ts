@@ -52,6 +52,7 @@ import {
   type DiscoverProviderResults,
   type DiscoverResult,
 } from "@packages/seed-bible/seed-bible/managers/DiscoverManager";
+import { createModalManager } from "@packages/seed-bible/seed-bible/managers/ModalManager";
 import {
   createBibleReadingExtensionManager,
   type ReadingExtensionInstance,
@@ -2588,7 +2589,7 @@ describe("createBibleReadingState", () => {
     ): DiscoverManager {
       let callIndex = 0;
       return {
-        ...createDiscoverManager(),
+        ...createDiscoverManager({ modals: createModalManager() }),
         registerDiscoverProvider: vi.fn(),
         discover: vi.fn().mockImplementation(async function* () {
           const results = responses[callIndex++] ?? [];
@@ -2632,7 +2633,9 @@ describe("createBibleReadingState", () => {
 
     it("shows a provider registered after the chapter loaded, without navigating", async () => {
       // An extension installed while a chapter is already open.
-      const discoverManager = createDiscoverManager();
+      const discoverManager = createDiscoverManager({
+        modals: createModalManager(),
+      });
       setWebResponses(createReadingManagerResponseMap());
       const state = createRawBibleReadingState(
         createDataManager(),
@@ -2656,7 +2659,9 @@ describe("createBibleReadingState", () => {
 
     it("drops a provider's results once it is unregistered, without navigating", async () => {
       // An extension uninstalled while its results are on screen.
-      const discoverManager = createDiscoverManager();
+      const discoverManager = createDiscoverManager({
+        modals: createModalManager(),
+      });
       const unregister =
         discoverManager.registerDiscoverProvider(genesisOneProvider());
       setWebResponses(createReadingManagerResponseMap());
@@ -2674,6 +2679,78 @@ describe("createBibleReadingState", () => {
 
       await waitFor(() => state.discoveredContent.value.length === 0);
       expect(state.discoveredContent.value).toEqual([]);
+    });
+
+    /** A branding's library with one featured and one ordinary item on Genesis 1. */
+    const libraryWithFeaturedItem = () => ({
+      id: "custom-content:library",
+      title: "Grace Church",
+      description: "A Custom Branding's library.",
+      discover: () => [
+        {
+          type: "content" as const,
+          featured: true,
+          title: "Featured sermon",
+          description: "desc",
+          reference: { book: "GEN", chapter: 1 },
+        },
+        {
+          type: "content" as const,
+          title: "Ordinary sermon",
+          description: "desc",
+          reference: { book: "GEN", chapter: 1 },
+        },
+      ],
+    });
+
+    it("puts featured content in featuredContent and leaves it out of discoveredContent", async () => {
+      const discoverManager = createDiscoverManager({
+        modals: createModalManager(),
+      });
+      discoverManager.registerDiscoverProvider(libraryWithFeaturedItem());
+      setWebResponses(createReadingManagerResponseMap());
+      const state = createRawBibleReadingState(
+        createDataManager(),
+        createHighlightsManagerMock() as any,
+        createI18nManager(createNavigationManager(), ["en"]),
+        {},
+        discoverManager
+      );
+      await waitForInitialLoad(state);
+      await waitFor(() => state.featuredContent.value.length > 0);
+
+      expect(state.featuredContent.value.map((r) => r.title)).toEqual([
+        "Featured sermon",
+      ]);
+      expect(
+        state.discoveredContent.value.flatMap((group) =>
+          group.results.map((result) => result.title)
+        )
+      ).toEqual(["Ordinary sermon"]);
+    });
+
+    it("hides featured content in a shared session that hasn't turned discovered content on", async () => {
+      const discoverManager = createDiscoverManager({
+        modals: createModalManager(),
+      });
+      discoverManager.registerDiscoverProvider(libraryWithFeaturedItem());
+      setWebResponses(createReadingManagerResponseMap());
+      const state = createRawBibleReadingState(
+        createDataManager(),
+        createHighlightsManagerMock() as any,
+        createI18nManager(createNavigationManager(), ["en"]),
+        { isShared: true },
+        discoverManager
+      );
+      await waitForInitialLoad(state);
+      await waitFor(() => state.hasHiddenDiscoveredContent.value);
+
+      expect(state.featuredContent.value).toEqual([]);
+
+      state.turnOnDiscoveredContent();
+      expect(state.featuredContent.value.map((r) => r.title)).toEqual([
+        "Featured sermon",
+      ]);
     });
 
     it("discoveredContent only contains 'content' results for the current chapter", async () => {
@@ -2972,7 +3049,9 @@ describe("createBibleReadingState", () => {
     }
 
     it("shows results from a provider registered after the chapter has already loaded", async () => {
-      const discoverManager = createDiscoverManager();
+      const discoverManager = createDiscoverManager({
+        modals: createModalManager(),
+      });
 
       setWebResponses(createReadingManagerResponseMap());
       const state = createRawBibleReadingState(
@@ -3004,7 +3083,9 @@ describe("createBibleReadingState", () => {
     });
 
     it("shows a provider installed while staying on the current chapter, without duplicating earlier results", async () => {
-      const discoverManager = createDiscoverManager();
+      const discoverManager = createDiscoverManager({
+        modals: createModalManager(),
+      });
       discoverManager.registerDiscoverProvider({
         id: "first",
         title: "First",
@@ -3045,7 +3126,9 @@ describe("createBibleReadingState", () => {
     });
 
     it("calls each provider once when extensions register one after another on the open chapter", async () => {
-      const discoverManager = createDiscoverManager();
+      const discoverManager = createDiscoverManager({
+        modals: createModalManager(),
+      });
       const calls: string[] = [];
 
       setWebResponses(createReadingManagerResponseMap());
@@ -3085,7 +3168,9 @@ describe("createBibleReadingState", () => {
     });
 
     it("does not call a provider again while its lookup for this chapter is still in flight", async () => {
-      const discoverManager = createDiscoverManager();
+      const discoverManager = createDiscoverManager({
+        modals: createModalManager(),
+      });
       const calls: string[] = [];
       let releaseFirst: (() => void) | undefined;
       const firstGate = new Promise<void>((resolve) => {
@@ -3133,7 +3218,9 @@ describe("createBibleReadingState", () => {
     });
 
     it("refreshes results when navigating and does not keep or duplicate the previous chapter", async () => {
-      const discoverManager = createDiscoverManager();
+      const discoverManager = createDiscoverManager({
+        modals: createModalManager(),
+      });
       const calls: string[] = [];
       discoverManager.registerDiscoverProvider({
         id: "p1",
@@ -3182,7 +3269,9 @@ describe("createBibleReadingState", () => {
     });
 
     it("does not blank discovered content when returning to a cached chapter", async () => {
-      const discoverManager = createDiscoverManager();
+      const discoverManager = createDiscoverManager({
+        modals: createModalManager(),
+      });
       discoverManager.registerDiscoverProvider({
         id: "p1",
         title: "P1",
@@ -3223,7 +3312,9 @@ describe("createBibleReadingState", () => {
     });
 
     it("calls providers again when the UI language changes, without changing the chapter", async () => {
-      const discoverManager = createDiscoverManager();
+      const discoverManager = createDiscoverManager({
+        modals: createModalManager(),
+      });
       const calls: string[] = [];
       const i18n = createI18nManager(createNavigationManager(), ["en"]);
       await i18n.changeLanguage("en");
@@ -3273,7 +3364,9 @@ describe("createBibleReadingState", () => {
     });
 
     it("stays empty when providers have no results for the current chapter", async () => {
-      const discoverManager = createDiscoverManager();
+      const discoverManager = createDiscoverManager({
+        modals: createModalManager(),
+      });
       let answered = false;
       discoverManager.registerDiscoverProvider({
         id: "empty",
@@ -3341,7 +3434,9 @@ describe("createBibleReadingState", () => {
       // Loads the chapter with real timers, then switches to fake ones before
       // a provider registers, so the discovery it starts runs on them.
       async function loadThenFakeTimers() {
-        const discoverManager = createDiscoverManager();
+        const discoverManager = createDiscoverManager({
+          modals: createModalManager(),
+        });
         setWebResponses(createReadingManagerResponseMap());
         const state = createRawBibleReadingState(
           createDataManager(),
@@ -3485,7 +3580,9 @@ describe("createBibleReadingState", () => {
       isShared: boolean;
       settings: SettingsManager;
     }) {
-      const discoverManager = createDiscoverManager();
+      const discoverManager = createDiscoverManager({
+        modals: createModalManager(),
+      });
       discoverManager.registerDiscoverProvider(genesisOneContent());
       setWebResponses(createReadingManagerResponseMap());
       const state = createRawBibleReadingState(
@@ -3732,7 +3829,7 @@ describe("createBibleReadingState", () => {
 
     function createContentDiscoverManager(): DiscoverManager {
       return {
-        ...createDiscoverManager(),
+        ...createDiscoverManager({ modals: createModalManager() }),
         registerDiscoverProvider: vi.fn(),
         discover: vi.fn().mockImplementation(async function* () {
           yield {

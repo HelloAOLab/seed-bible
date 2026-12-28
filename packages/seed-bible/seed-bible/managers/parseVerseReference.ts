@@ -7,7 +7,11 @@ import {
 import type { TranslationBook } from "./FreeUseBibleAPI";
 import type { VerseRef } from "./PlaylistManager";
 import { bookHasChapter } from "./verseReferenceBounds";
-import { buildTail, splitTypedVerseReference } from "./verseReferenceSyntax";
+import {
+  TYPED_RANGE_MARK_PATTERN as RANGE_MARK,
+  buildTail,
+  splitTypedVerseReference,
+} from "./verseReferenceSyntax";
 
 export { bookHasChapter } from "./verseReferenceBounds";
 export {
@@ -82,48 +86,137 @@ export function parseVerseReferenceCandidates(
   const chapter = Number(chapterStr);
   const isBareNumber = !verseStr && !endChapterStr && !endVerseStr;
 
-  const target = normalizeBookName(bookName);
-  let nameMatches: TranslationBook[] = [];
-  if (books?.length) {
-    const exact = exactTranslationBook(target, books);
-    // An exact match resolves to a single book; otherwise every prefix match is a
-    // candidate to be narrowed by chapter below.
-    nameMatches = exact ? [exact] : prefixTranslationBooks(target, books);
-  }
-
-  if (nameMatches.length === 0) {
-    // Fall back to English names / book ids. If the translation list is still
-    // available, recover book metadata so single-chapter verse shorthand works.
-    const bookId = getBookId(bookName);
-    if (!bookId) {
-      return [];
-    }
-    const byId = books?.find((b) => b.id === bookId);
-    if (byId) {
-      nameMatches = [byId];
-    } else {
-      return [{ bookId, chapter, ...tail }];
-    }
-  }
+  const nameMatches = matchTypedBookName(bookName, books);
 
   if (nameMatches.length === 1) {
     // The name is unambiguous. A bare number against a single-chapter book is
     // read as a verse in chapter 1 (e.g. "Philemon 2" -> Philemon 1:2).
-    const book = nameMatches[0]!;
-    if (isBareNumber && book.numberOfChapters === 1) {
-      return [
-        { bookId: book.id, chapter: book.firstChapterNumber, verse: chapter },
-      ];
+    const { bookId, book } = nameMatches[0]!;
+    if (isBareNumber && book?.numberOfChapters === 1) {
+      return [{ bookId, chapter: book.firstChapterNumber, verse: chapter }];
     }
-    return [{ bookId: book.id, chapter, ...tail }];
+    return [{ bookId, chapter, ...tail }];
   }
 
   // Several books share the prefix. The verse shorthand needs an unambiguous
   // name, so it doesn't apply; instead keep every book that actually contains
   // the requested chapter, each as its own candidate.
   return nameMatches
-    .filter((book) => bookHasChapter(book, chapter))
-    .map((book) => ({ bookId: book.id, chapter, ...tail }));
+    .filter(({ book }) => book && bookHasChapter(book, chapter))
+    .map(({ bookId }) => ({ bookId, chapter, ...tail }));
+}
+
+/** A book a typed name matched, with the translation's details when known. */
+export type TypedBookMatch = { bookId: string; book?: TranslationBook };
+
+/**
+ * The books a typed book name could mean, matched as
+ * {@link parseVerseReferenceCandidates} matches them: an exact name or id in
+ * `books`, else every book whose name starts with it, else the English name
+ * or id via {@link getBookId}. Only an English match outside `books` comes
+ * without `book`.
+ *
+ * @param options.exact Skip matching the start of a name, so only a book's
+ * name, id or listed abbreviation counts ("Phil", but not "Son").
+ */
+export function matchTypedBookName(
+  bookName: string,
+  books?: TranslationBook[],
+  options: { exact?: boolean } = {}
+): TypedBookMatch[] {
+  if (books?.length) {
+    const target = normalizeBookName(bookName);
+    const exact = exactTranslationBook(target, books);
+    const nameMatches = exact
+      ? [exact]
+      : options.exact
+        ? []
+        : prefixTranslationBooks(target, books);
+    if (nameMatches.length > 0) {
+      return nameMatches.map((book) => ({ bookId: book.id, book }));
+    }
+  }
+
+  // Fall back to English names / book ids. If the translation list is still
+  // available, recover book metadata so single-chapter verse shorthand works.
+  const bookId = getBookId(bookName, options);
+  if (!bookId) {
+    return [];
+  }
+  return [{ bookId, book: books?.find((b) => b.id === bookId) }];
+}
+
+// A reference, then a comma-separated list: "1 Cor 15:3-8, 20",
+// "Acts 2:28,31,38", "John 3:16-18, 4:1", "Genesis 1, 3-5". The first part
+// may be the one-chapter shorthand ("Jude 3, 5").
+const LIST_ITEM = `(?:\\d+[:.])?\\d+(?:${RANGE_MARK}\\d+)?`;
+const VERSE_LIST = new RegExp(
+  `^(.+?\\d+(?:[:.]\\d+)?(?:${RANGE_MARK}(?:\\d+[:.])?\\d+)?)((?:\\s*,\\s*${LIST_ITEM})+)\\s*$`,
+  "u"
+);
+const VERSE_LIST_ITEM = new RegExp(
+  `,(\\s*)(?:(\\d+)[:.])?(\\d+)(?:${RANGE_MARK}(\\d+))?`,
+  "gu"
+);
+
+/**
+ * Like {@link parseVerseReferenceCandidates}, but also reads a list after the
+ * reference. Each candidate is the reference's parts in the order typed; a
+ * reference without a list has one part.
+ *
+ * A list item can name its own chapter ("John 3:16-18, 4:1" → John 3:16-18
+ * and 4:1). Otherwise it continues what came before: after a verse, the
+ * numbers are verses of that chapter ("1 Cor 15:3-8, 20" → 15:3-8 and
+ * 15:20); after a whole chapter, they're chapters ("Genesis 1, 3-5" →
+ * Genesis 1 and 3-5). A list of chapters needs a space after each comma,
+ * since "John 3,16" is how some languages write John 3:16.
+ */
+export function parseVerseListCandidates(
+  input: string,
+  books?: TranslationBook[]
+): VerseRef[][] {
+  const list = VERSE_LIST.exec(input.trim());
+  if (!list) {
+    return parseVerseReferenceCandidates(input, books).map((ref) => [ref]);
+  }
+
+  const [, first = "", rest = ""] = list;
+  const items = [...rest.matchAll(VERSE_LIST_ITEM)].map(
+    ([, space = "", chapter, start = "", end]) => ({
+      spaced: space.length > 0,
+      chapter: chapter ? Number(chapter) : undefined,
+      start: Number(start),
+      end: end ? Number(end) : undefined,
+    })
+  );
+  return parseVerseReferenceCandidates(first, books).flatMap((ref) => {
+    const parts: VerseRef[] = [ref];
+    let chapter = ref.endChapter ?? ref.chapter;
+    let afterVerse = ref.verse !== undefined;
+    for (const item of items) {
+      if (item.chapter !== undefined) {
+        chapter = item.chapter;
+        afterVerse = true;
+      }
+      if (afterVerse) {
+        parts.push({
+          bookId: ref.bookId,
+          chapter,
+          verse: item.start,
+          ...(item.end !== undefined ? { endVerse: item.end } : {}),
+        });
+      } else {
+        if (!item.spaced) return [];
+        parts.push({
+          bookId: ref.bookId,
+          chapter: item.start,
+          ...(item.end !== undefined ? { endChapter: item.end } : {}),
+        });
+        chapter = item.end ?? item.start;
+      }
+    }
+    return [parts];
+  });
 }
 
 /**

@@ -6,6 +6,7 @@ import { readInjectedApiResponseSnapshot } from "../app/apiResponseSeed";
 import { readInjectedCustomizationSeed } from "../app/customizationSeed";
 import { readInjectedFriendLinkSeed } from "../app/friendLinkSeed";
 import { readTrustedSharedPageSeeds } from "../app/sharedPageSeeds";
+import { readTrustedShowcaseSeed } from "../app/showcaseSeed";
 import { createSeedBibleState } from "../managers/SeedBibleStateManager";
 import { setDefaultI18n } from "../i18n/I18nManager";
 import {
@@ -20,8 +21,30 @@ import {
   recordPageLoadOutcome,
   startWebVitalsBreakdownReporting,
 } from "../app/webVitalsBreakdown";
+import {
+  devToolsUnlocked,
+  hasDevToolsOn,
+  initDevToolsUnlock,
+  removeDevToolsFlag,
+} from "./devTools/devToolsUnlock";
 
 startWebVitalsBreakdownReporting();
+
+// Fetched only when this browser unlocked the developer tools and left one on.
+// The native-build test is spelled out so the bundler can leave the tools out
+// of the native apps entirely (see SettingsPage's DeveloperSettingsView).
+const devToolsFlagInUrl = initDevToolsUnlock();
+if (
+  import.meta.env.MODE !== "native" &&
+  devToolsUnlocked.peek() &&
+  hasDevToolsOn()
+) {
+  void import("./devTools/devTools")
+    .then((m) => m.startDevTools())
+    // Offline, or removed by a deploy since the page loaded: the tools just
+    // stay off for this page.
+    .catch(() => {});
+}
 
 // Config (base path + asset host, plus SSR-verification metadata) injected
 // by the host server. Reading it on the client is what lets the hydration
@@ -57,6 +80,9 @@ const {
 // Same, for the profile an `?addFriend=` link opens on.
 const initialFriendLinkSeed = readInjectedFriendLinkSeed();
 
+// Same, for a showcase page, when this build rendered it.
+const initialShowcaseSeed = readTrustedShowcaseSeed(config, __GIT_COMMIT__);
+
 const container = document.getElementById("app") ?? document.body;
 
 console.log("Starting APP");
@@ -75,11 +101,29 @@ const state = createSeedBibleState({
   initialPlaylistPageSeed,
   initialReadingPlanPageSeed,
   initialFriendLinkSeed,
+  initialShowcaseSeed,
 });
 
 // So a shared component an extension renders in a root of its own speaks the
 // app's language too.
 setDefaultI18n(state.i18n);
+
+// The host server sends `?customization=` links on a branded domain elsewhere
+// before the page loads, but the service worker can answer a page load
+// itself (offline, or from a downloaded translation's saved copy).
+if (config.customDomain) {
+  void state.customizations
+    .customDomainLinkTarget(new URL(window.location.href))
+    .then((target) => {
+      if (!target) return;
+      const next = new URL(target);
+      if (next.origin === window.location.origin) {
+        window.history.replaceState(window.history.state, "", next);
+      } else {
+        window.location.replace(next);
+      }
+    });
+}
 
 /**
  * Every initial tab's chapter fetch is already in flight by the time
@@ -168,5 +212,7 @@ void Promise.all([state.i18n.ready, waitForThisPagesChapterLoads()]).then(
       state.app.applyViewport();
       render(app, container);
     }
+
+    if (devToolsFlagInUrl) removeDevToolsFlag(state.navigation);
   }
 );

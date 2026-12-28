@@ -170,6 +170,40 @@ describe("BibleSelector", () => {
     expect(container.querySelector(".sb-selector-overlay.open")).not.toBeNull();
   });
 
+  // On desktop the closed panel is only faded out, so without this its search
+  // box and testament dropdown would still take Tab focus.
+  it("keeps its controls out of reach only while it is closed", async () => {
+    const { selectorState, bibleDataManager, state } =
+      await createSelectorFixture();
+    const renderSelector = (isOpen: boolean) =>
+      act(() => {
+        render(
+          <BibleSelector
+            isOpen={isOpen}
+            onClose={vi.fn()}
+            selectorState={selectorState}
+            bibleDataManager={bibleDataManager}
+            app={state.app}
+          />,
+          container
+        );
+      });
+    const searchIsInert = () => {
+      const searchInput = container.querySelector(".sb-selector-panel input");
+      expect(searchInput).not.toBeNull();
+      return searchInput!.closest("[inert]") !== null;
+    };
+
+    renderSelector(false);
+    expect(searchIsInert()).toBe(true);
+
+    renderSelector(true);
+    expect(searchIsInert()).toBe(false);
+
+    renderSelector(false);
+    expect(searchIsInert()).toBe(true);
+  });
+
   describe("backdrop", () => {
     async function renderOpenSelector() {
       const { selectorState, bibleDataManager, state } =

@@ -8,10 +8,10 @@ import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import { useI18n } from "../../i18n/I18nManager";
 import {
   Avatar,
-  SessionUserAvatar,
   getUserDisplayName,
   getUserSessionRole,
   sessionRoleLabel,
+  SessionUserAvatar,
   sortUsersByRole,
 } from "../Avatar/Avatar";
 import {
@@ -20,6 +20,7 @@ import {
   openShareSessionModal,
 } from "../Tabs/Tabs";
 import { MaterialIcon } from "../icons";
+import { ParticipantFollowButton } from "../FollowReading/ParticipantFollowButton";
 import {
   AskToComeBackButton,
   getParticipantLocation,
@@ -33,6 +34,7 @@ import {
 import { BottomSheet } from "../BottomSheet/BottomSheet";
 import { Button } from "../Button/Button";
 import { IconButton } from "../IconButton/IconButton";
+import { safeLocalStorage } from "../../app/localStorage";
 
 /** How many avatars the compact stack shows before collapsing into a "+N" chip. */
 const MAX_STACK_AVATARS = 3;
@@ -92,7 +94,7 @@ export function MobileSessionParticipants({
               <Avatar
                 imageUrl={user.profile?.pictureUrl ?? null}
                 visual={user.visual}
-                title={getUserDisplayName(user)}
+                title={getUserDisplayName(user, t)}
                 isSelf={user.isSelf}
               />
             </span>
@@ -242,7 +244,7 @@ export function SessionParticipantList({
             <ParticipantName
               state={state}
               userId={user.userId}
-              displayName={getUserDisplayName(user)}
+              displayName={getUserDisplayName(user, t)}
               onOpenProfile={onOpenProfile}
               onCloseProfile={onCloseProfile}
             />
@@ -276,9 +278,10 @@ export function SessionParticipantList({
           <ParticipantFriendButton
             state={state}
             userId={user.userId}
-            displayName={getUserDisplayName(user)}
+            displayName={getUserDisplayName(user, t)}
           />
         )}
+        <ParticipantFollowButton session={session} user={user} />
       </li>
     );
   };
@@ -321,15 +324,9 @@ export const TAB_PARTICIPANTS_EXPANDED_STORAGE_KEY =
   "sb-tab-participants-expanded";
 
 function readStoredTabParticipantsExpanded(): boolean {
-  try {
-    return (
-      typeof window !== "undefined" &&
-      window.localStorage.getItem(TAB_PARTICIPANTS_EXPANDED_STORAGE_KEY) ===
-        "true"
-    );
-  } catch {
-    return false;
-  }
+  return (
+    safeLocalStorage.getItem(TAB_PARTICIPANTS_EXPANDED_STORAGE_KEY) === "true"
+  );
 }
 
 // Read straight from storage: session tabs only ever render in the browser,
@@ -340,14 +337,10 @@ export const isTabParticipantsListExpanded = signal(
 
 function setTabParticipantsListExpanded(expanded: boolean) {
   isTabParticipantsListExpanded.value = expanded;
-  try {
-    window.localStorage.setItem(
-      TAB_PARTICIPANTS_EXPANDED_STORAGE_KEY,
-      expanded ? "true" : "false"
-    );
-  } catch {
-    // Not remembered next time, but still applies for this visit.
-  }
+  safeLocalStorage.setItem(
+    TAB_PARTICIPANTS_EXPANDED_STORAGE_KEY,
+    expanded ? "true" : "false"
+  );
 }
 
 /**

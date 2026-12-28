@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { getVerseReferenceLinkHref } from "@packages/seed-bible/seed-bible/app/verseReferenceLink";
 import type { VerseRef } from "@packages/seed-bible/seed-bible/managers/BibleDataManager";
 

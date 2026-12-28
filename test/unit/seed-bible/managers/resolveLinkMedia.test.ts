@@ -1,4 +1,7 @@
-import { resolveLinkMedia } from "@packages/seed-bible/seed-bible/managers/resolveLinkMedia";
+import {
+  isPlayableVideo,
+  resolveLinkMedia,
+} from "@packages/seed-bible/seed-bible/managers/resolveLinkMedia";
 
 describe("resolveLinkMedia", () => {
   it("treats direct video files as videos", () => {
@@ -79,5 +82,17 @@ describe("resolveLinkMedia", () => {
       kind: "link",
       url: "not a url",
     });
+  });
+});
+
+describe("isPlayableVideo", () => {
+  it("is true for video files and known video sites, false for pages and junk", () => {
+    expect(isPlayableVideo("https://example.com/clip.mp4")).toBe(true);
+    expect(isPlayableVideo("https://www.youtube.com/watch?v=abc123")).toBe(
+      true
+    );
+    expect(isPlayableVideo("https://vimeo.com/12345")).toBe(true);
+    expect(isPlayableVideo("https://example.com/article")).toBe(false);
+    expect(isPlayableVideo("not a url")).toBe(false);
   });
 });

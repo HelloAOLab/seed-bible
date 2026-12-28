@@ -607,6 +607,30 @@
   overflow: hidden;
 }
 
+/* The Christmas card shows a tiny string of lights and a few flakes, a hint of
+   the decorations the theme adds. Painted backgrounds only, so nothing moves. */
+.sb-theme-ready-preview-christmas {
+  position: relative;
+  overflow: hidden;
+}
+
+.sb-theme-ready-preview-christmas::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 14% 12%, #ff4d5e 0 0.16rem, transparent 0.2rem),
+    radial-gradient(circle at 32% 17%, #3fd47a 0 0.16rem, transparent 0.2rem),
+    radial-gradient(circle at 50% 12%, #ffd166 0 0.16rem, transparent 0.2rem),
+    radial-gradient(circle at 68% 17%, #5aa9ff 0 0.16rem, transparent 0.2rem),
+    radial-gradient(circle at 86% 12%, #fff6e0 0 0.16rem, transparent 0.2rem),
+    radial-gradient(circle at 22% 45%, #fff 0 0.07rem, transparent 0.1rem),
+    radial-gradient(circle at 61% 36%, #fff 0 0.09rem, transparent 0.12rem),
+    radial-gradient(circle at 80% 58%, #fff 0 0.06rem, transparent 0.09rem),
+    radial-gradient(circle at 40% 66%, #fff 0 0.08rem, transparent 0.11rem);
+}
+
 .sb-theme-ready-system-half {
   flex: 1;
   display: flex;

@@ -88,11 +88,15 @@
     "standalone/sw.ts",
     "packages/seed-bible-extension-scripts",
     "packages/create-seed-bible-extension",
-    // Built output of `packages/seed-bible`'s own publish build (see its
-    // `vite.config.ts`/`tsconfig.build.json`). Left in, this gets swept into
-    // the same program as the source tree it was built from (both match the
-    // "packages" include above), producing a second, incompatible copy of
-    // every type and `declare global` augmentation the source already has.
-    "packages/seed-bible/dist"
+    // Build output (`standalone/dist`, `server/dist`, `packages/*/dist`), all
+    // gitignored. Left in, `allowJs` sweeps it into the program:
+    // - `packages/seed-bible/dist` (its publish build) is a second,
+    //   incompatible copy of every type and `declare global` augmentation
+    //   the source already has.
+    // - After a local `pnpm build`, the bundles add ~50 MB of JS. Past 20 MB
+    //   of JS, VS Code's TS server turns its language service off for the
+    //   whole project, and the editor shows bogus errors (CSS imports not
+    //   found, JSX looking for `react/jsx-runtime`) that `tsc` never reports.
+    "**/dist"
   ]
 }

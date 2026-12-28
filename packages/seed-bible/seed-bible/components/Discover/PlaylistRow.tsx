@@ -198,23 +198,43 @@ export function openPlaylistShareModal(options: {
     id: `share-playlist-${playlist.recordName}-${playlist.id}`,
     modals,
     app,
-    url: playlists.getPlaylistUrl(playlist),
+    url: playlists.getPlaylistShareUrl(playlist),
     title:
       playlist.title ??
       i18n.t("untitled-playlist", { defaultValue: "Untitled playlist" }),
     kind: "playlist",
+    copyTitle: i18n.t("share-copy-playlist-link", {
+      defaultValue: "Copy playlist link",
+    }),
     copiedMessage: i18n.t("playlist-url-copied", {
       defaultValue: "Playlist URL copied to clipboard",
     }),
     copyFailedMessage: i18n.t("playlist-url-copy-failed", {
       defaultValue: "Couldn't copy the playlist link",
     }),
-    // Plays rather than opening the playlist page, so everyone who joins
-    // lands in the playlist itself. Shared from the finished page, that page
-    // would otherwise stay over the new session's playback.
-    onSessionStarted: () => {
-      playlists.dismissFinishedPlaylist();
-      playlists.startPlaying(playlist);
-    },
+    onSessionStarted: () => playSharedPlaylist(playlists, playlist),
   });
+}
+
+/**
+ * What starting a session from a playlist's share window does: plays it
+ * rather than opening its page, so everyone who joins lands in the playlist
+ * itself. Shared from the finished page, that page would otherwise stay over
+ * the new session's playback. Shared while it's already playing, it carries
+ * on from the current step instead of starting over.
+ */
+export function playSharedPlaylist(
+  playlists: PlaylistManager,
+  playlist: FinishedPlaylist
+): void {
+  playlists.dismissFinishedPlaylist();
+  const playing = playlists.playing.peek()?.playlists.peek()[0];
+  const alreadyPlaying =
+    playing !== undefined &&
+    "recordName" in playing &&
+    playing.recordName === playlist.recordName &&
+    playing.id === playlist.id;
+  if (!alreadyPlaying) {
+    playlists.startPlaying(playlist);
+  }
 }

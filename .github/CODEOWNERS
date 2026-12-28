@@ -1,3 +1,3 @@
-# Kal/Ryan will review everything that doesn't match by default
-* @KallynGowdy
-* @Blitzy
+# Kal/Ryan will review everything that doesn't match by default. Owners go on
+# one line: when several lines match a file, only the last one counts.
+* @KallynGowdy @Blitzy

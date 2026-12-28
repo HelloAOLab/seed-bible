@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { signal, type Signal } from "@preact/signals";
 import { createFriendsManager } from "@packages/seed-bible/seed-bible/managers/FriendsManager";
 import type { LoginManager } from "@packages/seed-bible/seed-bible/managers/LoginManager";

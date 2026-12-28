@@ -1,5 +1,6 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import { signal } from "@preact/signals";
 import { AboutPage } from "@packages/seed-bible/seed-bible/components/AboutPage/AboutPage";
 import {
   createTestSeedBibleState,
@@ -187,5 +188,46 @@ describe("AboutPage", () => {
     );
     expect(releaseNotes?.getAttribute("target")).toBe("_blank");
     expect(releaseNotes?.getAttribute("rel")).toBe("noopener noreferrer");
+  });
+
+  async function renderWithBrand(brand: Record<string, unknown> | null) {
+    const state = await createTestSeedBibleState();
+    const customizations = {
+      ...state.customizations,
+      activeCustomization: signal(brand),
+    } as unknown as typeof state.customizations;
+    const stateWithBrand = { ...state, customizations };
+    act(() => {
+      render(
+        <TestHost state={stateWithBrand}>
+          <AboutPage state={stateWithBrand} />
+        </TestHost>,
+        container
+      );
+    });
+  }
+
+  it("puts the active Custom Branding's About card above Seed Bible's own", async () => {
+    await renderWithBrand({
+      id: "custom-1",
+      name: "Riverside Church",
+      logoUrl: null,
+      websiteUrl: "https://riverside.example.org/",
+      about: { description: "A church on the river." },
+    });
+
+    const cards = container.querySelectorAll(
+      ".sb-about-content .sb-about-card"
+    );
+    expect(cards[0]?.querySelector("h2")?.textContent).toBe("Riverside Church");
+    expect(cards[0]?.textContent).toContain("A church on the river.");
+    expect(cards[0]?.getAttribute("aria-label")).toBe("From Riverside Church");
+    expect(cards[1]?.querySelector("h1")?.textContent).toBe("About Seed Bible");
+  });
+
+  it("shows no brand section for a Custom Branding with nothing to say", async () => {
+    await renderWithBrand({ id: "custom-1", name: "Riverside Church" });
+
+    expect(container.querySelector(".sb-about-brand")).toBeNull();
   });
 });

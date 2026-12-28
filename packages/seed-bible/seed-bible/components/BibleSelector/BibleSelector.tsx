@@ -192,6 +192,9 @@ export function BibleSelector(props: BibleSelectorProps) {
         style={
           tourStepId && !glowing ? { background: "rgba(0,0,0,0.6)" } : undefined
         }
+        // Desktop hides the closed panel only with opacity:0, so its controls
+        // would otherwise still take Tab focus.
+        inert={!isOpen}
       >
         <div
           onClick={(event: Event) => {

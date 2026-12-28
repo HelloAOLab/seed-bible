@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import {
   BOOK_ID_MAP,
   BOOK_SLUGS,
@@ -456,6 +457,40 @@ describe("createBibleDataManager", () => {
       saves.mockRestore();
     });
 
+    it("still loads the catalog, including on a retry, when browser storage is full", async () => {
+      setWebResponses({
+        [makeEndpointUrl(
+          EXAMPLE_API_ENDPOINT,
+          "api/available_translations.json"
+        )]: createResponse(translations),
+      });
+      const saves = vi
+        .spyOn(Storage.prototype, "setItem")
+        .mockImplementation(() => {
+          throw new DOMException("Storage is full", "QuotaExceededError");
+        });
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      try {
+        const manager = createManager();
+
+        for (let attempt = 0; attempt < 2; attempt++) {
+          expect((await manager.getTranslations()).map((t) => t.id)).toEqual([
+            "AAB",
+            "NIV",
+          ]);
+        }
+        expect(manager.availableTranslations.value.map((t) => t.id)).toEqual([
+          "AAB",
+          "NIV",
+        ]);
+        expect(manager.catalogStatus.value).toBe("loaded");
+      } finally {
+        saves.mockRestore();
+        warn.mockRestore();
+      }
+    });
+
     it("falls back to the previous visit's catalog when the fetch fails", async () => {
       localStorage.setItem(
         "availableTranslations",
@@ -506,6 +541,25 @@ describe("createBibleDataManager", () => {
       (await manager.getDatasetBookChapter("open-cross-ref", "JHN", 3)).chapter
         .number
     ).toBe(3);
+  });
+
+  it("reads lexicon entries from the default endpoint", async () => {
+    setWebResponses({
+      [makeEndpointUrl(
+        EXAMPLE_API_ENDPOINT,
+        "api/d/stepbible-lexicon/lexicon/G3056.json"
+      )]: createResponse({
+        entry: { id: "G3056", language: "greek", senses: [] },
+      }),
+    });
+    const manager = createManager();
+
+    const result = await manager.getDatasetLexiconEntry(
+      "stepbible-lexicon",
+      "G3056"
+    );
+
+    expect(result.entry.id).toBe("G3056");
   });
 
   describe("translationsCache option", () => {

@@ -24,13 +24,21 @@ import {
   getUserAnimalVisual,
   type ConnectionSessionUserVisual,
 } from "../../managers/SessionsManager";
+import { visualAnonymousLabel } from "../../managers/Utils";
 import { Avatar } from "../Avatar/Avatar";
+import { ParticipantName } from "../FriendsPane/ParticipantFriendButton";
+import {
+  openPersonProfile,
+  type PersonProfileDeps,
+} from "../FriendsPane/PersonCard";
 import { formatRelativeTime, translateTitle } from "../../app/utils";
 import { AskIcon, MaterialIcon } from "../icons";
 import { VerseReferenceLink } from "../../app/verseReferenceLink";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import type { VerseRef } from "../../managers/BibleDataManager";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { Fragment, type ComponentChildren } from "preact";
+import { withSlot } from "../../i18n/withSlot";
 import { Button } from "../Button/Button";
 import { IconButton } from "../IconButton/IconButton";
 
@@ -70,10 +78,10 @@ interface ChatToolCallGroup {
   authorKey: string;
   /** The first tool-call message in the run, used to resolve the author. */
   message: ToolCallChatMessage;
-  /** The number of tool calls in the run. */
-  count: number;
   /** The time of the most recent tool call in the group. */
   timeMs: number;
+  /** The name of each tool called in the run, in the order they were called. */
+  tools: string[];
 }
 
 type ChatTimelineGroup = ChatMessageGroup | ChatJoinGroup | ChatToolCallGroup;
@@ -222,16 +230,16 @@ function buildTimeline(
     } else if (entry.kind === "tool") {
       const authorKey = entry.message.authors.join(" ");
       if (lastGroup?.type === "tool" && lastGroup.authorKey === authorKey) {
-        lastGroup.count += 1;
         lastGroup.timeMs = entry.timeMs;
+        lastGroup.tools.push(entry.message.name);
       } else {
         groups.push({
           type: "tool",
           key: `tool-${entry.message.id}`,
           authorKey,
           message: entry.message,
-          count: 1,
           timeMs: entry.timeMs,
+          tools: [entry.message.name],
         });
       }
     } else if (lastGroup?.type === "join") {
@@ -339,26 +347,159 @@ function getAuthorLabel(
 }
 
 /**
- * Builds the label for a tool-use notification, e.g. "Alice used a tool" or
- * "Alice used 3 tools".
+ * The account whose profile a participant's name and picture open, or null
+ * when there's none: they're signed out, or an AI. An AI participant's
+ * `userId` is whoever added it to the chat, not the AI's own account.
+ */
+export function getProfileUserId(participant: ChatParticipant): string | null {
+  return participant.isAI ? null : participant.userId;
+}
+
+/**
+ * Widest window (CSS px) where the chat panel sits in the middle of the
+ * screen, rather than off to the side. Matches the `max-width: 1400px` rule
+ * in FloatingReaderPanels.css, which a test checks.
+ */
+export const CHAT_PANEL_CENTERED_MAX_WIDTH = 1400;
+
+/**
+ * What a profile card opened from chat works with. On a phone the chat covers
+ * the whole screen, and in a window up to a laptop's width it covers the
+ * middle of it, full-screen pages included, so there it closes for someone's
+ * full profile to be seen. Wider, it stays open beside the page.
+ */
+export function getProfileDeps(state: SeedBibleState): PersonProfileDeps {
+  const deps: PersonProfileDeps = state;
+  const { login, friends, modals, navigation, app, openFriendProfile } = deps;
+  return {
+    login,
+    friends,
+    modals,
+    navigation,
+    app,
+    openFriendProfile:
+      openFriendProfile &&
+      ((userId) => {
+        if (
+          state.app.isMobile.peek() ||
+          state.app.viewportWidth.peek() <= CHAT_PANEL_CENTERED_MAX_WIDTH
+        ) {
+          state.sidebar.closeChatPanel();
+        }
+        openFriendProfile(userId);
+      }),
+  };
+}
+
+/** Who wrote a message group, each name opening that person's profile. */
+function MessageAuthors({
+  chat,
+  message,
+  state,
+}: {
+  chat: ChatSession;
+  message: ChatMessage;
+  state: SeedBibleState;
+}) {
+  const { t } = useI18n();
+  const authors = chat.getMessageAuthors(message);
+
+  if (authors.length === 0) {
+    return <>{getAuthorLabel(chat, message, t)}</>;
+  }
+
+  return (
+    <>
+      {authors.map((author, index) => (
+        <Fragment key={author.id}>
+          {index > 0 && ", "}
+          <ParticipantName
+            state={getProfileDeps(state)}
+            userId={getProfileUserId(author)}
+            displayName={getParticipantDisplayLabel(author, t)}
+            isSelf={author.isSelf}
+          />
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
+/**
+ * The picture beside a message group, opening its author's profile. With
+ * several authors, that's the one whose picture it is.
+ */
+function MessageAvatar({
+  chat,
+  message,
+  state,
+}: {
+  chat: ChatSession;
+  message: ChatMessage;
+  state: SeedBibleState;
+}) {
+  const { t } = useI18n();
+  const avatar = getMessageAvatar(chat, message, t);
+  const author = chat.getMessageAuthors(message)[0];
+  const userId = author ? getProfileUserId(author) : null;
+  const picture = (
+    <Avatar
+      imageUrl={avatar.imageUrl}
+      visual={avatar.visual}
+      title={avatar.label}
+      isSelf={avatar.isSelf}
+      genericFallback={avatar.genericFallback}
+    />
+  );
+
+  if (!userId) {
+    return picture;
+  }
+
+  // The name above the messages already opens this profile for the keyboard
+  // and screen readers, so this stays out of their way rather than being a
+  // second stop on every message group.
+  return (
+    <button
+      type="button"
+      className="sb-chat-view-message-avatar-button"
+      tabIndex={-1}
+      aria-hidden="true"
+      // Keeps a press from moving focus onto something hidden from screen
+      // readers.
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={() => openPersonProfile(getProfileDeps(state), userId)}
+    >
+      {picture}
+    </button>
+  );
+}
+
+/**
+ * Builds the label for a tool-use notification, e.g. "Alice used
+ * `get_cultural_context`" or "Alice used 3 tools".
  */
 function getToolUseLabel(
   name: string,
-  count: number,
+  tools: string[],
   t: (key: string, options?: Record<string, unknown>) => string
-): string {
-  if (count === 1) {
-    return t("chat-tool-used", {
-      defaultValue: "{{name}} used a tool",
-      name,
-      count,
-    });
+): ComponentChildren {
+  if (tools.length === 1) {
+    return withSlot(
+      (tool) =>
+        t("chat-tool-used-named", {
+          defaultValue: "{{name}} used {{tool}}",
+          name,
+          tool,
+        }),
+      <code className="sb-chat-view-tool-name">{tools[0]}</code>
+    );
   }
 
   return t("chat-tool-used", {
     defaultValue: "{{name}} used {{count}} tools",
     name,
-    count,
+    count: tools.length,
   });
 }
 
@@ -450,19 +591,6 @@ function getParticipantVisual(
     : participant.visual;
 }
 
-function getVisualLabel(
-  visual: ConnectionSessionUserVisual,
-  t: (key: string, options?: Record<string, unknown>) => string
-): string {
-  return t(`visual-color-animal-anonymous`, {
-    defaultValue: `{{color}} {{animal}} (Anonymous)`,
-    color: t(`color-${visual.colorName}`, { defaultValue: visual.colorName }),
-    animal: t(`animal-${visual.defaultIcon}`, {
-      defaultValue: visual.defaultIcon,
-    }),
-  });
-}
-
 export function getParticipantDisplayLabel(
   participant: ChatParticipant,
   t: (key: string, options?: Record<string, unknown>) => string
@@ -477,9 +605,7 @@ export function getParticipantDisplayLabel(
     return name;
   }
 
-  const visual = getParticipantVisual(participant);
-  const visualLabel = getVisualLabel(visual, t);
-  return visualLabel;
+  return visualAnonymousLabel(getParticipantVisual(participant), t);
 }
 
 export function getParticipantMentionLabel(
@@ -690,6 +816,60 @@ function AiLimitsNotice({ onAcknowledge }: { onAcknowledge: () => void }) {
   );
 }
 
+interface ToolUseEventProps {
+  group: ChatToolCallGroup;
+  avatar: ReturnType<typeof getMessageAvatar>;
+  toolUseLabel: ComponentChildren;
+}
+
+function ToolUseEvent({ group, avatar, toolUseLabel }: ToolUseEventProps) {
+  const shouldShowList = group.tools.length > 1;
+  const isShowingTools = useSignal<boolean>(false);
+
+  return (
+    <div className="sb-chat-view-event">
+      <div className="sb-chat-view-event-avatar-shell">
+        <Avatar
+          imageUrl={avatar.imageUrl}
+          visual={avatar.visual}
+          title={avatar.label}
+          isSelf={avatar.isSelf}
+          genericFallback={avatar.genericFallback}
+        />
+      </div>
+      {shouldShowList ? (
+        <button
+          type="button"
+          aria-expanded={isShowingTools.value}
+          className="sb-chat-view-event-button"
+          onClick={() => {
+            isShowingTools.value = !isShowingTools.value;
+          }}
+        >
+          {toolUseLabel}
+          <MaterialIcon aria-hidden="true">
+            {isShowingTools.value ? "keyboard_arrow_up" : "keyboard_arrow_down"}
+          </MaterialIcon>
+        </button>
+      ) : (
+        <span className="sb-chat-view-event-text">{toolUseLabel}</span>
+      )}
+      <RelativeDateTime timeMs={group.timeMs} />
+      {shouldShowList && isShowingTools.value && (
+        <ol className="sb-chat-view-tool-list">
+          {group.tools.map((tool, index) => (
+            <li key={index}>
+              <code className="sb-chat-view-tool-name">
+                <span>{tool}</span>
+              </code>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
+
 export function ChatView(props: ChatViewProps) {
   const { chat, state } = props;
   const { t } = useI18n();
@@ -709,7 +889,14 @@ export function ChatView(props: ChatViewProps) {
   // Prefer the session draft so typed text survives ChatView unmounting when
   // the user clicks a verse (that closes the floating panel).
   const draft = chat.unsentDraft ?? localDraft;
-  const draftText = draft.value;
+  // A question from Discover's Ask AI, waiting for the AI-limits notice to be
+  // accepted. Kept apart from the draft it's shown with, so only the question
+  // is sent.
+  const heldQuestion = useSignal<string | null>(null);
+  const draftText =
+    heldQuestion.value === null
+      ? draft.value
+      : mergeComposerDraft(draft.value, heldQuestion.value);
   const cursorPosition = useSignal(0);
   const isSubmitting = useSignal(false);
   const submitError = useSignal<string | null>(null);
@@ -839,7 +1026,8 @@ export function ChatView(props: ChatViewProps) {
 
   // Verse-toolbar Ask AI (and similar) stash text on `chats.composerDraft`.
   // Merge it into the local draft once, then clear the signal so a later
-  // chat switch doesn't replay the same prefill.
+  // chat switch doesn't replay the same prefill. The text is for the selected
+  // chat, which this one may be about to give way to.
   useEffect(() => {
     const composerDraft = state.chats?.composerDraft;
     if (!composerDraft) {
@@ -847,7 +1035,8 @@ export function ChatView(props: ChatViewProps) {
     }
     return effect(() => {
       const value = composerDraft.value;
-      if (!value) {
+      const selectedChat = state.chats.selectedChat?.peek();
+      if (!value || (selectedChat && selectedChat.id !== chat.id)) {
         return;
       }
       const merged = mergeComposerDraft(draft.value, value);
@@ -969,13 +1158,8 @@ export function ChatView(props: ChatViewProps) {
     }
   };
 
-  const handleSubmit = async (event: Event) => {
-    event.preventDefault();
-    const text = draft.value.trim();
-    if (!text || isSubmitting.value || needsAiLimitsAcknowledgment) {
-      return;
-    }
-
+  /** Sends `text`, or shows why it couldn't be. Returns whether it was sent. */
+  const sendText = async (text: string): Promise<boolean> => {
     isSubmitting.value = true;
     submitError.value = null;
     chat.setTypingStatus(false);
@@ -985,6 +1169,73 @@ export function ChatView(props: ChatViewProps) {
         type: "text",
         text,
       });
+      return true;
+    } catch (error) {
+      submitError.value =
+        error instanceof Error
+          ? error.message
+          : t("unable-to-send-message", {
+              defaultValue: "Unable to send message.",
+            });
+      return false;
+    } finally {
+      isSubmitting.value = false;
+    }
+  };
+
+  // Sends what Discover's Ask AI left on `chats.outgoingMessage`. Until the
+  // AI-limits notice is out of the way the text waits in the message box,
+  // where it stays unsent, as part of the draft, if the chat is closed without
+  // accepting.
+  const outgoingMessage = state.chats?.outgoingMessage?.value ?? null;
+  const sendQuestion = async (text: string) => {
+    if (!(await sendText(text))) {
+      draft.value = mergeComposerDraft(draft.value, text);
+    }
+  };
+  const returnHeldQuestionToDraft = () => {
+    if (heldQuestion.peek() !== null) {
+      draft.value = mergeComposerDraft(draft.peek(), heldQuestion.peek()!);
+      heldQuestion.value = null;
+    }
+  };
+  useEffect(() => {
+    if (outgoingMessage?.chatId !== chat.id) {
+      return;
+    }
+    state.chats.outgoingMessage.value = null;
+    if (needsAiLimitsAcknowledgment) {
+      returnHeldQuestionToDraft();
+      heldQuestion.value = outgoingMessage.text;
+      return;
+    }
+    // The button that sent it is gone once Discover's search box empties, so a
+    // chat that was already open has to take the keyboard focus from it.
+    if (!state.app.isMobile.value) {
+      inputRef.current?.focus();
+    }
+    void sendQuestion(outgoingMessage.text);
+  }, [outgoingMessage, chat.id]);
+
+  useEffect(() => {
+    const question = heldQuestion.peek();
+    if (needsAiLimitsAcknowledgment || question === null) {
+      return;
+    }
+    heldQuestion.value = null;
+    void sendQuestion(question);
+  }, [needsAiLimitsAcknowledgment]);
+
+  useEffect(() => returnHeldQuestionToDraft, []);
+
+  const handleSubmit = async (event: Event) => {
+    event.preventDefault();
+    const text = draft.value.trim();
+    if (!text || isSubmitting.value || needsAiLimitsAcknowledgment) {
+      return;
+    }
+
+    if (await sendText(text)) {
       draft.value = "";
       chat.setTypingStatus(false);
       // Defer until Preact has cleared the textarea DOM value, otherwise
@@ -997,15 +1248,6 @@ export function ChatView(props: ChatViewProps) {
           resizeComposeInput(input);
         }
       });
-    } catch (error) {
-      submitError.value =
-        error instanceof Error
-          ? error.message
-          : t("unable-to-send-message", {
-              defaultValue: "Unable to send message.",
-            });
-    } finally {
-      isSubmitting.value = false;
     }
   };
 
@@ -1258,41 +1500,38 @@ export function ChatView(props: ChatViewProps) {
 
             if (group.type === "tool") {
               const avatar = getMessageAvatar(chat, group.message, t);
+              const toolUseLabel = getToolUseLabel(
+                getAuthorLabel(chat, group.message, t),
+                group.tools,
+                t
+              );
+
               return (
-                <div className="sb-chat-view-event" key={group.key}>
-                  <div className="sb-chat-view-event-avatar-shell">
-                    <Avatar
-                      imageUrl={avatar.imageUrl}
-                      visual={avatar.visual}
-                      title={avatar.label}
-                      isSelf={avatar.isSelf}
-                      genericFallback={avatar.genericFallback}
-                    />
-                  </div>
-                  <span className="sb-chat-view-event-text">
-                    {getToolUseLabel(
-                      getAuthorLabel(chat, group.message, t),
-                      group.count,
-                      t
-                    )}
-                  </span>
-                  <RelativeDateTime timeMs={group.timeMs} />
-                </div>
+                <ToolUseEvent
+                  key={group.key}
+                  avatar={avatar}
+                  toolUseLabel={toolUseLabel}
+                  group={group}
+                />
               );
             }
 
             const [firstMessage] = group.messages;
-            const avatar = getMessageAvatar(chat, firstMessage!, t);
+            const { isSelf } = getMessageAvatar(chat, firstMessage!, t);
             return (
               <section
-                className={`sb-chat-view-message-group ${avatar.isSelf ? "is-self" : ""}`}
+                className={`sb-chat-view-message-group ${isSelf ? "is-self" : ""}`}
                 key={firstMessage!.id}
               >
                 <div className="sb-chat-view-message-group-row">
                   <div className="sb-chat-view-message-content">
                     <header className="sb-chat-view-message-header">
                       <span className="sb-chat-view-message-author">
-                        {getAuthorLabel(chat, firstMessage!, t)}
+                        <MessageAuthors
+                          chat={chat}
+                          message={firstMessage!}
+                          state={state}
+                        />
                       </span>
                     </header>
                     <div className="sb-chat-view-message-bubbles">
@@ -1306,12 +1545,10 @@ export function ChatView(props: ChatViewProps) {
                     </div>
                   </div>
                   <div className="sb-chat-view-message-avatar-shell">
-                    <Avatar
-                      imageUrl={avatar.imageUrl}
-                      visual={avatar.visual}
-                      title={avatar.label}
-                      isSelf={avatar.isSelf}
-                      genericFallback={avatar.genericFallback}
+                    <MessageAvatar
+                      chat={chat}
+                      message={firstMessage!}
+                      state={state}
                     />
                   </div>
                 </div>
@@ -1472,7 +1709,7 @@ export function ChatView(props: ChatViewProps) {
               placeholder={t("type-a-message", {
                 defaultValue: "Type a message...",
               })}
-              value={draft.value}
+              value={draftText}
               onInput={(event) => {
                 const input = event.currentTarget as HTMLTextAreaElement;
                 draft.value = input.value;

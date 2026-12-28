@@ -5,6 +5,7 @@ import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
 import { TodayPane } from "@packages/seed-bible/seed-bible/components/TodayPane/TodayPane";
 import type { ReadingHistoryState } from "@packages/seed-bible/seed-bible/managers/TodayReadingHistory";
+import type { SeedBibleCustomization } from "@packages/seed-bible/seed-bible/managers/CustomizationsManager";
 import {
   loginWithName,
   todayScreenPropsStub,
@@ -111,6 +112,9 @@ describe("TodayPane", () => {
       status?: ReadingHistoryState["status"];
       bookmarks?: BookmarkStripItem[];
       signedIn?: boolean;
+      isMobile?: boolean;
+      customization?: SeedBibleCustomization | null;
+      onClaimSample?: () => void;
     } = {}
   ) {
     const status = options.status ?? "ready";
@@ -125,6 +129,10 @@ describe("TodayPane", () => {
       today: todayStub({ readingHistory }),
       bookmarks: signal(options.bookmarks ?? []),
       login: loginWithName(options.signedIn === false ? undefined : "Tester"),
+      isMobile: signal(options.isMobile ?? false),
+      customization: signal(options.customization ?? null),
+      customizationLogoUrl: signal(options.customization?.logoUrl ?? null),
+      onClaimSample: options.onClaimSample,
     });
     act(() => render(<TodayPane {...props} />, container));
     return props;
@@ -322,6 +330,135 @@ describe("TodayPane", () => {
         theme: props.theme,
         onOpenPassage: props.onOpenPassage,
       });
+    });
+  });
+
+  describe("the Custom Branding's logo in the header", () => {
+    const brand: SeedBibleCustomization = {
+      id: "branding-1",
+      name: "Riverside Church",
+      variants: [],
+      defaultVariantId: "light",
+      logoUrl: "https://example.com/church-logo.png",
+      about: { description: "A church on the river." },
+      createdAt: 1,
+      updatedAt: 1,
+      extensionSettings: {},
+      extensionSettingDefaults: {},
+      extensionSensitiveProxies: {},
+    };
+    const headerLogo = () =>
+      (Header as unknown as Mock).mock.lastCall?.[0].logo;
+
+    it("hands the header a logo on a phone that opens the About card", () => {
+      setup({ isMobile: true, customization: brand });
+
+      const logoContainer = document.createElement("div");
+      document.body.appendChild(logoContainer);
+      act(() => render(headerLogo(), logoContainer));
+      const button = logoContainer.querySelector<HTMLButtonElement>(
+        "button.sb-today-header-logo"
+      )!;
+      expect(button.querySelector("img")?.getAttribute("src")).toBe(
+        "https://example.com/church-logo.png"
+      );
+      act(() => button.click());
+
+      expect(
+        document.body.querySelector(".sb-brand-about-sheet")?.textContent
+      ).toContain("A church on the river.");
+      act(() => render(null, logoContainer));
+      logoContainer.remove();
+    });
+
+    it("leaves the logo to the sidebar on a wider screen", () => {
+      setup({ isMobile: false, customization: brand });
+
+      expect(headerLogo()).toBeUndefined();
+    });
+
+    it("has no logo without a Custom Branding, or one with no logo", () => {
+      setup({ isMobile: true, customization: null });
+      expect(headerLogo()).toBeUndefined();
+
+      setup({ isMobile: true, customization: { ...brand, logoUrl: null } });
+      expect(headerLogo()).toBeUndefined();
+    });
+  });
+
+  describe("the sample card", () => {
+    const sample: SeedBibleCustomization = {
+      id: "customization_grace",
+      name: "Grace Fellowship",
+      studioId: "studio-grace",
+      variants: [],
+      defaultVariantId: "light",
+      createdAt: 1,
+      updatedAt: 1,
+      extensionSettings: {},
+      extensionSettingDefaults: {},
+      extensionSensitiveProxies: {},
+      sample: {
+        preparedFor: "Grace Fellowship",
+        domain: "gracefellowship.org",
+        createdBy: "craig",
+        createdAt: 1,
+      },
+    };
+    const makeItYours = () =>
+      [...container.querySelectorAll("button")].find(
+        (b) => b.textContent?.trim() === "Make it yours"
+      );
+
+    it("says who a sample was prepared for above Welcome, and opens the claim", () => {
+      const onClaimSample = vi.fn();
+      setup({ status: "empty", customization: sample, onClaimSample });
+
+      const card = q(".sb-sample-notice")!;
+      expect(card.textContent).toContain(
+        "Prepared for Grace Fellowship by AO Lab"
+      );
+      expect(card.nextElementSibling?.getAttribute("data-testid")).toBe(
+        "welcome"
+      );
+
+      act(() => makeItYours()!.click());
+      expect(onClaimSample).toHaveBeenCalledTimes(1);
+    });
+
+    it("explains claiming under the greeting of the personalized layout", () => {
+      const onClaimSample = vi.fn();
+      setup({ status: "ready", customization: sample, onClaimSample });
+
+      const card = q(".sb-sample-notice")!;
+      expect(card.textContent).toContain("A Bible made for Grace Fellowship");
+      expect(card.textContent).toContain(
+        "Claim it with an email address at gracefellowship.org"
+      );
+      expect(card.previousElementSibling?.getAttribute("data-testid")).toBe(
+        "header"
+      );
+
+      act(() => makeItYours()!.click());
+      expect(onClaimSample).toHaveBeenCalledTimes(1);
+    });
+
+    it("isn't there for a branding that isn't a sample", () => {
+      setup({
+        status: "ready",
+        customization: { ...sample, sample: undefined },
+        onClaimSample: vi.fn(),
+      });
+      expect(q(".sb-sample-notice")).toBeNull();
+
+      setup({ status: "empty", customization: null, onClaimSample: vi.fn() });
+      expect(q(".sb-sample-notice")).toBeNull();
+    });
+
+    it("isn't there when the sample can't be claimed here", () => {
+      setup({ status: "ready", customization: sample });
+      expect(q(".sb-sample-notice")).toBeNull();
+      expect(makeItYours()).toBeUndefined();
     });
   });
 });

@@ -5,7 +5,7 @@ import {
   signal,
   type ReadonlySignal,
 } from "@preact/signals";
-import { safeLocalStorage } from "../app/ssrEnv";
+import { safeLocalStorage, type LocalStorageKey } from "../app/localStorage";
 import type { FriendRequest, FriendsManager } from "./FriendsManager";
 import type { LoginManager } from "./LoginManager";
 import {
@@ -151,9 +151,9 @@ export const releaseNotesUrl = (version: string) =>
 const FOCUS_REFRESH_INTERVAL_MS = 30 * 1000;
 
 const SIGNED_OUT_KEY = "signed-out";
-const stateStorageKey = (accountKey: string) =>
+const stateStorageKey = (accountKey: string): LocalStorageKey =>
   `sb-notifications:${accountKey}`;
-const announcedStorageKey = (accountKey: string) =>
+const announcedStorageKey = (accountKey: string): LocalStorageKey =>
   `sb-notifications-announced:${accountKey}`;
 
 /** Where the account copy stands for the account currently shown. */
@@ -175,12 +175,8 @@ function parseJson(raw: string | null): unknown {
   }
 }
 
-function readLocalJson(key: string): unknown {
-  try {
-    return parseJson(safeLocalStorage.getItem(key));
-  } catch {
-    return null;
-  }
+function readLocalJson(key: LocalStorageKey): unknown {
+  return parseJson(safeLocalStorage.getItem(key));
 }
 
 const parseState = (value: unknown): NotificationState | null => {
@@ -196,13 +192,9 @@ const parseAnnounced = (value: unknown): Record<string, number> =>
       )
     : {};
 
-function writeLocalJson(key: string, value: unknown): void {
-  try {
-    safeLocalStorage.setItem(key, JSON.stringify(value));
-  } catch (error) {
-    // Storage full or blocked: the account copy (when signed in) still has it.
-    console.warn(`Could not save ${key}:`, error);
-  }
+function writeLocalJson(key: LocalStorageKey, value: unknown): void {
+  // When it can't be saved, the account copy (when signed in) still has it.
+  safeLocalStorage.setItem(key, JSON.stringify(value));
 }
 
 /** The whole notification as one sentence, as a toast or a label says it. */

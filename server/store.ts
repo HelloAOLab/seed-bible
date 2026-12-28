@@ -15,6 +15,17 @@ import { readFile, mkdir, writeFile, access } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 
+/**
+ * A build that isn't in the store. The `/b/<branch>/<buildId>` segment is
+ * whatever the visitor typed, so this is a bad link, not a server fault.
+ */
+export class BuildNotFoundError extends Error {
+  constructor(branch: string, buildId: string) {
+    super(`Missing HTML for ${branch}@${buildId}`);
+    this.name = "BuildNotFoundError";
+  }
+}
+
 export interface BranchPointer {
   buildId: string;
   deployedAt?: string;
@@ -100,7 +111,16 @@ class LocalStore implements ArtifactStore {
 
   async fetchHtml(branch: string, buildId: string): Promise<string> {
     const base = path.join(this.dir, "branches", branch, buildId);
-    return readFile(path.join(base, "index.html"), "utf8");
+    try {
+      return await readFile(path.join(base, "index.html"), "utf8");
+    } catch (err) {
+      // ENOTDIR: the build ID names a file, e.g. `current.json`.
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === "ENOENT" || code === "ENOTDIR") {
+        throw new BuildNotFoundError(branch, buildId);
+      }
+      throw err;
+    }
   }
 
   async fetchArtifacts(
@@ -119,12 +139,23 @@ class LocalStore implements ArtifactStore {
 
 // ─── S3 backend ──────────────────────────────────────────────────────────────
 
-class S3Store implements ArtifactStore {
+/**
+ * Bounds every S3 call. Without it a read on a dead connection never settles,
+ * and the pointer cache shares one in-flight read per branch, so a single
+ * hung read would hold up every request for that branch.
+ */
+const S3_TIMEOUT_MS = Number(process.env.S3_TIMEOUT_MS ?? 5_000);
+
+export class S3Store implements ArtifactStore {
   readonly bucket: string;
   private client: unknown;
   private GetObjectCommand!: new (input: unknown) => unknown;
 
-  constructor(bucket: string) {
+  /** `clientConfig` is merged into the S3Client options (tests point it at a local endpoint). */
+  constructor(
+    bucket: string,
+    private readonly clientConfig: Record<string, unknown> = {}
+  ) {
     this.bucket = bucket;
   }
 
@@ -132,7 +163,19 @@ class S3Store implements ArtifactStore {
     if (this.client) return;
     // Lazy import so local runs don't require the AWS SDK to be installed.
     const { S3Client, GetObjectCommand } = await import("@aws-sdk/client-s3");
-    this.client = new S3Client({});
+    this.client = new S3Client({
+      requestHandler: {
+        connectionTimeout: S3_TIMEOUT_MS,
+        // Covers sending the request until the response headers arrive. On
+        // its own the SDK only logs a warning when this runs out.
+        requestTimeout: S3_TIMEOUT_MS,
+        throwOnRequestTimeout: true,
+        // The two above stop once the headers arrive; this idle timer stays
+        // on the socket, so a connection that dies mid-body fails too.
+        socketTimeout: S3_TIMEOUT_MS,
+      },
+      ...this.clientConfig,
+    });
     this.GetObjectCommand = GetObjectCommand as never;
   }
 
@@ -160,9 +203,7 @@ class S3Store implements ArtifactStore {
     const buf = await this.getObject(
       `branches/${branch}/${buildId}/index.html`
     );
-    if (!buf) {
-      throw new Error(`Missing HTML for ${branch}@${buildId}`);
-    }
+    if (!buf) throw new BuildNotFoundError(branch, buildId);
     return buf.toString("utf8");
   }
 

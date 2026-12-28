@@ -1,0 +1,131 @@
+.sb-trend {
+  margin: 0;
+}
+
+.sb-trend-frame {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.sb-trend-tick,
+.sb-trend-dates {
+  font-size: var(--sb-font-size-11);
+  font-variant-numeric: tabular-nums;
+  color: color-mix(in srgb, var(--sb-font-color), transparent 35%);
+}
+
+.sb-trend-plot {
+  position: relative;
+  height: 5rem;
+  touch-action: pan-y;
+  cursor: crosshair;
+  border-radius: var(--sb-radius-xs);
+}
+
+.sb-trend-plot:focus-visible {
+  outline: 2px solid var(--sb-primary-color);
+  outline-offset: 4px;
+}
+
+.sb-trend-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.sb-trend-grid,
+.sb-trend-baseline {
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- hairline rule */
+  stroke-width: 1px;
+  stroke: color-mix(in srgb, var(--sb-font-color), transparent 85%);
+}
+
+.sb-trend-area {
+  fill: var(--sb-primary-color);
+  fill-opacity: 0.1;
+}
+
+.sb-trend-line {
+  fill: none;
+  stroke: var(--sb-primary-color);
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- chart line weight */
+  stroke-width: 2px;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.sb-trend-dot {
+  position: absolute;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: var(--sb-radius-full);
+  background: var(--sb-primary-color);
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- 2px ring keeps the dot clear of the line */
+  box-shadow: 0 0 0 2px var(--sb-background);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+[dir="rtl"] .sb-trend-dot {
+  transform: translate(50%, -50%);
+}
+
+.sb-trend-dot-small {
+  width: 0.375rem;
+  height: 0.375rem;
+}
+
+.sb-trend-crosshair {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- hairline rule */
+  width: 1px;
+  background: color-mix(in srgb, var(--sb-font-color), transparent 60%);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+[dir="rtl"] .sb-trend-crosshair {
+  transform: translateX(50%);
+}
+
+.sb-trend-readout {
+  position: absolute;
+  bottom: calc(100% + 0.5rem);
+  z-index: var(--sb-layer-tooltip);
+  display: flex;
+  flex-direction: column;
+  padding: 0.25rem 0.5rem;
+  border-radius: var(--sb-radius-sm);
+  background: var(--sb-background);
+  box-shadow: var(--sb-shadow-popover);
+  font-size: var(--sb-font-size-12);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.sb-trend-readout strong {
+  font-size: var(--sb-font-size-14);
+}
+
+.sb-trend-readout span {
+  color: color-mix(in srgb, var(--sb-font-color), transparent 35%);
+}
+
+/* Past the middle the readout opens toward the start, so it stays in the box. */
+.sb-trend-readout-end {
+  transform: translateX(-100%);
+}
+
+[dir="rtl"] .sb-trend-readout-end {
+  transform: translateX(100%);
+}
+
+.sb-trend-dates {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 0.25rem;
+}

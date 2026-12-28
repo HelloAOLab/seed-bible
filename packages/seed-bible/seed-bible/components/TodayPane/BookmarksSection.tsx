@@ -3,10 +3,8 @@ import {
   useSignalEffect,
   type ReadonlySignal,
 } from "@preact/signals";
-import { useRef } from "preact/hooks";
 import { TitledSection } from "./TitledSection";
 import { BookmarkGlyph, BookmarkLabel } from "../Bookmarks/Bookmarks";
-import { useHorizontalScroll } from "../useHorizontalScroll";
 import { useI18n } from "../../i18n";
 import type { TranslationBooks } from "../../managers/FreeUseBibleAPI";
 import type {
@@ -66,12 +64,16 @@ export const BookmarksSection = (props: {
     for (const translationId of pendingIds) {
       if (booksByTranslation.value.has(translationId)) continue;
 
-      void getTranslationBooks(translationId).then((books) => {
-        if (booksByTranslation.value.has(translationId)) return;
-        const next = new Map(booksByTranslation.value);
-        next.set(translationId, books);
-        booksByTranslation.value = next;
-      });
+      void getTranslationBooks(translationId)
+        .then((books) => {
+          if (booksByTranslation.value.has(translationId)) return;
+          const next = new Map(booksByTranslation.value);
+          next.set(translationId, books);
+          booksByTranslation.value = next;
+        })
+        .catch(() => {
+          // The chip keeps showing the raw book id.
+        });
     }
   });
 
@@ -105,12 +107,8 @@ export const BookmarksSection = (props: {
 };
 
 function BookmarkStrip(props: { chips: BookmarkData[] }) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  // Unconditional per Rules of Hooks; a no-op on desktop (no overflow).
-  useHorizontalScroll(containerRef);
-
   return (
-    <div className={"sb-today-bookmarks-section-container"} ref={containerRef}>
+    <div className={"sb-today-bookmarks-section-container"}>
       {props.chips.map(({ key, ...rest }) => (
         <Bookmark key={key} {...rest} />
       ))}

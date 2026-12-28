@@ -1,20 +1,11 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { signal } from "@preact/signals";
 import { CustomizationEditPane } from "@packages/seed-bible/seed-bible/components/CustomizationEditPane/CustomizationEditPane";
-import {
-  createCustomizationsManager,
-  type CustomizationThemeVariant,
-  type SeedBibleCustomization,
+import type {
+  CustomizationThemeVariant,
+  SeedBibleCustomization,
 } from "@packages/seed-bible/seed-bible/managers/CustomizationsManager";
-import { createCustomizationVariantSelectionsManager } from "@packages/seed-bible/seed-bible/managers/CustomizationVariantSelectionsManager";
-import { createCustomizationExtensionPreferencesManager } from "@packages/seed-bible/seed-bible/managers/CustomizationExtensionPreferencesManager";
-import { CasualOSManager } from "@packages/seed-bible/seed-bible/managers/OsManager";
-import { createNavigationManager } from "@packages/seed-bible/seed-bible/managers/NavigationManager";
-import type { LoginManager } from "@packages/seed-bible/seed-bible/managers/LoginManager";
-import type { SettingsManager } from "@packages/seed-bible/seed-bible/managers/SettingsManager";
-import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
-import { createTheme } from "@packages/seed-bible/seed-bible/managers/ThemeManager";
+import { createCustomizationEditorState } from "../testUtils/customizationEditorState";
 
 vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
   const actual = await vi.importActual<
@@ -65,45 +56,6 @@ const customization: SeedBibleCustomization = {
   extensionSensitiveProxies: {},
 };
 
-/** The real customizations manager, with only CasualOS itself mocked. */
-function createState(): SeedBibleState {
-  const os = CasualOSManager();
-  vi.spyOn(os, "getData").mockResolvedValue({
-    success: false,
-    errorCode: "data_not_found",
-    errorMessage: "Data not found",
-  });
-  vi.spyOn(os, "recordData").mockResolvedValue(undefined as never);
-
-  const login = {
-    userId: signal("user-1"),
-    authBot: signal(null),
-    profile: signal(null),
-    cachedProfile: signal(null),
-    localConfig: signal({}),
-  } as unknown as LoginManager;
-  const settings = {
-    settings: signal({ themeId: "light" }),
-  } as unknown as SettingsManager;
-
-  const customizations = createCustomizationsManager(
-    os,
-    login,
-    createTheme(settings),
-    createNavigationManager({ initialHref: "http://localhost/" }),
-    createCustomizationVariantSelectionsManager(os, login),
-    createCustomizationExtensionPreferencesManager(os, login)
-  );
-  customizations.customizations.value = [customization];
-  customizations.startEditing(customization.id);
-  return {
-    customizations,
-    bibleData: { availableTranslations: signal([]) },
-    extensions: { extensions: signal([]) },
-    app: { toast: vi.fn(), isMobile: signal(false) },
-  } as unknown as SeedBibleState;
-}
-
 describe("CustomizationEditPane theme defaults", () => {
   let container: HTMLDivElement;
 
@@ -117,7 +69,14 @@ describe("CustomizationEditPane theme defaults", () => {
     container = document.createElement("div");
     document.body.appendChild(container);
     act(() => {
-      render(<CustomizationEditPane state={createState()} />, container);
+      render(
+        <CustomizationEditPane
+          state={createCustomizationEditorState(customization, {
+            section: "themes",
+          })}
+        />,
+        container
+      );
     });
   });
 

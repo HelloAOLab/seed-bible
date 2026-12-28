@@ -9,13 +9,14 @@ import {
 import * as z from "zod/v4";
 import type { CasualOSManager, UserInfo } from "./OsManager";
 import type { SessionInvalidatedEvent } from "./SessionGuard";
-import { captureEvent } from "./Utils";
+import { captureEvent, trimmedOrNull } from "./Utils";
 import { parseSessionKey } from "@casual-simulation/aux-common";
 import type {
   CompleteLoginResult,
   LoginRequestResult,
   LoginRequestSuccess,
 } from "@casual-simulation/aux-records/AuthController";
+import { safeLocalStorage } from "../app/localStorage";
 
 /**
  * Why a session ended without the user asking it to.
@@ -159,6 +160,17 @@ export interface LoginManager {
   isSavingProfile: Signal<boolean>;
 
   /**
+   * True once after a brand-new account's blank profile is created on this
+   * device, until the user picks a name or keeps the Color + Icon default.
+   * Existing accounts that already have a profile record (even with an empty
+   * name) never flip this — only the first login that invents the record.
+   */
+  needsDisplayNamePrompt: Signal<boolean>;
+
+  /** Clears {@link needsDisplayNamePrompt} after the user answers the prompt. */
+  dismissDisplayNamePrompt: () => void;
+
+  /**
    * Whether the user is currently in the process of logging in, which can be used to show or hide the login modal. This will be true from the moment a login attempt is initiated until it either succeeds or fails, and will be false at all other times (including while logged in). The login modal should subscribe to this signal to know when to show or hide itself, and should call `cancelLogin` if it is closed while a login attempt is in progress to abort the login flow.
    */
   isLoginOpen: Signal<boolean>;
@@ -228,6 +240,16 @@ export interface LoginManager {
     code: string,
     request: LoginRequestSuccess
   ) => Promise<CompleteLoginResult>;
+
+  /**
+   * Signs in with a session made for this person elsewhere (claiming a
+   * sample), signing out whoever was signed in first. Resolves with their
+   * user info, or null if the session doesn't work.
+   */
+  adoptSession: (session: {
+    sessionKey: string;
+    connectionKey: string;
+  }) => Promise<UserInfo | null>;
 }
 
 export const userProfileSchema = z.object({
@@ -236,6 +258,12 @@ export const userProfileSchema = z.object({
   pictureUrl: z.url().max(1024).optional().nullable(),
   description: z.string().max(300).optional().nullable(),
   config: z.record(z.string(), z.unknown()).optional().nullable(),
+  /**
+   * Set to true once the user has answered the first-login display-name
+   * prompt (whether they typed a name or kept the default). False (or absent)
+   * when the account was created but the prompt hasn't been answered yet.
+   */
+  displayNameAnswered: z.boolean().optional(),
 });
 
 export type UserProfile = z.infer<typeof userProfileSchema>;
@@ -255,11 +283,10 @@ export const MAX_LOCAL_CONFIG_JSON_LENGTH = 50_000;
 export const MAX_LOCAL_CONFIG_KEYS = 100;
 
 function readCachedProfile(userId: string): UserProfile | null {
-  if (typeof localStorage === "undefined") {
-    return null;
-  }
   try {
-    const raw = localStorage.getItem(PROFILE_CACHE_KEY_PREFIX + userId);
+    const raw = safeLocalStorage.getItem(
+      `${PROFILE_CACHE_KEY_PREFIX}${userId}`
+    );
     if (!raw) {
       return null;
     }
@@ -272,17 +299,10 @@ function readCachedProfile(userId: string): UserProfile | null {
 }
 
 function writeCachedProfile(userId: string, profile: UserProfile): void {
-  if (typeof localStorage === "undefined") {
-    return;
-  }
-  try {
-    localStorage.setItem(
-      PROFILE_CACHE_KEY_PREFIX + userId,
-      JSON.stringify(profile)
-    );
-  } catch {
-    // Best-effort; the profile record on the server is the durable source of truth.
-  }
+  safeLocalStorage.setItem(
+    `${PROFILE_CACHE_KEY_PREFIX}${userId}`,
+    JSON.stringify(profile)
+  );
 }
 
 /**
@@ -299,33 +319,12 @@ function writeCachedProfile(userId: string, profile: UserProfile): void {
  * profile load rewrites.
  */
 function clearCachedProfiles(): void {
-  if (typeof localStorage === "undefined") {
-    return;
-  }
-  try {
-    // Collect first, then remove — removing while walking by index shifts the
-    // remaining entries and would skip some of them.
-    const keys: string[] = [];
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i);
-      if (key?.startsWith(PROFILE_CACHE_KEY_PREFIX)) {
-        keys.push(key);
-      }
-    }
-    for (const key of keys) {
-      localStorage.removeItem(key);
-    }
-  } catch {
-    // Best-effort; storage may be unavailable (private mode, blocked).
-  }
+  safeLocalStorage.removeAllWithPrefix(PROFILE_CACHE_KEY_PREFIX);
 }
 
 function readLocalConfig(): Record<string, unknown> {
-  if (typeof localStorage === "undefined") {
-    return {};
-  }
   try {
-    const raw = localStorage.getItem(LOCAL_CONFIG_STORAGE_KEY);
+    const raw = safeLocalStorage.getItem(LOCAL_CONFIG_STORAGE_KEY);
     if (!raw) {
       return {};
     }
@@ -351,14 +350,7 @@ function readLocalConfig(): Record<string, unknown> {
 }
 
 function writeLocalConfig(config: Record<string, unknown>): void {
-  if (typeof localStorage === "undefined") {
-    return;
-  }
-  try {
-    localStorage.setItem(LOCAL_CONFIG_STORAGE_KEY, JSON.stringify(config));
-  } catch {
-    // Best-effort; this is a device-local convenience cache.
-  }
+  safeLocalStorage.setItem(LOCAL_CONFIG_STORAGE_KEY, JSON.stringify(config));
 }
 
 /** How long before a session expires it gets refreshed. */
@@ -385,9 +377,7 @@ function withSessionRefreshLock<T>(task: () => Promise<T>): Promise<T> {
 }
 
 function readStoredSessionKey(): string | null {
-  return typeof localStorage === "undefined"
-    ? null
-    : localStorage.getItem("sessionKey");
+  return safeLocalStorage.getItem("sessionKey");
 }
 
 /**
@@ -411,8 +401,16 @@ function isSuccessorSessionKey(
 
 export function createLoginManager({
   os,
+  onCustomDomain = false,
 }: {
   os: CasualOSManager;
+  /**
+   * True on a Custom Branding's own domain. CasualOS signs people in there to
+   * accounts belonging to the domain's studio, separate from their
+   * seedbible.org account, and turns away a sign-in that asks for Seed
+   * Bible's own accounts instead.
+   */
+  onCustomDomain?: boolean;
 }): LoginManager {
   const { client, parsedSessionKey, sessionKey, connectionKey } = os;
 
@@ -565,7 +563,7 @@ export function createLoginManager({
         userInfo.value = null;
       }
       sessionKey.value = newKey;
-      connectionKey.value = localStorage.getItem("connectionKey");
+      connectionKey.value = safeLocalStorage.getItem("connectionKey");
     });
     client.sessionKey = newKey;
 
@@ -604,35 +602,33 @@ export function createLoginManager({
   // synchronous restoration and would delay a returning user's background
   // session refresh/login — tracked as follow-up work rather than fixed here.
   /* eslint-disable seed-bible-hydration/no-immediate-storage-access */
-  if (typeof localStorage !== "undefined") {
-    const storedSessionKey = localStorage.getItem("sessionKey");
-    const storedConnectionKey = localStorage.getItem("connectionKey");
+  const storedSessionKey = safeLocalStorage.getItem("sessionKey");
+  const storedConnectionKey = safeLocalStorage.getItem("connectionKey");
 
-    if (storedSessionKey) {
-      sessionKey.value = storedSessionKey;
-      client.sessionKey = storedSessionKey;
-    }
+  if (storedSessionKey) {
+    sessionKey.value = storedSessionKey;
+    client.sessionKey = storedSessionKey;
+  }
 
-    if (storedConnectionKey) {
-      connectionKey.value = storedConnectionKey;
-    }
+  if (storedConnectionKey) {
+    connectionKey.value = storedConnectionKey;
+  }
 
-    // Validate only after both keys are restored, so discarding a bad session key takes
-    // the connection key with it. Checking earlier would clear a connection key that the
-    // block above then puts straight back.
-    ownedStoredSessionKey = storedSessionKey;
-    if (storedSessionKey && !parsedSessionKey.value) {
-      // The stored key isn't parseable, so there's no expiry to schedule against and
-      // nothing useful we could do with it. Reading `.expireTimeMs` off the null
-      // parse used to throw here, and nothing catches it — this runs inside
-      // `createSeedBibleState`, which `app/init.tsx` calls bare — so one bad
-      // character in localStorage meant a blank page with no way to sign out of it.
-      // Discarding the key lets the app start normally, signed out.
-      console.warn(
-        "[LoginManager] Discarding an unparseable stored session key."
-      );
-      forceSignOut("signed_out", { kind: "unparseable_session_key" });
-    }
+  // Validate only after both keys are restored, so discarding a bad session key takes
+  // the connection key with it. Checking earlier would clear a connection key that the
+  // block above then puts straight back.
+  ownedStoredSessionKey = storedSessionKey;
+  if (storedSessionKey && !parsedSessionKey.value) {
+    // The stored key isn't parseable, so there's no expiry to schedule against and
+    // nothing useful we could do with it. Reading `.expireTimeMs` off the null
+    // parse used to throw here, and nothing catches it — this runs inside
+    // `createSeedBibleState`, which `app/init.tsx` calls bare — so one bad
+    // character in localStorage meant a blank page with no way to sign out of it.
+    // Discarding the key lets the app start normally, signed out.
+    console.warn(
+      "[LoginManager] Discarding an unparseable stored session key."
+    );
+    forceSignOut("signed_out", { kind: "unparseable_session_key" });
   }
   /* eslint-enable seed-bible-hydration/no-immediate-storage-access */
 
@@ -654,6 +650,11 @@ export function createLoginManager({
   const localConfig = signal<Record<string, unknown>>({});
   const isProfileLoading = signal(false);
   const isSavingProfile = signal(false);
+  const needsDisplayNamePrompt = signal(false);
+  // Set inside `getUserProfile` when it invents a blank profile for a brand-new
+  // account; consumed (and cleared) only by the signed-in user's own load so a
+  // peer-profile fetch can't flip the prompt for the wrong person.
+  let createdBlankProfileForUserId: string | null = null;
   // Counts profile writes currently in flight so overlapping writes (e.g. a
   // manual save while a background config write is still persisting) don't let
   // the first one to finish clear the "Saving…" state out from under the other.
@@ -707,21 +708,33 @@ export function createLoginManager({
     });
   };
 
-  const getUserProfile = async (userId: string): Promise<UserProfile> => {
-    const data = await os.getData(userId, "profile");
+  const getUserProfile = async (
+    profileUserId: string
+  ): Promise<UserProfile> => {
+    const data = await os.getData(profileUserId, "profile");
 
     if (!data.success) {
       if (data.errorCode === "data_not_found") {
         // The account genuinely has no profile record yet (new user). A blank
         // default is the correct, authoritative answer here — the user can
         // start filling it in and writes should be allowed.
-        console.log("[LoginManager] No profile data found for user:", userId);
+        console.log(
+          "[LoginManager] No profile data found for user:",
+          profileUserId
+        );
 
         const seededConfig = localConfig.value;
         const hasSeededConfig = Object.keys(seededConfig).length > 0;
         const seedProfile: UserProfile = hasSeededConfig
-          ? { name: "", config: seededConfig }
+          ? { name: "", config: seededConfig, displayNameAnswered: false }
           : { name: "" };
+        // Only the signed-in user's own blank profile arms the name prompt.
+        // Peer fetches (SessionsManager looking up another connection) must
+        // not overwrite that marker — a race would either skip the prompt or
+        // falsely arm it for the wrong account.
+        if (profileUserId === userId.value) {
+          createdBlankProfileForUserId = profileUserId;
+        }
 
         if (hasSeededConfig) {
           // This device has config saved from anonymous use (e.g. font size,
@@ -729,7 +742,7 @@ export function createLoginManager({
           // logged in. Adopt it as the account's starting profile so those
           // choices aren't lost when the user signs up.
           try {
-            await updateUserProfile(userId, seedProfile);
+            await updateUserProfile(profileUserId, seedProfile);
             // Adoption succeeded and is now durable on the account — clear the
             // local store so it can't later be silently adopted by a
             // different account created on the same (possibly shared) device.
@@ -972,7 +985,9 @@ export function createLoginManager({
     const result = await client.requestLogin({
       address: email,
       addressType: "email",
-      comId: "seed-bible",
+      // Without a comId, CasualOS picks the accounts of the studio that owns
+      // the domain the request comes from.
+      ...(onCustomDomain ? {} : { comId: "seed-bible" }),
     });
 
     if (result.success) {
@@ -1004,6 +1019,28 @@ export function createLoginManager({
     }
 
     return result;
+  }
+
+  /**
+   * Signs in with a session made for this person somewhere else: claiming a
+   * sample signs the claimer in through the import worker, which has to
+   * send the code itself to check the address. Whoever was signed in before
+   * is signed out first, since the claimer may be someone else.
+   */
+  async function adoptSession(session: {
+    sessionKey: string;
+    connectionKey: string;
+  }): Promise<UserInfo | null> {
+    const current = sessionKey.peek();
+    if (current && current !== session.sessionKey) {
+      await logout();
+    }
+    batch(() => {
+      sessionKey.value = session.sessionKey;
+      connectionKey.value = session.connectionKey;
+    });
+    client.sessionKey = session.sessionKey;
+    return loadUserInfo();
   }
 
   async function loadUserInfo(): Promise<UserInfo | null> {
@@ -1080,26 +1117,28 @@ export function createLoginManager({
   }
 
   effect(() => {
-    if (typeof localStorage === "undefined") {
-      return;
-    }
-
     const key = sessionKey.value;
     const connection = connectionKey.value;
     if (key) {
-      localStorage.setItem("sessionKey", key);
-      if (connection) {
-        localStorage.setItem("connectionKey", connection);
-      } else {
-        localStorage.removeItem("connectionKey");
+      if (!safeLocalStorage.setItem("sessionKey", key)) {
+        // Storage still holds the key we last owned, and its connection key.
+        return;
+      }
+      // A connection key that didn't save must not leave the last session's one
+      // behind, or the next page load would pair it with this session.
+      if (
+        !connection ||
+        !safeLocalStorage.setItem("connectionKey", connection)
+      ) {
+        safeLocalStorage.removeItem("connectionKey");
       }
       ownedStoredSessionKey = key;
       return;
     }
 
     if (isSigningOut || readStoredSessionKey() === ownedStoredSessionKey) {
-      localStorage.removeItem("sessionKey");
-      localStorage.removeItem("connectionKey");
+      safeLocalStorage.removeItem("sessionKey");
+      safeLocalStorage.removeItem("connectionKey");
     }
     ownedStoredSessionKey = null;
   });
@@ -1109,7 +1148,7 @@ export function createLoginManager({
   effect(() => {
     const expireTimeMs = parsedSessionKey.value?.expireTimeMs;
     clearTimeout(refreshTimer);
-    if (expireTimeMs === undefined || typeof localStorage === "undefined") {
+    if (expireTimeMs === undefined || typeof window === "undefined") {
       return;
     }
     scheduleRefresh(expireTimeMs);
@@ -1118,9 +1157,9 @@ export function createLoginManager({
   // Keeps this tab in step with the others. `storage` fires in every *other* tab
   // when one writes, so a key changing here means another tab refreshed, signed in
   // or signed out.
-  if (typeof window !== "undefined" && typeof localStorage !== "undefined") {
+  if (typeof window !== "undefined") {
     window.addEventListener("storage", (event) => {
-      if (event.storageArea !== localStorage) {
+      if (!safeLocalStorage.isSourceOf(event)) {
         return;
       }
       // A null key means the whole of storage was cleared.
@@ -1137,7 +1176,7 @@ export function createLoginManager({
         // The two keys are written one after the other, so the connection key can
         // arrive in an event of its own.
         if (stored) {
-          connectionKey.value = localStorage.getItem("connectionKey");
+          connectionKey.value = safeLocalStorage.getItem("connectionKey");
         }
         return;
       }
@@ -1199,17 +1238,23 @@ export function createLoginManager({
       cachedProfile.value = null;
       cachedProfileUserId = null;
       isProfileLoading.value = false;
+      needsDisplayNamePrompt.value = false;
+      createdBlankProfileForUserId = null;
       return;
     }
 
     // If the profile we're holding belongs to a different account — i.e. the
     // user switched accounts without a full logout clearing it first — drop it
     // now so we never display, or (via a later write) merge, one account's
-    // profile under another's id.
+    // profile under another's id. Also reset the display-name prompt so
+    // account B (which may already have a name) doesn't see the prompt armed
+    // with account A's flag, and can't accidentally overwrite B's real name.
     if (profileUserId !== null && profileUserId !== userId.value) {
       profile.value = null;
       profileUserId = null;
       cachedProfile.value = null;
+      needsDisplayNamePrompt.value = false;
+      createdBlankProfileForUserId = null;
     }
 
     if (typeof posthog !== "undefined" && posthog) {
@@ -1247,6 +1292,23 @@ export function createLoginManager({
           cachedProfile.value = p;
           cachedProfileUserId = loadingForUserId;
           writeCachedProfile(loadingForUserId, p);
+          // Arm the prompt for a brand-new blank profile that hasn't been
+          // answered yet. The `createdBlankProfileForUserId` path covers the
+          // first load (profile was not found and was created this session).
+          // The `displayNameAnswered === false` path covers a reload after a
+          // seeded-config save wrote the blank profile to the server on the
+          // first login — on that path the profile exists when we look it up,
+          // so the first path would miss it.
+          if (
+            (createdBlankProfileForUserId === loadingForUserId ||
+              p.displayNameAnswered === false) &&
+            !trimmedOrNull(p.name)
+          ) {
+            needsDisplayNamePrompt.value = true;
+          }
+          if (createdBlankProfileForUserId === loadingForUserId) {
+            createdBlankProfileForUserId = null;
+          }
           if (import.meta.env.DEV) {
             console.log("[LoginManager] Profile loaded:", p);
           }
@@ -1310,6 +1372,10 @@ export function createLoginManager({
     }
   });
 
+  const dismissDisplayNamePrompt = () => {
+    needsDisplayNamePrompt.value = false;
+  };
+
   const updateProfile = (newData: Partial<UserProfile>) => {
     if (!userId.value) {
       console.warn("Cannot update profile: no authenticated user");
@@ -1330,6 +1396,12 @@ export function createLoginManager({
       ...profile.value,
       ...newData,
     };
+    // Choosing a name (or keeping the default) answers the first-login prompt.
+    // Mark it in the profile so a subsequent reload knows not to re-arm it.
+    if (Object.prototype.hasOwnProperty.call(newData, "name")) {
+      nextProfile.displayNameAnswered = true;
+      needsDisplayNamePrompt.value = false;
+    }
     profile.value = nextProfile;
     cachedProfile.value = nextProfile;
     writeCachedProfile(userId.value, nextProfile);
@@ -1414,6 +1486,8 @@ export function createLoginManager({
     },
     isProfileLoading,
     isSavingProfile,
+    needsDisplayNamePrompt,
+    dismissDisplayNamePrompt,
 
     isLoginOpen,
 
@@ -1427,5 +1501,6 @@ export function createLoginManager({
     cancelLogin,
     requestLoginByEmail,
     submitLoginCode,
+    adoptSession,
   };
 }

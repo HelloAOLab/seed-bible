@@ -520,9 +520,10 @@ describe("FriendsPane", () => {
       server.requestFrom(BOB_ID);
       await renderPane(state);
 
+      // Empty name → Color + Icon from their userId (same as the avatar).
       const dialog = await openProfile(
         section("Friend requests")!,
-        "User 22222222"
+        "Cyan Tree (Anonymous)"
       );
 
       expect(dialog.textContent).toContain(
@@ -538,7 +539,7 @@ describe("FriendsPane", () => {
 
       const dialog = await openProfile(
         section("Sent requests")!,
-        "User 22222222"
+        "Cyan Tree (Anonymous)"
       );
 
       expect(dialog.textContent).toContain(

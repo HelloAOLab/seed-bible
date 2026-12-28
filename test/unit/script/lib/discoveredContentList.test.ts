@@ -221,4 +221,53 @@ describe("buildDiscoveredContentList", () => {
       'Missing required column "Bible Reference"; no items produced.',
     ]);
   });
+
+  it("records Play Inline only where the sheet says yes or no, leaving blanks to the default", async () => {
+    const csv = [
+      `${header},Play Inline`,
+      "Inline Video,Author,Genesis 1,https://www.youtube.com/watch?v=abc123,Desc,TRUE",
+      "Modal Video,Author,Genesis 2,https://youtu.be/def456,Desc,no",
+      "Blank Video,Author,Genesis 3,https://youtu.be/ghi789,Desc,",
+    ].join("\n");
+
+    const { items, warnings } = await buildDiscoveredContentList(
+      csv,
+      fetchLinkPreview
+    );
+
+    expect(warnings).toEqual([]);
+    expect(items.map((item) => [item.title, item.playInline])).toEqual([
+      ["Inline Video", true],
+      ["Modal Video", false],
+      ["Blank Video", undefined],
+    ]);
+  });
+
+  it("ignores Play Inline on a link that isn't a video, with a warning", async () => {
+    const csv = [
+      `${header},Play Inline`,
+      "An Article,Author,Genesis 1,https://example.com/article,Desc,TRUE",
+    ].join("\n");
+
+    const { items, warnings } = await buildDiscoveredContentList(
+      csv,
+      fetchLinkPreview
+    );
+
+    expect(items[0]).not.toHaveProperty("playInline");
+    expect(warnings).toEqual([
+      'Row 2 ("An Article"): Play Inline is ticked but "https://example.com/article" isn\'t a video, so it will open in a pop-up.',
+    ]);
+  });
+
+  it("leaves every row to the default when there's no Play Inline column", async () => {
+    const csv = [
+      header,
+      "Some Video,Author,Genesis 1,https://example.com/a,Desc",
+    ].join("\n");
+
+    const { items } = await buildDiscoveredContentList(csv, fetchLinkPreview);
+
+    expect(items[0]).not.toHaveProperty("playInline");
+  });
 });

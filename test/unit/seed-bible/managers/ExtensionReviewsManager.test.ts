@@ -159,6 +159,67 @@ describe("ExtensionReviewsManager", () => {
     });
   });
 
+  describe("listing verified extensions", () => {
+    const listPages = (
+      ...pages: { address: string; data: unknown }[][]
+    ): ReturnType<typeof vi.fn> => {
+      const listData = vi.fn(async (request: { address?: string }) => {
+        const index = request.address
+          ? pages.findIndex((page) =>
+              page.some((item) => item.address === request.address)
+            ) + 1
+          : 0;
+        const items = pages[index] ?? [];
+        return {
+          success: true,
+          items,
+          totalCount: pages.reduce((n, page) => n + page.length, 0),
+        };
+      });
+      Object.assign(os.client, { listData });
+      return listData;
+    };
+
+    it("lists only the extensions the record marks verified, across pages", async () => {
+      const listData = listPages(
+        [
+          { address: VERSE_ART, data: { verified: true, verifiedAtMs: 3 } },
+          { address: "ext.dropped", data: { verified: false } },
+        ],
+        [{ address: "ext.maps", data: { verified: true } }]
+      );
+      const reviews = create();
+
+      expect(await reviews.listVerified()).toEqual([VERSE_ART, "ext.maps"]);
+      expect(listData).toHaveBeenCalledWith(
+        expect.objectContaining({ recordName: RECORD, marker: "publicRead" })
+      );
+      // What the listing found is kept, so each extension isn't read again.
+      expect(await reviews.load(VERSE_ART)).toMatchObject({
+        verified: true,
+        verifiedAtMs: 3,
+      });
+      expect(getData).not.toHaveBeenCalled();
+    });
+
+    it("answers null when the record can't be listed", async () => {
+      Object.assign(os.client, {
+        listData: vi.fn().mockResolvedValue({
+          success: false,
+          errorCode: "not_authorized",
+          errorMessage: "",
+        }),
+      });
+      vi.spyOn(console, "error").mockImplementation(() => {});
+
+      expect(await create().listVerified()).toBeNull();
+    });
+
+    it("answers null when the build has no reviews record", async () => {
+      expect(await create(null).listVerified()).toBeNull();
+    });
+  });
+
   describe("who can verify extensions", () => {
     it("isn't asked until something needs to know", async () => {
       listPermissions.mockResolvedValue({ success: true });

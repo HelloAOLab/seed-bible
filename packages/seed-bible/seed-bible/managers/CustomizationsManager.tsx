@@ -1,4 +1,3 @@
-import * as z from "zod/v4";
 import { v4 as uuid } from "uuid";
 import {
   batch,
@@ -8,24 +7,22 @@ import {
   type ReadonlySignal,
   type Signal,
 } from "@preact/signals";
-import type { CasualOSManager } from "./OsManager";
+import type { CasualOSManager, StudioMember, StudioRole } from "./OsManager";
 import type { LoginManager } from "./LoginManager";
 import { isMinimalEmbedUrl } from "./EmbedMode";
+import {
+  findCustomizationByLocator,
+  type LoadedCustomizationLookup,
+} from "./customizationLookup";
 import type { NavigationManager } from "./NavigationManager";
 import type { CustomizationVariantSelectionsManager } from "./CustomizationVariantSelectionsManager";
 import type { CustomizationExtensionPreferencesManager } from "./CustomizationExtensionPreferencesManager";
 import type { ExtensionSettingValue } from "./ExtensionManager";
-import {
-  sensitiveProxyPointerSchema,
-  type SensitiveProxyPointer,
-} from "./ExtensionSensitiveSettings";
+import type { SensitiveProxyPointer } from "./ExtensionSensitiveSettings";
 import {
   applyHighlightOverrides,
   DARK_THEME,
-  filterValidColorOverrides,
-  filterValidFontFamilyOverrides,
   LIGHT_THEME,
-  LIGHT_THEME_FONT_DEFAULTS,
   SYSTEM_THEME_ID,
   type BibleTheme,
   type HighlightOverrides,
@@ -36,645 +33,42 @@ import {
   type ThemeOverrides,
 } from "./ThemeManager";
 import { toShareableUrl } from "../app/publicLinks";
+import {
+  BRANDING_ICONS_API_PATH,
+  BrandingIconsError,
+  currentAppIcons,
+  makeAppIcons,
+  type AppIcons,
+} from "../app/brandingIcons";
+import type { AppConfig } from "../app/appConfig";
+import {
+  CUSTOMIZATION_MARKER,
+  followPrimaryColor,
+  type ExtensionAvailability,
+  type DefaultExtensionAvailability,
+  NEW_CUSTOMIZATION_EXTENSION_SETTINGS,
+  fillSchemeDefaults,
+  CUSTOMIZATION_ICON_IDS,
+  type CustomizationIconId,
+  type CustomizationIcons,
+  SVG_MIME_TYPE,
+  getCustomIconFileProblem,
+  isCustomizationIconId,
+  type CustomizationThemeVariant,
+  type CustomizationExtensionSet,
+  type SeedBibleCustomization,
+  DEFAULT_ROLE_FIELD_MAP,
+  getThemeDefaultRole,
+  getVariantDefaultRole,
+  parseCustomization,
+  withoutEmptyAboutParts,
+  type BrandAbout,
+  buildCustomizationLocator,
+  getCustomizationLogoUrl,
+} from "./customizationModel";
+import type { TodayLayout } from "./todayLayout";
 
-export const CUSTOMIZATION_MARKER = "publicRead:seedBibleCustomization";
-
-function hexToRgb(hex: string): [number, number, number] {
-  const clean = hex.replace("#", "");
-  const full =
-    clean.length === 3
-      ? clean
-          .split("")
-          .map((c) => c + c)
-          .join("")
-      : clean;
-  const num = parseInt(full, 16);
-  return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
-}
-
-function rgbToHex([r, g, b]: [number, number, number]): string {
-  return (
-    "#" +
-    [r, g, b]
-      .map((c) =>
-        Math.round(Math.min(255, Math.max(0, c)))
-          .toString(16)
-          .padStart(2, "0")
-      )
-      .join("")
-  );
-}
-
-function rgbToHsl([r, g, b]: [number, number, number]): [
-  number,
-  number,
-  number,
-] {
-  const rn = r / 255;
-  const gn = g / 255;
-  const bn = b / 255;
-  const max = Math.max(rn, gn, bn);
-  const min = Math.min(rn, gn, bn);
-  const l = (max + min) / 2;
-  const d = max - min;
-  if (d === 0) {
-    return [0, 0, l];
-  }
-  const s = d / (1 - Math.abs(2 * l - 1));
-  let h: number;
-  if (max === rn) {
-    h = ((gn - bn) / d) % 6;
-  } else if (max === gn) {
-    h = (bn - rn) / d + 2;
-  } else {
-    h = (rn - gn) / d + 4;
-  }
-  h *= 60;
-  if (h < 0) {
-    h += 360;
-  }
-  return [h, s, l];
-}
-
-function hslToRgb([h, s, l]: [number, number, number]): [
-  number,
-  number,
-  number,
-] {
-  const c = (1 - Math.abs(2 * l - 1)) * s;
-  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
-  const m = l - c / 2;
-  const [r1, g1, b1] =
-    h < 60
-      ? [c, x, 0]
-      : h < 120
-        ? [x, c, 0]
-        : h < 180
-          ? [0, c, x]
-          : h < 240
-            ? [0, x, c]
-            : h < 300
-              ? [x, 0, c]
-              : [c, 0, x];
-  return [(r1 + m) * 255, (g1 + m) * 255, (b1 + m) * 255];
-}
-
-/** Lightens a hex color toward white by `amount` (0-1) of its remaining headroom. */
-export function lightenColor(hex: string, amount: number): string {
-  const [h, s, l] = rgbToHsl(hexToRgb(hex));
-  return rgbToHex(hslToRgb([h, s, l + (1 - l) * amount]));
-}
-
-export const SECONDARY_LIGHTEN_AMOUNT = 0.35;
-export const TERTIARY_LIGHTEN_AMOUNT = 0.55;
-
-/** Linearizes one sRGB channel (0-255) per the WCAG relative-luminance formula. */
-function srgbChannelToLinear(channel: number): number {
-  const c = channel / 255;
-  return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
-}
-
-/** WCAG relative luminance (0-1) of a hex color. */
-function relativeLuminance(hex: string): number {
-  const [r, g, b] = hexToRgb(hex);
-  return (
-    0.2126 * srgbChannelToLinear(r) +
-    0.7152 * srgbChannelToLinear(g) +
-    0.0722 * srgbChannelToLinear(b)
-  );
-}
-
-/**
- * WCAG contrast ratio between two colors, from 1 (identical) to 21 (black on
- * white) — https://www.w3.org/TR/WCAG21/#contrast-minimum. Symmetric: the
- * argument order doesn't matter.
- */
-export function getContrastRatio(hexA: string, hexB: string): number {
-  const luminanceA = relativeLuminance(hexA);
-  const luminanceB = relativeLuminance(hexB);
-  const lighter = Math.max(luminanceA, luminanceB);
-  const darker = Math.min(luminanceA, luminanceB);
-  return (lighter + 0.05) / (darker + 0.05);
-}
-
-/**
- * WCAG AA's minimum contrast ratio for normal-sized text. Below this, text
- * is considered hard to read against its background.
- */
-export const MIN_READABLE_CONTRAST_RATIO = 4.5;
-
-// Darkest-last reds for light backgrounds, then lightest-last for dark ones,
-// so the first readable pick is the most saturated red that still reads.
-const WORDS_OF_JESUS_RED_CANDIDATES = [
-  "#c00",
-  "#b00",
-  "#a00",
-  "#900",
-  "#800",
-  "#700",
-  "#ff8080",
-  "#ffa0a0",
-  "#ffc0c0",
-  "#ffe0e0",
-];
-
-/**
- * A red for words of Jesus that stays readable on `background` (a hex color),
- * or `undefined` if `background` isn't a hex color. When no red reaches
- * {@link MIN_READABLE_CONTRAST_RATIO} (a mid-tone background), returns the
- * highest-contrast one.
- */
-export function getReadableWordsOfJesusColor(
-  background: string
-): string | undefined {
-  if (!/^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.test(background)) {
-    return undefined;
-  }
-  const readable = WORDS_OF_JESUS_RED_CANDIDATES.find(
-    (red) => getContrastRatio(red, background) >= MIN_READABLE_CONTRAST_RATIO
-  );
-  if (readable) {
-    return readable;
-  }
-  return WORDS_OF_JESUS_RED_CANDIDATES.reduce((best, red) =>
-    getContrastRatio(red, background) > getContrastRatio(best, background)
-      ? red
-      : best
-  );
-}
-
-export interface CustomizationContrastPair {
-  /** The text/foreground color field. */
-  foreground: ThemeColorKey;
-  /** The field it's expected to be read against. */
-  background: ThemeColorKey;
-  /** Human-readable description of the pair, e.g. for a warning tooltip. */
-  label: string;
-}
-
-/**
- * Every foreground/background color pair in a theme that's meant to hold
- * readable text — e.g. `primaryFontColor` text drawn on a `primaryColor`
- * surface. Used to warn when a customization's colors don't leave enough
- * contrast to stay readable. Deliberately excludes fields with no natural
- * reading pair (`tertiaryColor`, `dividerColor`,
- * `selectedVerseTextDecorationColor`) — those aren't backgrounds text sits
- * on top of.
- */
-export const CUSTOMIZATION_CONTRAST_PAIRS: CustomizationContrastPair[] = [
-  {
-    foreground: "primaryFontColor",
-    background: "primaryColor",
-    label: "Primary text on primary",
-  },
-  {
-    foreground: "secondaryFontColor",
-    background: "secondaryColor",
-    label: "Secondary text on secondary",
-  },
-  {
-    foreground: "dangerFontColor",
-    background: "dangerColor",
-    label: "Danger text on danger",
-  },
-  {
-    foreground: "dangerColor",
-    background: "readerBackground",
-    label: "Danger on reader background",
-  },
-  {
-    foreground: "fontColor",
-    background: "background",
-    label: "Text on app background",
-  },
-  {
-    foreground: "linkColor",
-    background: "readerBackground",
-    label: "Link on reader background",
-  },
-  {
-    foreground: "linkVisitedColor",
-    background: "readerBackground",
-    label: "Visited link on reader background",
-  },
-  {
-    foreground: "readerFontColor",
-    background: "readerBackground",
-    label: "Reader text on reader background",
-  },
-  {
-    foreground: "bookTitleFontColor",
-    background: "readerBackground",
-    label: "Book title on reader background",
-  },
-  {
-    foreground: "chapterHeadingFontColor",
-    background: "readerBackground",
-    label: "Chapter heading on reader background",
-  },
-  {
-    foreground: "verseFontColor",
-    background: "readerBackground",
-    label: "Verse text on reader background",
-  },
-  {
-    foreground: "hebrewSubtitleFontColor",
-    background: "readerBackground",
-    label: "Hebrew subtitle on reader background",
-  },
-  {
-    foreground: "sidebarFontColor",
-    background: "sidebarBackground",
-    label: "Sidebar text on sidebar background",
-  },
-  {
-    foreground: "readerToolbarFontColor",
-    background: "readerToolbarBackground",
-    label: "Reader toolbar text on reader toolbar background",
-  },
-  {
-    foreground: "readerToolbarFloatingButtonFontColor",
-    background: "readerToolbarFloatingButtonBackground",
-    label: "Floating button text on floating button background",
-  },
-];
-
-const customizationVariantHighlightColorSchema = z.object({
-  color: z.string().optional(),
-  fontColor: z.string().optional(),
-  wordsOfJesusFontColor: z.string().optional(),
-});
-
-const customizationVariantSchema = z.object({
-  id: z.string().min(1),
-  name: z.string().min(1),
-  /**
-   * Id of the built-in preset (an entry in `theme.themes.value`, e.g.
-   * "light"/"dark") this theme falls back to for any field not present in
-   * `themes`/`highlightColors` below. Defaults to "light" for records
-   * persisted before this field existed — harmless, since those records'
-   * `themes`/`highlightColors` were always fully populated at creation
-   * time, so there's nothing left for a base theme to fill in.
-   */
-  baseTheme: z.string().min(1).default("light"),
-  /**
-   * Color/font overrides explicitly set by the user, keyed by
-   * `ThemeColorKey`/`ThemeFontFamilyKey`. A key's absence means "inherit
-   * `baseTheme`'s value", not "no value" — see `buildBibleThemeFromCustomizationTheme`.
-   */
-  themes: z.record(z.string(), z.string()),
-  /**
-   * Per-highlight-id color overrides, in the same shape as `ThemeManager`'s
-   * own `HighlightOverrides` — keyed by highlight id (e.g. "yellow"), each
-   * entry a partial `{ color, fontColor, wordsOfJesusFontColor }` patch. A
-   * highlight id (or one of its fields) absent here also means "inherit
-   * from `baseTheme`."
-   */
-  highlightColors: z
-    .record(z.string(), customizationVariantHighlightColorSchema)
-    .default({}),
-  createdAt: z.number(),
-  updatedAt: z.number(),
-});
-
-/**
- * How a customization treats one extension from the app's known catalog
- * while it's active:
- * - `available`: shown in Settings → Extensions; the viewer may install/uninstall it
- *   themselves, same as outside any customization.
- * - `auto-installed`: force-installed with no prompt while the
- *   customization is active; shown but can't be uninstalled from there.
- * - `hidden`: never offered in Settings → Extensions while the
- *   customization is active. If it's still installed anyway (e.g. as another
- *   extension's dependency) it's listed under Installed and can still be uninstalled.
- */
-export const EXTENSION_AVAILABILITY_VALUES = [
-  "available",
-  "auto-installed",
-  "hidden",
-] as const;
-export type ExtensionAvailability =
-  (typeof EXTENSION_AVAILABILITY_VALUES)[number];
-const extensionAvailabilitySchema = z.enum(EXTENSION_AVAILABILITY_VALUES);
-
-/**
- * The availabilities a customization may apply to every extension it has no
- * explicit entry for. `auto-installed` is deliberately excluded: it installs
- * with no prompt, so it must only ever follow an author's review of that one
- * extension, never reach one added to the catalog after they last looked.
- */
-export const DEFAULT_EXTENSION_AVAILABILITY_VALUES = [
-  "available",
-  "hidden",
-] as const;
-export type DefaultExtensionAvailability =
-  (typeof DEFAULT_EXTENSION_AVAILABILITY_VALUES)[number];
-
-function pickSchemeDefault(
-  variants: readonly { id: string; baseTheme: string }[],
-  baseTheme: string,
-  current: string | undefined,
-  legacyDefaultId: string
-): string | undefined {
-  const ofScheme = variants.filter((v) => v.baseTheme === baseTheme);
-  if (ofScheme.some((v) => v.id === current)) {
-    return current;
-  }
-  return (ofScheme.find((v) => v.id === legacyDefaultId) ?? ofScheme[0])?.id;
-}
-
-function fillSchemeDefaults<
-  T extends {
-    variants: readonly { id: string; baseTheme: string }[];
-    defaultVariantId: string;
-    defaultLightVariantId?: string;
-    defaultDarkVariantId?: string;
-  },
->(customization: T): T {
-  const defaultLightVariantId = pickSchemeDefault(
-    customization.variants,
-    LIGHT_THEME.id,
-    customization.defaultLightVariantId,
-    customization.defaultVariantId
-  );
-  const defaultDarkVariantId = pickSchemeDefault(
-    customization.variants,
-    DARK_THEME.id,
-    customization.defaultDarkVariantId,
-    customization.defaultVariantId
-  );
-  const fallback = customization.variants.find(
-    (v) => v.id === customization.defaultVariantId
-  );
-  const fallbackOfItsKind =
-    fallback?.baseTheme === LIGHT_THEME.id
-      ? defaultLightVariantId
-      : fallback?.baseTheme === DARK_THEME.id
-        ? defaultDarkVariantId
-        : fallback?.id;
-  return {
-    ...customization,
-    defaultLightVariantId,
-    defaultDarkVariantId,
-    defaultVariantId:
-      fallbackOfItsKind ??
-      defaultLightVariantId ??
-      defaultDarkVariantId ??
-      customization.variants[0]!.id,
-  };
-}
-
-/**
- * App icons a customization can replace with its own SVG. Each is the icon
- * of one navigation entry, wherever that entry appears (toolbar, mobile tab
- * bar, More menu, sidebar header).
- */
-export const CUSTOMIZATION_ICON_IDS = [
-  "books",
-  "search",
-  "today",
-  "share",
-  "chat",
-  "discover",
-] as const;
-export type CustomizationIconId = (typeof CUSTOMIZATION_ICON_IDS)[number];
-/** Uploaded SVG URL per icon id. An id with no entry keeps the app's own icon. */
-export type CustomizationIcons = Partial<Record<CustomizationIconId, string>>;
-
-export const MAX_CUSTOM_ICON_BYTES = 256 * 1024;
-
-const SVG_MIME_TYPE = "image/svg+xml";
-
-/**
- * Whether `file` is an SVG. Some Windows setups and Android file pickers
- * report no type for `.svg` files, so an untyped file is judged by its name.
- */
-function isSvgFile(file: File): boolean {
-  if (file.type) {
-    return file.type === SVG_MIME_TYPE;
-  }
-  return file.name.toLowerCase().endsWith(".svg");
-}
-
-/** Why a file can't be used as a custom icon, or null when it can. */
-export function getCustomIconFileProblem(
-  file: File
-): "not-svg" | "too-large" | null {
-  if (!isSvgFile(file)) {
-    return "not-svg";
-  }
-  if (file.size > MAX_CUSTOM_ICON_BYTES) {
-    return "too-large";
-  }
-  return null;
-}
-
-function isCustomizationIconId(id: string): id is CustomizationIconId {
-  return (CUSTOMIZATION_ICON_IDS as readonly string[]).includes(id);
-}
-
-const customizationSchema = z
-  .object({
-    id: z.string().min(1),
-    name: z.string().min(1),
-    variants: z.array(customizationVariantSchema).min(1),
-    defaultLightVariantId: z.string().min(1).optional(),
-    defaultDarkVariantId: z.string().min(1).optional(),
-    defaultVariantId: z.string().min(1),
-    logoUrl: z.url().max(1024).optional().nullable(),
-    /**
-     * Uploaded SVG URLs replacing app icons, keyed by `CustomizationIconId`.
-     * Keys are left as plain strings so a record carrying an icon id this
-     * build doesn't know yet still loads; unknown ids are just ignored.
-     * Limited to http(s) since the URL ends up in a CSS `url()`.
-     */
-    icons: z
-      .record(z.string(), z.url({ protocol: /^https?$/ }).max(1024))
-      .optional(),
-    /**
-     * The translation viewers of this customization should start reading in,
-     * overriding Seed Bible's own per-language default (see
-     * `DEFAULT_TRANSLATIONS_BY_LANGUAGE` in `BibleReadingManager`) the same
-     * way `BrandingConfig.defaultTranslationId` does for a whole deployment.
-     * Absent means "no override — use Seed Bible's normal default."
-     */
-    defaultTranslationId: z.string().min(1).optional(),
-    /**
-     * The CasualOS record holding this customization's content library (see
-     * `CustomContentManager`). Its own record rather than the owner's, so a
-     * large library doesn't fill the owner's personal record. Absent means
-     * the customization has no library.
-     */
-    contentRecordName: z.string().min(1).optional(),
-    createdAt: z.number(),
-    updatedAt: z.number(),
-    /**
-     * Per-extension availability while this customization is active,
-     * keyed by extension id. Every id must reference the app's own known
-     * extension catalog — never a URL or other free-form identity, since
-     * `auto-installed` installs with no confirmation step. An id with no
-     * entry here follows `defaultExtensionAvailability`. Only ever written
-     * from the select in CustomizationEditExtensionsView.
-     */
-    extensionSettings: z
-      .record(z.string(), extensionAvailabilitySchema)
-      .default({}),
-    /**
-     * The availability of every extension with no entry in
-     * `extensionSettings`, including ones added to the catalog later. Absent
-     * (records saved before this existed) means `available`.
-     */
-    defaultExtensionAvailability: z
-      .enum(DEFAULT_EXTENSION_AVAILABILITY_VALUES)
-      .optional(),
-    /**
-     * Default values this customization sets for extension settings
-     * (`ExtensionMeta.settings`), keyed by extension id then setting name.
-     * A viewer's own value (see `ExtensionSettingsManager`) always wins over
-     * this; this only fills in for a viewer who hasn't set one themselves.
-     * Only ever written from the extension settings editor in
-     * `CustomizationEditExtensionsView`.
-     */
-    extensionSettingDefaults: z
-      .record(
-        z.string(),
-        z.record(z.string(), z.union([z.string(), z.boolean(), z.number()]))
-      )
-      .default({}),
-    /**
-     * Where this customization's own values for extension sensitive settings
-     * are held, keyed by extension id then `sensitive` entry id. Only the
-     * addresses: the values live in proxy records in the owner's record, and
-     * a viewer's own values (see `ExtensionSensitiveSettings`) win over them.
-     * Only ever written by `setExtensionSensitiveProxy`.
-     */
-    extensionSensitiveProxies: z
-      .record(z.string(), z.record(z.string(), sensitiveProxyPointerSchema))
-      .default({}),
-  })
-  .refine((r) => r.variants.some((v) => v.id === r.defaultVariantId), {
-    message: "defaultVariantId must reference an existing variant",
-  })
-  .transform(fillSchemeDefaults);
-
-export interface CustomizationThemeVariant {
-  id: string;
-  name: string;
-  /**
-   * Id of the built-in preset (an entry in `theme.themes.value`) this theme
-   * falls back to for any field not present in `themes`/`highlightColors`.
-   * See `buildBibleThemeFromCustomizationTheme`.
-   */
-  baseTheme: string;
-  /**
-   * Color/font overrides explicitly set by the user, in the same shape as
-   * `ThemeManager`'s own `ThemeOverrides`. A key's absence means "inherit
-   * `baseTheme`'s value" — this is what makes "has the user overridden
-   * this field" a simple presence check rather than something tracked
-   * separately.
-   */
-  themes: ThemeOverrides;
-  /** Per-highlight-id color overrides, in the same shape as `ThemeManager`'s own `HighlightOverrides`. Absence follows the same inherit-from-`baseTheme` rule as `themes`. */
-  highlightColors: HighlightOverrides;
-  createdAt: number;
-  updatedAt: number;
-}
-
-export interface SeedBibleCustomization {
-  id: string;
-  name: string;
-  /** Named theme variants (e.g. a "Light" and "Dark" pair) authored for this customization. Always has at least 1 entry. */
-  variants: CustomizationThemeVariant[];
-  /**
-   * Id of the variant a viewer who hasn't picked one gets when the scheme in
-   * effect is light: the app theme is Light, or it is System and the device
-   * prefers light. Must reference a Light-based variant (`baseTheme` is the
-   * light preset). Absent when the customization has no Light-based variant.
-   */
-  defaultLightVariantId?: string;
-  /** Same as `defaultLightVariantId`, for the dark scheme and Dark-based variants. */
-  defaultDarkVariantId?: string;
-  /**
-   * Fallback default, used when the scheme in effect has no per-scheme
-   * default (e.g. white-label customizations whose variants are all
-   * brand-based). Set directly from the editor for brand-based variants;
-   * otherwise kept in step with the light or dark default of the kind it
-   * already points at, so older builds, which read only this field, follow
-   * the author's latest choice. Must reference an existing variant: older
-   * builds require it and skip any customization without it.
-   */
-  defaultVariantId: string;
-
-  logoUrl?: string | null;
-  /** Uploaded SVG URLs replacing app icons. An id with no entry keeps the app's own icon. */
-  icons?: CustomizationIcons;
-  /**
-   * The translation viewers should start reading in while this
-   * customization is active, overriding Seed Bible's per-language default.
-   * Absent means no override.
-   */
-  defaultTranslationId?: string;
-  /** The record holding this customization's content library. Absent means it has none. */
-  contentRecordName?: string;
-  createdAt: number;
-  updatedAt: number;
-  /** Per-extension availability while this customization is active. An id with no entry follows `defaultExtensionAvailability`. */
-  extensionSettings: Record<string, ExtensionAvailability>;
-  /** Availability of every extension with no entry in `extensionSettings`. Absent means "available". */
-  defaultExtensionAvailability?: DefaultExtensionAvailability;
-  /** Per-extension setting defaults while this customization is active. An extension/key with no entry has no default here. */
-  extensionSettingDefaults: Record<
-    string,
-    Record<string, ExtensionSettingValue>
-  >;
-  /** Per-extension sensitive proxies this customization provides. An extension/entry with none here provides nothing. */
-  extensionSensitiveProxies: Record<
-    string,
-    Record<string, SensitiveProxyPointer>
-  >;
-}
-
-/**
- * Which default a variant can be: the Light or Dark default by its base
- * theme, or the single fallback `defaultVariantId` for a variant based on
- * anything else (a white-label brand theme).
- */
-export type VariantDefaultRole = "light" | "dark" | "fallback";
-
-const DEFAULT_ROLE_FIELD_MAP: Record<
-  VariantDefaultRole,
-  "defaultLightVariantId" | "defaultDarkVariantId" | "defaultVariantId"
-> = {
-  light: "defaultLightVariantId",
-  dark: "defaultDarkVariantId",
-  fallback: "defaultVariantId",
-};
-
-function getThemeDefaultRole(themeId: string): VariantDefaultRole {
-  if (themeId === LIGHT_THEME.id) {
-    return "light";
-  }
-  if (themeId === DARK_THEME.id) {
-    return "dark";
-  }
-  return "fallback";
-}
-
-export function getVariantDefaultRole(
-  variant: CustomizationThemeVariant
-): VariantDefaultRole {
-  return getThemeDefaultRole(variant.baseTheme);
-}
-
-export function isDefaultVariant(
-  record: SeedBibleCustomization,
-  variant: CustomizationThemeVariant
-): boolean {
-  return (
-    record[DEFAULT_ROLE_FIELD_MAP[getVariantDefaultRole(variant)]] ===
-    variant.id
-  );
-}
+export * from "./customizationModel";
 
 /**
  * The Light or Dark default for `schemeThemeId`. `undefined` for any other
@@ -760,157 +154,134 @@ export function getExtensionSettingDefault(
 /** PostHog event/person property holding the `recordName.id` locator of the customization the viewer arrived through. */
 export const POSTHOG_CUSTOMIZATION_PROPERTY = "customization_id";
 
-function buildCustomizationLocator(recordName: string, id: string): string {
-  return `${recordName}.${id}`;
+/**
+ * Marks the note left at a customization's old address once it has moved
+ * into a studio. Not `CUSTOMIZATION_MARKER`, so listing a person's own
+ * customizations doesn't find it; still `publicRead`, so share links made
+ * before the move can follow it.
+ */
+export const MOVED_CUSTOMIZATION_MARKER =
+  "publicRead:seedBibleCustomizationMoved";
+
+/** Where a customization was found, so its edits are saved back there. */
+function customizationRecordName(
+  customization: Pick<SeedBibleCustomization, "studioId">,
+  ownerId: string
+): string {
+  return customization.studioId ?? ownerId;
 }
 
-function narrowVariants(
-  variants: {
-    id: string;
-    name: string;
-    baseTheme: string;
-    themes: Record<string, string>;
-    highlightColors: HighlightOverrides;
-    createdAt: number;
-    updatedAt: number;
-  }[]
-): CustomizationThemeVariant[] {
-  return variants.map((variant) => ({
-    ...variant,
-    themes: {
-      ...filterValidColorOverrides(variant.themes),
-      ...filterValidFontFamilyOverrides(variant.themes),
-    },
-  }));
+/** The time ranges, in days, a customization's analytics can cover. */
+export const CUSTOMIZATION_ANALYTICS_RANGES = [7, 30, 90] as const;
+export type CustomizationAnalyticsRange =
+  (typeof CUSTOMIZATION_ANALYTICS_RANGES)[number];
+
+/** One calendar day of a customization's analytics, in the viewer's time zone. */
+export interface CustomizationAnalyticsDay {
+  /** `YYYY-MM-DD`. */
+  date: string;
+  pageViews: number;
+  uniqueUsers: number;
+  sessions: number;
+  /** `null` on a day nobody visited. */
+  averageSessionSeconds: number | null;
 }
 
-export interface CustomizationColorGroup {
-  id: string;
-  title: string;
-  fields: { key: ThemeColorKey; label: string }[];
+/** Visitor numbers for one customization, from people who arrived through its link. */
+export interface CustomizationAnalytics {
+  days: CustomizationAnalyticsRange;
+  pageViews: number;
+  /** Different people across the whole period; not the sum of the daily counts. */
+  uniqueUsers: number;
+  sessions: number;
+  /** Average visit length, first to last event, in whole seconds. */
+  averageSessionSeconds: number;
+  /**
+   * Every day of the period, oldest first. Empty from a server that predates
+   * daily numbers, which then only has the totals to give.
+   */
+  daily: CustomizationAnalyticsDay[];
 }
 
-export const CUSTOMIZATION_COLOR_GROUPS: CustomizationColorGroup[] = [
-  {
-    id: "brand",
-    title: "Brand",
-    fields: [
-      { key: "primaryColor", label: "Primary" },
-      { key: "primaryFontColor", label: "Primary text" },
-      { key: "secondaryColor", label: "Secondary" },
-      { key: "secondaryFontColor", label: "Secondary text" },
-      { key: "tertiaryColor", label: "Tertiary" },
-      { key: "linkColor", label: "Link" },
-      { key: "linkVisitedColor", label: "Visited link" },
-      { key: "dangerColor", label: "Danger" },
-      { key: "dangerFontColor", label: "Danger text" },
-    ],
-  },
-  {
-    id: "surfaces",
-    title: "Surfaces",
-    fields: [
-      { key: "background", label: "App background" },
-      { key: "readerBackground", label: "Reader background" },
-      { key: "sidebarBackground", label: "Sidebar background" },
-      { key: "readerToolbarBackground", label: "Reader toolbar background" },
-      {
-        key: "readerToolbarFloatingButtonBackground",
-        label: "Floating button background",
-      },
-      { key: "dividerColor", label: "Divider" },
-    ],
-  },
-  {
-    id: "text",
-    title: "Text",
-    fields: [
-      { key: "fontColor", label: "Text" },
-      { key: "readerFontColor", label: "Reader text" },
-      { key: "sidebarFontColor", label: "Sidebar text" },
-      { key: "bookTitleFontColor", label: "Book title" },
-      { key: "chapterHeadingFontColor", label: "Chapter heading" },
-      { key: "verseFontColor", label: "Verse" },
-      { key: "hebrewSubtitleFontColor", label: "Hebrew subtitle" },
-      { key: "readerToolbarFontColor", label: "Reader toolbar text" },
-      {
-        key: "readerToolbarFloatingButtonFontColor",
-        label: "Floating button text",
-      },
-    ],
-  },
-  {
-    id: "selection",
-    title: "Verse selection",
-    fields: [
-      {
-        key: "selectedVerseTextDecorationColor",
-        label: "Selected verse decoration",
-      },
-    ],
-  },
-];
+/** Why a customization's analytics couldn't be loaded, as the server reports it. */
+export type CustomizationAnalyticsErrorCode =
+  | "not_configured"
+  | "invalid_request"
+  | "not_logged_in"
+  | "not_authorized"
+  | "upstream_error"
+  | "network_error";
 
-export const CUSTOMIZATION_COLOR_FIELDS: {
-  key: ThemeColorKey;
-  label: string;
-}[] = CUSTOMIZATION_COLOR_GROUPS.flatMap((group) => group.fields);
-
-export interface CustomizationFontField {
-  key: ThemeFontFamilyKey;
-  label: string;
+export class CustomizationAnalyticsError extends Error {
+  constructor(public readonly code: CustomizationAnalyticsErrorCode) {
+    super(`Couldn't load the customization's analytics: ${code}`);
+  }
 }
 
-export const CUSTOMIZATION_FONT_FIELDS: CustomizationFontField[] = [
-  { key: "fontFamily", label: "Default" },
-  { key: "bookTitleFontFamily", label: "Book title" },
-  { key: "chapterHeadingFontFamily", label: "Chapter heading" },
-  { key: "verseFontFamily", label: "Verse" },
-  { key: "hebrewSubtitleFontFamily", label: "Hebrew subtitle" },
-];
-
-export interface CustomizationFontPreset {
-  name: string;
-  value: string;
+export interface CustomizationSaveConflict {
+  customizationId: string;
+  /** The copy someone else saved. */
+  theirs: SeedBibleCustomization;
 }
 
-export const CUSTOMIZATION_FONT_PRESETS: CustomizationFontPreset[] = [
-  { name: "Newsreader", value: "Newsreader, serif" },
-  { name: "System UI", value: "system-ui, sans-serif" },
-  { name: "Roboto", value: "Roboto, sans-serif" },
-  { name: "Open Sans", value: "Open Sans, sans-serif" },
-  { name: "Playfair Display", value: "Playfair Display, serif" },
-  { name: "Cormorant Garamond", value: "Cormorant Garamond, serif" },
-  { name: "Plus Jakarta Sans", value: "Plus Jakarta Sans, sans-serif" },
-];
+/** A failed share, membership change or member listing, with CasualOS's error code. */
+export class CustomizationSharingError extends Error {
+  constructor(
+    readonly code: string,
+    message: string
+  ) {
+    super(message);
+    this.name = "CustomizationSharingError";
+  }
+}
 
 /**
- * The presets for one font field, with a "Default" entry (that field's
- * value in the Seed Bible Light theme) prepended. "Default" is
- * field-specific — unlike the 7 named presets, which apply the exact same
- * value regardless of which of the 5 fields is being edited — so it can't
- * live in `CUSTOMIZATION_FONT_PRESETS` itself.
+ * Raised when saving a shared customization that someone else saved since
+ * it was opened. Saving anyway would silently undo their changes.
  */
-export function getFontPresetsForField(
-  key: ThemeFontFamilyKey
-): CustomizationFontPreset[] {
-  return [
-    { name: "Default", value: LIGHT_THEME_FONT_DEFAULTS[key] },
-    ...CUSTOMIZATION_FONT_PRESETS,
-  ];
+export class CustomizationSaveConflictError extends Error {
+  constructor() {
+    super("Someone else saved this customization since it was opened.");
+    this.name = "CustomizationSaveConflictError";
+  }
 }
-/**
- * Builds a font-family CSS value for a manually-typed Google Font name.
- * Restricted to letters/digits/spaces (real font names never need more)
- * both so the stored CSS value can't be broken and so it's safe to later
- * reuse as a Google Fonts API query parameter with no further escaping.
- */
-export function buildCustomFontValue(name: string): string {
-  const trimmed = name
-    .replace(/[^A-Za-z0-9 ]/g, "")
-    .trim()
-    .replace(/\s+/g, " ");
-  return trimmed ? `${trimmed}, sans-serif` : "";
+
+/** The customization with each of its uploaded files' URLs passed through `map`. */
+function withFileUrls(
+  customization: SeedBibleCustomization,
+  map: (url: string) => string
+): SeedBibleCustomization {
+  return {
+    ...customization,
+    logoUrl: customization.logoUrl
+      ? map(customization.logoUrl)
+      : customization.logoUrl,
+    ...(customization.appIcons
+      ? {
+          appIcons: {
+            logoUrl: map(customization.appIcons.logoUrl),
+            files: Object.fromEntries(
+              Object.entries(customization.appIcons.files).map(
+                ([file, url]) => [file, map(url)]
+              )
+            ),
+          },
+        }
+      : {}),
+    variants: customization.variants.map((variant) =>
+      variant.logoUrl ? { ...variant, logoUrl: map(variant.logoUrl) } : variant
+    ),
+    ...(customization.icons
+      ? {
+          icons: Object.fromEntries(
+            Object.entries(customization.icons).map(([iconId, url]) => [
+              iconId,
+              map(url),
+            ])
+          ),
+        }
+      : {}),
+  };
 }
 
 /**
@@ -961,6 +332,53 @@ export function buildBibleThemeFromCustomizationTheme(
 export interface CustomizationsManager {
   customizations: Signal<SeedBibleCustomization[]>;
   isLoading: Signal<boolean>;
+  /** The signed-in user's role in each of their studios, keyed by studio ID. */
+  studioRoles: ReadonlySignal<Record<string, StudioRole>>;
+  /** The signed-in user's role in a customization's studio, or null when it isn't shared (or they aren't in it). */
+  getStudioRole: (customization: SeedBibleCustomization) => StudioRole | null;
+  /**
+   * Set when saving the open draft of a shared customization found that
+   * someone else saved it since the draft was opened. Saves stop until
+   * `resolveSaveConflict` picks a side.
+   */
+  saveConflict: ReadonlySignal<CustomizationSaveConflict | null>;
+  /**
+   * Set (with a new `id` each time) when edits still waiting to auto-save as
+   * the editor closed couldn't be saved, because someone else saved first.
+   * With the editor closed there's no conflict banner, so the app says so.
+   */
+  editsDroppedAfterClose: ReadonlySignal<{ id: number; name: string } | null>;
+  /** Saves the draft over the other copy, or drops the draft's changes for it. */
+  resolveSaveConflict: (choice: "keep-mine" | "use-theirs") => Promise<void>;
+  /**
+   * Goes up each time the open draft is swapped for someone else's copy of
+   * the same customization ("use theirs"). Fields that keep what's typed
+   * locally key on it, so they show the new copy instead of the old text.
+   */
+  draftReplacedCount: ReadonlySignal<number>;
+  /**
+   * Moves one of the user's own customizations into a new studio, with them
+   * as its admin, so other people can be added to edit it. Its logo and
+   * icons are copied over; sensitive settings and the content library stay
+   * in the user's account until they're saved again. The old address keeps
+   * a note pointing at the new one, so existing links still work.
+   */
+  shareWithOthers: (id: string) => Promise<SeedBibleCustomization>;
+  /** Everyone in a shared customization's studio. */
+  listMembers: (
+    customization: SeedBibleCustomization
+  ) => Promise<StudioMember[]>;
+  /** Adds someone to a shared customization by their user ID. Admins only. */
+  addMember: (
+    customization: SeedBibleCustomization,
+    userId: string,
+    role: StudioRole
+  ) => Promise<void>;
+  /** Removes someone from a shared customization. Admins only, and not themselves. */
+  removeMember: (
+    customization: SeedBibleCustomization,
+    userId: string
+  ) => Promise<void>;
   /**
    * The customization currently applied to the live theme, if any. There
    * are exactly two ways for one to become active: the in-progress edit
@@ -1017,6 +435,32 @@ export interface CustomizationsManager {
    * the viewer's own personal light/dark theme happens to be.
    */
   activeResolvedTheme: ReadonlySignal<BibleTheme | null>;
+  /**
+   * The active customization's logo for the theme on screen: `activeVariant`'s
+   * own logo, else the customization's default one. Null when nothing is
+   * active or neither is set.
+   */
+  activeLogoUrl: ReadonlySignal<string | null>;
+  /**
+   * The active customization's logo for each device color scheme, whatever
+   * the viewer has picked: the logo of its default Light theme and of its
+   * default Dark theme (falling back the way `activeVariant` does for a
+   * viewer who hasn't picked one). Used for the favicon, which the browser
+   * chooses by the device's scheme. Null when nothing is active.
+   */
+  activeSchemeLogoUrls: ReadonlySignal<{
+    light: string | null;
+    dark: string | null;
+  } | null>;
+  /**
+   * What the sidebar's logo sits on in each of those themes, bottom layer
+   * first: the theme's page background, then its sidebar's color over it.
+   * The favicon puts the logo on the same. Null when nothing is active.
+   */
+  activeSchemeLogoBackdrops: ReadonlySignal<{
+    light: string[];
+    dark: string[];
+  } | null>;
   /** Resolves a variant's `baseTheme` id to the actual preset, falling back to the viewer's current preset if the id is unrecognized (e.g. a preset was removed). */
   resolveVariantBaseTheme: (variant: CustomizationThemeVariant) => BibleTheme;
   /**
@@ -1045,6 +489,8 @@ export interface CustomizationsManager {
    * nothing is active.
    */
   activeExtensionIds: ReadonlySignal<string[]>;
+  /** The extension set links the active customization offers extensions from. Empty when nothing is active. */
+  activeExtensionSetUrls: ReadonlySignal<string[]>;
   /**
    * A customization loaded via the `?customization={recordName}.{id}` share
    * link, if any. Used by `activeCustomization` whenever there's no
@@ -1064,6 +510,14 @@ export interface CustomizationsManager {
   /** True once the initial `?customization=` load has settled — see above. */
   initialCustomizationLoadSettled: ReadonlySignal<boolean>;
   /**
+   * True while `activeCustomization` may still change into the link's real
+   * branding: the `?customization=` record is being fetched, or a copy that
+   * another build put in the page (which may lack newer fields) is being
+   * checked against the record. False while an editor draft is open, since
+   * the draft is what's shown then.
+   */
+  activeCustomizationPending: ReadonlySignal<boolean>;
+  /**
    * Builds a seed of the initial `?customization=...` load for the client to
    * reuse instead of re-fetching — see `InitialCustomizationSeed`. Called by
    * `entry-ssr.tsx` after rendering settles; null when there was no
@@ -1082,6 +536,12 @@ export interface CustomizationsManager {
   load: () => Promise<void>;
   /** Loads a customization by its `{recordName}.{id}` locator into `linkedCustomization`. */
   loadByLocator: (locator: string) => Promise<void>;
+  /**
+   * `linkedCustomization` when `locator` names it, by the address its link
+   * asked for or the one it was found at, waiting for it if it's still
+   * loading. Null when it's a different customization, or none is linked.
+   */
+  findLoadedCustomization: LoadedCustomizationLookup;
   /** Creates a new customization with one variant based on the viewer's current preset (no overrides of its own yet). */
   create: () => Promise<SeedBibleCustomization>;
   /** Seeds `editingCustomization` from the persisted record with this id. No-ops if not found. */
@@ -1110,8 +570,13 @@ export interface CustomizationsManager {
   saveEditingCustomization: () => Promise<void>;
   /** Rejects, keeping the customization, if it or one of its sensitive proxies can't be erased. */
   remove: (id: string) => Promise<void>;
-  /** Uploads the file, stages the resulting URL onto the open draft, and immediately persists it (unlike every other draft field, which auto-saves only after a short debounce). */
-  uploadLogo: (file: File) => Promise<void>;
+  /**
+   * Uploads the file as the draft's default logo, or given a `variantId` as
+   * that theme's own logo, and immediately persists the draft (unlike every
+   * other draft field, which auto-saves only after a short debounce). Does
+   * nothing if that theme was deleted while the file uploaded.
+   */
+  uploadLogo: (file: File, variantId?: string) => Promise<void>;
   /**
    * Uploads an SVG as one of the draft's custom icons and immediately
    * persists the draft, like `uploadLogo`. Throws, without uploading, when
@@ -1122,21 +587,57 @@ export interface CustomizationsManager {
   removeEditingIcon: (iconId: CustomizationIconId) => Promise<void>;
   /** The active customization's custom icons, limited to ids this build knows. Empty when nothing is active. */
   activeIcons: ReadonlySignal<CustomizationIcons>;
-  /** A shareable link that auto-loads this customization via `loadByLocator`. */
+  /**
+   * A shareable link to this customization: its own verified domain when it
+   * has one, otherwise a Seed Bible link that loads it via `loadByLocator`.
+   */
   getShareLink: (customization: SeedBibleCustomization) => string;
+  /**
+   * On a Custom Branding's own domain, where a page whose address carries a
+   * `?customization=` link should go instead, or null when it should stay:
+   * the same page without the link for the domain's own branding, another
+   * branding's verified domain, or otherwise the same page on Seed Bible's
+   * own site. The host server redirects these itself; this covers pages the
+   * service worker answered without asking it.
+   */
+  customDomainLinkTarget: (url: URL) => Promise<string | null>;
+  /**
+   * Visitor numbers for one of the signed-in user's customizations, counting
+   * people who opened its share link. Throws a `CustomizationAnalyticsError`.
+   */
+  getAnalytics: (
+    customization: SeedBibleCustomization,
+    days: CustomizationAnalyticsRange
+  ) => Promise<CustomizationAnalytics>;
   // Synchronous, draft-only mutators. Each no-ops if `editingCustomization` is
   // null, and otherwise queues a debounced auto-save of the draft.
   updateEditingName: (name: string) => void;
   /** Sets (or clears, given `null`) the draft's default translation. No-op with no open draft. */
   updateEditingDefaultTranslationId: (translationId: string | null) => void;
+  /** Sets the draft's website link; null removes it. Takes a URL from `parseWebsiteUrl`. */
+  updateEditingWebsiteUrl: (url: string | null) => void;
+  /**
+   * Changes parts of the draft's About card. A part set to an empty string,
+   * an empty list or undefined is removed. Links' URLs must come from
+   * `parseWebsiteUrl` and an email from `parseEmailAddress`.
+   */
+  updateEditingAbout: (changes: Partial<BrandAbout>) => void;
+  /** Replaces the draft's Today screen layout; build it with the helpers in `todayLayout.ts`. */
+  updateEditingTodayLayout: (layout: TodayLayout) => void;
   /**
    * Points the open draft at a content library record (or at none), and
    * saves it right away: the library already exists by then, so the pointer
    * can't wait for the auto-save debounce.
    */
   setEditingContentRecordName: (recordName: string | null) => Promise<void>;
-  /** Clears the draft's logo and immediately persists it (unlike every other draft field, which auto-saves only after a short debounce). No-op with no open draft. */
-  removeEditingLogo: () => Promise<void>;
+  /**
+   * Sets (or, given null, clears) the draft's verified custom domain and
+   * immediately persists it. Share links use the domain once it's set.
+   * No-op with no open draft, or when the draft already has this domain.
+   */
+  updateEditingCustomDomain: (domain: string | null) => Promise<void>;
+  /** Clears the draft's default logo, or given a `variantId` that theme's own logo (so it goes back to the default one), and immediately persists it (unlike every other draft field, which auto-saves only after a short debounce). No-op with no open draft. */
+  removeEditingLogo: (variantId?: string) => Promise<void>;
   /** Adds a new variant to the draft, based on the viewer's current preset (no overrides of its own yet). */
   addEditingVariant: () => CustomizationThemeVariant | null;
   renameEditingVariant: (variantId: string, name: string) => void;
@@ -1221,6 +722,19 @@ export interface CustomizationsManager {
   setEditingDefaultExtensionAvailability: (
     availability: DefaultExtensionAvailability
   ) => void;
+  /**
+   * Adds an extension set link to the draft, or adds more of its
+   * extensions to one it has, recording `extensionIds` (extensions found
+   * there) under it and making each available unless the draft already sets
+   * it. No-op with no open draft.
+   */
+  addEditingExtensionSetUrl: (url: string, extensionIds: string[]) => void;
+  /**
+   * Removes an extension set link from the draft, along with the
+   * availability and setting defaults of the extensions recorded under it,
+   * except any another of its links also supplies. No-op with no open draft.
+   */
+  removeEditingExtensionSetUrl: (url: string) => void;
   /** The active customization's effective availability for an extension id. "available" when nothing is active; its default when the id has no explicit entry. */
   getActiveExtensionAvailability: (
     extensionId: string
@@ -1294,6 +808,15 @@ export interface InitialCustomizationSeed {
   customization: SeedBibleCustomization | null;
 }
 
+/** A saved custom domain as a bare host name, or null when it isn't one. */
+function normalizeCustomDomain(value: string | undefined): string | null {
+  const host = value?.trim().toLowerCase().replace(/\.$/, "");
+  return host && /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/.test(host) ? host : null;
+}
+
+/** How long a branding link's download is waited on before Today stops waiting. */
+const LINKED_CUSTOMIZATION_WAIT_MS = 5000;
+
 export function createCustomizationsManager(
   os: CasualOSManager,
   login: LoginManager,
@@ -1303,11 +826,35 @@ export function createCustomizationsManager(
   extensionPreferences: CustomizationExtensionPreferencesManager,
   initialCustomizationSeed?: InitialCustomizationSeed,
   /** Apply the seed for the first paint, then download the record again anyway. */
-  revalidateInitialCustomizationSeed = false
+  revalidateInitialCustomizationSeed = false,
+  /**
+   * Set on a Custom Branding's own domain. Its branding takes the place of
+   * the `?customization=` link, so the branding can't be swapped from the URL.
+   */
+  customDomain: AppConfig["customDomain"] | null = null,
+  /**
+   * The branding a showcase page names, in place of the `?customization=`
+   * link: a showcase's address names only the showcase, and its record names
+   * the branding, so this may only be known once the record is read.
+   */
+  showcaseLocator: string | null | Promise<string | null> = null
 ): CustomizationsManager {
   const customizations = signal<SeedBibleCustomization[]>([]);
   const isLoading = signal(false);
+  const studioRoles = signal<Record<string, StudioRole>>({});
+  const saveConflict = signal<CustomizationSaveConflict | null>(null);
+  const draftReplacedCount = signal(0);
+  const editsDroppedAfterClose = signal<{ id: number; name: string } | null>(
+    null
+  );
+  let editsDroppedAfterCloseCount = 0;
   const editingCustomization = signal<SeedBibleCustomization | null>(null);
+  /**
+   * The `updatedAt` of the saved copy the open draft is built on. A shared
+   * customization whose saved copy has moved on from it was saved by
+   * someone else in the meantime.
+   */
+  let draftBaseUpdatedAt: number | null = null;
   const editingVariantId = signal<string | null>(null);
   /**
    * In-memory-only color overrides from an open `ColorPicker`'s live drag on
@@ -1326,53 +873,82 @@ export function createCustomizationsManager(
   const linkedCustomizationLocator = signal<string | null>(null);
 
   const initialCustomizationLoadSettled = signal<boolean>(false);
+  const linkedCustomizationLoading = signal<boolean>(false);
+  const loadLinkedCustomization = (locator: string): Promise<void> => {
+    linkedCustomizationLoading.value = true;
+    // A stalled download mustn't hold Today empty for good: past this it
+    // shows the default sections, and the branding still applies if it
+    // arrives. Not during SSR, which has its own limit and must match the
+    // client's first render if it gives up.
+    const giveUp = import.meta.env.SSR
+      ? null
+      : setTimeout(() => {
+          linkedCustomizationLoading.value = false;
+        }, LINKED_CUSTOMIZATION_WAIT_MS);
+    return loadByLocator(locator).finally(() => {
+      if (giveUp !== null) {
+        clearTimeout(giveUp);
+      }
+      linkedCustomizationLoading.value = false;
+    });
+  };
   let resolveInitialCustomizationLoadPromise: () => void = () => {};
   const initialCustomizationLoadPromise = new Promise<void>((resolve) => {
     resolveInitialCustomizationLoadPromise = resolve;
   });
 
-  const loadByLocator = async (locator: string): Promise<void> => {
-    // `id` is always `customization_<uuid>` (no dots); split on the LAST dot
-    // so a recordName that happens to contain one still parses correctly.
-    const dotIndex = locator.lastIndexOf(".");
-    if (dotIndex <= 0 || dotIndex === locator.length - 1) {
-      console.warn("Invalid customization locator:", locator);
-      return;
-    }
-    const recordName = locator.slice(0, dotIndex);
-    const id = locator.slice(dotIndex + 1);
+  /**
+   * The `?customization=` locator the linked customization was loaded for.
+   * Differs from `linkedCustomizationLocator` when the link's address held a
+   * note saying the customization moved into a studio.
+   */
+  let linkedCustomizationRequestedLocator: string | null = null;
 
+  /** The `linkedCustomization` load still running, so others can wait on it. */
+  let linkedLoadInFlight: {
+    locator: string;
+    promise: Promise<SeedBibleCustomization | null>;
+  } | null = null;
+
+  const loadByLocator = async (locator: string): Promise<void> => {
+    const promise = findByLocator(locator, true).then((found) => {
+      if (found) {
+        linkedCustomization.value = found.customization;
+        linkedCustomizationLocator.value = found.locator;
+        linkedCustomizationRequestedLocator = locator;
+      }
+      return found?.customization ?? null;
+    });
+    linkedLoadInFlight = { locator, promise };
     try {
-      const result = await os.getData(recordName, id);
-      if (!result.success || !result.data) {
-        console.warn("Customization not found for locator:", locator);
-        return;
+      await promise;
+    } finally {
+      if (linkedLoadInFlight?.promise === promise) {
+        linkedLoadInFlight = null;
       }
-      const parsed = customizationSchema.safeParse(result.data);
-      if (!parsed.success) {
-        console.warn(
-          "Invalid customization record for locator:",
-          locator,
-          parsed.error
-        );
-        return;
-      }
-      linkedCustomization.value = {
-        ...parsed.data,
-        variants: narrowVariants(parsed.data.variants),
-      };
-      linkedCustomizationLocator.value = locator;
-    } catch (error) {
-      console.error(
-        "Failed to load customization from locator:",
-        locator,
-        error
-      );
     }
   };
 
-  const initialLocator =
-    navigation.initialUrl.searchParams.get("customization");
+  const findLoadedCustomization: LoadedCustomizationLookup = (locator) => {
+    if (linkedLoadInFlight?.locator === locator) {
+      return linkedLoadInFlight.promise;
+    }
+    const linked = linkedCustomization.peek();
+    if (
+      linked &&
+      (locator === linkedCustomizationLocator.peek() ||
+        locator === linkedCustomizationRequestedLocator)
+    ) {
+      return Promise.resolve(linked);
+    }
+    return null;
+  };
+
+  const findByLocator = (locator: string, followMoves: boolean) =>
+    findCustomizationByLocator(os, locator, followMoves);
+
+  /** The branding the page opened with; set once it's known. */
+  let initialLocator: string | null = null;
 
   let initialCustomizationLoadTimer: ReturnType<typeof setTimeout> | null =
     null;
@@ -1409,19 +985,40 @@ export function createCustomizationsManager(
   function parseSeedCustomization(
     customization: SeedBibleCustomization
   ): SeedBibleCustomization | null {
-    const parsed = customizationSchema.safeParse(customization);
-    if (!parsed.success) {
-      return null;
-    }
-    return {
-      ...parsed.data,
-      variants: narrowVariants(parsed.data.variants),
-    };
+    return parseCustomization(customization);
   }
 
-  if (initialLocator) {
+  // During SSR the render blocks on `initialCustomizationLoadPromise`, so
+  // an `os.getData()` that never answers would hold the request open
+  // indefinitely — `loadByLocator` itself always resolves (its try/catch
+  // covers every other failure mode), so this timeout is purely a
+  // backstop for that one case. Not armed on the client: the promise is
+  // only thrown (to suspend) during SSR (see
+  // `ExternalResourceDependencies` in `app/main.tsx`), so on the client
+  // it's never awaited and a slow load simply applies the customization
+  // late, exactly as it did before this feature existed. Armed once: a
+  // showcase's branding is waited on from before its record is read, so
+  // reading the showcase and then the branding fits in one timeout.
+  const SSR_INITIAL_CUSTOMIZATION_TIMEOUT_MS = 5000;
+  let ssrInitialLoadTimeoutArmed = false;
+  const armSsrInitialLoadTimeout = (waitingFor: string) => {
+    if (!import.meta.env.SSR || ssrInitialLoadTimeoutArmed) {
+      return;
+    }
+    ssrInitialLoadTimeoutArmed = true;
+    initialCustomizationLoadTimer = setTimeout(() => {
+      console.warn(
+        "Timed out waiting for initial customization load:",
+        waitingFor
+      );
+      settleInitialCustomizationLoad();
+    }, SSR_INITIAL_CUSTOMIZATION_TIMEOUT_MS);
+  };
+
+  const startInitialLoad = (locator: string) => {
+    initialLocator = locator;
     const seedForLocator =
-      initialCustomizationSeed?.locator === initialLocator
+      initialCustomizationSeed?.locator === locator
         ? initialCustomizationSeed
         : null;
 
@@ -1444,45 +1041,52 @@ export function createCustomizationsManager(
       // result directly instead of repeating the `os.getData()` round trip.
       if (validatedSeedCustomization) {
         linkedCustomization.value = validatedSeedCustomization;
-        linkedCustomizationLocator.value = initialLocator;
+        // A link from before a move into a studio resolves to the studio's
+        // copy, the same as `loadByLocator` following the moved note.
+        linkedCustomizationLocator.value = validatedSeedCustomization.studioId
+          ? buildCustomizationLocator(
+              validatedSeedCustomization.studioId,
+              validatedSeedCustomization.id
+            )
+          : locator;
+        linkedCustomizationRequestedLocator = locator;
       }
       initialCustomizationLoadCompleted = true;
       settleInitialCustomizationLoad();
       if (revalidateInitialCustomizationSeed) {
-        void loadByLocator(initialLocator);
+        void loadLinkedCustomization(locator);
       }
     } else {
       if (seedForLocator) {
         console.warn(
           "Ignoring an initialCustomizationSeed that failed validation; fetching instead:",
-          initialLocator
+          locator
         );
       }
-      void loadByLocator(initialLocator).then(() => {
+      void loadLinkedCustomization(locator).then(() => {
         initialCustomizationLoadCompleted = true;
         settleInitialCustomizationLoad();
       });
 
-      // During SSR the render blocks on `initialCustomizationLoadPromise`, so
-      // an `os.getData()` that never answers would hold the request open
-      // indefinitely — `loadByLocator` itself always resolves (its try/catch
-      // covers every other failure mode), so this timeout is purely a
-      // backstop for that one case. Not armed on the client: the promise is
-      // only thrown (to suspend) during SSR (see
-      // `ExternalResourceDependencies` in `app/main.tsx`), so on the client
-      // it's never awaited and a slow load simply applies the customization
-      // late, exactly as it did before this feature existed.
-      const SSR_INITIAL_CUSTOMIZATION_TIMEOUT_MS = 5000;
-      if (import.meta.env.SSR) {
-        initialCustomizationLoadTimer = setTimeout(() => {
-          console.warn(
-            "Timed out waiting for initial customization load:",
-            initialLocator
-          );
-          settleInitialCustomizationLoad();
-        }, SSR_INITIAL_CUSTOMIZATION_TIMEOUT_MS);
-      }
+      armSsrInitialLoadTimeout(locator);
     }
+  };
+
+  const requestedLocator =
+    customDomain?.customization ??
+    showcaseLocator ??
+    navigation.initialUrl.searchParams.get("customization");
+  if (typeof requestedLocator === "string") {
+    startInitialLoad(requestedLocator);
+  } else if (requestedLocator) {
+    armSsrInitialLoadTimeout("the showcase's branding");
+    void requestedLocator.then((locator) => {
+      if (locator) {
+        startInitialLoad(locator);
+      } else {
+        settleInitialCustomizationLoad();
+      }
+    });
   } else {
     settleInitialCustomizationLoad();
   }
@@ -1501,8 +1105,11 @@ export function createCustomizationsManager(
     }
     return {
       locator: initialLocator,
+      // Compared with the locator the load was asked for, not the one it
+      // ended at: a link from before a move into a studio ends at the
+      // studio's address, and is still this page's customization.
       customization:
-        linkedCustomizationLocator.value === initialLocator
+        linkedCustomizationRequestedLocator === initialLocator
           ? linkedCustomization.value
           : null,
     };
@@ -1516,13 +1123,20 @@ export function createCustomizationsManager(
   const activeCustomization = computed<SeedBibleCustomization | null>(
     () => editingCustomization.value ?? linkedCustomization.value
   );
+  const activeCustomizationPending = computed(
+    () =>
+      editingCustomization.value === null && linkedCustomizationLoading.value
+  );
 
   const activeCustomizationLocator = computed<string | null>(() => {
     const draft = editingCustomization.value;
     if (draft) {
-      const recordName = login.userId.value;
-      return recordName
-        ? buildCustomizationLocator(recordName, draft.id)
+      const userId = login.userId.value;
+      return userId
+        ? buildCustomizationLocator(
+            customizationRecordName(draft, userId),
+            draft.id
+          )
         : null;
     }
     if (linkedCustomization.value) {
@@ -1555,12 +1169,65 @@ export function createCustomizationsManager(
     }
   });
 
+  /**
+   * The address the active customization had before it moved into a studio,
+   * where a viewer's choices made through that address are still kept.
+   */
+  const previousActiveLocator = computed<string | null>(() => {
+    const customization = activeCustomization.value;
+    return customization?.studioId && customization.movedFromRecordName
+      ? buildCustomizationLocator(
+          customization.movedFromRecordName,
+          customization.id
+        )
+      : null;
+  });
+
+  const hasExtensionChoices = (locator: string): boolean =>
+    extensionPreferences.extraExtensionIdsByLocator.value[locator] !==
+      undefined ||
+    extensionPreferences.removedExtensionIdsByLocator.value[locator] !==
+      undefined;
+
+  /**
+   * Where the viewer's extension choices for the active customization are:
+   * its own address, or, until they change one there, its old address.
+   */
+  const extensionChoicesLocator = computed<string | null>(() => {
+    const locator = activeCustomizationLocator.value;
+    const previous = previousActiveLocator.value;
+    if (!locator || !previous || hasExtensionChoices(locator)) {
+      return locator;
+    }
+    return hasExtensionChoices(previous) ? previous : locator;
+  });
+
+  /**
+   * Copies the viewer's extension choices from the active customization's
+   * old address to its current one before the first change there, which
+   * would otherwise hide every choice still under the old address.
+   */
+  const adoptPreviousExtensionChoices = async (
+    locator: string
+  ): Promise<void> => {
+    const previous = previousActiveLocator.value;
+    if (!previous || hasExtensionChoices(locator)) {
+      return;
+    }
+    for (const id of extensionPreferences.getExtraExtensionIds(previous)) {
+      await extensionPreferences.addExtraExtensionId(locator, id);
+    }
+    for (const id of extensionPreferences.getRemovedExtensionIds(previous)) {
+      await extensionPreferences.addRemovedExtensionId(locator, id);
+    }
+  };
+
   const activeExtensionIds = computed<string[]>(() => {
     const customization = activeCustomization.value;
     if (!customization) {
       return [];
     }
-    const locator = activeCustomizationLocator.value;
+    const locator = extensionChoicesLocator.value;
     const removed = locator
       ? extensionPreferences.getRemovedExtensionIds(locator)
       : [];
@@ -1580,9 +1247,20 @@ export function createCustomizationsManager(
     return Array.from(new Set([...autoInstalled, ...validExtra]));
   });
 
+  const activeExtensionSetUrls = computed<string[]>(
+    () => activeCustomization.value?.extensionSets?.map((set) => set.url) ?? []
+  );
+
   const selectedVariantId = computed<string | null>(() => {
     const locator = activeCustomizationLocator.value;
-    return locator ? variantSelections.getSelectedVariantId(locator) : null;
+    const previous = previousActiveLocator.value;
+    if (!locator) {
+      return null;
+    }
+    return (
+      variantSelections.getSelectedVariantId(locator) ??
+      (previous ? variantSelections.getSelectedVariantId(previous) : null)
+    );
   });
 
   const canFollowSystemScheme = computed<boolean>(() => {
@@ -1722,6 +1400,41 @@ export function createCustomizationsManager(
     return resolveEditingVariantTheme(variant);
   });
 
+  const activeLogoUrl = computed<string | null>(() => {
+    const customization = activeCustomization.value;
+    return customization
+      ? getCustomizationLogoUrl(customization, activeVariant.value)
+      : null;
+  });
+
+  const activeSchemeLogoUrls = computed(() => {
+    const customization = activeCustomization.value;
+    if (!customization) {
+      return null;
+    }
+    const logoFor = (schemeThemeId: string) =>
+      getCustomizationLogoUrl(
+        customization,
+        resolveDefaultVariant(customization, schemeThemeId)
+      );
+    return { light: logoFor(LIGHT_THEME.id), dark: logoFor(DARK_THEME.id) };
+  });
+
+  const activeSchemeLogoBackdrops = computed(() => {
+    const customization = activeCustomization.value;
+    if (!customization) {
+      return null;
+    }
+    const backdropFor = (schemeTheme: BibleTheme) => {
+      const variant = resolveDefaultVariant(customization, schemeTheme.id);
+      const { background, sidebarBackground } = (
+        variant ? resolveEditingVariantTheme(variant) : schemeTheme
+      ).variables;
+      return sidebarBackground ? [background, sidebarBackground] : [background];
+    };
+    return { light: backdropFor(LIGHT_THEME), dark: backdropFor(DARK_THEME) };
+  });
+
   /**
    * Whether the open draft (`editingCustomization`) differs from what's
    * actually persisted — i.e. an edit hasn't landed yet, whether because
@@ -1741,29 +1454,87 @@ export function createCustomizationsManager(
     return JSON.stringify(draft) !== JSON.stringify(persisted);
   });
 
+  /**
+   * Parses the customizations listed from one record, keeping only those
+   * that say they belong there: `studioId` for a studio's record, none for a
+   * person's own. A copy claiming another home would be saved somewhere
+   * other than where it was found.
+   */
+  const parseListed = (
+    items: { data: unknown }[],
+    studioId: string | undefined
+  ): SeedBibleCustomization[] => {
+    const loaded: SeedBibleCustomization[] = [];
+    for (const item of items) {
+      const customization = parseCustomization(item.data);
+      if (!customization) {
+        console.warn("Skipping invalid customization record:", item);
+        continue;
+      }
+      if (customization.studioId !== studioId) {
+        console.warn(
+          "Skipping a customization record stored outside its own record:",
+          customization.id
+        );
+        continue;
+      }
+      loaded.push(customization);
+    }
+    return loaded;
+  };
+
+  /**
+   * The signed-in user's studios. A failed listing leaves out only the
+   * shared customizations; their own still load.
+   */
+  const loadStudios = async (userId: string) => {
+    try {
+      const result = await os.listStudios(userId);
+      if (result.success) {
+        return result.studios;
+      }
+      console.warn("Failed to list studios:", result.errorCode);
+    } catch (error) {
+      console.warn("Failed to list studios:", error);
+    }
+    return [];
+  };
+
   const load = async () => {
     const userId = login.userId.value;
     if (!userId) {
       customizations.value = [];
+      studioRoles.value = {};
       return;
     }
 
     isLoading.value = true;
     try {
-      const result = await os.listAllDataByMarker(userId, CUSTOMIZATION_MARKER);
-      const loaded: SeedBibleCustomization[] = [];
-      for (const item of result.items) {
-        const parsed = customizationSchema.safeParse(item.data);
-        if (!parsed.success) {
-          console.warn("Skipping invalid customization record:", parsed.error);
-          continue;
-        }
-        loaded.push({
-          ...parsed.data,
-          variants: narrowVariants(parsed.data.variants),
-        });
-      }
-      customizations.value = loaded;
+      const [personal, studios] = await Promise.all([
+        os.listAllDataByMarker(userId, CUSTOMIZATION_MARKER),
+        loadStudios(userId),
+      ]);
+      const shared = await Promise.all(
+        studios.map(async (studio) => {
+          try {
+            const result = await os.listAllDataByMarker(
+              studio.studioId,
+              CUSTOMIZATION_MARKER
+            );
+            return parseListed(result.items, studio.studioId);
+          } catch (error) {
+            console.error("Failed to load a studio's customizations:", error);
+            return [];
+          }
+        })
+      );
+      customizations.value = [
+        ...parseListed(personal.items, undefined),
+        ...shared.flat(),
+      ];
+      studioRoles.value = Object.fromEntries(
+        studios.map((studio) => [studio.studioId, studio.role])
+      );
     } catch (error) {
       console.error("Failed to load customizations:", error);
     } finally {
@@ -1772,7 +1543,7 @@ export function createCustomizationsManager(
   };
 
   const persist = (userId: string, record: SeedBibleCustomization) =>
-    os.recordData(userId, record.id, record, {
+    os.recordData(customizationRecordName(record, userId), record.id, record, {
       marker: CUSTOMIZATION_MARKER,
     });
 
@@ -1787,7 +1558,10 @@ export function createCustomizationsManager(
   ): void => {
     if (
       linkedCustomizationLocator.value ===
-      buildCustomizationLocator(userId, saved.id)
+      buildCustomizationLocator(
+        customizationRecordName(saved, userId),
+        saved.id
+      )
     ) {
       linkedCustomization.value = saved;
     }
@@ -1810,24 +1584,44 @@ export function createCustomizationsManager(
       throw new Error("Cannot create a customization while signed out.");
     }
 
+    const name = `Custom Branding ${customizations.value.length + 1}`;
+    // Each one starts in its own studio, so people can be added to it (and
+    // its content library is the studio's) without moving it later.
+    const studio = await os.createStudio(name);
+    if (!studio.success) {
+      throw new CustomizationSharingError(
+        studio.errorCode,
+        `Couldn't create a studio: ${studio.errorMessage}`
+      );
+    }
+    const { studioId } = studio;
+
     const now = Date.now();
     const preset = theme.basePresetTheme.value;
     const variant = buildVariant(preset.name, preset.id);
     const record: SeedBibleCustomization = fillSchemeDefaults({
       id: `customization_${uuid()}`,
-      name: `Custom Branding ${customizations.value.length + 1}`,
+      name,
+      studioId,
       variants: [variant],
       defaultVariantId: variant.id,
       logoUrl: null,
       icons: {},
       createdAt: now,
       updatedAt: now,
-      extensionSettings: {},
+      extensionSettings: { ...NEW_CUSTOMIZATION_EXTENSION_SETTINGS },
+      extensionSets: [],
       extensionSettingDefaults: {},
       extensionSensitiveProxies: {},
     });
 
-    await persist(userId, record);
+    const written = await persist(userId, record);
+    if (!written.success) {
+      throw new Error(
+        `Couldn't save the new customization: ${String(written.errorCode)}`
+      );
+    }
+    studioRoles.value = { ...studioRoles.value, [studioId]: "admin" };
     customizations.value = [...customizations.value, record];
     return record;
   };
@@ -1838,6 +1632,8 @@ export function createCustomizationsManager(
       return;
     }
     editingCustomization.value = existing;
+    draftBaseUpdatedAt = existing.updatedAt;
+    saveConflict.value = null;
   };
 
   /**
@@ -1848,10 +1644,27 @@ export function createCustomizationsManager(
    */
   const stopEditing = (): void => {
     if (autoSaveTimer !== null) {
-      void flushAutoSave();
+      const closing = editingCustomization.value;
+      void saveEditingCustomization().catch((error) => {
+        if (!(error instanceof CustomizationSaveConflictError)) {
+          console.error("Failed to auto-save customization:", error);
+          return;
+        }
+        // The editor is gone, so there's no banner to offer the choice.
+        if (saveConflict.value?.customizationId === closing?.id) {
+          saveConflict.value = null;
+        }
+        if (closing) {
+          editsDroppedAfterClose.value = {
+            id: ++editsDroppedAfterCloseCount,
+            name: closing.name,
+          };
+        }
+      });
     }
     editingCustomization.value = null;
     editingVariantId.value = null;
+    saveConflict.value = null;
   };
 
   /**
@@ -1869,6 +1682,177 @@ export function createCustomizationsManager(
     }
     editingCustomization.value = null;
     editingVariantId.value = null;
+    saveConflict.value = null;
+  };
+
+  /** Files copied into a studio by a share, old URL to new. */
+  const copiedFileUrls = new Map<string, string>();
+
+  /**
+   * A draft captured before a share that finished while its save waited in
+   * the queue, moved to the studio like the share moved the saved copy.
+   * Saving it as captured would write it back to the creator's own record,
+   * over the note that points to the studio.
+   */
+  const rehomedAfterShare = (
+    draft: SeedBibleCustomization
+  ): SeedBibleCustomization => {
+    const known = customizations.value.find((c) => c.id === draft.id);
+    if (draft.studioId || !known?.studioId) {
+      return draft;
+    }
+    return {
+      ...withFileUrls(draft, (url) => copiedFileUrls.get(url) ?? url),
+      studioId: known.studioId,
+      movedFromRecordName: known.movedFromRecordName,
+    };
+  };
+
+  /**
+   * The copy of a shared customization on the server right now, or null
+   * when it can't be read. Only reads; callers decide what a difference
+   * means.
+   */
+  const fetchSharedCopy = async (
+    customization: SeedBibleCustomization
+  ): Promise<SeedBibleCustomization | null> => {
+    if (!customization.studioId) {
+      return null;
+    }
+    try {
+      const result = await os.getData(customization.studioId, customization.id);
+      if (!result.success) {
+        return null;
+      }
+      return parseCustomization(result.data);
+    } catch {
+      return null;
+    }
+  };
+
+  /**
+   * Stops a save of a shared customization's draft from overwriting what
+   * someone else saved since the draft was opened. Saves still go ahead
+   * when the server copy can't be read: the write will say whether that
+   * was more than a hiccup.
+   */
+  const checkForSaveConflict = async (
+    draft: SeedBibleCustomization
+  ): Promise<void> => {
+    if (!draft.studioId || draftBaseUpdatedAt === null) {
+      return;
+    }
+    const theirs = await fetchSharedCopy(draft);
+    if (theirs && theirs.updatedAt !== draftBaseUpdatedAt) {
+      saveConflict.value = { customizationId: draft.id, theirs };
+      throw new CustomizationSaveConflictError();
+    }
+  };
+
+  /**
+   * App icons being made or made this session, by record and logo. A logo
+   * the server can't make icons from isn't tried again until the next
+   * session, so each auto-save doesn't ask again. A busy server or a lost
+   * connection is tried again on the next save.
+   */
+  const appIconsByLogo = new Map<string, Promise<AppIcons | null>>();
+
+  const appIconsFor = (
+    logoUrl: string,
+    recordName: string
+  ): Promise<AppIcons | null> => {
+    const key = `${recordName} ${logoUrl}`;
+    let making = appIconsByLogo.get(key);
+    if (!making) {
+      // The site's own server draws them. The native apps have no server of
+      // their own, so they ask the public site's.
+      const endpoint = toShareableUrl(
+        new URL(BRANDING_ICONS_API_PATH, window.location.href)
+      );
+      making = makeAppIcons(endpoint, logoUrl, async (png) => {
+        const uploaded = await os.recordFile(
+          recordName,
+          new Blob([png], { type: "image/png" }),
+          { mimeType: "image/png", marker: CUSTOMIZATION_MARKER }
+        );
+        if (!uploaded.success) {
+          throw new Error("Failed to upload an app icon.");
+        }
+        return uploaded.url;
+      }).catch((error: unknown) => {
+        console.warn("Couldn't make app icons from the logo:", error);
+        const lastingFailure =
+          error instanceof BrandingIconsError &&
+          (error.errorCode === "logo_unavailable" ||
+            error.errorCode === "invalid_request");
+        if (!lastingFailure) {
+          appIconsByLogo.delete(key);
+        }
+        return null;
+      });
+      appIconsByLogo.set(key, making);
+    }
+    return making;
+  };
+
+  /**
+   * After a save, makes the app icons for the saved logo if it has none (a
+   * new logo, or one set before icons existed) and saves them with a second
+   * write. The save itself never waits on this: drawing the icons can be
+   * slow, and without them the domain just keeps Seed Bible's own icons.
+   */
+  const addAppIconsAfterSave = async (
+    saved: SeedBibleCustomization,
+    userId: string
+  ): Promise<void> => {
+    const { id, logoUrl } = saved;
+    if (!logoUrl || currentAppIcons(saved)) {
+      return;
+    }
+    const recordName = customizationRecordName(saved, userId);
+    const appIcons = await appIconsFor(logoUrl, recordName);
+    if (!appIcons) {
+      return;
+    }
+    await queueWrite(async () => {
+      const latest = customizations.value.find((c) => c.id === id);
+      // A later save may have changed the logo, made the icons already, or
+      // moved the branding to a record these files aren't in.
+      if (
+        !latest ||
+        latest.logoUrl !== logoUrl ||
+        currentAppIcons(latest) ||
+        customizationRecordName(latest, userId) !== recordName
+      ) {
+        return;
+      }
+      const shared = await fetchSharedCopy(latest);
+      if (shared && shared.updatedAt !== latest.updatedAt) {
+        // Someone else saved since; writing now would undo their changes.
+        // Their copy gets icons on its next save.
+        return;
+      }
+      const withIcons: SeedBibleCustomization = {
+        ...latest,
+        appIcons,
+        updatedAt: Date.now(),
+      };
+      const result = await persist(userId, withIcons);
+      if (!result.success) {
+        throw new Error(`Failed to save app icons: ${result.errorCode}`);
+      }
+      customizations.value = customizations.value.map((c) =>
+        c.id === id ? withIcons : c
+      );
+      updateLinkedCopy(userId, withIcons);
+      const draft = editingCustomization.value;
+      if (draft?.id === id) {
+        draftBaseUpdatedAt = withIcons.updatedAt;
+        if (draft.logoUrl === logoUrl) {
+          editingCustomization.value = { ...draft, appIcons };
+        }
+      }
+    });
   };
 
   const saveEditingCustomization = async (): Promise<void> => {
@@ -1882,8 +1866,13 @@ export function createCustomizationsManager(
       return;
     }
 
-    const saved: SeedBibleCustomization = { ...current, updatedAt: Date.now() };
+    let saved: SeedBibleCustomization = { ...current, updatedAt: Date.now() };
+    if (!saved.logoUrl && saved.appIcons) {
+      delete saved.appIcons;
+    }
     await queueWrite(async () => {
+      saved = rehomedAfterShare(saved);
+      await checkForSaveConflict(saved);
       // Nothing local changes unless the server kept the record, so a failed
       // save keeps the draft unsaved instead of looking applied.
       const result = await persist(userId, saved);
@@ -1894,6 +1883,9 @@ export function createCustomizationsManager(
         ? customizations.value.map((c) => (c.id === saved.id ? saved : c))
         : [...customizations.value, saved];
       updateLinkedCopy(userId, saved);
+      if (editingCustomization.value?.id === saved.id) {
+        draftBaseUpdatedAt = saved.updatedAt;
+      }
     });
     // Only reflect the write onto the draft if it's still the exact one
     // captured above — a newer edit, or the editor closing, may have
@@ -1902,6 +1894,9 @@ export function createCustomizationsManager(
     if (editingCustomization.value === current) {
       editingCustomization.value = saved;
     }
+    void addAppIconsAfterSave(saved, userId).catch((error: unknown) => {
+      console.warn("Couldn't save the branding's app icons:", error);
+    });
   };
 
   /** How long to wait after the last edit before auto-saving the draft. */
@@ -1928,8 +1923,44 @@ export function createCustomizationsManager(
    */
   const flushAutoSave = (): Promise<void> =>
     saveEditingCustomization().catch((error) => {
+      if (error instanceof CustomizationSaveConflictError) {
+        // `saveConflict` already tells the editor; it's not a failure.
+        return;
+      }
       console.error("Failed to auto-save customization:", error);
     });
+
+  const resolveSaveConflict = async (
+    choice: "keep-mine" | "use-theirs"
+  ): Promise<void> => {
+    const conflict = saveConflict.value;
+    const draft = editingCustomization.value;
+    if (!conflict || draft?.id !== conflict.customizationId) {
+      saveConflict.value = null;
+      return;
+    }
+    saveConflict.value = null;
+    if (choice === "keep-mine") {
+      // Saving over their copy is now a choice, not an accident.
+      draftBaseUpdatedAt = conflict.theirs.updatedAt;
+      await saveEditingCustomization();
+      return;
+    }
+    if (autoSaveTimer !== null) {
+      clearTimeout(autoSaveTimer);
+      autoSaveTimer = null;
+    }
+    customizations.value = customizations.value.map((c) =>
+      c.id === conflict.theirs.id ? conflict.theirs : c
+    );
+    editingCustomization.value = conflict.theirs;
+    draftReplacedCount.value++;
+    draftBaseUpdatedAt = conflict.theirs.updatedAt;
+    const userId = login.userId.value;
+    if (userId) {
+      updateLinkedCopy(userId, conflict.theirs);
+    }
+  };
 
   const updateEditingName = (name: string): void => {
     const current = editingCustomization.value;
@@ -1955,6 +1986,47 @@ export function createCustomizationsManager(
     scheduleAutoSave();
   };
 
+  const updateEditingWebsiteUrl = (url: string | null): void => {
+    const current = editingCustomization.value;
+    if (!current) {
+      return;
+    }
+    editingCustomization.value = {
+      ...current,
+      websiteUrl: url ?? undefined,
+      updatedAt: Date.now(),
+    };
+    scheduleAutoSave();
+  };
+
+  const updateEditingAbout = (changes: Partial<BrandAbout>): void => {
+    const current = editingCustomization.value;
+    if (!current) {
+      return;
+    }
+    const about = withoutEmptyAboutParts({ ...current.about, ...changes });
+    const { about: _previous, ...rest } = current;
+    editingCustomization.value = {
+      ...rest,
+      ...(about ? { about } : {}),
+      updatedAt: Date.now(),
+    };
+    scheduleAutoSave();
+  };
+
+  const updateEditingTodayLayout = (layout: TodayLayout): void => {
+    const current = editingCustomization.value;
+    if (!current) {
+      return;
+    }
+    editingCustomization.value = {
+      ...current,
+      todayLayout: layout,
+      updatedAt: Date.now(),
+    };
+    scheduleAutoSave();
+  };
+
   const setEditingContentRecordName = async (
     recordName: string | null
   ): Promise<void> => {
@@ -1962,17 +2034,35 @@ export function createCustomizationsManager(
     if (!current) {
       return;
     }
-    const next: SeedBibleCustomization = {
-      ...current,
-      updatedAt: Date.now(),
+    const withLibrary = (
+      customization: SeedBibleCustomization,
+      library: string | undefined,
+      updatedAt: number
+    ): SeedBibleCustomization => {
+      const next: SeedBibleCustomization = { ...customization, updatedAt };
+      if (library) {
+        next.contentRecordName = library;
+      } else {
+        delete next.contentRecordName;
+      }
+      return next;
     };
-    if (recordName) {
-      next.contentRecordName = recordName;
-    } else {
-      delete next.contentRecordName;
+    const previous = current.contentRecordName;
+    const saved = await saveFieldChange(
+      current.id,
+      {
+        apply: (customization, updatedAt) =>
+          withLibrary(customization, recordName ?? undefined, updatedAt),
+        isApplied: (customization) =>
+          (customization.contentRecordName ?? null) === recordName,
+        undo: (customization, updatedAt) =>
+          withLibrary(customization, previous, updatedAt),
+      },
+      "a customization's content library"
+    );
+    if (!saved) {
+      throw new Error("Failed to save the customization's content library.");
     }
-    editingCustomization.value = next;
-    await saveEditingCustomization();
   };
 
   const addEditingVariant = (): CustomizationThemeVariant | null => {
@@ -2007,6 +2097,34 @@ export function createCustomizationsManager(
    * still-inherited fields will visually change. No-ops if there's no open
    * draft, the variant id doesn't match, or `presetId` is unrecognized.
    */
+  /**
+   * `variant` with its theme overrides set to `themes` (and its base to
+   * `baseTheme`), and the colors that follow the primary color brought up to
+   * date for the change. `setKey` is a color the user just picked or reset,
+   * which stays as they left it.
+   */
+  const withThemeChange = (
+    variant: CustomizationThemeVariant,
+    themes: ThemeOverrides,
+    options: { setKey?: string; baseTheme?: string } = {}
+  ): CustomizationThemeVariant => {
+    const next = {
+      ...variant,
+      baseTheme: options.baseTheme ?? variant.baseTheme,
+    };
+    return {
+      ...next,
+      themes: followPrimaryColor({
+        previous: variant.themes,
+        next: themes,
+        previousBase: resolveVariantBaseTheme(variant).variables,
+        base: resolveVariantBaseTheme(next).variables,
+        setInEdit: (key) => key === options.setKey,
+      }),
+      updatedAt: Date.now(),
+    };
+  };
+
   const applyPresetToEditingVariant = (
     variantId: string,
     presetId: string
@@ -2024,7 +2142,7 @@ export function createCustomizationsManager(
       ...current,
       variants: current.variants.map((v) =>
         v.id === variantId
-          ? { ...v, baseTheme: preset.id, updatedAt: Date.now() }
+          ? withThemeChange(v, v.themes, { baseTheme: preset.id })
           : v
       ),
       updatedAt: Date.now(),
@@ -2094,48 +2212,15 @@ export function createCustomizationsManager(
           if (variant.id !== variantId) {
             return variant;
           }
-          if (key !== "primaryColor") {
-            return {
-              ...variant,
-              themes: { ...variant.themes, [key]: value },
-              updatedAt: Date.now(),
-            };
-          }
-
-          // Secondary/tertiary follow the primary color as long as they still
-          // match its lightened derivation — including "never touched at
-          // all" (inherited from the base preset), which counts as following
-          // too. The moment a user manually picks one, it stops matching and
-          // is left alone on future primary edits.
-          const previousPrimary =
-            variant.themes.primaryColor ??
-            resolveVariantBaseTheme(variant).variables.primaryColor;
-          const nextThemes: ThemeOverrides = {
-            ...variant.themes,
-            primaryColor: value,
-          };
-          if (
-            variant.themes.secondaryColor === undefined ||
-            variant.themes.secondaryColor ===
-              lightenColor(previousPrimary, SECONDARY_LIGHTEN_AMOUNT)
-          ) {
-            nextThemes.secondaryColor = lightenColor(
-              value,
-              SECONDARY_LIGHTEN_AMOUNT
-            );
-          }
-          if (
-            variant.themes.tertiaryColor === undefined ||
-            variant.themes.tertiaryColor ===
-              lightenColor(previousPrimary, TERTIARY_LIGHTEN_AMOUNT)
-          ) {
-            nextThemes.tertiaryColor = lightenColor(
-              value,
-              TERTIARY_LIGHTEN_AMOUNT
-            );
-          }
-
-          return { ...variant, themes: nextThemes, updatedAt: Date.now() };
+          // The primary text, secondary and tertiary colors follow the
+          // primary color, with readable shades of it, until one is picked
+          // by hand; a change to the text or background colors moves them
+          // too.
+          return withThemeChange(
+            variant,
+            { ...variant.themes, [key]: value },
+            { setKey: key }
+          );
         }),
         updatedAt: Date.now(),
       };
@@ -2264,7 +2349,7 @@ export function createCustomizationsManager(
         }
         const nextThemes = { ...variant.themes };
         delete nextThemes[key];
-        return { ...variant, themes: nextThemes, updatedAt: Date.now() };
+        return withThemeChange(variant, nextThemes, { setKey: key });
       }),
       updatedAt: Date.now(),
     };
@@ -2365,6 +2450,23 @@ export function createCustomizationsManager(
     for (const byProxy of Object.values(existing.extensionSensitiveProxies)) {
       for (const pointer of Object.values(byProxy)) {
         const erased = await os.eraseProxy(pointer.recordName, pointer.address);
+        // A key saved before sharing is kept in its creator's own record,
+        // which other members of the studio may not erase. Their delete still
+        // goes ahead: with the customization gone, nothing points at the key.
+        const othersRecord =
+          pointer.recordName !== userId &&
+          pointer.recordName !== existing.studioId;
+        if (
+          othersRecord &&
+          !erased.success &&
+          erased.errorCode === "not_authorized"
+        ) {
+          console.warn(
+            "Left a sensitive proxy kept in another person's record:",
+            pointer.recordName
+          );
+          continue;
+        }
         if (!erased.success && erased.errorCode !== "data_not_found") {
           throw new Error(
             `Failed to clear a customization's sensitive settings: ${erased.errorCode}`
@@ -2373,13 +2475,50 @@ export function createCustomizationsManager(
       }
     }
 
-    const result = await os.eraseData(userId, id);
+    if (existing.studioId) {
+      await removeCustomDomains(existing.studioId, id);
+    }
+
+    // A studio stays behind once its customization is gone: CasualOS has no
+    // way to delete one.
+    const result = await os.eraseData(
+      customizationRecordName(existing, userId),
+      id
+    );
     if (!result.success && result.errorCode !== "data_not_found") {
       throw new Error(`Failed to delete customization: ${result.errorCode}`);
     }
     customizations.value = customizations.value.filter((c) => c.id !== id);
     if (editingCustomization.value?.id === id) {
       editingCustomization.value = null;
+    }
+  };
+
+  /**
+   * Takes a deleted customization's own domains out of CasualOS, so they
+   * stop pointing at nothing and their names can be used again. Only studio
+   * admins can see a studio's domains; anyone else's delete goes ahead
+   * without, as does one on a server that has no custom domains.
+   */
+  const removeCustomDomains = async (
+    studioId: string,
+    id: string
+  ): Promise<void> => {
+    const listed = await os.listCustomDomains(studioId);
+    if (!listed.success) {
+      return;
+    }
+    const locator = buildCustomizationLocator(studioId, id);
+    for (const domain of listed.domains) {
+      if (domain.appConfig?.customization !== locator) {
+        continue;
+      }
+      const deleted = await os.deleteCustomDomain(domain.id);
+      if (!deleted.success && deleted.errorCode !== "not_found") {
+        throw new Error(
+          `Failed to remove a customization's domain: ${deleted.errorCode}`
+        );
+      }
     }
   };
 
@@ -2399,15 +2538,20 @@ export function createCustomizationsManager(
     if (!userId) {
       throw new Error(`Cannot upload this ${label} while signed out.`);
     }
-    const startedFor = editingCustomization.value?.id;
-    if (!startedFor) {
+    const editing = editingCustomization.value;
+    const startedFor = editing?.id;
+    if (!editing || !startedFor) {
       return null;
     }
 
-    const result = await os.recordFile(userId, file, {
-      mimeType,
-      marker: CUSTOMIZATION_MARKER,
-    });
+    const result = await os.recordFile(
+      customizationRecordName(editing, userId),
+      file,
+      {
+        mimeType,
+        marker: CUSTOMIZATION_MARKER,
+      }
+    );
     if (result.success === false) {
       throw new Error(`Failed to upload ${label}.`);
     }
@@ -2419,29 +2563,61 @@ export function createCustomizationsManager(
     return { draft, url: result.url };
   };
 
-  const uploadLogo = async (file: File): Promise<void> => {
+  /** `draft` with its default logo, or `variantId`'s, set to `url`. Null when there's no such theme. */
+  const withLogo = (
+    draft: SeedBibleCustomization,
+    variantId: string | undefined,
+    url: string | null
+  ): SeedBibleCustomization | null => {
+    const now = Date.now();
+    if (!variantId) {
+      return { ...draft, logoUrl: url, updatedAt: now };
+    }
+    if (!draft.variants.some((v) => v.id === variantId)) {
+      return null;
+    }
+    return {
+      ...draft,
+      variants: draft.variants.map((v) =>
+        v.id === variantId ? { ...v, logoUrl: url, updatedAt: now } : v
+      ),
+      updatedAt: now,
+    };
+  };
+
+  const uploadLogo = async (file: File, variantId?: string): Promise<void> => {
     const uploaded = await uploadCustomizationFile(file, file.type, "logo");
-    if (!uploaded) {
+    const next = uploaded && withLogo(uploaded.draft, variantId, uploaded.url);
+    if (!next) {
       return;
     }
+    editingCustomization.value = next;
+    await saveEditingCustomization();
+  };
+
+  const updateEditingCustomDomain = async (
+    domain: string | null
+  ): Promise<void> => {
+    const current = editingCustomization.value;
+    if (!current || (current.customDomain ?? null) === domain) {
+      return;
+    }
+    const { customDomain: _previous, ...rest } = current;
     editingCustomization.value = {
-      ...uploaded.draft,
-      logoUrl: uploaded.url,
+      ...rest,
+      ...(domain ? { customDomain: domain } : {}),
       updatedAt: Date.now(),
     };
     await saveEditingCustomization();
   };
 
-  const removeEditingLogo = async (): Promise<void> => {
+  const removeEditingLogo = async (variantId?: string): Promise<void> => {
     const current = editingCustomization.value;
-    if (!current) {
+    const next = current && withLogo(current, variantId, null);
+    if (!next) {
       return;
     }
-    editingCustomization.value = {
-      ...current,
-      logoUrl: null,
-      updatedAt: Date.now(),
-    };
+    editingCustomization.value = next;
     await saveEditingCustomization();
   };
 
@@ -2543,6 +2719,70 @@ export function createCustomizationsManager(
     scheduleAutoSave();
   };
 
+  const addEditingExtensionSetUrl = (
+    url: string,
+    extensionIds: string[]
+  ): void => {
+    const current = editingCustomization.value;
+    if (!current) {
+      return;
+    }
+    // Explicit, so a draft whose default is "hidden" still offers what the
+    // author just went to the trouble of linking.
+    const nextSettings = { ...current.extensionSettings };
+    for (const id of extensionIds) {
+      nextSettings[id] ??= "available";
+    }
+    const sets = current.extensionSets ?? [];
+    const existing = sets.find((set) => set.url === url);
+    const nextSet: CustomizationExtensionSet = {
+      url,
+      extensionIds: Array.from(
+        new Set([...(existing?.extensionIds ?? []), ...extensionIds])
+      ),
+    };
+    editingCustomization.value = {
+      ...current,
+      extensionSets: existing
+        ? sets.map((set) => (set === existing ? nextSet : set))
+        : [...sets, nextSet],
+      extensionSettings: nextSettings,
+      updatedAt: Date.now(),
+    };
+    scheduleAutoSave();
+  };
+
+  const removeEditingExtensionSetUrl = (url: string): void => {
+    const current = editingCustomization.value;
+    if (!current) {
+      return;
+    }
+    const sets = current.extensionSets ?? [];
+    const remaining = sets.filter((set) => set.url !== url);
+    const stillLinked = new Set(remaining.flatMap((set) => set.extensionIds));
+    const nextSettings = { ...current.extensionSettings };
+    const nextDefaults = { ...current.extensionSettingDefaults };
+    for (const set of sets) {
+      if (set.url !== url) {
+        continue;
+      }
+      for (const id of set.extensionIds) {
+        if (!stillLinked.has(id)) {
+          delete nextSettings[id];
+          delete nextDefaults[id];
+        }
+      }
+    }
+    editingCustomization.value = {
+      ...current,
+      extensionSets: remaining,
+      extensionSettings: nextSettings,
+      extensionSettingDefaults: nextDefaults,
+      updatedAt: Date.now(),
+    };
+    scheduleAutoSave();
+  };
+
   const getActiveExtensionAvailability = (
     extensionId: string
   ): ExtensionAvailability =>
@@ -2600,11 +2840,40 @@ export function createCustomizationsManager(
   ): ExtensionSettingValue | undefined =>
     getExtensionSettingDefault(activeCustomization.value, extensionId, key);
 
-  const setExtensionSensitiveProxy = async (
+  /**
+   * Applies one small change to a customization and saves it right away,
+   * for changes that point at something already created elsewhere (a proxy,
+   * a content library), so the customization must record it now or lose
+   * track of it.
+   *
+   * The draft gets the change too, so a later save of it carries the change
+   * instead of dropping it. The write itself starts from the newest saved
+   * copy rather than the draft: the draft may hold edits the author hasn't
+   * saved yet, and might still discard. For a shared customization that's
+   * the server's copy, so the write doesn't undo what someone else saved,
+   * and can't hit a save conflict. Their changes aren't in the open draft,
+   * so its base stays put and its next save still reports the conflict.
+   *
+   * The draft and the saved copy share one timestamp, so once the write
+   * lands they compare equal and the draft doesn't read as unsaved.
+   * Resolves to whether it was saved; a failed write takes the change back
+   * off the draft, unless something newer has replaced it there since.
+   */
+  const saveFieldChange = async (
     customizationId: string,
-    extensionId: string,
-    proxyId: string,
-    pointer: SensitiveProxyPointer | null
+    change: {
+      apply: (
+        customization: SeedBibleCustomization,
+        updatedAt: number
+      ) => SeedBibleCustomization;
+      /** Whether `customization` still holds this change. */
+      isApplied: (customization: SeedBibleCustomization) => boolean;
+      undo: (
+        customization: SeedBibleCustomization,
+        updatedAt: number
+      ) => SeedBibleCustomization;
+    },
+    label: string
   ): Promise<boolean> => {
     const userId = login.userId.value;
     if (
@@ -2613,83 +2882,94 @@ export function createCustomizationsManager(
     ) {
       return false;
     }
-    // The draft gets the pointer now, so any later save of it carries the
-    // pointer instead of dropping it. The write itself starts from the last
-    // saved copy instead of the draft: the draft may hold edits the author
-    // hasn't saved yet, and might still discard.
-    // The draft and the saved copy share one timestamp, so once the write
-    // lands they compare equal and the draft doesn't read as unsaved.
     const updatedAt = Date.now();
     const draft = editingCustomization.value;
-    const previous =
-      draft?.id === customizationId
-        ? draft.extensionSensitiveProxies[extensionId]?.[proxyId]
-        : undefined;
     if (draft?.id === customizationId) {
-      editingCustomization.value = withExtensionSensitiveProxy(
-        draft,
-        extensionId,
-        proxyId,
-        pointer,
-        updatedAt
-      );
+      editingCustomization.value = change.apply(draft, updatedAt);
     }
-    // A failed write takes the pointer back off the draft, unless something
-    // newer has replaced it there since.
-    const undoDraft = () => {
-      const current = editingCustomization.value;
-      if (
-        current?.id === customizationId &&
-        (current.extensionSensitiveProxies[extensionId]?.[proxyId] ?? null) ===
-          pointer
-      ) {
-        editingCustomization.value = withExtensionSensitiveProxy(
-          current,
-          extensionId,
-          proxyId,
-          previous ?? null,
-          Date.now()
-        );
-      }
-    };
     const written = await queueWrite(async () => {
-      const saved = customizations.value.find((c) => c.id === customizationId);
-      if (!saved || login.userId.value !== userId) {
+      const known = customizations.value.find((c) => c.id === customizationId);
+      if (!known || login.userId.value !== userId) {
         return false;
       }
-      const next = withExtensionSensitiveProxy(
-        saved,
-        extensionId,
-        proxyId,
-        pointer,
-        updatedAt
-      );
+      const latest = await fetchSharedCopy(known);
+      const saved = latest ?? known;
+      const draftWasCurrent =
+        draftBaseUpdatedAt !== null && draftBaseUpdatedAt === saved.updatedAt;
+      const next = change.apply(saved, updatedAt);
       try {
         const result = await persist(userId, next);
         if (!result.success) {
-          console.error(
-            "Failed to save a customization's sensitive settings:",
-            result.errorCode
-          );
+          console.error(`Failed to save ${label}:`, result.errorCode);
           return false;
         }
       } catch (error) {
-        console.error(
-          "Failed to save a customization's sensitive settings:",
-          error
-        );
+        console.error(`Failed to save ${label}:`, error);
         return false;
       }
       customizations.value = customizations.value.map((c) =>
         c.id === customizationId ? next : c
       );
       updateLinkedCopy(userId, next);
+      if (
+        editingCustomization.value?.id === customizationId &&
+        (!next.studioId || draftWasCurrent)
+      ) {
+        draftBaseUpdatedAt = next.updatedAt;
+      }
+      // "Use their version" switches to the copy the conflict found, which
+      // is now older than this write; it must keep this change too.
+      const conflict = saveConflict.value;
+      if (conflict?.customizationId === customizationId) {
+        saveConflict.value = { ...conflict, theirs: next };
+      }
       return true;
     });
     if (!written) {
-      undoDraft();
+      const current = editingCustomization.value;
+      if (current?.id === customizationId && change.isApplied(current)) {
+        editingCustomization.value = change.undo(current, Date.now());
+      }
     }
     return written;
+  };
+
+  const setExtensionSensitiveProxy = (
+    customizationId: string,
+    extensionId: string,
+    proxyId: string,
+    pointer: SensitiveProxyPointer | null
+  ): Promise<boolean> => {
+    const draft = editingCustomization.value;
+    const previous =
+      draft?.id === customizationId
+        ? (draft.extensionSensitiveProxies[extensionId]?.[proxyId] ?? null)
+        : null;
+    return saveFieldChange(
+      customizationId,
+      {
+        apply: (customization, updatedAt) =>
+          withExtensionSensitiveProxy(
+            customization,
+            extensionId,
+            proxyId,
+            pointer,
+            updatedAt
+          ),
+        isApplied: (customization) =>
+          (customization.extensionSensitiveProxies[extensionId]?.[proxyId] ??
+            null) === pointer,
+        undo: (customization, updatedAt) =>
+          withExtensionSensitiveProxy(
+            customization,
+            extensionId,
+            proxyId,
+            previous,
+            updatedAt
+          ),
+      },
+      "a customization's sensitive settings"
+    );
   };
 
   const addExtensionToActiveCustomization = async (
@@ -2703,6 +2983,7 @@ export function createCustomizationsManager(
     if (availability === "hidden") {
       return;
     }
+    await adoptPreviousExtensionChoices(locator);
     if (availability === "auto-installed") {
       await extensionPreferences.clearRemovedExtensionId(locator, extensionId);
       return;
@@ -2717,6 +2998,7 @@ export function createCustomizationsManager(
     if (!locator) {
       return;
     }
+    await adoptPreviousExtensionChoices(locator);
     if (getActiveExtensionAvailability(extensionId) === "auto-installed") {
       await extensionPreferences.addRemovedExtensionId(locator, extensionId);
       return;
@@ -2725,12 +3007,337 @@ export function createCustomizationsManager(
   };
 
   const getShareLink = (customization: SeedBibleCustomization): string => {
-    const recordName = login.userId.value ?? "";
+    // Set only once CasualOS verified the domain, which then always shows
+    // this branding, so the link needs nothing more than the domain.
+    if (customization.customDomain) {
+      return `https://${customization.customDomain}/`;
+    }
+    const recordName = customizationRecordName(
+      customization,
+      login.userId.value ?? ""
+    );
     return toShareableUrl(
       navigation.linkToBareRoot({
         customization: buildCustomizationLocator(recordName, customization.id),
       })
     ).toString();
+  };
+
+  // Mirrors `CustomDomains.customizationRedirect` in `server/customDomains.ts`;
+  // the server bundle can't import app code, so a change to one belongs in both.
+  const customDomainLinkTarget = async (url: URL): Promise<string | null> => {
+    const requested = url.searchParams.get("customization");
+    if (!customDomain || requested === null) {
+      return null;
+    }
+    const withoutLink = new URL(url);
+    withoutLink.searchParams.delete("customization");
+    const ownLocator = customDomain.customization;
+    if (requested === ownLocator) {
+      return withoutLink.toString();
+    }
+    const mainSitePage = new URL(
+      `${url.pathname}${url.search}${url.hash}`,
+      customDomain.mainSiteOrigin
+    ).toString();
+
+    const found = await findByLocator(requested, true);
+    if (!found) {
+      return mainSitePage;
+    }
+    // A link from before the domain's branding moved into its studio.
+    if (found.locator === ownLocator) {
+      return withoutLink.toString();
+    }
+    const hostname = normalizeCustomDomain(found.customization.customDomain);
+    if (hostname && (await domainShows(hostname, found.locator))) {
+      return `https://${hostname}${withoutLink.pathname}${withoutLink.search}${withoutLink.hash}`;
+    }
+    return mainSitePage;
+  };
+
+  /**
+   * Whether CasualOS has `hostname` verified for the studio holding the
+   * customization at `locator`, and set to show it. The domain saved on a
+   * customization proves nothing by itself: its editors can write anything.
+   */
+  const domainShows = async (
+    hostname: string,
+    locator: string
+  ): Promise<boolean> => {
+    try {
+      const domain = await os.getCustomDomain(hostname);
+      const config = domain?.appConfig as { customization?: unknown } | null;
+      return (
+        !!domain &&
+        config?.customization === locator &&
+        locator.slice(0, locator.lastIndexOf(".")) === domain.studioId
+      );
+    } catch (error) {
+      console.error("Custom domain lookup failed:", hostname, error);
+      return false;
+    }
+  };
+
+  const getAnalytics = async (
+    customization: SeedBibleCustomization,
+    days: CustomizationAnalyticsRange
+  ): Promise<CustomizationAnalytics> => {
+    const userId = login.userId.value;
+    const sessionKey = os.sessionKey.peek();
+    if (!userId || !sessionKey) {
+      throw new CustomizationAnalyticsError("not_logged_in");
+    }
+    // The site's own server holds the analytics key. The native apps have no
+    // server of their own, so they ask the public site's.
+    const url = toShareableUrl(
+      new URL("/api/customization-analytics", window.location.href)
+    );
+    let body: unknown;
+    try {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${sessionKey}`,
+        },
+        body: JSON.stringify({
+          recordName: customizationRecordName(customization, userId),
+          id: customization.id,
+          movedFromRecordName: customization.studioId
+            ? customization.movedFromRecordName
+            : undefined,
+          days,
+          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        }),
+      });
+      body = await response.json();
+    } catch {
+      throw new CustomizationAnalyticsError("network_error");
+    }
+    const result = body as
+      | { success: true; analytics: CustomizationAnalytics }
+      | { success: false; errorCode?: CustomizationAnalyticsErrorCode }
+      | null;
+    if (result?.success === true) {
+      return { ...result.analytics, daily: result.analytics.daily ?? [] };
+    }
+    throw new CustomizationAnalyticsError(
+      result?.errorCode ?? "upstream_error"
+    );
+  };
+
+  const getStudioRole = (
+    customization: SeedBibleCustomization
+  ): StudioRole | null =>
+    customization.studioId
+      ? (studioRoles.value[customization.studioId] ?? null)
+      : null;
+
+  /**
+   * A copy of one of the owner's files in the studio's record, so it stops
+   * depending on the owner's account. A file kept somewhere else, or one
+   * that can't be copied, keeps its URL: it still shows, it just stays
+   * where it was.
+   */
+  const copyFileToStudio = async (
+    url: string,
+    userId: string,
+    studioId: string
+  ): Promise<string> => {
+    try {
+      if ((await os.getFileRecordName(url)) !== userId) {
+        return url;
+      }
+      const blob = await os.readFile(url);
+      if (!blob) {
+        return url;
+      }
+      const copied = await os.recordFile(studioId, blob, {
+        mimeType: blob.type || undefined,
+        marker: CUSTOMIZATION_MARKER,
+      });
+      return copied.url;
+    } catch (error) {
+      console.warn("Couldn't copy a customization file to its studio:", error);
+      return url;
+    }
+  };
+
+  /** Studios made by shares that failed afterwards, by customization ID. */
+  const studiosFromFailedShares = new Map<string, string>();
+
+  const shareWithOthers = async (
+    id: string
+  ): Promise<SeedBibleCustomization> => {
+    const userId = login.userId.value;
+    if (!userId) {
+      throw new CustomizationSharingError(
+        "not_logged_in",
+        "Sign in to share a customization."
+      );
+    }
+    // Pending edits land first, so the copy that moves has them.
+    if (editingCustomization.value?.id === id) {
+      await saveEditingCustomization();
+    }
+    return queueWrite(async () => {
+      const existing = customizations.value.find((c) => c.id === id);
+      if (!existing) {
+        throw new CustomizationSharingError(
+          "not_found",
+          "That customization isn't loaded."
+        );
+      }
+      if (existing.studioId) {
+        return existing;
+      }
+
+      // CasualOS can't delete a studio, so one left by a failed attempt is
+      // used again rather than making another each time.
+      let studioId = studiosFromFailedShares.get(id);
+      if (!studioId) {
+        const studio = await os.createStudio(existing.name);
+        if (!studio.success) {
+          throw new CustomizationSharingError(
+            studio.errorCode,
+            `Couldn't create a studio: ${studio.errorMessage}`
+          );
+        }
+        studioId = studio.studioId;
+        studiosFromFailedShares.set(id, studioId);
+      }
+      const intoStudio = studioId;
+
+      // A Set: a theme can reuse the default logo's file.
+      const fileUrls = new Set([
+        ...(existing.logoUrl ? [existing.logoUrl] : []),
+        ...existing.variants.flatMap((v) => (v.logoUrl ? [v.logoUrl] : [])),
+        ...Object.values(existing.icons ?? {}),
+        ...Object.values(existing.appIcons?.files ?? {}),
+      ]);
+      await Promise.all(
+        [...fileUrls].map(async (url) => {
+          copiedFileUrls.set(
+            url,
+            await copyFileToStudio(url, userId, intoStudio)
+          );
+        })
+      );
+      const moved: SeedBibleCustomization = {
+        ...withFileUrls(existing, (url) => copiedFileUrls.get(url) ?? url),
+        studioId,
+        movedFromRecordName: userId,
+        updatedAt: Date.now(),
+      };
+
+      const written = await os.recordData(studioId, id, moved, {
+        marker: CUSTOMIZATION_MARKER,
+      });
+      if (!written.success) {
+        throw new CustomizationSharingError(
+          String(written.errorCode),
+          "Couldn't save the customization to its studio."
+        );
+      }
+      // Replacing the owner's copy with a note both stops it being listed as
+      // theirs and lets links shared before the move find the studio's copy.
+      const note = await os.recordData(
+        userId,
+        id,
+        { movedTo: { recordName: studioId, id } },
+        { marker: MOVED_CUSTOMIZATION_MARKER }
+      );
+      if (!note.success) {
+        // Without the note both copies would load; keep only the original.
+        await os.eraseData(studioId, id).catch(() => undefined);
+        throw new CustomizationSharingError(
+          String(note.errorCode),
+          "Couldn't move the customization to its studio."
+        );
+      }
+      studiosFromFailedShares.delete(id);
+
+      const oldLocator = buildCustomizationLocator(userId, id);
+      customizations.value = customizations.value.map((c) =>
+        c.id === id ? moved : c
+      );
+      studioRoles.value = { ...studioRoles.value, [studioId]: "admin" };
+      const draft = editingCustomization.value;
+      if (draft?.id === id) {
+        // Edits made while the share ran stay in the draft.
+        editingCustomization.value = {
+          ...rehomedAfterShare(draft),
+          updatedAt: moved.updatedAt,
+        };
+        draftBaseUpdatedAt = moved.updatedAt;
+      }
+      if (linkedCustomizationLocator.value === oldLocator) {
+        linkedCustomization.value = moved;
+        linkedCustomizationLocator.value = buildCustomizationLocator(
+          studioId,
+          id
+        );
+      }
+      return moved;
+    });
+  };
+
+  const requireStudioId = (customization: SeedBibleCustomization): string => {
+    if (!customization.studioId) {
+      throw new CustomizationSharingError(
+        "not_shared",
+        "Only a shared customization has members."
+      );
+    }
+    return customization.studioId;
+  };
+
+  const listMembers = async (
+    customization: SeedBibleCustomization
+  ): Promise<StudioMember[]> => {
+    const result = await os.listStudioMembers(requireStudioId(customization));
+    if (!result.success) {
+      throw new CustomizationSharingError(
+        result.errorCode,
+        result.errorMessage
+      );
+    }
+    return result.members;
+  };
+
+  const addMember = async (
+    customization: SeedBibleCustomization,
+    userId: string,
+    role: StudioRole
+  ): Promise<void> => {
+    const result = await os.addStudioMemberById(
+      requireStudioId(customization),
+      userId,
+      role
+    );
+    if (!result.success) {
+      throw new CustomizationSharingError(
+        result.errorCode,
+        result.errorMessage
+      );
+    }
+  };
+
+  const removeMember = async (
+    customization: SeedBibleCustomization,
+    userId: string
+  ): Promise<void> => {
+    const result = await os.removeStudioMember(
+      requireStudioId(customization),
+      userId
+    );
+    if (!result.success) {
+      throw new CustomizationSharingError(
+        result.errorCode,
+        result.errorMessage
+      );
+    }
   };
 
   const selectActiveVariant = async (variantId: string): Promise<void> => {
@@ -2744,6 +3351,16 @@ export function createCustomizationsManager(
   return {
     customizations,
     isLoading,
+    studioRoles,
+    getStudioRole,
+    saveConflict,
+    editsDroppedAfterClose,
+    resolveSaveConflict,
+    draftReplacedCount,
+    shareWithOthers,
+    listMembers,
+    addMember,
+    removeMember,
     activeCustomization,
     activeCustomizationLocator,
     activeVariant,
@@ -2752,18 +3369,24 @@ export function createCustomizationsManager(
     activeThemeOverrides,
     activeHighlightOverrides,
     activeResolvedTheme,
+    activeLogoUrl,
+    activeSchemeLogoUrls,
+    activeSchemeLogoBackdrops,
     resolveVariantBaseTheme,
     getPreviewVariant,
     resolveEditingVariantTheme,
     activeExtensionIds,
+    activeExtensionSetUrls,
     linkedCustomization,
     initialCustomizationLoadPromise,
     initialCustomizationLoadSettled,
+    activeCustomizationPending,
     getInitialCustomizationSeed,
     editingCustomization,
     editingVariantId,
     load,
     loadByLocator,
+    findLoadedCustomization,
     create,
     startEditing,
     stopEditing,
@@ -2776,10 +3399,16 @@ export function createCustomizationsManager(
     removeEditingIcon,
     activeIcons,
     getShareLink,
+    customDomainLinkTarget,
+    getAnalytics,
     updateEditingName,
     updateEditingDefaultTranslationId,
+    updateEditingWebsiteUrl,
+    updateEditingAbout,
+    updateEditingTodayLayout,
     setEditingContentRecordName,
     removeEditingLogo,
+    updateEditingCustomDomain,
     addEditingVariant,
     applyPresetToEditingVariant,
     renameEditingVariant,
@@ -2797,6 +3426,8 @@ export function createCustomizationsManager(
     selectActiveVariant,
     setEditingExtensionAvailability,
     setEditingDefaultExtensionAvailability,
+    addEditingExtensionSetUrl,
+    removeEditingExtensionSetUrl,
     getActiveExtensionAvailability,
     setEditingExtensionSettingDefault,
     clearEditingExtensionSettingDefault,

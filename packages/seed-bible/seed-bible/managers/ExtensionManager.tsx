@@ -5,7 +5,8 @@ import { orderBy, union } from "es-toolkit";
 import type { SeedBibleState } from "../managers/SeedBibleStateManager";
 import type { LoginManager } from "../managers/LoginManager";
 import { addTranslations, i18n } from "../i18n/I18nManager";
-import { safeLocalStorage } from "../app/ssrEnv";
+import { safeLocalStorage } from "../app/localStorage";
+import { isExtensionSet } from "./extensionSetShape";
 import {
   createSandboxStorage,
   type SandboxStorage,
@@ -675,71 +676,20 @@ function isExtensionModule(value: unknown): value is ExtensionModule {
   );
 }
 
-/**
- * Runtime type guard for `ExtensionTranslation`, used by `isExtensionMeta`.
- */
-function isExtensionTranslation(value: unknown): value is ExtensionTranslation {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    typeof (value as Partial<ExtensionTranslation>).title === "string" &&
-    typeof (value as Partial<ExtensionTranslation>).description === "string"
-  );
-}
+/** Checks a fetched extension set; see `extensionSetShape.ts`. */
+export { isExtensionSet };
 
 /**
- * Runtime type guard for `ExtensionMeta`, used by `isUploadedExtension`.
+ * Whether this build can add extensions from a link. Off in the iPhone and
+ * Android apps: App Store review doesn't allow an app to run code it didn't
+ * ship with and nobody reviewed (guideline 2.5.2), so those apps only offer
+ * the built-in extensions. A function, not a constant, so tests can stub the
+ * build mode.
  */
-function isExtensionMeta(value: unknown): value is ExtensionMeta {
-  if (typeof value !== "object" || value === null) {
-    return false;
-  }
-  const meta = value as Partial<ExtensionMeta>;
-  if (typeof meta.id !== "string") {
-    return false;
-  }
-  if (
-    typeof meta.translations !== "object" ||
-    meta.translations === null ||
-    !isExtensionTranslation(meta.translations.en)
-  ) {
-    return false;
-  }
-  if (
-    meta.dependencies !== undefined &&
-    (!Array.isArray(meta.dependencies) ||
-      !meta.dependencies.every((dep) => typeof dep === "string"))
-  ) {
-    return false;
-  }
-  if (meta.autoinstall !== undefined && typeof meta.autoinstall !== "boolean") {
-    return false;
-  }
-  return true;
+export function linkedExtensionsSupported(): boolean {
+  return import.meta.env.MODE !== "native";
 }
 
-/**
- * Runtime type guard for `UploadedExtension` — the only `Extension` variant
- * that can survive a round-trip through `JSON.parse` (`ImportExtension.import`
- * is a function, which JSON can never carry), so this is what a fetched
- * `ExtensionSet`'s entries are checked against.
- */
-function isUploadedExtension(value: unknown): value is UploadedExtension {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    typeof (value as Partial<UploadedExtension>).url === "string" &&
-    isExtensionMeta((value as Partial<UploadedExtension>).meta)
-  );
-}
-
-/**
- * Runtime type guard for a fetched `ExtensionSet`. Used by
- * `discoverExtensionSet` to validate arbitrary JSON from a URL before
- * tracking it — `loadListTranslations` isn't checked since it's
- * function-valued and can never appear in real JSON, so a fetched set simply
- * never has it.
- */
 /**
  * Where an `ExtensionSet` may be fetched from: anywhere over HTTPS, or a
  * local development server (see `seed-bible-extension-scripts dev`).
@@ -757,7 +707,10 @@ export function isExtensionSetUrl(value: string): boolean {
   }
 }
 
-function withResolvedMedia(meta: ExtensionMeta, setUrl: string): ExtensionMeta {
+export function withResolvedMedia(
+  meta: ExtensionMeta,
+  setUrl: string
+): ExtensionMeta {
   const { icon, screenshots, ...rest } = meta;
   const result: ExtensionMeta = { ...rest };
   const resolve = (src: string): string | undefined => {
@@ -811,62 +764,54 @@ function unwrapRecordData(url: string, body: unknown): unknown {
   return body;
 }
 
-function isExtensionSet(value: unknown): value is ExtensionSet {
-  if (typeof value !== "object" || value === null) {
-    return false;
-  }
-  const set = value as Partial<ExtensionSet>;
-  return (
-    typeof set.id === "string" &&
-    Array.isArray(set.extensions) &&
-    set.extensions.every(isUploadedExtension)
-  );
-}
-
 /**
- * Per-store metadata for the installed-extensions ID list: when each
- * currently-installed extension was installed, and when this store's ID list
- * was last mutated (an install or uninstall). Used by
- * `mergeInstalledExtensionIds` to tell "this ID is missing because it was
- * never installed here" apart from "this ID is missing because it was
- * uninstalled elsewhere after this store last had it" (see #1454) — a plain
- * union of the two ID sets can't distinguish those, so an uninstall on one
- * device would keep getting undone by a stale copy on another.
+ * Per-store metadata for the installed-extensions ID list. It lets
+ * `mergeInstalledExtensionIds` tell "never installed here" apart from
+ * "uninstalled here", which the ID list alone can't show.
  */
 export interface InstalledExtensionsMeta {
+  /**
+   * When each installed extension was installed. 0 in local storage marks an
+   * automatic install, so any uninstall counts as newer than it.
+   */
   installedAtMs: Record<string, number>;
+  /** When each uninstalled extension was uninstalled. */
+  uninstalledAtMs: Record<string, number>;
+  /**
+   * When anything was last uninstalled. Dates the uninstalls made before
+   * `uninstalledAtMs` existed; back then installs moved it too.
+   */
   updatedAtMs: number;
 }
 
 export const emptyExtensionsMeta = (): InstalledExtensionsMeta => ({
   installedAtMs: {},
+  uninstalledAtMs: {},
   updatedAtMs: 0,
 });
+
+const parseTimestamps = (value: unknown): Record<string, number> =>
+  Object.fromEntries(
+    Object.entries(value ?? {}).filter(
+      (entry): entry is [string, number] => typeof entry[1] === "number"
+    )
+  );
 
 export const parseExtensionsMeta = (
   value: unknown
 ): InstalledExtensionsMeta => {
+  const meta = value as Partial<InstalledExtensionsMeta> | null | undefined;
   if (
-    value &&
-    typeof value === "object" &&
-    typeof (value as Partial<InstalledExtensionsMeta>).updatedAtMs ===
-      "number" &&
-    typeof (value as Partial<InstalledExtensionsMeta>).installedAtMs ===
-      "object"
+    typeof meta?.updatedAtMs !== "number" ||
+    typeof meta.installedAtMs !== "object"
   ) {
-    const raw = (value as InstalledExtensionsMeta).installedAtMs;
-    const installedAtMs: Record<string, number> = {};
-    for (const [id, ts] of Object.entries(raw)) {
-      if (typeof ts === "number") {
-        installedAtMs[id] = ts;
-      }
-    }
-    return {
-      installedAtMs,
-      updatedAtMs: (value as InstalledExtensionsMeta).updatedAtMs,
-    };
+    return emptyExtensionsMeta();
   }
-  return emptyExtensionsMeta();
+  return {
+    installedAtMs: parseTimestamps(meta.installedAtMs),
+    uninstalledAtMs: parseTimestamps(meta.uninstalledAtMs),
+    updatedAtMs: meta.updatedAtMs,
+  };
 };
 
 export interface InstalledExtensionsStoreState {
@@ -881,92 +826,81 @@ export interface MergedInstalledExtensions {
 }
 
 /**
+ * Why an extension is being installed, when it isn't the user pressing
+ * Install. `link` still counts as the user asking for it.
+ */
+type InstallReason = "automatic" | "link";
+
+const recordInstall = (
+  meta: InstalledExtensionsMeta,
+  id: string,
+  atMs: number
+) => {
+  meta.installedAtMs[id] = atMs;
+  delete meta.uninstalledAtMs[id];
+};
+
+const recordUninstall = (
+  meta: InstalledExtensionsMeta,
+  id: string,
+  atMs: number
+) => {
+  delete meta.installedAtMs[id];
+  meta.uninstalledAtMs[id] = atMs;
+  meta.updatedAtMs = Math.max(meta.updatedAtMs, atMs);
+};
+
+/**
  * Merges the installed-extension IDs saved in local storage with the ones
  * saved in the user's synced profile config.
  *
- * A plain union of the two ID sets (the previous behavior) can't tell "never
- * installed here" apart from "uninstalled elsewhere since this store last had
- * it" — so an uninstall on one device kept getting silently undone by a stale
- * copy of the ID on another (#1454). Instead, for an ID that's only on one
- * side, this compares that side's recorded install time for the ID against
- * the *other* side's `updatedAtMs` (the last time that store's ID list was
- * mutated, by any add or remove): if the other side was updated more
- * recently than this ID was installed, and still doesn't have it, that's
- * treated as an inferred deletion rather than reinstalled.
+ * An ID that's only on one side is copied to the other, unless the other side
+ * has a record of uninstalling it since it was installed; then it's removed
+ * from both, so an uninstall isn't undone by a stale copy on another device
+ * (#1454). Merely being missing from the more recently changed side is not
+ * enough: that would delete extensions the other side never had.
  *
- * An ID with no recorded install time (e.g. installed before this metadata
- * existed) is treated as installed "just now" for this comparison rather than
- * "long ago" — since `updatedAtMs` is a single scalar per store (bumped by
- * *any* add/remove, not per-extension), treating an unknown install time as
- * old could cause an unrelated, more recent change on the other side to
- * wrongly look like this specific ID was deleted there. This falls back to
- * today's safe adopt-it behavior for such IDs until they're installed or
- * uninstalled again post-fix, which gives them a real timestamp.
+ * `profile.handledIds` stands in for uninstalls made before their times were
+ * recorded. There's deliberately no local equivalent: the local handled set is
+ * a copy of the profile's, so it doesn't show what happened on this device.
  */
 export function mergeInstalledExtensionIds(
   local: InstalledExtensionsStoreState,
-  profile: InstalledExtensionsStoreState,
+  profile: InstalledExtensionsStoreState & { handledIds?: Set<string> },
   nowMs: number
 ): MergedInstalledExtensions {
-  const resultIds = new Set<string>();
-  const localMeta: InstalledExtensionsMeta = {
-    installedAtMs: { ...local.meta.installedAtMs },
-    updatedAtMs: local.meta.updatedAtMs,
-  };
-  const profileMeta: InstalledExtensionsMeta = {
-    installedAtMs: { ...profile.meta.installedAtMs },
-    updatedAtMs: profile.meta.updatedAtMs,
-  };
+  const ids = new Set<string>();
+  const localMeta = structuredClone(local.meta);
+  const profileMeta = structuredClone(profile.meta);
 
-  const allIds = new Set([...local.ids, ...profile.ids]);
-  for (const id of allIds) {
-    const inLocal = local.ids.has(id);
-    const inProfile = profile.ids.has(id);
-
-    if (inLocal && inProfile) {
-      resultIds.add(id);
+  for (const id of new Set([...local.ids, ...profile.ids])) {
+    if (local.ids.has(id) && profile.ids.has(id)) {
+      ids.add(id);
       continue;
     }
 
-    if (inLocal && !inProfile) {
-      const installedAt = local.meta.installedAtMs[id] ?? Infinity;
-      const profileIsNewer =
-        profile.meta.updatedAtMs > 0 && profile.meta.updatedAtMs >= installedAt;
-      if (profileIsNewer) {
-        // The profile was updated (and still doesn't have this ID) after it
-        // was installed locally — infer it was uninstalled elsewhere.
-        delete localMeta.installedAtMs[id];
-        localMeta.updatedAtMs = nowMs;
-        continue;
-      }
-      // The profile hasn't caught up yet — adopt the local install into it.
-      resultIds.add(id);
-      profileMeta.installedAtMs[id] = Number.isFinite(installedAt)
-        ? installedAt
-        : nowMs;
-      profileMeta.updatedAtMs = nowMs;
-      continue;
-    }
+    const [source, target] = local.ids.has(id)
+      ? [localMeta, profileMeta]
+      : [profileMeta, localMeta];
+    const installedAt = source.installedAtMs[id];
+    const uninstalledAt = target.uninstalledAtMs[id];
+    const wasUninstalled =
+      uninstalledAt !== undefined
+        ? uninstalledAt >= (installedAt ?? 0)
+        : target === profileMeta &&
+          installedAt !== undefined &&
+          Boolean(profile.handledIds?.has(id)) &&
+          profile.meta.updatedAtMs >= installedAt;
 
-    if (!inLocal && inProfile) {
-      const installedAt = profile.meta.installedAtMs[id] ?? Infinity;
-      const localIsNewer =
-        local.meta.updatedAtMs > 0 && local.meta.updatedAtMs >= installedAt;
-      if (localIsNewer) {
-        delete profileMeta.installedAtMs[id];
-        profileMeta.updatedAtMs = nowMs;
-        continue;
-      }
-      resultIds.add(id);
-      localMeta.installedAtMs[id] = Number.isFinite(installedAt)
-        ? installedAt
-        : nowMs;
-      localMeta.updatedAtMs = nowMs;
-      continue;
+    if (wasUninstalled) {
+      recordUninstall(source, id, uninstalledAt ?? profile.meta.updatedAtMs);
+    } else {
+      ids.add(id);
+      recordInstall(target, id, installedAt || nowMs);
     }
   }
 
-  return { ids: resultIds, localMeta, profileMeta };
+  return { ids, localMeta, profileMeta };
 }
 
 function setsEqual<T>(a: Set<T>, b: Set<T>): boolean {
@@ -1021,6 +955,14 @@ export function createExtensionManager(
   // `reconcileInstalledExtensions`), or null when none is active. While set,
   // the viewer's own defaults and saved extensions are left alone.
   let scopedTargetIds: string[] | null = null;
+  // The extension set links that customization offers extensions from.
+  let scopedExtensionSetUrls: string[] = [];
+  // Linked extensions the viewer said "Not now" to while the current
+  // customization has been active. Reconciling skips them, or every change to
+  // what the customization installs would ask again. Per visit, so they're
+  // offered again next time; cleared when another customization goes active.
+  const declinedIds = new Set<string>();
+  let declineScope: string | null = null;
   // False until some extension set has been loaded. A customization can be
   // active from the very first render (the server resolved it), before the
   // app has loaded the catalog its ids refer to.
@@ -1085,14 +1027,10 @@ export function createExtensionManager(
 
   /** Writes the given set of installed extension IDs to local storage. */
   const writePersistedExtensionIds = (ids: Set<string>) => {
-    try {
-      safeLocalStorage.setItem(
-        INSTALLED_EXTENSIONS_STORAGE_KEY,
-        JSON.stringify([...ids])
-      );
-    } catch (err) {
-      console.error("Failed to persist installed extensions:", err);
-    }
+    safeLocalStorage.setItem(
+      INSTALLED_EXTENSIONS_STORAGE_KEY,
+      JSON.stringify([...ids])
+    );
   };
 
   /**
@@ -1125,14 +1063,10 @@ export function createExtensionManager(
 
   /** Writes the given installed-extensions sync metadata to local storage. */
   const writePersistedExtensionsMeta = (meta: InstalledExtensionsMeta) => {
-    try {
-      safeLocalStorage.setItem(
-        INSTALLED_EXTENSIONS_META_STORAGE_KEY,
-        JSON.stringify(meta)
-      );
-    } catch (err) {
-      console.error("Failed to persist installed-extensions metadata:", err);
-    }
+    safeLocalStorage.setItem(
+      INSTALLED_EXTENSIONS_META_STORAGE_KEY,
+      JSON.stringify(meta)
+    );
   };
 
   const INSTALLED_EXTENSIONS_META_CONFIG_KEY = "installedExtensionsMeta";
@@ -1230,14 +1164,10 @@ export function createExtensionManager(
 
   /** Writes the given "autoinstall handled" ID set to local storage. */
   const writePersistedHandledExtensionIds = (ids: Set<string>) => {
-    try {
-      safeLocalStorage.setItem(
-        AUTOINSTALL_HANDLED_STORAGE_KEY,
-        JSON.stringify([...ids])
-      );
-    } catch (err) {
-      console.error("Failed to persist handled extensions:", err);
-    }
+    safeLocalStorage.setItem(
+      AUTOINSTALL_HANDLED_STORAGE_KEY,
+      JSON.stringify([...ids])
+    );
   };
 
   /**
@@ -1277,6 +1207,12 @@ export function createExtensionManager(
 
   /** The set each discovered extension was found in, this visit. */
   const discoveredSetUrlById = new Map<string, string>();
+  /**
+   * Every extension each set was found to contain, this visit. Kept apart
+   * from `discoveredSetUrlById`, which only remembers the last set an id was
+   * seen in, so two sets that share an extension both still list it.
+   */
+  const discoveredIdsBySetUrl = new Map<string, Set<string>>();
 
   const parseExtensionSources = (value: unknown): Record<string, string> => {
     if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -1306,14 +1242,10 @@ export function createExtensionManager(
   };
 
   const writeExtensionSources = (sources: Record<string, string>) => {
-    try {
-      safeLocalStorage.setItem(
-        EXTENSION_SOURCES_STORAGE_KEY,
-        JSON.stringify(sources)
-      );
-    } catch (err) {
-      console.error("Failed to persist extension sources:", err);
-    }
+    safeLocalStorage.setItem(
+      EXTENSION_SOURCES_STORAGE_KEY,
+      JSON.stringify(sources)
+    );
     if (login.userId.peek()) {
       saveProfileConfigValue(login, EXTENSION_SOURCES_CONFIG_KEY, sources);
     }
@@ -1333,8 +1265,33 @@ export function createExtensionManager(
     writeExtensionSources(sources);
   };
 
-  /** Records that the extension with the given ID has been installed. */
-  const persistInstalledExtensionId = (id: string): void | Promise<void> => {
+  /**
+   * While signed out, `writeProfileExtensionState` saves to the device config
+   * that a new account starts from. It has to be given the device's whole list:
+   * there's no profile to add one change to.
+   */
+  const copyInstalledExtensionsForNewAccount = () => {
+    const localMeta = readPersistedExtensionsMeta();
+    const { ids, profileMeta } = mergeInstalledExtensionIds(
+      { ids: readPersistedExtensionIds(), meta: localMeta },
+      { ids: new Set(), meta: emptyExtensionsMeta() },
+      Date.now()
+    );
+    writeProfileExtensionState(ids, {
+      ...profileMeta,
+      uninstalledAtMs: localMeta.uninstalledAtMs,
+    });
+  };
+
+  /**
+   * Records that the extension with the given ID has been installed. A link
+   * renews one that's already here, so it wins over an earlier uninstall on
+   * the account the way a new install does.
+   */
+  const persistInstalledExtensionId = (
+    id: string,
+    reason?: InstallReason
+  ): void | Promise<void> => {
     const now = Date.now();
     const discoveredAt = discoveredSetUrlById.get(id);
     if (discoveredAt) {
@@ -1343,12 +1300,11 @@ export function createExtensionManager(
       );
     }
     const ids = readPersistedExtensionIds();
-    if (!ids.has(id)) {
+    if (!ids.has(id) || reason === "link") {
       ids.add(id);
       writePersistedExtensionIds(ids);
       const localMeta = readPersistedExtensionsMeta();
-      localMeta.installedAtMs[id] = now;
-      localMeta.updatedAtMs = now;
+      recordInstall(localMeta, id, reason === "automatic" ? 0 : now);
       writePersistedExtensionsMeta(localMeta);
     }
 
@@ -1356,12 +1312,15 @@ export function createExtensionManager(
     // across devices. Reads the profile set independently of local storage in
     // case the two have diverged.
     const mirrorToProfile = () => {
+      if (!login.userId.value) {
+        copyInstalledExtensionsForNewAccount();
+        return;
+      }
       const profileIds = readProfileExtensionIds();
       if (!profileIds.has(id)) {
         profileIds.add(id);
         const profileMeta = readProfileExtensionsMeta();
-        profileMeta.installedAtMs[id] = now;
-        profileMeta.updatedAtMs = now;
+        recordInstall(profileMeta, id, now);
         writeProfileExtensionState(profileIds, profileMeta);
       }
     };
@@ -1389,17 +1348,19 @@ export function createExtensionManager(
     if (ids.delete(id)) {
       writePersistedExtensionIds(ids);
       const localMeta = readPersistedExtensionsMeta();
-      delete localMeta.installedAtMs[id];
-      localMeta.updatedAtMs = now;
+      recordUninstall(localMeta, id, now);
       writePersistedExtensionsMeta(localMeta);
     }
 
     const forgetFromProfile = () => {
+      if (!login.userId.value) {
+        copyInstalledExtensionsForNewAccount();
+        return;
+      }
       const profileIds = readProfileExtensionIds();
       if (profileIds.delete(id)) {
         const profileMeta = readProfileExtensionsMeta();
-        delete profileMeta.installedAtMs[id];
-        profileMeta.updatedAtMs = now;
+        recordUninstall(profileMeta, id, now);
         writeProfileExtensionState(profileIds, profileMeta);
       }
     };
@@ -1430,6 +1391,10 @@ export function createExtensionManager(
     }
 
     const mirrorToProfile = () => {
+      if (!login.userId.value) {
+        writeProfileHandledExtensionIds(ids);
+        return;
+      }
       const profileIds = readProfileHandledExtensionIds();
       if (!profileIds.has(id)) {
         profileIds.add(id);
@@ -1613,14 +1578,10 @@ export function createExtensionManager(
     entry: ExtensionGrants[string]
   ) => {
     const grants = { ...(await readExtensionGrants()), [id]: entry };
-    try {
-      safeLocalStorage.setItem(
-        EXTENSION_GRANTS_STORAGE_KEY,
-        JSON.stringify(grants)
-      );
-    } catch (err) {
-      console.error("Failed to persist extension grants:", err);
-    }
+    safeLocalStorage.setItem(
+      EXTENSION_GRANTS_STORAGE_KEY,
+      JSON.stringify(grants)
+    );
     await saveProfileConfigValue(login, EXTENSION_GRANTS_CONFIG_KEY, grants);
   };
 
@@ -1842,6 +1803,9 @@ export function createExtensionManager(
         ),
       });
       if (!agreed) {
+        if (scopedTargetIds !== null) {
+          declinedIds.add(extensionId);
+        }
         console.info(`Installing extension '${extensionId}' was declined.`);
         refreshExtensionsSignal();
         return false;
@@ -1973,7 +1937,7 @@ export function createExtensionManager(
   const loadExtension = async (
     uploaded: Extension,
     installStack: Set<string> = new Set(),
-    options?: { persist?: boolean }
+    options?: { persist?: boolean; reason?: InstallReason }
   ) => {
     const sourced = withSourcedId(uploaded);
     if (!sourced) {
@@ -2089,7 +2053,7 @@ export function createExtensionManager(
     try {
       const result = await installationPromise;
       if (result && options?.persist !== false) {
-        await persistInstalledExtensionId(extensionId);
+        await persistInstalledExtensionId(extensionId, options?.reason);
       }
       return result;
     } finally {
@@ -2102,11 +2066,13 @@ export function createExtensionManager(
    * Loads the extensions from the given extension set.
    * @param set The extension set to load.
    * @param filter The filter function to determine which extensions within the set should be loaded. By default, all extensions in the set will be loaded.
+   * @param getReason Why an extension is being installed, if not by the user pressing Install.
    * @returns A map of the id of each extension that matched `filter` to whether its install succeeded.
    */
   const loadExtensionSet = async (
     set: ExtensionSet,
-    filter: (ext: Extension) => boolean = () => true
+    filter: (ext: Extension) => boolean = () => true,
+    getReason: (ext: Extension) => InstallReason | undefined = () => undefined
   ): Promise<Map<string, boolean>> => {
     set = withSourcedIds(set);
     trackExtensionSet(set);
@@ -2121,7 +2087,10 @@ export function createExtensionManager(
       if (!filter(ext)) {
         continue;
       }
-      idsAndPromises.push([ext.meta.id, loadExtension(ext)]);
+      idsAndPromises.push([
+        ext.meta.id,
+        loadExtension(ext, undefined, { reason: getReason(ext) }),
+      ]);
     }
 
     const results = await Promise.all(idsAndPromises.map(([, p]) => p));
@@ -2148,6 +2117,12 @@ export function createExtensionManager(
   const discoverExtensionSet = async (
     url: string
   ): Promise<ExtensionSet | null> => {
+    // Covers every way in: Settings, `?extensionSet=` links, and the sources
+    // remembered from installs on the website, which stay saved (and come
+    // back there) but aren't loaded here.
+    if (!linkedExtensionsSupported()) {
+      return null;
+    }
     if (!isExtensionSetUrl(url)) {
       console.error(
         `Failed to discover extension set at '${url}': only https: URLs (or http://localhost while developing) can be added.`
@@ -2189,6 +2164,10 @@ export function createExtensionManager(
       for (const extension of set.extensions) {
         discoveredSetUrlById.set(extension.meta.id, url);
       }
+      discoveredIdsBySetUrl.set(
+        url,
+        new Set(set.extensions.map((extension) => extension.meta.id))
+      );
       await loadExtensionSet(set, () => false);
       return set;
     } catch (err) {
@@ -2196,6 +2175,40 @@ export function createExtensionManager(
       return null;
     }
   };
+
+  // One fetch per link per visit for the sets a customization links to,
+  // since the customization's extensions are reconciled again on every
+  // change to what it installs. A failed fetch is forgotten, so a later
+  // reconcile tries it again.
+  const customizationSetDiscoveries = new Map<
+    string,
+    Promise<ExtensionSet | null>
+  >();
+  const discoverCustomizationSets = async (urls: string[]) => {
+    if (import.meta.env.SSR) {
+      return;
+    }
+    await Promise.all(
+      urls.map((url) => {
+        let discovery = customizationSetDiscoveries.get(url);
+        if (!discovery) {
+          discovery = discoverExtensionSet(url).then((set) => {
+            if (!set) {
+              customizationSetDiscoveries.delete(url);
+            }
+            return set;
+          });
+          customizationSetDiscoveries.set(url, discovery);
+        }
+        return discovery;
+      })
+    );
+  };
+
+  /** The extensions found at a set's link this visit. Empty if it hasn't loaded. */
+  const getExtensionIdsFromSet = (url: string): string[] => [
+    ...(discoveredIdsBySetUrl.get(url) ?? []),
+  ];
 
   /**
    * Computes the viewer's true default installed-extension set: the merge
@@ -2219,7 +2232,11 @@ export function createExtensionManager(
 
     const merged = mergeInstalledExtensionIds(
       { ids: localIds, meta: localMeta },
-      { ids: profileIds, meta: profileMeta },
+      {
+        ids: profileIds,
+        meta: profileMeta,
+        handledIds: readProfileHandledExtensionIds(),
+      },
       Date.now()
     );
     const savedIds = merged.ids;
@@ -2273,6 +2290,14 @@ export function createExtensionManager(
     if (!setUrl) {
       return;
     }
+    // Logged here rather than in `discoverExtensionSet`, which also runs for
+    // every source remembered from the website on each start.
+    if (!linkedExtensionsSupported()) {
+      console.warn(
+        `Ignoring ?extensionSet=${setUrl}: this app can't install extensions from a link.`
+      );
+      return;
+    }
     const set = await discoverExtensionSet(setUrl);
     for (const extension of set?.extensions ?? []) {
       const ids = [
@@ -2282,17 +2307,43 @@ export function createExtensionManager(
       if (
         ids.some((id) => url.searchParams.get(`autoinstall-${id}`) === "true")
       ) {
-        await loadExtension(extension);
+        await loadExtension(extension, undefined, { reason: "link" });
       }
     }
   };
 
+  /**
+   * Merges the "autoinstall handled" IDs of the device and the account. Only
+   * call this after `computeSavedExtensionIds`: an extension only this device
+   * has would otherwise look like one the account had uninstalled.
+   */
+  const syncHandledExtensionIds = (): Set<string> => {
+    const localHandledIds = readPersistedHandledExtensionIds();
+    const profileHandledIds = readProfileHandledExtensionIds();
+    const alreadyHandledIds = new Set([
+      ...localHandledIds,
+      ...profileHandledIds,
+    ]);
+
+    if (alreadyHandledIds.size !== localHandledIds.size) {
+      writePersistedHandledExtensionIds(alreadyHandledIds);
+    }
+    if (alreadyHandledIds.size !== profileHandledIds.size) {
+      writeProfileHandledExtensionIds(alreadyHandledIds);
+    }
+    return alreadyHandledIds;
+  };
+
   const loadSavedExtensions = async () => {
     if (scopedTargetIds !== null) {
-      await reconcileInstalledExtensions(scopedTargetIds);
+      await reconcileInstalledExtensions(scopedTargetIds, {
+        extensionSetUrls: scopedExtensionSetUrls,
+        scope: declineScope ?? undefined,
+      });
       return;
     }
     const savedIds = await computeSavedExtensionIds();
+    syncHandledExtensionIds();
     await rediscoverSavedSources(savedIds);
 
     const promises: Promise<boolean>[] = [];
@@ -2316,7 +2367,10 @@ export function createExtensionManager(
     // A customization that went active while these were installing gets the
     // final say over what stays installed.
     if (scopedTargetIds !== null) {
-      await reconcileInstalledExtensions(scopedTargetIds);
+      await reconcileInstalledExtensions(scopedTargetIds, {
+        extensionSetUrls: scopedExtensionSetUrls,
+        scope: declineScope ?? undefined,
+      });
     }
   };
 
@@ -2347,24 +2401,15 @@ export function createExtensionManager(
       // Only make the catalog known; the customization decides what installs.
       await loadExtensionSet(defaultExtensions, () => false);
       skippedDefaultLoad = true;
-      await reconcileInstalledExtensions(scopedTargetIds);
+      await reconcileInstalledExtensions(scopedTargetIds, {
+        extensionSetUrls: scopedExtensionSetUrls,
+        scope: declineScope ?? undefined,
+      });
       return;
     }
 
-    await awaitProfileLoaded();
-    const localHandledIds = readPersistedHandledExtensionIds();
-    const profileHandledIds = readProfileHandledExtensionIds();
-    const alreadyHandledIds = new Set([
-      ...localHandledIds,
-      ...profileHandledIds,
-    ]);
-
-    if (alreadyHandledIds.size !== localHandledIds.size) {
-      writePersistedHandledExtensionIds(alreadyHandledIds);
-    }
-    if (alreadyHandledIds.size !== profileHandledIds.size) {
-      writeProfileHandledExtensionIds(alreadyHandledIds);
-    }
+    await computeSavedExtensionIds();
+    const alreadyHandledIds = syncHandledExtensionIds();
 
     const url = new URL(window.location.href);
     const isUrlOverride = (ext: Extension) =>
@@ -2379,7 +2424,8 @@ export function createExtensionManager(
 
     const results = await loadExtensionSet(
       defaultExtensions,
-      (ext) => isUrlOverride(ext) || isEligibleForAutoinstall(ext)
+      (ext) => isUrlOverride(ext) || isEligibleForAutoinstall(ext),
+      (ext) => (isUrlOverride(ext) ? "link" : "automatic")
     );
 
     const newlyHandledIds = defaultExtensions.extensions
@@ -2445,13 +2491,29 @@ export function createExtensionManager(
    * real default-profile storage. Pass `null` to mean "no customization is
    * active," which reconciles back to the viewer's true default set
    * (`computeSavedExtensionIds()`) rather than an explicit list.
+   * `extensionSetUrls` are the customization's links to hosted sets, fetched
+   * first so the ids of the extensions in them are known. `scope` names the
+   * customization, so declines are only remembered while it stays active.
    */
   const reconcileInstalledExtensions = async (
-    targetIds: string[] | null
+    targetIds: string[] | null,
+    options: { extensionSetUrls?: string[]; scope?: string } = {}
   ): Promise<void> => {
     scopedTargetIds = targetIds;
+    scopedExtensionSetUrls =
+      targetIds === null ? [] : (options.extensionSetUrls ?? []);
+    const scope = targetIds === null ? null : (options.scope ?? null);
+    if (scope !== declineScope) {
+      declineScope = scope;
+      declinedIds.clear();
+    }
     if (targetIds !== null && !hasLoadedExtensionSet && defaultExtensions) {
       // Applied by `loadDefaultExtensions` once the catalog is known.
+      return;
+    }
+    await discoverCustomizationSets(scopedExtensionSetUrls);
+    if (scopedTargetIds !== targetIds) {
+      // A newer reconcile started while the sets were being fetched.
       return;
     }
     const target =
@@ -2480,7 +2542,7 @@ export function createExtensionManager(
       }
     }
     for (const id of target) {
-      if (isSatisfiedDependency(id)) {
+      if (isSatisfiedDependency(id) || declinedIds.has(id)) {
         continue;
       }
       const extension = knownExtensionsById.get(id);
@@ -2496,6 +2558,19 @@ export function createExtensionManager(
       skippedDefaultLoad = false;
       await loadDefaultExtensions();
     }
+  };
+
+  /**
+   * Asks again about an extension the viewer declined while a customization
+   * is active, now that they've chosen to install it. No-op for one they
+   * haven't declined.
+   */
+  const retryDeclinedExtension = async (id: string): Promise<void> => {
+    const extension = knownExtensionsById.get(id);
+    if (!declinedIds.delete(id) || !extension) {
+      return;
+    }
+    await loadExtension(extension, undefined, { persist: false });
   };
 
   /**
@@ -2564,6 +2639,8 @@ export function createExtensionManager(
     loadExtensionTranslations,
     unloadExtension,
     discoverExtensionSet,
+    getExtensionIdsFromSet,
+    retryDeclinedExtension,
     reconcileInstalledExtensions,
 
     extensions: extensionsSignal,

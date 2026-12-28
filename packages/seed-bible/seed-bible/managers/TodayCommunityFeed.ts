@@ -12,6 +12,8 @@ export interface NoteFeedItem {
   userId: string;
   bookId: string;
   chapter: number;
+  /** The translation the note was written in; null for notes that don't say. */
+  translationId: string | null;
   /** The verses the note is attached to, ascending; empty for a chapter note. */
   verses: number[];
   html: string;
@@ -50,6 +52,20 @@ export type CommunityFeedItem =
   | NoteFeedItem
   | CrossedPathsFeedItem
   | ReadingFeedItem;
+
+export interface CommunityFeedOptions {
+  /**
+   * Folds chapters that several members read into shared items. Off for
+   * older activity, where it would pair readings months apart.
+   */
+  crossedPaths: boolean;
+  /**
+   * Called with the feed so far whenever a member's reading or notes arrive,
+   * so it can be shown before the slowest member's has. The returned promise
+   * still settles with the whole feed.
+   */
+  onProgress?: (items: CommunityFeedItem[]) => void;
+}
 
 /**
  * Events shorter than this are not reading. Matches the timeline's threshold
@@ -262,6 +278,7 @@ export function noteFeedItems(
         userId,
         bookId: note.bookId,
         chapter: note.chapterNumber,
+        translationId: note.translationId ?? null,
         verses: sortedUnique(annotationVerseNumbers(note)),
         html: note.data.html,
         isReply: Boolean(note.data.replyTo),

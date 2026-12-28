@@ -163,3 +163,22 @@
 :where(html[data-sb-app-layout="mobile"]) .sb-about-actions {
   padding-bottom: 4rem;
 }
+
+/* The active Custom Branding's About card, above Seed Bible's own. */
+.sb-about-brand > .sb-brand-about {
+  flex: 1;
+}
+
+@container (min-width: 640px) {
+  .sb-about-brand > .sb-brand-about {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    gap: 1.5rem;
+    align-items: start;
+  }
+
+  .sb-about-brand .sb-brand-about-website {
+    width: auto;
+    align-self: flex-start;
+  }
+}

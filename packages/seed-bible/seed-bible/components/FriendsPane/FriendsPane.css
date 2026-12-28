@@ -23,6 +23,13 @@
   font-family: var(--sb-font-family);
 }
 
+/* The reader toolbar floats over the bottom of the pane, so leave room to
+   scroll the last row clear of it. On phones the pane already stops above it
+   (see PaneLayout.css). */
+:where(html:not([data-sb-app-layout="mobile"])) .sb-friends-screen {
+  padding-bottom: var(--sb-reader-bottom-inset, 6rem);
+}
+
 .sb-friends-inner {
   display: flex;
   flex-direction: column;
@@ -277,6 +284,16 @@
   gap: 12px;
 }
 
+/* Big enough to recognize someone by, without opening their full profile. */
+.sb-friend-link-person .sb-tab-user-icon {
+  width: 3rem;
+  height: 3rem;
+}
+
+.sb-friend-link-person .sb-tab-user-icon-animal .material-symbols-outlined {
+  font-size: 1.75rem;
+}
+
 .sb-friend-link-location {
   display: inline-flex;
   align-items: center;
@@ -298,6 +315,10 @@
 .sb-friend-link-note {
   margin: 0;
   font-style: italic;
+}
+
+.sb-friend-link-full-profile {
+  align-self: flex-end;
 }
 
 .sb-friends-my-id-value {

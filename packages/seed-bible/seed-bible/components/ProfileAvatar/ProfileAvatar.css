@@ -1,0 +1,31 @@
+/*
+ * Sized with --sb-profile-avatar-size and --sb-profile-avatar-font-size.
+ * Its colors follow the profile screen's accent where it's shown there, and
+ * the theme's primary colors elsewhere.
+ */
+.sb-profile-avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--sb-profile-avatar-size, 76px);
+  height: var(--sb-profile-avatar-size, 76px);
+  /* Their color, as the ring on their small avatar elsewhere. */
+  border: 3px solid var(--sb-profile-avatar-ring, transparent);
+  border-radius: 50%;
+  box-sizing: border-box;
+  overflow: hidden;
+  background: var(--sb-profile-accent-tint, var(--sb-secondary-color));
+  color: var(--sb-profile-accent, var(--sb-primary-color));
+  font-size: var(--sb-profile-avatar-font-size, 1.625rem);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  /* Initials are uppercased in CSS so the name itself is left untouched. */
+  text-transform: uppercase;
+  user-select: none;
+}
+
+.sb-profile-avatar-image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}

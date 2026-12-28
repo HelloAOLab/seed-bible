@@ -6,7 +6,7 @@ import {
   type ReadonlySignal,
 } from "@preact/signals";
 import * as z from "zod/v4";
-import { safeLocalStorage } from "../app/ssrEnv";
+import { safeLocalStorage } from "../app/localStorage";
 import type { LoginManager } from "./LoginManager";
 import { getPlatform, isStandalone } from "./OnboardingManager";
 import type { CasualOSManager, PushSubscriptionInfo } from "./OsManager";

@@ -379,7 +379,7 @@ export interface TabsManager {
   ) => ReaderTab;
 
   /**
-   * Creates a reading state that belongs to no tab, for showing a second
+   * Creates a reading state that belongs to no tab, for showing another
    * passage beside a tab's own (a playing playlist's compare step). It shows
    * the user's highlights and notes like any tab, but nothing about it is
    * saved or put in the URL. Whoever creates it disposes it.
@@ -389,10 +389,11 @@ export interface TabsManager {
   ) => BibleReadingState;
 
   /**
-   * Shows `readingState` inside `tab`, beside the tab's own (a compare step's
-   * second passage), so the user can work in either. Selecting verses in one
-   * clears the other's selection, so only one is ever selected. Returns a
-   * function that ends this.
+   * Shows `readingState` inside `tab`, beside the tab's own and any others
+   * shown there (a compare step's passages after the first), so the user can
+   * work in any of them. Selecting verses in one clears the others'
+   * selections, so only one is ever selected. Returns a function that ends
+   * this.
    */
   attachReadingState: (
     tab: ReaderTab,
@@ -400,8 +401,8 @@ export interface TabsManager {
   ) => () => void;
 
   /**
-   * The reading state in `tab` the user is working in: the one shown beside
-   * the tab's own when they last selected verses or opened a footnote or note
+   * The reading state in `tab` the user is working in: one shown beside the
+   * tab's own when they last selected verses or opened a footnote or note
    * there, else the tab's own. What the verse toolbar, the note editor and
    * Discover act on; chapter navigation stays with the tab's own.
    */
@@ -753,43 +754,69 @@ export function createTabs(
       // infer from the language change alone.
       void i18nManager.changeLanguage(requestedLanguage);
     }
-    // A playlist's page or playing path names no chapter, so reading one here
-    // would send the reader to the default Genesis 1. While playing, the
-    // playlist moves the reader to the step itself; racing it with this aborts
-    // that load and strands the reader on Genesis 1.
+    // A page of its own (Today, About, a shared playlist or plan) or a
+    // playlist's playing path names no chapter, so reading one here would send
+    // the reader underneath to the default Genesis 1, where leaving the page
+    // would then land. While playing, the playlist moves the reader to the
+    // step itself; racing it with this aborts that load and strands the reader
+    // on Genesis 1.
+    const { pathname } = navigation.currentUrl.value;
     if (
-      parsePlaylistPagePath(
-        navigation.currentUrl.value.pathname,
-        navigation.basePath
-      )
+      isNonReadingPagePath(pathname, navigation.basePath) ||
+      parsePlaylistPagePath(pathname, navigation.basePath)
     ) {
       return;
     }
     const readingState = selectedTab.readingState;
 
-    const books = readingState.translationBooks.value?.books ?? [];
-    const selectedBook =
-      books.find((book) => book.id === requestedBookId) ?? null;
-    if (!selectedBook) {
+    const currentCatalog = readingState.translationBooks.value;
+    if (!currentCatalog) {
       return;
     }
 
-    const firstChapterNumber =
-      selectedBook.firstChapterNumber ?? DEFAULT_CHAPTER_NUMBER;
-    const maxChapterNumber =
-      firstChapterNumber + selectedBook.numberOfChapters - 1;
-    const nextChapter =
-      requestedChapter >= firstChapterNumber &&
-      requestedChapter <= maxChapterNumber
-        ? requestedChapter
-        : firstChapterNumber;
+    // The catalog on screen only answers for its own translation. Back to a
+    // passage in another translation can name a book or chapter this one
+    // lacks (an NT-only translation has no Genesis), so a different
+    // translation is checked against its own catalog instead. A book it
+    // lacks lands on its first book, as picking the translation does, and the
+    // address is corrected to match; `selectTranslationAndChapter` would
+    // otherwise throw and show an error.
+    let nextBookId = requestedBookId;
+    let nextChapter = requestedChapter;
+    let correctsUrl = false;
+    if (readingState.translationId.value !== requestedTranslation) {
+      const hrefAtRequest = navigation.currentUrl.peek().href;
+      const requestedBooks = await dataManager
+        .getTranslationBooks(requestedTranslation)
+        .then((result) => result.books)
+        .catch(() => null);
+      if (navigation.currentUrl.peek().href !== hrefAtRequest) {
+        return;
+      }
+      const firstBook = requestedBooks?.[0];
+      if (
+        firstBook &&
+        !requestedBooks.some((book) => book.id === requestedBookId)
+      ) {
+        nextBookId = firstBook.id;
+        nextChapter = firstBook.firstChapterNumber ?? 1;
+        correctsUrl = true;
+      }
+    } else {
+      const selectedBook = currentCatalog.books.find(
+        (book) => book.id === requestedBookId
+      );
+      if (!selectedBook) {
+        return;
+      }
 
-    if (
-      readingState.translationId.value === requestedTranslation &&
-      readingState.bookId.value === requestedBookId &&
-      readingState.chapterNumber.value === nextChapter
-    ) {
-      return;
+      nextChapter = resolveChapterInBook(selectedBook, requestedChapter);
+      if (
+        readingState.bookId.value === requestedBookId &&
+        readingState.chapterNumber.value === nextChapter
+      ) {
+        return;
+      }
     }
 
     console.log("Syncing selected tab reading state to match URL parameters:", {
@@ -801,14 +828,18 @@ export function createTabs(
     // keep the reading state from pushing the URL we just read back onto the
     // history stack. Restore the scroll this history entry remembered, if any
     // — that's what makes Back land where the reader was, not at the heading.
+    // A corrected position is the exception: it replaces the entry, so the
+    // address names the chapter actually shown.
     await readingState.selectTranslationAndChapter(
       requestedTranslation,
-      requestedBookId,
+      nextBookId,
       nextChapter,
-      {
-        updateUrl: false,
-        scrollPosition: navigation.getCurrentScrollPosition(),
-      }
+      correctsUrl
+        ? { updateUrl: true, replace: true }
+        : {
+            updateUrl: false,
+            scrollPosition: navigation.getCurrentScrollPosition(),
+          }
     );
   };
 
@@ -1416,7 +1447,7 @@ export function createTabs(
 
 /**
  * Tracks reading states shown inside a tab beside its own (a compare step's
- * second passage) and which of a tab's reading states the user is working in.
+ * passages after the first) and which of a tab's reading states the user is working in.
  * The {@link TabsManager} methods of the same names.
  */
 /**
@@ -1463,7 +1494,7 @@ function copyDecorations(
 }
 
 /**
- * Shares a reader shown beside a tab's own (a compare step's second passage)
+ * Shares a reader shown beside a tab's own (one of a compare step's passages)
  * through the tab's shared session, which publishes only the tab's own
  * decorations: everything decorated beside goes into the tab's own to be
  * published, and what comes in for the chapter beside is copied out to it.
@@ -1491,11 +1522,17 @@ export function createAttachedReadingStates(): Pick<
   TabsManager,
   "attachReadingState" | "activeReadingState" | "focusReadingState"
 > {
-  /** Reading states shown inside a tab beside its own, by tab id. */
+  /**
+   * Reading states shown inside a tab beside its own, by tab id, with the
+   * one of them the user is working in (null for the tab's own).
+   */
   const attachedReadingStates = signal<
     ReadonlyMap<
       string,
-      { readingState: BibleReadingState; active: Signal<boolean> }
+      {
+        readingStates: readonly BibleReadingState[];
+        active: Signal<BibleReadingState | null>;
+      }
     >
   >(new Map());
 
@@ -1503,17 +1540,30 @@ export function createAttachedReadingStates(): Pick<
     tab: ReaderTab,
     readingState: BibleReadingState
   ): (() => void) => {
-    const active = signal(false);
+    const current = attachedReadingStates.peek().get(tab.id);
+    const active = current?.active ?? signal<BibleReadingState | null>(null);
     attachedReadingStates.value = new Map(attachedReadingStates.peek()).set(
       tab.id,
-      { readingState, active }
+      {
+        readingStates: [...(current?.readingStates ?? []), readingState],
+        active,
+      }
     );
     const stopAttached = effect(() => {
       if (readingState.selectedVerses.value.length > 0) {
         untracked(() => {
-          active.value = true;
-          if (tab.readingState.selectedVerses.peek().length > 0) {
-            tab.readingState.clearSelectedVerses();
+          active.value = readingState;
+          const others = [
+            tab.readingState,
+            ...(attachedReadingStates.peek().get(tab.id)?.readingStates ?? []),
+          ];
+          for (const other of others) {
+            if (
+              other !== readingState &&
+              other.selectedVerses.peek().length > 0
+            ) {
+              other.clearSelectedVerses();
+            }
           }
         });
       }
@@ -1526,7 +1576,9 @@ export function createAttachedReadingStates(): Pick<
     const stopOwn = effect(() => {
       if (tab.readingState.selectedVerses.value.length > 0) {
         untracked(() => {
-          active.value = false;
+          if (active.peek() === readingState) {
+            active.value = null;
+          }
           if (readingState.selectedVerses.peek().length > 0) {
             readingState.clearSelectedVerses();
           }
@@ -1537,17 +1589,30 @@ export function createAttachedReadingStates(): Pick<
       stopAttached();
       stopOwn();
       stopMirror();
-      const next = new Map(attachedReadingStates.peek());
-      if (next.get(tab.id)?.readingState === readingState) {
-        next.delete(tab.id);
-        attachedReadingStates.value = next;
+      const entry = attachedReadingStates.peek().get(tab.id);
+      if (!entry?.readingStates.includes(readingState)) {
+        return;
       }
+      if (entry.active.peek() === readingState) {
+        entry.active.value = null;
+      }
+      const next = new Map(attachedReadingStates.peek());
+      const remaining = entry.readingStates.filter((r) => r !== readingState);
+      if (remaining.length > 0) {
+        next.set(tab.id, { ...entry, readingStates: remaining });
+      } else {
+        next.delete(tab.id);
+      }
+      attachedReadingStates.value = next;
     };
   };
 
   const activeReadingState = (tab: ReaderTab): BibleReadingState => {
     const attached = attachedReadingStates.value.get(tab.id);
-    return attached?.active.value ? attached.readingState : tab.readingState;
+    const active = attached?.active.value;
+    return active && attached.readingStates.includes(active)
+      ? active
+      : tab.readingState;
   };
 
   const focusReadingState = (
@@ -1556,7 +1621,9 @@ export function createAttachedReadingStates(): Pick<
   ): void => {
     const attached = attachedReadingStates.peek().get(tab.id);
     if (attached) {
-      attached.active.value = attached.readingState === readingState;
+      attached.active.value = attached.readingStates.includes(readingState)
+        ? readingState
+        : null;
     }
   };
 

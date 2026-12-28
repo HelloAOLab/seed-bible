@@ -13,11 +13,8 @@ import {
   buildEmbedUrl,
   type EmbedThemeChoice,
 } from "../../managers/EmbedMode";
-import {
-  DARK_THEME,
-  LIGHT_THEME,
-  SYSTEM_THEME_ID,
-} from "../../managers/ThemeManager";
+import { SYSTEM_THEME_ID } from "../../managers/ThemeManager";
+import { localizedThemeName } from "../SettingsPage/localizedThemeName";
 import {
   getSessionUrl,
   type BibleReadingSession,
@@ -31,6 +28,12 @@ export interface ShareModalProps {
   onClose?: () => void;
   /** Copy a shareable link to the clipboard. */
   onShareLink?: () => void;
+  /**
+   * Names what Copy puts on the clipboard ("Copy verse", "Copy plan link"),
+   * with "Copy to clipboard" beneath it. Without one, Copy reads "Copy to
+   * clipboard" on its own.
+   */
+  copyTitle?: string;
   /** Open the device's native share sheet. */
   onShareVia?: () => void;
   app: AppState;
@@ -44,6 +47,10 @@ export interface ShareModalProps {
    * session-only sheet, which has nothing to embed.
    */
   shareUrl?: URL;
+  /** Leaves out Embed though there's a link, for one that isn't a passage. */
+  hideEmbed?: boolean;
+  /** Leaves out the reading session action, for a link that isn't reading. */
+  hideSession?: boolean;
   /** Theme presets offered besides System. */
   themes?: { readonly value: readonly EmbedThemeChoice[] };
   /** Active customization locator (`recordName.id`), if the viewer is in one. */
@@ -59,30 +66,17 @@ export interface ShareModalProps {
   onSessionStarted?: (session: BibleReadingSession) => void;
 }
 
-function embedThemeLabel(
-  t: (key: string, options?: Record<string, unknown>) => string,
-  theme: EmbedThemeChoice
-): string {
-  if (theme.id === LIGHT_THEME.id) {
-    return t("theme-light", { defaultValue: theme.name });
-  }
-  if (theme.id === DARK_THEME.id) {
-    return t("theme-dark", { defaultValue: theme.name });
-  }
-  if (theme.id === SYSTEM_THEME_ID) {
-    return t("theme-system", { defaultValue: theme.name });
-  }
-  return theme.name;
-}
-
 export const ShareModal = (props: ShareModalProps) => {
   const { t } = useI18n();
   const [view, setView] = useState<"actions" | "embed">("actions");
   const [themeId, setThemeId] = useState(SYSTEM_THEME_ID);
+  const [showMore, setShowMore] = useState(false);
+  const isMobile = props.app.isMobile.value;
 
   const sessionActive = props.session !== null;
   // A partner-site embed shares a link to the passage, not a live session.
-  const hideSharedSession = props.app.isMinimalEmbed.value;
+  const hideSharedSession =
+    props.app.isMinimalEmbed.value || props.hideSession === true;
 
   const canShareVia =
     typeof navigator !== "undefined" && typeof navigator.share === "function";
@@ -140,32 +134,24 @@ export const ShareModal = (props: ShareModalProps) => {
     }
   };
 
+  const copyToClipboard = t("share-link-subtitle", {
+    defaultValue: "Copy to clipboard",
+  });
   const actions = [
     {
       key: "link",
-      icon: "link",
-      title: t("share-link", { defaultValue: "Share a link" }),
-      subtitle: t("share-link-subtitle", { defaultValue: "Copy to clipboard" }),
+      icon: "content_copy",
+      title: props.copyTitle ?? copyToClipboard,
+      subtitle: props.copyTitle ? copyToClipboard : undefined,
       onClick: () => props.onShareLink?.(),
     },
-    props.shareUrl
-      ? {
-          key: "embed",
-          icon: "code",
-          title: t("share-embed", { defaultValue: "Embed" }),
-          subtitle: t("share-embed-subtitle", {
-            defaultValue: "Add this passage to a website",
-          }),
-          onClick: () => setView("embed"),
-        }
-      : null,
     canShareVia
       ? {
           key: "via",
           icon: "ios_share",
           title: t("share-via", { defaultValue: "Share via…" }),
           subtitle: t("share-via-subtitle", {
-            defaultValue: "Use your device share sheet",
+            defaultValue: "Text, email, WhatsApp, and more",
           }),
           onClick: () => props.onShareVia?.(),
         }
@@ -206,11 +192,47 @@ export const ShareModal = (props: ShareModalProps) => {
             }
           },
         },
+    props.shareUrl && !props.hideEmbed
+      ? {
+          key: "embed",
+          icon: "code",
+          title: t("share-embed", { defaultValue: "Embed" }),
+          subtitle: t("share-embed-subtitle", {
+            defaultValue: "Add this passage to a website",
+          }),
+          onClick: () => setView("embed"),
+        }
+      : null,
   ].filter(
     (action): action is NonNullable<typeof action> =>
       action !== null &&
       !(props.hideShareLink && action.key === "link") &&
       !(hideSharedSession && action.key === "session")
+  );
+
+  const primaryActions = actions.filter((action) => action.key !== "embed");
+  const embedAction = actions.find((action) => action.key === "embed");
+
+  const renderAction = (action: (typeof actions)[number]) => (
+    <button
+      key={action.key}
+      type="button"
+      className="sb-share-action"
+      onClick={action.onClick}
+    >
+      <span className="sb-share-action-icon material-symbols-outlined">
+        {action.icon}
+      </span>
+      <span className="sb-share-action-text">
+        <span className="sb-share-action-title">{action.title}</span>
+        {action.subtitle ? (
+          <span className="sb-share-action-subtitle">{action.subtitle}</span>
+        ) : null}
+      </span>
+      <span className="sb-share-action-chevron material-symbols-outlined rtl-mirror">
+        chevron_right
+      </span>
+    </button>
   );
 
   if (view === "embed" && embedUrl) {
@@ -239,11 +261,11 @@ export const ShareModal = (props: ShareModalProps) => {
             onValueChange={setThemeId}
           >
             <option value={SYSTEM_THEME_ID}>
-              {embedThemeLabel(t, { id: SYSTEM_THEME_ID, name: "System" })}
+              {localizedThemeName(t, { id: SYSTEM_THEME_ID, name: "System" })}
             </option>
             {themeChoices.map((theme) => (
               <option key={theme.id} value={theme.id}>
-                {embedThemeLabel(t, theme)}
+                {localizedThemeName(t, theme)}
               </option>
             ))}
           </SelectField>
@@ -275,27 +297,8 @@ export const ShareModal = (props: ShareModalProps) => {
   return (
     <div className="sb-share">
       <div className="sb-share-actions">
-        {actions.map((action) => (
-          <button
-            key={action.key}
-            type="button"
-            className="sb-share-action"
-            onClick={action.onClick}
-          >
-            <span className="sb-share-action-icon material-symbols-outlined">
-              {action.icon}
-            </span>
-            <span className="sb-share-action-text">
-              <span className="sb-share-action-title">{action.title}</span>
-              <span className="sb-share-action-subtitle">
-                {action.subtitle}
-              </span>
-            </span>
-            <span className="sb-share-action-chevron material-symbols-outlined rtl-mirror">
-              chevron_right
-            </span>
-          </button>
-        ))}
+        {primaryActions.map(renderAction)}
+        {embedAction && !isMobile && renderAction(embedAction)}
       </div>
       {props.session ? (
         <SessionQRCode
@@ -309,6 +312,22 @@ export const ShareModal = (props: ShareModalProps) => {
           modals={props.modals}
         />
       ) : null}
+      {embedAction && isMobile && (
+        <div className="sb-share-more">
+          <button
+            type="button"
+            className="sb-share-more-toggle"
+            aria-expanded={showMore}
+            onClick={() => setShowMore((curr) => !curr)}
+          >
+            {t("more-options", { defaultValue: "More options" })}
+            <span className="material-symbols-outlined">
+              {showMore ? "expand_less" : "expand_more"}
+            </span>
+          </button>
+          {showMore && renderAction(embedAction)}
+        </div>
+      )}
     </div>
   );
 };

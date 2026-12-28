@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import {
   createFriendsManager,
   type FriendsManager,
@@ -32,7 +33,11 @@ describe("NotificationsManager", () => {
   let server: ReturnType<typeof fakeSharedPermissions>;
   /** The account copies of the notification state, by record name. */
   let accounts: Map<string, NotificationState>;
-  let writes: { recordName: string; data: unknown; marker?: string }[];
+  let writes: {
+    recordName: string;
+    data: unknown;
+    marker?: string | string[];
+  }[];
   let failReads: boolean;
   let toast: ReturnType<
     typeof vi.fn<CreateNotificationsManagerOptions["toast"]>

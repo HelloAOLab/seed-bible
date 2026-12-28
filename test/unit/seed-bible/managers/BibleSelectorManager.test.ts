@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { createBibleDataManager } from "@packages/seed-bible/seed-bible/managers/BibleDataManager";
 import { FreeUseBibleAPI } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
 import type { Translation } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
@@ -253,6 +254,33 @@ describe("createBibleSelectorState", () => {
 
   afterEach(() => {
     logSpy.mockRestore();
+  });
+
+  it("changes the language view when browser storage is full", async () => {
+    setWebResponses(createExampleManagerResponseMap());
+    const { dataManager, tabsManager, tabsLayoutManager } =
+      await createManagersWithSelectedSlot();
+    const selector = createSelectorState(
+      dataManager,
+      tabsManager,
+      tabsLayoutManager
+    );
+    const saves = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(() => {
+        throw new DOMException("Storage is full", "QuotaExceededError");
+      });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    try {
+      expect(() => {
+        selector.showAllLanguages.value = "popular";
+      }).not.toThrow();
+      expect(selector.showAllLanguages.value).toBe("popular");
+    } finally {
+      saves.mockRestore();
+      warn.mockRestore();
+    }
   });
 
   it("setOpen() opens the selector and displays books", async () => {

@@ -38,9 +38,14 @@ const testBranding = {
 
 function createMockState(
   userId: string | null,
-  options: { isMobile?: boolean } = {}
+  options: { isMobile?: boolean; branded?: boolean } = {}
 ): SeedBibleState {
   return {
+    customizations: {
+      activeCustomization: signal(
+        options.branded ? { id: "branding-1", name: "Riverside Church" } : null
+      ),
+    },
     sidebar: {
       requestedSettingsView: signal<string>("main"),
       closeSettings: vi.fn(),
@@ -81,7 +86,7 @@ describe("SettingsMainView", () => {
 
   function renderMain(
     userId: string | null,
-    options: { isMobile?: boolean } = {}
+    options: { isMobile?: boolean; branded?: boolean } = {}
   ) {
     const state = createMockState(userId, options);
     act(() => {
@@ -134,6 +139,13 @@ describe("SettingsMainView", () => {
       "/en/about?settingsView=main"
     );
     expect(state.sidebar.closeSettings).not.toHaveBeenCalled();
+  });
+
+  it("calls the About item just About under a Custom Branding, whose page leads with the brand", () => {
+    renderMain("user-1", { branded: true });
+
+    expect(navLabels()).toContain("About");
+    expect(navLabels()).not.toContain("About Seed Bible");
   });
 
   it("closes Settings when opening About on a phone", () => {

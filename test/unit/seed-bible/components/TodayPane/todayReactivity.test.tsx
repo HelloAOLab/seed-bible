@@ -2,10 +2,12 @@ import { options, render, type VNode } from "preact";
 import { act } from "preact/test-utils";
 import { signal, type Signal } from "@preact/signals";
 import { TodayPane } from "@packages/seed-bible/seed-bible/components/TodayPane/TodayPane";
+import { createCommunityFeedSession } from "@packages/seed-bible/seed-bible/managers/TodayCommunityFeedSession";
 import type { ReadingHistoryState } from "@packages/seed-bible/seed-bible/managers/TodayReadingHistory";
 import type { BibleTheme } from "@packages/seed-bible/seed-bible/managers/ThemeManager";
 import type { UserProfile } from "@packages/seed-bible/seed-bible/managers/LoginManager";
 import {
+  churchSourcesStub,
   todayStub,
   loginStub,
   notificationsStub,
@@ -70,7 +72,7 @@ function renderCounts(body: () => void): Map<string, number> {
 describe("Today screen reactivity", () => {
   let container: HTMLDivElement;
   let originalResizeObserver: unknown;
-  let originalScrollIntoView: unknown;
+  let originalScrollTo: unknown;
 
   // One signal per input the screen takes.
   let readingHistory: Signal<ReadingHistoryState>;
@@ -90,9 +92,9 @@ describe("Today screen reactivity", () => {
     ).ResizeObserver;
     (globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver =
       MockResizeObserver;
-    // jsdom has no scrollIntoView, which the timeline calls on mount.
-    originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
-    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+    // jsdom has no scrollTo, which the timeline calls on mount.
+    originalScrollTo = HTMLElement.prototype.scrollTo;
+    Object.defineProperty(HTMLElement.prototype, "scrollTo", {
       configurable: true,
       value: () => {},
     });
@@ -112,9 +114,9 @@ describe("Today screen reactivity", () => {
     container.remove();
     (globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver =
       originalResizeObserver;
-    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+    Object.defineProperty(HTMLElement.prototype, "scrollTo", {
       configurable: true,
-      value: originalScrollIntoView,
+      value: originalScrollTo,
     });
     vi.clearAllMocks();
   });
@@ -132,9 +134,10 @@ describe("Today screen reactivity", () => {
       getVerseText: async () => "In the beginning",
       getVerseOfTheDay: async () => null,
       getTranslationBooks: async () => ({ books: [] }) as never,
-      searchVerses: async () => [],
+      search: async function* () {},
       communityMembers: signal(["u1"]),
       getCommunityFeed: async () => [],
+      communityFeed: createCommunityFeedSession(async () => []),
       friendReaders: signal([]),
       getReadingHistoryEvents: async () => [],
     });
@@ -144,15 +147,21 @@ describe("Today screen reactivity", () => {
       render(
         <TodayPane
           today={today}
+          discover={{ providers: signal([]), contentTypes: signal([]) }}
           login={login}
           notifications={notificationsStub()}
           theme={theme}
           isMobile={isMobile}
           bookmarks={signal([])}
+          customization={signal(null)}
+          customizationLogoUrl={signal(null)}
+          customizationPending={signal(false)}
           onOpenPassage={vi.fn()}
+          onOpenProfile={vi.fn()}
           onOpenBookSelector={vi.fn()}
           onTakeTour={vi.fn()}
           onClose={vi.fn()}
+          church={churchSourcesStub()}
         />,
         container
       )

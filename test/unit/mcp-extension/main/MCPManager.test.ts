@@ -82,6 +82,8 @@ function createTestLogin(userId: string | null): Mocked<LoginManager> {
     profilePromise: null,
     isProfileLoading: signal(false),
     isSavingProfile: signal(false),
+    needsDisplayNamePrompt: signal(false),
+    dismissDisplayNamePrompt: vi.fn(),
     updateProfile: vi.fn().mockResolvedValue(undefined),
     login: vi.fn().mockResolvedValue(undefined),
     logout: vi.fn().mockResolvedValue(undefined),
@@ -94,6 +96,7 @@ function createTestLogin(userId: string | null): Mocked<LoginManager> {
     requestLoginByEmail: vi
       .fn()
       .mockResolvedValue({ success: true, requestId: "req-1" }),
+    adoptSession: vi.fn().mockResolvedValue(null),
     submitLoginCode: vi.fn().mockResolvedValue({
       success: true,
       userInfo: { id: userId ?? "user-1", email: "test@example.com" },

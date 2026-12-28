@@ -3,6 +3,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { signal, type Signal } from "@preact/signals";
 import { ProfilePane } from "@packages/seed-bible/seed-bible/components/ProfilePane/ProfilePane";
+import { getUserAnimalVisual } from "@packages/seed-bible/seed-bible/managers/UserVisual";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import type {
   ReadingPlan,
@@ -24,6 +25,8 @@ interface StateOptions {
   location?: string | null;
   description?: string | null;
   friendIds?: string[];
+  /** Whether the user is in the admin studio. */
+  isAdmin?: boolean;
   /** How many friend requests are waiting for an answer. */
   incomingRequestCount?: number;
   /** Plan metadata, full plans and progress, as the manager would hold them. */
@@ -177,6 +180,8 @@ function createState(options: StateOptions = {}) {
       userPlaylistHistory: signal(options.playlistHistory ?? []),
     },
     os: { connectionId: "conn-1" },
+    app: { toast: vi.fn() },
+    admin: { hasAccess: signal(options.isAdmin ?? false) },
     friends: {
       friendIds: signal(options.friendIds ?? []),
       incomingRequests: signal(
@@ -194,7 +199,6 @@ function createState(options: StateOptions = {}) {
 describe("ProfilePane", () => {
   let container: HTMLDivElement;
   let onEditProfile: Mock<() => void>;
-  let onEditPicture: Mock<() => void>;
   let onOpenReadingPlans: Mock<() => void>;
   let onOpenPlaylistHistory: Mock<() => void>;
   let onContinuePlaylist: Mock<
@@ -202,17 +206,18 @@ describe("ProfilePane", () => {
   >;
   let onOpenYourContent: Mock<() => void>;
   let onOpenFriends: Mock<() => void>;
+  let onOpenAdmin: Mock<() => void>;
 
   beforeEach(() => {
     container = document.createElement("div");
     document.body.appendChild(container);
     onEditProfile = vi.fn(() => {});
-    onEditPicture = vi.fn(() => {});
     onOpenReadingPlans = vi.fn(() => {});
     onOpenPlaylistHistory = vi.fn(() => {});
     onContinuePlaylist = vi.fn(() => {});
     onOpenYourContent = vi.fn(() => {});
     onOpenFriends = vi.fn(() => {});
+    onOpenAdmin = vi.fn(() => {});
   });
 
   afterEach(() => {
@@ -226,12 +231,12 @@ describe("ProfilePane", () => {
         <ProfilePane
           state={state}
           onEditProfile={onEditProfile}
-          onEditPicture={onEditPicture}
           onOpenReadingPlans={onOpenReadingPlans}
           onOpenPlaylistHistory={onOpenPlaylistHistory}
           onContinuePlaylist={onContinuePlaylist}
           onOpenYourContent={onOpenYourContent}
           onOpenFriends={onOpenFriends}
+          onOpenAdmin={onOpenAdmin}
         />,
         container
       );
@@ -328,7 +333,7 @@ describe("ProfilePane", () => {
 
     const avatar = container.querySelector(".sb-profile-avatar");
     expect(avatar?.textContent).toBe("CA");
-    expect((avatar as HTMLElement | null)?.style.backgroundImage).toBe("");
+    expect(avatar?.querySelector("img")).toBeNull();
   });
 
   it("uses one initial for a single-word name", () => {
@@ -346,46 +351,58 @@ describe("ProfilePane", () => {
 
     const avatar = container.querySelector(".sb-profile-avatar") as HTMLElement;
     expect(avatar.textContent).toBe("");
-    expect(avatar.style.backgroundImage).toContain(
+    expect(avatar.querySelector("img")?.getAttribute("src")).toBe(
       "https://example.org/me.png"
     );
   });
 
-  // The badge says what tapping the avatar will do: add a first picture, or
-  // change the one that is already there.
-  it("badges the avatar with a plus when there is no picture yet", () => {
-    const { state } = createState({ pictureUrl: null });
+  it("shows a picture whose address has spaces, quotes or brackets", () => {
+    const pictureUrl = `https://example.org/my "best" (photo).png`;
+    const { state } = createState({ pictureUrl });
     renderPane(state);
 
     expect(
-      container.querySelector(".sb-profile-avatar-edit")?.textContent
-    ).toBe("add");
+      container.querySelector(".sb-profile-avatar img")?.getAttribute("src")
+    ).toBe(pictureUrl);
   });
 
-  it("badges the avatar with a pencil once a picture is set", () => {
-    const { state } = createState({ pictureUrl: "https://example.org/me.png" });
-    renderPane(state);
-
-    expect(
-      container.querySelector(".sb-profile-avatar-edit")?.textContent
-    ).toBe("edit");
-  });
-
-  it("opens the picture cropper straight from the avatar", () => {
-    const { state } = createState();
+  it("falls back to initials when the picture doesn't load", () => {
+    const { state } = createState({
+      name: "Craig Anders",
+      pictureUrl: "https://example.org/gone.png",
+    });
     renderPane(state);
 
     act(() => {
-      (
-        container.querySelector(
-          ".sb-profile-avatar-button"
-        ) as HTMLButtonElement
-      ).click();
+      container
+        .querySelector(".sb-profile-avatar img")
+        ?.dispatchEvent(new Event("error"));
     });
 
-    expect(onEditPicture).toHaveBeenCalledTimes(1);
-    // No detour through another screen on the way to the cropper.
-    expect(onEditProfile).not.toHaveBeenCalled();
+    const avatar = container.querySelector(".sb-profile-avatar");
+    expect(avatar?.querySelector("img")).toBeNull();
+    expect(avatar?.textContent).toBe("CA");
+  });
+
+  // Changing the picture is part of editing, on the edit screen; the card
+  // keeps one way in, its pencil.
+  it("rings your avatar in your color, as your small avatar elsewhere", () => {
+    const { state } = createState({ userId: "user-7" });
+    renderPane(state);
+
+    const avatar = container.querySelector<HTMLElement>(".sb-profile-avatar")!;
+    expect(avatar.style.getPropertyValue("--sb-profile-avatar-ring")).toBe(
+      getUserAnimalVisual("user-7").color
+    );
+  });
+
+  it("offers no picture editing on the profile card itself", () => {
+    const { state } = createState({ pictureUrl: "https://example.org/me.png" });
+    renderPane(state);
+
+    expect(container.querySelector(".sb-profile-avatar-button")).toBeNull();
+    expect(container.querySelector(".sb-profile-avatar-edit")).toBeNull();
+    expect(container.querySelector(".sb-profile-avatar img")).not.toBeNull();
   });
 
   it("opens the edit screen from the pencil on the profile card", () => {
@@ -399,6 +416,52 @@ describe("ProfilePane", () => {
     });
 
     expect(onEditProfile).toHaveBeenCalledTimes(1);
+  });
+
+  describe("the menu beside the pencil", () => {
+    let writeText: ReturnType<typeof vi.fn>;
+    beforeEach(() => {
+      writeText = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, "clipboard", {
+        value: { writeText },
+        configurable: true,
+      });
+    });
+
+    const openMenu = () => {
+      const trigger = container.querySelector<HTMLButtonElement>(
+        '.sb-profile-card-actions button[aria-label="Profile options"]'
+      );
+      expect(trigger).not.toBeNull();
+      act(() => trigger!.click());
+    };
+    const menuItems = () => [
+      ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+    ];
+
+    it("offers sharing your profile and copying your user ID, and nothing to remove", () => {
+      const { state } = createState();
+      renderPane(state);
+      openMenu();
+
+      const labels = menuItems().map((item) => item.textContent ?? "");
+      expect(labels).toHaveLength(2);
+      expect(labels[0]).toContain("Share profile");
+      expect(labels[1]).toContain("Copy user ID");
+    });
+
+    it("copies your own user ID", async () => {
+      const { state } = createState({ userId: "user-7" });
+      renderPane(state);
+      openMenu();
+
+      await act(async () => menuItems()[1]!.click());
+
+      expect(writeText).toHaveBeenCalledWith("user-7");
+      expect(state.app.toast).toHaveBeenCalledWith(
+        "User ID copied to clipboard"
+      );
+    });
   });
 
   it("opens the edit screen from the name too", () => {
@@ -570,6 +633,30 @@ describe("ProfilePane", () => {
     });
 
     expect(onOpenYourContent).toHaveBeenCalledTimes(1);
+  });
+
+  describe("admin row", () => {
+    const adminRow = () =>
+      Array.from(container.querySelectorAll(".sb-profile-row")).find(
+        (row) =>
+          row.querySelector(".sb-profile-row-title")?.textContent === "Admin"
+      ) as HTMLButtonElement | undefined;
+
+    it("is hidden from people outside the admin studio", () => {
+      const { state } = createState();
+      renderPane(state);
+
+      expect(adminRow()).toBeUndefined();
+    });
+
+    it("opens the admin page for admins", () => {
+      const { state } = createState({ isAdmin: true });
+      renderPane(state);
+
+      act(() => adminRow()!.click());
+
+      expect(onOpenAdmin).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe("friends row", () => {

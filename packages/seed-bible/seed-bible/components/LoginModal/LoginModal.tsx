@@ -3,6 +3,7 @@ import { batch, useSignal, useSignalEffect } from "@preact/signals";
 import { useRef } from "preact/hooks";
 import type { LoginRequestSuccess } from "@casual-simulation/aux-records";
 import { useI18n } from "../../i18n/I18nManager";
+import { useAppConfig } from "../../app/appConfig";
 import SeedBibleTitleIcon from "../../img/SeedBibleLogoWithTitleBlack.png";
 import { MaterialIcon } from "../icons";
 import type { NavigationManager } from "../../managers/NavigationManager";
@@ -34,6 +35,7 @@ export function LoginModal({
   navigation: NavigationManager;
 }) {
   const { t } = useI18n();
+  const { customDomain } = useAppConfig();
 
   const step = useSignal<LoginStep>("email");
   const email = useSignal("");
@@ -290,6 +292,15 @@ export function LoginModal({
           </span>
           <h3 className="sb-login-title">{title}</h3>
           <p className="sb-login-subtitle">{subtitle}</p>
+          {customDomain && !onCode && (
+            <p className="sb-login-note">
+              {t("login-custom-domain-separate-account", {
+                site: new URL(customDomain.mainSiteOrigin).hostname,
+                defaultValue:
+                  "This account is just for this site. It's separate from your account on {{site}}.",
+              })}
+            </p>
+          )}
           {onCode && (
             <button
               type="button"

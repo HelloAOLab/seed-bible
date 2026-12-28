@@ -106,7 +106,11 @@ function createMockChatSession(
 }
 
 function createMockState(
-  options: { isMobile?: boolean; login?: LoginManager } = {}
+  options: {
+    isMobile?: boolean;
+    login?: LoginManager;
+    outgoingMessage?: { chatId: string; text: string };
+  } = {}
 ): SeedBibleState {
   return {
     app: {
@@ -115,6 +119,7 @@ function createMockState(
     },
     chats: {
       composerDraft: signal(""),
+      outgoingMessage: signal(options.outgoingMessage ?? null),
     },
     login: options.login,
   } as unknown as SeedBibleState;
@@ -1668,12 +1673,13 @@ describe("ChatView", () => {
 
   // ─── Tool-call events ────────────────────────────────────────────────────────
 
-  it("renders a tool-use notification for a single tool call", () => {
+  it("names the tool in the notification for a single tool call, with nothing to expand", () => {
     const author = createMockParticipant({ id: "author", name: "Author" });
     const toolCall = createMockToolCallMessage({
       id: "tool-1",
       authors: ["author"],
       timeMs: 1_000,
+      name: "get_cultural_context",
     });
     const chat = createMockChatSession({
       messages: signal([toolCall]),
@@ -1686,8 +1692,11 @@ describe("ChatView", () => {
     });
 
     const event = container.querySelector(".sb-chat-view-event");
-    expect(event).not.toBeNull();
-    expect(event?.textContent).toContain("Author used a tool");
+    expect(event?.textContent).toContain("Author used get_cultural_context");
+    expect(event?.querySelector("code")?.textContent).toBe(
+      "get_cultural_context"
+    );
+    expect(event?.querySelector("button")).toBeNull();
   });
 
   it("collapses consecutive tool calls from the same author into one notification", () => {
@@ -1750,8 +1759,107 @@ describe("ChatView", () => {
 
     const events = container.querySelectorAll(".sb-chat-view-event");
     expect(events).toHaveLength(2);
-    expect(events[0]?.textContent).toContain("Alice used a tool");
-    expect(events[1]?.textContent).toContain("Bob used a tool");
+    expect(events[0]?.textContent).toContain("Alice used search");
+    expect(events[1]?.textContent).toContain("Bob used search");
+  });
+
+  it("lists every tool of a group in the order they were used once expanded", () => {
+    const author = createMockParticipant({ id: "author", name: "Author" });
+    const names = [
+      "get_cultural_context",
+      "word_study",
+      "get_cultural_context",
+    ];
+    const toolCalls = names.map((name, index) =>
+      createMockToolCallMessage({
+        id: `tool-${index}`,
+        authors: ["author"],
+        timeMs: 1_000 * (index + 1),
+        name,
+      })
+    );
+    const chat = createMockChatSession({
+      messages: signal(toolCalls),
+      getMessageAuthors: vi.fn().mockReturnValue([author]),
+    });
+    const state = createMockState();
+
+    act(() => {
+      render(<ChatView chat={chat} state={state} />, container);
+    });
+
+    const toggle = container.querySelector(".sb-chat-view-event button");
+    expect(toggle).toBeInstanceOf(HTMLButtonElement);
+    expect(toggle?.textContent).toContain("Author used 3 tools");
+    expect(toggle?.getAttribute("aria-expanded")).toBe("false");
+    expect(container.querySelector(".sb-chat-view-event ol")).toBeNull();
+
+    act(() => {
+      (toggle as HTMLButtonElement).click();
+    });
+
+    expect(toggle?.getAttribute("aria-expanded")).toBe("true");
+    const listed = Array.from(
+      container.querySelectorAll(".sb-chat-view-event ol li")
+    ).map((item) => item.textContent?.trim());
+    expect(listed).toEqual(names);
+  });
+
+  it("hides the tool list again when an expanded group is pressed a second time", () => {
+    const author = createMockParticipant({ id: "author", name: "Author" });
+    const chat = createMockChatSession({
+      messages: signal([
+        createMockToolCallMessage({ id: "tool-1", authors: ["author"] }),
+        createMockToolCallMessage({ id: "tool-2", authors: ["author"] }),
+      ]),
+      getMessageAuthors: vi.fn().mockReturnValue([author]),
+    });
+    const state = createMockState();
+
+    act(() => {
+      render(<ChatView chat={chat} state={state} />, container);
+    });
+
+    const toggle = container.querySelector(
+      ".sb-chat-view-event button"
+    ) as HTMLButtonElement;
+    act(() => {
+      toggle.click();
+    });
+    act(() => {
+      toggle.click();
+    });
+
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(container.querySelector(".sb-chat-view-event ol")).toBeNull();
+  });
+
+  it("keeps the expand arrow's icon name out of what screen readers announce for the toggle", () => {
+    const author = createMockParticipant({ id: "author", name: "Author" });
+    const chat = createMockChatSession({
+      messages: signal([
+        createMockToolCallMessage({ id: "tool-1", authors: ["author"] }),
+        createMockToolCallMessage({ id: "tool-2", authors: ["author"] }),
+      ]),
+      getMessageAuthors: vi.fn().mockReturnValue([author]),
+    });
+    const state = createMockState();
+
+    act(() => {
+      render(<ChatView chat={chat} state={state} />, container);
+    });
+
+    const toggle = container.querySelector(".sb-chat-view-event button")!;
+    const announced = Array.from(toggle.childNodes)
+      .filter(
+        (node) =>
+          !(node instanceof Element) ||
+          node.getAttribute("aria-hidden") !== "true"
+      )
+      .map((node) => node.textContent)
+      .join("")
+      .trim();
+    expect(announced).toBe("Author used 2 tools");
   });
 
   it("breaks an author message group when a tool call happens between messages", () => {
@@ -2591,6 +2699,153 @@ describe("ChatView", () => {
       });
 
       expect(chat.sendMessage).not.toHaveBeenCalled();
+    });
+
+    describe("with a message on its way from Ask AI", () => {
+      const question = { type: "text", text: "why did Jesus weep" };
+
+      const flush = () =>
+        act(async () => {
+          await vi.advanceTimersByTimeAsync(0);
+        });
+
+      async function openWithQuestion(chat: ChatSession, login?: LoginManager) {
+        const state = createMockState({
+          login,
+          outgoingMessage: { chatId: "chat-1", text: question.text },
+        });
+        await act(async () => {
+          render(<ChatView chat={chat} state={state} />, container);
+        });
+        await flush();
+        return state;
+      }
+
+      function acceptedLogin() {
+        return signedInLogin({
+          [PROFILE_AI_LIMITS_ACKNOWLEDGMENT]: {
+            version: AI_LIMITS_ACKNOWLEDGMENT_VERSION,
+          },
+        });
+      }
+
+      it("sends it once, leaving what was already typed in the box", async () => {
+        const chat = aiChat();
+        chat.unsentDraft.value = "half a thought";
+        const state = await openWithQuestion(chat, acceptedLogin());
+
+        expect(chat.sendMessage).toHaveBeenCalledTimes(1);
+        expect(chat.sendMessage).toHaveBeenCalledWith(question);
+        expect(composeInput().value).toBe("half a thought");
+
+        await act(async () => render(null, container));
+        await act(async () => {
+          render(<ChatView chat={chat} state={state} />, container);
+        });
+        expect(chat.sendMessage).toHaveBeenCalledTimes(1);
+      });
+
+      it("holds it in the message box until the acknowledgment is accepted, then sends it", async () => {
+        const chat = aiChat();
+        await openWithQuestion(chat, signedInLogin());
+        expect(chat.sendMessage).not.toHaveBeenCalled();
+        expect(composeInput().value).toBe(question.text);
+
+        confirmAiLimitsAcknowledgment(container);
+        await flush();
+
+        expect(chat.sendMessage).toHaveBeenCalledTimes(1);
+        expect(chat.sendMessage).toHaveBeenCalledWith(question);
+        expect(composeInput().value).toBe("");
+      });
+
+      it("sends only the question, keeping text that was already in the box or arrives meanwhile", async () => {
+        const chat = aiChat();
+        chat.unsentDraft.value = "John 11:35";
+        const state = await openWithQuestion(chat, signedInLogin());
+        expect(composeInput().value).toBe(`John 11:35\n\n${question.text}`);
+
+        act(() => {
+          state.chats.composerDraft.value = "John 11:36";
+        });
+        await flush();
+        confirmAiLimitsAcknowledgment(container);
+        await flush();
+
+        expect(chat.sendMessage).toHaveBeenCalledTimes(1);
+        expect(chat.sendMessage).toHaveBeenCalledWith(question);
+        expect(composeInput().value).toBe("John 11:35\n\nJohn 11:36");
+      });
+
+      it("keeps the earlier text and the question when the chat is closed without accepting", async () => {
+        const chat = aiChat();
+        chat.unsentDraft.value = "John 11:35";
+        await openWithQuestion(chat, signedInLogin());
+
+        await act(async () => render(null, container));
+
+        expect(chat.sendMessage).not.toHaveBeenCalled();
+        expect(chat.unsentDraft.value).toBe(`John 11:35\n\n${question.text}`);
+      });
+
+      it.each([
+        { isMobile: false, focused: true },
+        { isMobile: true, focused: false },
+      ])(
+        "moves focus to the message box of a chat that's already open, except on phones (phone: $isMobile)",
+        async ({ isMobile, focused }) => {
+          const chat = aiChat();
+          const state = createMockState({ login: acceptedLogin(), isMobile });
+          await act(async () => {
+            render(<ChatView chat={chat} state={state} />, container);
+          });
+          composeInput().blur();
+
+          act(() => {
+            state.chats.outgoingMessage.value = {
+              chatId: "chat-1",
+              text: question.text,
+            };
+          });
+          await flush();
+
+          expect(chat.sendMessage).toHaveBeenCalledWith(question);
+          expect(document.activeElement === composeInput()).toBe(focused);
+        }
+      );
+
+      it("doesn't send it later if the chat was closed without accepting", async () => {
+        const chat = aiChat();
+        const login = signedInLogin();
+        const state = await openWithQuestion(chat, login);
+        await act(async () => render(null, container));
+        await act(async () => {
+          render(<ChatView chat={chat} state={state} />, container);
+        });
+
+        confirmAiLimitsAcknowledgment(container);
+        await flush();
+
+        expect(chat.sendMessage).not.toHaveBeenCalled();
+        expect(composeInput().value).toBe(question.text);
+      });
+
+      it("puts it in the message box with the error when it can't be sent", async () => {
+        const chat = aiChat();
+        vi.mocked(chat.sendMessage).mockRejectedValue(new Error("offline"));
+        await openWithQuestion(chat, acceptedLogin());
+
+        expect(composeInput().value).toBe(question.text);
+        expect(container.textContent).toContain("offline");
+      });
+
+      it("leaves it for the chat it's meant for", async () => {
+        const chat = aiChat({ id: "chat-2" });
+        const state = await openWithQuestion(chat, acceptedLogin());
+
+        expect(chat.sendMessage).not.toHaveBeenCalled();
+        expect(state.chats.outgoingMessage.value?.chatId).toBe("chat-1");
+      });
     });
 
     it("does not show the acknowledgment again for another agent on the same account", () => {

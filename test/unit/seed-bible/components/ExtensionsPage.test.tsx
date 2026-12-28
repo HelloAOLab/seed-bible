@@ -124,6 +124,9 @@ function createMockState(entries: ExtensionListEntry[]) {
   return state as typeof state & SeedBibleState;
 }
 
+const extensionDocsUrl =
+  "https://bible.helloao.org/docs/seed-bible/extensions/";
+
 describe("ExtensionsPage", () => {
   let container: HTMLDivElement;
 
@@ -338,6 +341,36 @@ describe("ExtensionsPage", () => {
     act(() => uninstall!.click());
 
     expect(state.extensions.unloadExtension).toHaveBeenCalledWith("verse-art");
+  });
+
+  it("links to the extension documentation from the web toolbar", () => {
+    renderPage([builtIn("audio", true)]);
+
+    const docsLink = container.querySelector(
+      ".sb-extensions-page-toolbar-actions a"
+    );
+    expect(docsLink?.getAttribute("href")).toBe(extensionDocsUrl);
+  });
+
+  it("offers no way to add extensions from a link in the iPhone and Android apps", () => {
+    vi.stubEnv("MODE", "native");
+    onTestFinished(() => void vi.unstubAllEnvs());
+    renderPage([builtIn("audio", true)]);
+
+    const actions = [
+      ...container.querySelectorAll(".sb-extensions-page-toolbar-actions > *"),
+    ];
+    // With only built-in extensions, "Made by" has nothing to choose between.
+    expect(filterCounts()).toEqual([
+      "extensions-page-filter-all1",
+      "Installed1",
+      "Available0",
+    ]);
+    expect(container.textContent).not.toContain("extensions-page-made-by");
+    // Only the link to the docs is left.
+    expect(actions.map((el) => el.getAttribute("href"))).toEqual([
+      extensionDocsUrl,
+    ]);
   });
 
   it("opens the page of the one extension a link adds", async () => {

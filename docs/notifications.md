@@ -518,6 +518,14 @@ check, with two test accounts on two devices:
   minutes if they come first (the in-memory store used in CasualOS's own tests
   sorts that way; the production store couldn't be checked from here).
 
+**Custom Branding domains.** Push is off on a branding's own domain
+(`bible.church.org`; see [custom-domains.md](custom-domains.md)), whatever
+`NOTIFIER_SESSION_KEY` says: there `GET /api/notifications/config` answers
+`{ "push": null }`. Accounts on such a domain belong to the branding's studio
+rather than to seedbible.org, a push's link opens the main site, and the relay
+calls CasualOS in the main site's name. The bell, the list and toasts work
+there as usual.
+
 **Known limits.** The relay's limits live in each server process's memory, so
 with several instances each keeps its own count. Signing out ends the
 browser's subscription, but CasualOS only forgets the device the next time a

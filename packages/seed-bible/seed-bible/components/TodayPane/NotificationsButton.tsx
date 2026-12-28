@@ -11,7 +11,7 @@ const MAX_BADGE_COUNT = 99;
  * arrived since the list was last opened.
  */
 export function NotificationsButton(props: {
-  notifications: NotificationsManager;
+  notifications: Pick<NotificationsManager, "unreadCount" | "openFeed">;
 }) {
   const { t } = useI18n();
   const count = props.notifications.unreadCount.value;

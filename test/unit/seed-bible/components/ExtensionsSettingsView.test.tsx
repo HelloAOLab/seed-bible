@@ -472,6 +472,19 @@ describe("ExtensionsSettingsView", () => {
       expect(dialog.querySelector('input[type="url"]')).not.toBeNull();
     });
 
+    it("isn't offered in the iPhone and Android apps", () => {
+      vi.stubEnv("MODE", "native");
+      onTestFinished(() => void vi.unstubAllEnvs());
+      renderExtensions([makeEntry("one", true)]);
+
+      expect(
+        container.querySelector(".sb-extensions-add-link-button[href]")
+      ).not.toBeNull();
+      expect(
+        container.querySelector(".sb-extensions-add-link-button:not([href])")
+      ).toBeNull();
+    });
+
     it("goes straight to the page of the one extension a link adds", async () => {
       const state = renderExtensions([
         makeEntry("one", true),

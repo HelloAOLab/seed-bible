@@ -144,6 +144,103 @@ describe("mergeI18nJson", () => {
     });
   });
 
+  describe("key order", () => {
+    /** The merged keys, in the order they were written. */
+    function keyOrder(text: string): string[] {
+      return Object.keys(parsed(text));
+    }
+
+    it("follows theirs when only theirs moved keys, as when a branch merges develop in", () => {
+      const base = { a: "A", b: "B", c: "C" };
+      const ours = { a: "A", b: "B", added: "Added", c: "C" };
+      const theirs = { c: "C", a: "A", b: "B" };
+
+      const result = mergeI18nJson(base, ours, theirs);
+
+      expect(result.hasConflict).toBe(false);
+      expect(keyOrder(result.text)).toEqual(["c", "a", "b", "added"]);
+    });
+
+    it("follows ours when only ours moved keys, as when develop merges a branch in", () => {
+      const base = { a: "A", b: "B", c: "C" };
+      const ours = { c: "C", a: "A", b: "B" };
+      const theirs = { a: "A", b: "B", added: "Added", c: "C" };
+
+      const result = mergeI18nJson(base, ours, theirs);
+
+      expect(keyOrder(result.text)).toEqual(["c", "a", "b", "added"]);
+    });
+
+    it("follows ours when both sides moved keys", () => {
+      const base = { a: "A", b: "B", c: "C" };
+      const ours = { b: "B", a: "A", c: "C" };
+      const theirs = { c: "C", a: "A", b: "B" };
+
+      const result = mergeI18nJson(base, ours, theirs);
+
+      expect(keyOrder(result.text)).toEqual(["b", "a", "c"]);
+    });
+
+    it("puts a key the other side added next to the key it followed there, not at the end", () => {
+      const base = { a: "A", b: "B", c: "C" };
+      const ours = { a: "A", b: "B", c: "C" };
+      const theirs = { a: "A", added: "Added", b: "B", c: "C" };
+
+      const result = mergeI18nJson(base, ours, theirs);
+
+      expect(keyOrder(result.text)).toEqual(["a", "added", "b", "c"]);
+    });
+
+    it("keeps a run of added keys together, after the leading side's own additions at that spot", () => {
+      const base = { a: "A", b: "B" };
+      const ours = { a: "A", mine: "Mine", b: "B" };
+      const theirs = { a: "A", first: "First", second: "Second", b: "B" };
+
+      const result = mergeI18nJson(base, ours, theirs);
+
+      expect(keyOrder(result.text)).toEqual([
+        "a",
+        "mine",
+        "first",
+        "second",
+        "b",
+      ]);
+    });
+
+    it("puts a key added before every other key first", () => {
+      const base = { a: "A" };
+      const ours = { a: "A" };
+      const theirs = { added: "Added", a: "A" };
+
+      const result = mergeI18nJson(base, ours, theirs);
+
+      expect(keyOrder(result.text)).toEqual(["added", "a"]);
+    });
+
+    it("leaves out a key one side moved and the other deleted, without a conflict", () => {
+      const base = { a: "A", b: "B", c: "C" };
+      const ours = { a: "A", c: "C" };
+      const theirs = { b: "B", c: "C", a: "A" };
+
+      const result = mergeI18nJson(base, ours, theirs);
+
+      expect(result.hasConflict).toBe(false);
+      expect(keyOrder(result.text)).toEqual(["c", "a"]);
+    });
+
+    it("treats a key named like a built-in object property as an ordinary key", () => {
+      // Adding `constructor` mustn't count as moving a key just because every
+      // object seems to have one.
+      const base = { a: "A", b: "B" };
+      const ours = { a: "A", b: "B", constructor: "Constructor" };
+      const theirs = { b: "B", a: "A" };
+
+      const result = mergeI18nJson(base, ours, theirs);
+
+      expect(keyOrder(result.text)).toEqual(["b", "constructor", "a"]);
+    });
+  });
+
   describe("formatting", () => {
     it("uses 2-space indentation and a trailing newline", () => {
       const result = mergeI18nJson({}, { a: "1" }, { b: "2" });
