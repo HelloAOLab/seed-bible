@@ -1091,12 +1091,20 @@ const SideBarBooks = (props: {
                       (event.key === "ArrowLeft" ||
                         event.key === "ArrowRight") &&
                       active?.matches("button.psalms-btn");
-                    const moved = sidewaysOnGroup
-                      ? false
-                      : handleGridKeyNav(event, panel, {
-                          itemSelector:
-                            "button.chapter-btn:not([disabled]), button.psalms-btn",
-                        });
+                    // The nearest-item search would send Right from a last row
+                    // that isn't full back up to a chapter in the row above;
+                    // the ends always go on to the neighbouring book instead.
+                    const pastEnd =
+                      (event.key === "ArrowRight" &&
+                        active === items[items.length - 1]) ||
+                      (event.key === "ArrowLeft" && active === items[0]);
+                    const moved =
+                      sidewaysOnGroup || pastEnd
+                        ? false
+                        : handleGridKeyNav(event, panel, {
+                            itemSelector:
+                              "button.chapter-btn:not([disabled]), button.psalms-btn",
+                          });
                     if (!moved) {
                       // Nowhere further to go inside the chapters: Down from
                       // the last row, or Right from the last chapter, goes on
@@ -1460,8 +1468,16 @@ const SideBarChapters = (props: {
         currentChapterButton.offsetParent !== null
           ? currentChapterButton
           : null;
-      const target =
-        visibleChapterButton ?? (chapterPanel as HTMLElement | null) ?? bookTab;
+      // Focus that stays on the book's tile (opened with Enter) is what the
+      // view must keep in sight, not the possibly far-off current chapter.
+      const keptOnBookTile =
+        keyboardOpenedBookId === openBookId && active === bookTab;
+      keyboardOpenedBookId = null;
+      const target = keptOnBookTile
+        ? bookTab
+        : (visibleChapterButton ??
+          (chapterPanel as HTMLElement | null) ??
+          bookTab);
 
       // Focus management:
       // - Search bar focused → don't steal focus (user is typing to filter books).
@@ -1474,11 +1490,9 @@ const SideBarChapters = (props: {
         active &&
         booksItem.closest(".books-item") !== null &&
         (booksItem.contains(active) || active.id === `booktab-${openBookId}`);
-      const keptOnBookTile =
-        keyboardOpenedBookId === openBookId && active === bookTab;
-      keyboardOpenedBookId = null;
-      if (active?.closest(".sb-search-bar")) {
-        // keep focus in search
+      if (active?.closest(".sb-search-bar, .modal-overlay, .sb-tour-popover")) {
+        // Focus is in the search field, or in a window on top of the picker
+        // (the translation list, a tutorial tip): leave it there.
       } else if (keptOnBookTile) {
         // Opened with Enter/Space: leave focus on the book tile.
       } else if (focusIsInsideGrid || active === bookTab) {

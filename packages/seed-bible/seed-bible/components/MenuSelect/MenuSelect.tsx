@@ -77,6 +77,9 @@ export function MenuSelect(props: {
       <button
         type="button"
         role="combobox"
+        // Safari's Tab skips a plain button unless the user changed a browser
+        // setting; an explicit tabindex keeps this one reachable.
+        tabIndex={0}
         className={[
           "sb-text-input",
           "sb-select-input",

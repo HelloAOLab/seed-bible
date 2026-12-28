@@ -353,12 +353,11 @@ function TranslationLanguageSection(props: {
           if (event.key === "Enter" || event.key === " ") {
             event.preventDefault();
             showSig.value = !showSig.value;
-          } else if (event.key === "ArrowRight" && !showSig.value) {
+          } else if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+            // Always claimed, even with nothing to open or close: left to
+            // bubble, the reader would turn it into a chapter change.
             event.preventDefault();
-            showSig.value = true;
-          } else if (event.key === "ArrowLeft" && showSig.value) {
-            event.preventDefault();
-            showSig.value = false;
+            showSig.value = event.key === "ArrowRight";
           }
         }}
         style={{

@@ -168,8 +168,17 @@ function findNearestInDirection(
   for (const el of items) {
     if (el === active) continue;
     const rect = el.getBoundingClientRect();
-    const dx = rect.left + rect.width / 2 - cx;
+    let dx = rect.left + rect.width / 2 - cx;
     const dy = rect.top + rect.height / 2 - cy;
+    // An item that spans over the current one (a full-width heading) is
+    // directly above or below it, however far its middle is.
+    if (
+      (direction === "up" || direction === "down") &&
+      cx >= rect.left &&
+      cx <= rect.right
+    ) {
+      dx = 0;
+    }
 
     let primary: number;
     let secondary: number;

@@ -882,13 +882,15 @@ export function createBibleSelectorState(
     customTranslationStatus.value = "loading";
     // A server that accepts the connection and never answers would keep this
     // loading, and Import locked, until the page is reloaded. Giving up after a
-    // while shows the same "couldn't load" message as any other failure; the
-    // late answer, if one comes, is ignored.
+    // while shows the same "couldn't load" message as any other failure. The
+    // request itself isn't cancelled, so a late answer still adds its
+    // translations to the list; it just no longer selects one. `refresh` makes
+    // every try a new request instead of handing back the stuck one.
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timedOut = Symbol("timed out");
     try {
       const result = await Promise.race([
-        dataManager.getTranslations(inputUrl),
+        dataManager.getTranslations(inputUrl, { refresh: true }),
         new Promise<typeof timedOut>((resolve) => {
           timer = setTimeout(
             () => resolve(timedOut),

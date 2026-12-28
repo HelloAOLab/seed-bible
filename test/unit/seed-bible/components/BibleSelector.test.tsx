@@ -883,6 +883,44 @@ describe("BibleSelector", () => {
       expect(scrollTo).toHaveBeenCalledWith({ top: 50, behavior: "auto" });
     });
 
+    it("goes on to the next book from the last chapter even when the last row is not full", async () => {
+      const exodus = await openExodus();
+      // Seven chapters to a row: 40 chapters leave five in the last row, so
+      // the nearest item to the right of chapter 40 is chapter 35 above it.
+      vi.spyOn(
+        HTMLElement.prototype,
+        "getBoundingClientRect"
+      ).mockImplementation(function (this: HTMLElement) {
+        const box = (top: number, left: number, w = 30) =>
+          ({
+            top,
+            bottom: top + 30,
+            left,
+            right: left + w,
+            width: w,
+            height: 30,
+          }) as DOMRect;
+        if (this.id === "booktab-EXO") return box(0, 0, 100);
+        const chapter = /^chapter-btn-(\d+)$/.exec(this.id);
+        if (chapter) {
+          const index = Number(chapter[1]) - 1;
+          return box(60 + Math.floor(index / 7) * 30, (index % 7) * 30);
+        }
+        return box(500, 0, 100);
+      });
+      const tiles = Array.from(
+        container.querySelectorAll<HTMLElement>("button.sidebar-itm")
+      );
+      const nextBook = tiles[tiles.indexOf(exodus) + 1]!;
+      act(() =>
+        container.querySelector<HTMLElement>("#chapter-btn-40")!.focus()
+      );
+
+      press("ArrowRight");
+
+      expect(document.activeElement).toBe(nextBook);
+    });
+
     it("goes back from the top row of chapters to the book on Up", async () => {
       const exodus = await openExodus();
       press("ArrowDown");
@@ -939,6 +977,7 @@ describe("BibleSelector", () => {
           }) as DOMRect;
         if (this.classList.contains("books-item")) return box(0, 400);
         if (this.id === "chapter-btn-2") return box(chapterTop, 40);
+        if (this.id === "booktab-EXO") return box(100, 40);
         return box(0, 0);
       });
 
@@ -966,6 +1005,28 @@ describe("BibleSelector", () => {
     it("leaves the view alone when the current chapter is already showing", async () => {
       const scrollTo = await openAt(150);
 
+      expect(scrollTo).not.toHaveBeenCalled();
+    });
+
+    it("keeps the book's own tile in view when it is reopened with Enter, even if the current chapter is far off", async () => {
+      const scrollTo = await openAt(900);
+      scrollTo.mockClear();
+      const tile = container.querySelector<HTMLElement>("#booktab-EXO")!;
+      const enter = () =>
+        act(() => {
+          tile.dispatchEvent(
+            new MouseEvent("click", { bubbles: true, detail: 0 })
+          );
+        });
+      act(() => tile.focus());
+
+      enter();
+      await waitFor(() => tile.getAttribute("aria-expanded") === "false");
+      enter();
+      await waitFor(() => tile.getAttribute("aria-expanded") === "true");
+      await new Promise((resolve) => setTimeout(resolve, 100));
+
+      expect(document.activeElement).toBe(tile);
       expect(scrollTo).not.toHaveBeenCalled();
     });
 
@@ -2166,6 +2227,49 @@ describe("BibleSelector translation selector", () => {
     press("Escape");
     expect(selectorState.selectingTranslation.value).toBe(false);
     expect(document.activeElement).toBe(chip);
+  });
+
+  it("leaves focus in the translation list when the picker opens with the list already showing", async () => {
+    const { selectorState, bibleDataManager, state, slot } =
+      await createSelectorFixture({ open: false });
+    await slot.tab!.readingState.selectChapter("EXO", 2);
+    setAvailableTranslations(
+      [makeTranslation("AAB", "English")],
+      bibleDataManager
+    );
+    selectorState.selectingTranslation.value = true;
+    await selectorState.setOpen(true, slot);
+    act(() => {
+      render(
+        <BibleSelector
+          isOpen={true}
+          onClose={vi.fn()}
+          selectorState={selectorState}
+          bibleDataManager={bibleDataManager}
+          app={state.app}
+        />,
+        container
+      );
+    });
+    await waitFor(() =>
+      Boolean(container.querySelector("#chapter-btn-2.chapter-btn-current"))
+    );
+    // The effect that places focus on the open book runs after a short delay.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    const modal = container.querySelector<HTMLElement>(".modal")!;
+    expect(modal.contains(document.activeElement)).toBe(true);
+
+    act(() => {
+      document.activeElement!.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Escape",
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+    expect(selectorState.selectingTranslation.value).toBe(false);
   });
 
   describe("keys and the info box", () => {
@@ -3964,6 +4068,18 @@ describe("BibleSelector offline downloads", () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+
+    it("asks for a fresh request on every try, so a stuck one is not handed back", async () => {
+      const { state, type, importButton } = await openImport(async () => []);
+      type("https://example.test/");
+
+      await act(async () => importButton().click());
+
+      expect(state.bibleData.getTranslations).toHaveBeenCalledWith(
+        "https://example.test/",
+        { refresh: true }
+      );
     });
 
     it("says so when the address has no translations, and clears the message on typing", async () => {
