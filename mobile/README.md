@@ -71,7 +71,7 @@ pnpm run:ios
 
 The run also keeps the signed builds (App Bundle, APK and `.ipa`) as artifacts. The signed APK from the artifacts is signed with the upload key, and copies from Google Play with Google's key, so one can't update the other: switching between them means uninstalling first.
 
-**Every push to `main`, or a manual run with "release" ticked** (Actions → Native Apps → Run workflow) gets the same signed store builds, but **only as artifacts of the run: nothing is sent to Google Play or App Store Connect**. Releasing to the stores is a team decision, so it stays a manual step: download the artifact and upload it, or promote a build that's already in testing.
+**Every push to `main`, or a manual run with "release" ticked** (Actions → Native Apps → Run workflow) gets the same signed store builds, but **only as artifacts of the run: nothing is sent to Google Play or App Store Connect**. Releasing to the stores is a team decision, so it stays a manual step: download the artifact and upload it. Don't promote a `develop` build that's already in testing: it has the [alpha icon](#alpha-icon), which would go out to everyone.
 
 - Android: an App Bundle (`.aab`) for Google Play, plus a signed APK.
 - iOS: an `.ipa` for App Store Connect.
@@ -205,6 +205,17 @@ pnpm assets
 ```
 
 To regenerate one platform only, run `pnpm assets:android` or `pnpm assets:ios`.
+
+### Alpha icon
+
+Builds of `develop` have an orange "ALPHA" band on their app icon, the same as alpha.seedbible.org's, so testers can tell them from the released app. Check builds for pull requests into `develop` have it too. Builds from `main`, and manual runs with "release" ticked, have the normal icon. The app's name, splash screen and app id are the same in both, so installing one replaces the other.
+
+The band is drawn by `script/lib/alphaIconArt.ts` at the root of the repo, which the web icons use too. `pnpm assets` writes the alpha icons along with the normal ones; for the web ones, run `pnpm tsx script/generate-alpha-icons.ts` from the root.
+
+Local builds have the normal icon. To build with the alpha one:
+
+- **Android:** add `-Palpha=true` to the Gradle command, for example `./gradlew assembleDebug -Palpha=true` in `android/`. It puts the icons in `android/app/src/alpha/res/` over the usual ones.
+- **iOS:** add `SB_APP_ICON=AppIconAlpha` to the `xcodebuild` command, or change `SB_APP_ICON` in the App target's build settings in Xcode (don't commit that). It names the icon set in `Assets.xcassets` to use.
 
 ### Android
 

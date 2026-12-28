@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { readFileSync } from "fs";
+import { existsSync, readdirSync, readFileSync } from "fs";
 import path from "path";
 import { SEED_BIBLE_ICON_PATH } from "@packages/seed-bible/seed-bible/components/seedBibleIconShape";
 
@@ -7,12 +7,14 @@ import { SEED_BIBLE_ICON_PATH } from "@packages/seed-bible/seed-bible/components
 // committed. A failure about the icon shape means the generator needs
 // re-running (`pnpm assets:android` in mobile/).
 
-const RES = path.resolve(__dirname, "../../../mobile/android/app/src/main/res");
+const SRC = path.resolve(__dirname, "../../../mobile/android/app/src");
+const RES = path.join(SRC, "main/res");
+const ALPHA_RES = path.join(SRC, "alpha/res");
 const ANDROID_NS = "http://schemas.android.com/apk/res/android";
 
-function readXml(relativePath: string): Document {
+function readXml(relativePath: string, res = RES): Document {
   const doc = new DOMParser().parseFromString(
-    readFileSync(path.join(RES, relativePath), "utf-8"),
+    readFileSync(path.join(res, relativePath), "utf-8"),
     "application/xml"
   );
   expect(doc.getElementsByTagName("parsererror")).toHaveLength(0);
@@ -28,6 +30,48 @@ describe("Android launcher icon", () => {
     ).getElementsByTagName("path");
 
     expect(attr(paths[0]!, "pathData")).toBe(SEED_BIBLE_ICON_PATH);
+  });
+});
+
+describe("Android alpha launcher icon", () => {
+  const pathsOf = (drawable: string) => [
+    ...readXml(`drawable/${drawable}.xml`, ALPHA_RES).getElementsByTagName(
+      "path"
+    ),
+  ];
+
+  it("draws the current Seed Bible icon, in color and themed", () => {
+    for (const drawable of [
+      "ic_launcher_foreground",
+      "ic_launcher_monochrome",
+    ]) {
+      expect(attr(pathsOf(drawable)[0]!, "pathData"), drawable).toBe(
+        SEED_BIBLE_ICON_PATH
+      );
+    }
+  });
+
+  // An alpha build lays these files over main's, so a launcher icon missing
+  // here would show production's on the phones that use it.
+  it("replaces every launcher icon the normal build has", () => {
+    const launcherIcons = readdirSync(RES)
+      .filter((dir) => dir.startsWith("mipmap-"))
+      .flatMap((dir) =>
+        readdirSync(path.join(RES, dir)).map((file) => path.join(dir, file))
+      );
+
+    expect(launcherIcons.length).toBeGreaterThan(0);
+    for (const file of launcherIcons) {
+      expect(existsSync(path.join(ALPHA_RES, file)), file).toBe(true);
+    }
+  });
+
+  // Themed icons are repainted in one color, keeping only transparency.
+  it("keeps the letters apart from the band when tinted to one color", () => {
+    const [, band, letters] = pathsOf("ic_launcher_monochrome");
+
+    expect(Number(attr(band!, "fillAlpha"))).toBeLessThan(0.5);
+    expect(attr(letters!, "strokeAlpha") ?? "1").toBe("1");
   });
 });
 

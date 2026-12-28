@@ -9,6 +9,9 @@
  * Writes, under `ios/App/App/Assets.xcassets/`:
  * - `AppIcon.appiconset`: the app icon, with the dark and tinted versions iOS
  *   18+ uses when the home screen is set to those styles.
+ * - `AppIconAlpha.appiconset`: the same three with alpha's "ALPHA" band
+ *   (`script/lib/alphaIconArt.ts`). Builds made with
+ *   `SB_APP_ICON=AppIconAlpha` use it in place of the one above.
  * - `LaunchIcon.imageset`: the finished icon the launch screen
  *   (`Base.lproj/LaunchScreen.storyboard`) shows in the middle, dark on light
  *   and light on dark.
@@ -20,6 +23,7 @@
  */
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { alphaIconSvg } from "../../script/lib/alphaIconArt";
 import {
   ICON_COLOR,
   ICON_COLOR_ON_DARK,
@@ -67,52 +71,69 @@ function srgb(hex: string) {
   };
 }
 
-function appIcon(): PngFile[] {
-  const dir = path.join(ASSETS_DIR, "AppIcon.appiconset");
+/** One app icon set, drawn in the three styles iOS 18+ offers. */
+function appIconSet(
+  name: string,
+  svgs: { light: string; dark: string; tinted: string }
+): PngFile[] {
+  const dir = path.join(ASSETS_DIR, `${name}.appiconset`);
   // Rebuilt from scratch so no icon from an earlier layout lingers.
   rmSync(dir, { recursive: true, force: true });
-  const iconWidth = APP_ICON_SIZE * APP_ICON_MARK;
-  writeJson("AppIcon.appiconset/Contents.json", {
-    images: [
-      { filename: "AppIcon.png" },
-      { appearances: DARK, filename: "AppIcon-dark.png" },
-      { appearances: TINTED, filename: "AppIcon-tinted.png" },
-    ].map((image) => ({
-      ...image,
+  const variants = [
+    { filename: `${name}.png`, svg: svgs.light },
+    { filename: `${name}-dark.png`, svg: svgs.dark, appearances: DARK },
+    { filename: `${name}-tinted.png`, svg: svgs.tinted, appearances: TINTED },
+  ];
+  writeJson(`${name}.appiconset/Contents.json`, {
+    images: variants.map(({ filename, appearances }) => ({
+      ...(appearances ? { appearances } : {}),
+      filename,
       idiom: "universal",
       platform: "ios",
       size: `${APP_ICON_SIZE}x${APP_ICON_SIZE}`,
     })),
     info: xcodeInfo,
   });
-  return [
-    {
-      // Opaque: the App Store rejects an app icon with an alpha channel.
-      file: path.join(dir, "AppIcon.png"),
-      svg: iconSvg({
-        width: APP_ICON_SIZE,
-        iconWidth,
-        tile: { shape: "square", color: "#ffffff" },
-      }),
-      width: APP_ICON_SIZE,
-    },
-    {
-      // The dark and tinted icons leave the background to iOS.
-      file: path.join(dir, "AppIcon-dark.png"),
-      svg: iconSvg({
-        width: APP_ICON_SIZE,
-        iconWidth,
-        color: ICON_COLOR_ON_DARK,
-      }),
-      width: APP_ICON_SIZE,
-    },
-    {
-      // iOS tints a grayscale image; white takes the tint at full strength.
-      file: path.join(dir, "AppIcon-tinted.png"),
-      svg: iconSvg({ width: APP_ICON_SIZE, iconWidth, color: "#ffffff" }),
-      width: APP_ICON_SIZE,
-    },
-  ];
+  return variants.map(({ filename, svg }) => ({
+    file: path.join(dir, filename),
+    svg,
+    width: APP_ICON_SIZE,
+  }));
+}
+
+function appIcon(): PngFile[] {
+  const size = {
+    width: APP_ICON_SIZE,
+    iconWidth: APP_ICON_SIZE * APP_ICON_MARK,
+  };
+  return appIconSet("AppIcon", {
+    // Opaque: the App Store rejects an app icon with an alpha channel.
+    light: iconSvg({ ...size, tile: { shape: "square", color: "#ffffff" } }),
+    // The dark and tinted icons leave the background to iOS.
+    dark: iconSvg({ ...size, color: ICON_COLOR_ON_DARK }),
+    // iOS tints a grayscale image; white takes the tint at full strength.
+    tinted: iconSvg({ ...size, color: "#ffffff" }),
+  });
+}
+
+function alphaAppIcon(): PngFile[] {
+  const size = APP_ICON_SIZE;
+  return appIconSet("AppIconAlpha", {
+    light: alphaIconSvg({ size, markColor: ICON_COLOR }),
+    dark: alphaIconSvg({
+      size,
+      background: null,
+      markColor: ICON_COLOR_ON_DARK,
+    }),
+    // One tint covers everything, so the letters are holes in the band.
+    tinted: alphaIconSvg({
+      size,
+      background: null,
+      markColor: "#ffffff",
+      bandColor: "#ffffff",
+      letters: "cutout",
+    }),
+  });
 }
 
 function launchIcon(): PngFile[] {
@@ -161,7 +182,7 @@ function launchBackground() {
 
 async function main() {
   launchBackground();
-  await renderPngs([...appIcon(), ...launchIcon()]);
+  await renderPngs([...appIcon(), ...alphaAppIcon(), ...launchIcon()]);
 }
 
 await main();

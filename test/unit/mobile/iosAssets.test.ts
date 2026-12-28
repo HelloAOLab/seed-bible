@@ -43,15 +43,16 @@ const storyboard = new DOMParser().parseFromString(
   "application/xml"
 );
 
-describe("iOS app icon", () => {
-  const images: CatalogEntry[] = contents("AppIcon.appiconset").images;
+describe.each(["AppIcon", "AppIconAlpha"])("iOS app icon %s", (iconName) => {
+  const iconSet = `${iconName}.appiconset`;
+  const images: CatalogEntry[] = contents(iconSet).images;
 
   it("has the light, dark and tinted icons iOS 18 asks for, all present", () => {
     expect(images.map(appearance).sort()).toEqual(["any", "dark", "tinted"]);
     for (const image of images) {
-      expect(
-        existsSync(path.join(ASSETS, "AppIcon.appiconset", image.filename!))
-      ).toBe(true);
+      expect(existsSync(path.join(ASSETS, iconSet, image.filename!))).toBe(
+        true
+      );
     }
   });
 
@@ -59,9 +60,11 @@ describe("iOS app icon", () => {
   it("is a 1024px image with no alpha channel", () => {
     const main = images.find((image) => appearance(image) === "any")!;
 
-    expect(
-      pngInfo(path.join(ASSETS, "AppIcon.appiconset", main.filename!))
-    ).toEqual({ width: 1024, height: 1024, colorType: 2 });
+    expect(pngInfo(path.join(ASSETS, iconSet, main.filename!))).toEqual({
+      width: 1024,
+      height: 1024,
+      colorType: 2,
+    });
   });
 });
 

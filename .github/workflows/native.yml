@@ -15,6 +15,9 @@
 #   kept only as artifacts of the run. Nothing is sent to either store, so a
 #   store release stays a deliberate, manual step.
 #
+# Builds of `develop`, and of pull requests into it, get the alpha app icon
+# (the one with the "ALPHA" band). Release builds never do.
+#
 # A signed build falls back to a check build, with a warning, if that
 # platform's signing secrets aren't configured yet.
 #
@@ -105,6 +108,7 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       build-number: ${{ steps.version.outputs.build-number }}
       release: ${{ steps.version.outputs.release }}
+      alpha: ${{ steps.version.outputs.alpha }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -120,10 +124,17 @@ jobs:
         env:
           OFFSET: ${{ vars.NATIVE_BUILD_NUMBER_OFFSET || '0' }}
           RELEASE: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.release) }}
+          # A pull request's base branch, otherwise the branch being built.
+          TARGET_BRANCH: ${{ github.base_ref || github.ref_name }}
         run: |
           echo "version=$(node -p "require('./packages/seed-bible/package.json').version")" >> "$GITHUB_OUTPUT"
           echo "build-number=$(( ${{ github.run_number }} + OFFSET ))" >> "$GITHUB_OUTPUT"
           echo "release=$RELEASE" >> "$GITHUB_OUTPUT"
+          if [ "$TARGET_BRANCH" = "develop" ] && [ "$RELEASE" != "true" ]; then
+            echo "alpha=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "alpha=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Build web bundle
         run: pnpm build:native
@@ -145,6 +156,7 @@ jobs:
     env:
       VERSION: ${{ needs.web.outputs.version }}
       BUILD_NUMBER: ${{ needs.web.outputs.build-number }}
+      ALPHA: ${{ needs.web.outputs.alpha }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -204,7 +216,7 @@ jobs:
       - name: Build debug APK
         if: steps.mode.outputs.mode == 'debug'
         working-directory: mobile/android
-        run: ./gradlew assembleDebug -PversionCode="$BUILD_NUMBER" -PversionName="$VERSION"
+        run: ./gradlew assembleDebug -PversionCode="$BUILD_NUMBER" -PversionName="$VERSION" -Palpha="$ALPHA"
 
       - name: Build signed App Bundle and APK
         if: steps.mode.outputs.mode != 'debug'
@@ -217,7 +229,7 @@ jobs:
         run: |
           export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/upload.jks"
           echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$ANDROID_KEYSTORE_PATH"
-          ./gradlew bundleRelease assembleRelease -PversionCode="$BUILD_NUMBER" -PversionName="$VERSION"
+          ./gradlew bundleRelease assembleRelease -PversionCode="$BUILD_NUMBER" -PversionName="$VERSION" -Palpha="$ALPHA"
           rm -f "$ANDROID_KEYSTORE_PATH"
 
       - name: Name the artifact
@@ -308,6 +320,9 @@ jobs:
     env:
       VERSION: ${{ needs.web.outputs.version }}
       BUILD_NUMBER: ${{ needs.web.outputs.build-number }}
+      # An icon set in Assets.xcassets. It's a setting only the App target
+      # reads, so unlike the signing ones it's safe on xcodebuild's command line.
+      SB_APP_ICON: ${{ needs.web.outputs.alpha == 'true' && 'AppIconAlpha' || 'AppIcon' }}
     steps:
       - uses: actions/checkout@v4
       # Pick the newest stable Xcode on the image rather than its default.
@@ -375,6 +390,7 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
             MARKETING_VERSION="$VERSION" \
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            SB_APP_ICON="$SB_APP_ICON" \
             CODE_SIGNING_ALLOWED=NO
           mkdir -p "$RUNNER_TEMP/output"
           # Zipped with ditto so the .app bundle keeps its structure; drag it
@@ -439,7 +455,8 @@ jobs:
             -scheme App \
             -configuration Release \
             -destination "generic/platform=iOS" \
-            -archivePath "$RUNNER_TEMP/App.xcarchive"
+            -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            SB_APP_ICON="$SB_APP_ICON"
 
           cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>

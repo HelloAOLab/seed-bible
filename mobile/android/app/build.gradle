@@ -18,6 +18,15 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // `-Palpha=true` (CI passes it for develop) puts alpha's icons, the ones
+    // with the "ALPHA" band, over the usual ones. They're added to the build
+    // types because a build type's resources replace main's of the same name.
+    if (project.findProperty("alpha") == "true") {
+        sourceSets {
+            debug.res.srcDir "src/alpha/res"
+            release.res.srcDir "src/alpha/res"
+        }
+    }
     // Release builds are signed only when CI (or a developer) points
     // ANDROID_KEYSTORE_PATH at the upload keystore; otherwise they come out
     // unsigned. The keystore itself is never committed.
