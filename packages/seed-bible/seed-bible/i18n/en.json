@@ -2487,7 +2487,7 @@
   "notifications-unread_other": "Notifications, {{count}} unread",
   "notifications-dismiss-all": "Dismiss all",
   "notifications-empty": "You're all caught up.",
-  "notifications-signed-out": "Sign in to see friend requests here.",
+  "notifications-signed-out": "Sign in to see your notifications here.",
   "notification-new": "New",
   "dismiss-notification": "Dismiss notification: {{notification}}",
   "notification-friend-request-subtitle": "Sent you a friend request",

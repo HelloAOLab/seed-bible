@@ -329,7 +329,7 @@ describe("NotificationsFeed", () => {
     await openFeed();
 
     expect(text()).toContain("You're all caught up.");
-    expect(text()).toContain("Sign in to see friend requests here.");
+    expect(text()).toContain("Sign in to see your notifications here.");
     await click(button(container, "Log in"));
     expect(harness.login.login).toHaveBeenCalled();
   });

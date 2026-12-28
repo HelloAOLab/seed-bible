@@ -69,7 +69,7 @@ export function NotificationsFeed(props: { state: SeedBibleState }) {
         <div className="sb-notifications-sign-in">
           <p>
             {t("notifications-signed-out", {
-              defaultValue: "Sign in to see friend requests here.",
+              defaultValue: "Sign in to see your notifications here.",
             })}
           </p>
           <Button
