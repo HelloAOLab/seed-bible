@@ -5,8 +5,9 @@
  * Why it exists and how a push travels is in docs/notifications.md §7.2. In
  * short: CasualOS stores push subscriptions and sends web pushes, but nothing
  * there lets a stranger send to someone. Each person who turns push on lets
- * one account, the notifier, send to their `inbox` notification; this relay
- * signs in as the notifier and only sends what it wrote itself.
+ * one account, the notifier, send to a private notification per kind of push
+ * in their own record; this relay signs in as the notifier and only sends
+ * what it wrote itself.
  *
  * Kept free of app code (the server bundle must not pull in the client), and
  * written against injected `fetch`/`now` so it can be tested without a
@@ -22,9 +23,6 @@ import {
 
 export const NOTIFICATIONS_CONFIG_PATH = "/api/notifications/config";
 export const FRIEND_REQUEST_PUSH_PATH = "/api/notifications/friend-request";
-
-/** The notification in each person's record that the notifier may send to. */
-export const INBOX_ADDRESS = "inbox";
 
 /** Only a request made this recently gets a push. */
 export const FRIEND_REQUEST_PUSH_WINDOW_MS = 15 * 60 * 1000;
@@ -91,6 +89,16 @@ export interface NotificationsRelayConfig {
 /** The kinds of push the relay sends. */
 export const PUSH_KINDS = ["friend-request"] as const;
 export type PushKind = (typeof PUSH_KINDS)[number];
+
+/**
+ * Where each kind of push goes: a notification in the recipient's own record
+ * that the notifier may send to. One per kind, so a person can leave one and
+ * keep the rest. The app makes one for a new kind by itself, the next time
+ * someone with push on opens it.
+ */
+export const PUSH_ADDRESSES: Readonly<Record<PushKind, string>> = {
+  "friend-request": "friend-requests",
+};
 
 /**
  * How often one kind of push may be sent. Each kind keeps its own counts, so
@@ -321,7 +329,8 @@ const SESSION_ERROR_CODES = new Set([
 
 /**
  * `sendNotification` answers that mean the recipient never set up push for
- * the notifier: no record or `inbox` yet, or no permission for the notifier.
+ * the notifier: no record or notification of this kind yet, or no permission
+ * for the notifier.
  */
 const NOT_SUBSCRIBED_CODES = new Set([
   "data_not_found",
@@ -842,7 +851,7 @@ export function createNotificationsRelay(
     const name = await senderName(senderId);
     const result = await callAsNotifier(account, "sendNotification", {
       recordName: recipientId,
-      address: INBOX_ADDRESS,
+      address: PUSH_ADDRESSES["friend-request"],
       payload: {
         title: "New friend request",
         body: `${name} wants to be your friend on Seed Bible.`,
@@ -1041,7 +1050,10 @@ export function createNotificationsRelay(
       }
       return json(200, {
         push: notifier
-          ? { notifierUserId: notifier.userId, inboxAddress: INBOX_ADDRESS }
+          ? {
+              notifierUserId: notifier.userId,
+              addresses: Object.values(PUSH_ADDRESSES),
+            }
           : null,
       });
     }

@@ -273,8 +273,8 @@ so the card never shows "couldn't turn on" next to "Turn off".
 
 **Which account a device belongs to** is remembered on the device, under
 `sb-push-user` in `localStorage`: the user id, the push endpoint, the notifier
-it was set up for, and when it last registered with CasualOS. `on` means that
-record names the signed-in user and this browser's current subscription. Any
+and kinds of push it was set up for, and when it last registered with
+CasualOS. `on` means that record names the signed-in user and this browser's current subscription. Any
 subscription the record doesn't vouch for — left by an account that signed
 out, by another account on a shared computer, or by a setup that failed
 halfway — is ended as soon as the app sees it (on start, on a sign-in change,
@@ -287,8 +287,8 @@ to sign in, push is turned on again without asking. Signing out by choice, a
 suspended account, or someone else signing in first leaves it off.
 
 **Turning it off** only ends this browser's subscription. It doesn't
-unsubscribe the account from its `inbox` (that would turn push off on all its
-devices at once) and doesn't take the notifier's permission away (the other
+unsubscribe the account from its notifications (that would turn push off on
+all its devices at once) and doesn't take the notifier's permission away (the other
 devices still need it).
 
 ### 7.2 How a push travels
@@ -300,6 +300,13 @@ itself grants nothing until it's accepted. So a friend request push goes
 through a small relay on our own server, which checks the request is real
 before anything is sent.
 
+Each kind of push goes to its own private notification in the recipient's own
+record (`PUSH_ADDRESSES`). For now there's one, `friend-requests`. Only its
+owner is subscribed, so a personal push can't reach anyone else. Keeping the
+kinds apart means a person could leave one and keep the rest; the app has no
+setting for that yet. News for everyone would use one public record instead
+(7.5).
+
 ```
  Ada's app                 Seed Bible server              CasualOS                 Ben's phone
     │ send friend request ──────────────────────────────────▶│                          │
@@ -307,7 +314,7 @@ before anything is sent.
     │   {requestId}, Ada's session ─▶│                       │                          │
     │                                │ is this request real? │                          │
     │                                │ (as Ada) ────────────▶│                          │
-    │                                │ send to Ben's inbox   │                          │
+    │                                │ send to Ben's record  │                          │
     │                                │ (as the notifier) ───▶│ web push ───────────────▶│
 ```
 
@@ -320,14 +327,14 @@ before anything is sent.
    (`getNotificationsApplicationServerKey`, converted from URL-safe base64 to
    bytes). It's always a new subscription: any the browser already had is
    ended first, since CasualOS may still have it linked to someone else.
-3. Create (or re-create) a notification called `inbox` in Ben's own record,
-   with the `private` marker (`recordNotification`). Strangers can't subscribe
-   to it or read it.
+3. For each kind of push, create (or re-create) its notification in Ben's own
+   record, with the `private` marker (`recordNotification`).
+   Strangers can't subscribe to it or read it.
 4. Subscribe Ben to it with this device (`subscribeToNotification`). CasualOS
    links the subscription to Ben's account, so every device Ben turns push on
    for receives it.
 5. Allow one account, the **notifier**, to send to that one notification
-   (`grantPermission`, `action: "send"`, on resource `inbox` only). The
+   (`grantPermission`, `action: "send"`, on that resource only). The
    notifier gets no access to any of Ben's data.
 
 If any step fails, the new browser subscription is ended again, the card says
@@ -338,7 +345,8 @@ subscription with CasualOS again (`registerPushSubscription`), in case
 CasualOS dropped it: it does when a push to the device ever fails. A browser
 that renewed its subscription (a new endpoint) is registered straight away.
 If `/api/notifications/config` names a different notifier than the one the
-device was set up for, the app grants the new one.
+device was set up for, or a kind of push it isn't set up for yet, the app
+repeats steps 3 to 5 for what's missing.
 
 **Sending (the relay, `server/notifications.ts`):**
 
@@ -353,14 +361,14 @@ device was set up for, the app grants the new one.
 4. It writes the text itself from Ada's public profile name. Ada's app can't
    choose what Ben's phone shows or where tapping it goes.
 5. It answers Ada's app straight away, then sends as the notifier to Ben's
-   `inbox` in the background. If Ben never turned push on, CasualOS says the
-   notification doesn't exist and nothing is sent. Answering before sending
+   `friend-requests` in the background. If Ben never turned push on, CasualOS
+   says the notification doesn't exist and nothing is sent. Answering before sending
    means Ada's app gets the same answer, just as fast, whether or not Ben has
    push on, so it can't find out.
 
 Why a relay rather than letting friends' apps send directly: the request
 arrives _before_ the two are friends, so there's no permission to send with;
-and anyone able to send to Ben's inbox also spends Ben's push quota on the
+and anyone able to send to Ben's record also spends Ben's push quota on the
 CasualOS server.
 
 Ada's app asks for the push only for a brand-new request: `FriendsManager`
@@ -372,7 +380,7 @@ can't be sent is only logged.
 **The relay's API.** Both routes answer JSON with `Cache-Control: no-store`.
 
 `GET /api/notifications/config` → `{ "push": { "notifierUserId": "…",
-"inboxAddress": "inbox" } }`, or `{ "push": null }` when the relay is off.
+"addresses": ["friend-requests"] } }`, or `{ "push": null }` when the relay is off.
 
 `POST /api/notifications/friend-request` with `{ "requestId": "…" }` and
 `Authorization: Bearer <the sender's session key>` (bodies over 4 KB are
@@ -514,8 +522,8 @@ another if CasualOS ends one early, so nobody has to renew anything.
 | `NOTIFICATIONS_SITE_ORIGIN`    | `https://seedbible.org`                | Where tapping a push goes, and the `Origin` CasualOS checks on API calls.                   |
 
 `GET /api/notifications/config` tells the app whether push is available and
-which account to allow as the notifier. When the relay is off, the app doesn't
-offer push at all.
+which account to allow as the notifier, and for which kinds of
+push. When the relay is off, the app doesn't offer push at all.
 
 A value that can't be used (a private key that isn't one, an origin that isn't
 a URL, only some of the `NOTIFIER_` settings) turns the relay off with an error
@@ -551,7 +559,8 @@ remove its entry: its sessions stop working too.
 - web push (VAPID keys) is configured — without it every notification call
   answers `not_supported`;
 - the default subscription tier allows notifications, with sensible
-  `maxSentPushNotificationsPerPeriod` limits;
+  `maxSentPushNotificationsPerPeriod` limits, and a `maxItems` no lower than
+  the number of kinds of push (each is one item in the person's record);
 - `https://seedbible.org` is an allowed API origin;
 - the notifier account is set up as above, and the startup log says
   `push relay: on` and that it signed in.
@@ -587,17 +596,22 @@ with several instances each keeps its own count. Signing out ends the
 browser's subscription, but CasualOS only forgets the device the next time a
 push to it fails.
 
-### 7.5 Team announcements (planned)
+### 7.5 Seed Bible Announcements (planned)
 
-For "a new Seed Bible update was released", sent to everyone with push on:
+One public list for occasional news to everyone with push on: a release, an
+event, an outage. Rarely used, and one list for all of it, so people can leave
+it without losing personal pushes.
 
-1. A team-owned record (a studio, so the team's quota applies) holds one
-   notification, `announcements`, with the `publicRead` marker. Anyone can
-   subscribe to it; only the team can send.
-2. Devices subscribe to it when push is turned on, next to their own `inbox`
-   (`/api/notifications/config` will say which record).
-3. A release step (or a script) sends to it. The in-app update notice (5.2)
-   already covers people who open the app; the push reaches those who don't.
+1. A team-owned record (in the Seed Bible studio, so the studio's quota
+   applies) holds one notification, `announcements`, with the `publicRead`
+   marker. Anyone can subscribe to it; only the team can send. The studio's
+   CasualOS limits have to allow notifications first: they don't today, and
+   everyone with push on would count towards `maxSubscribersPerItem`.
+2. Devices subscribe to it when push is turned on, next to their own
+   notifications (`/api/notifications/config` will say which record).
+3. A script sends to it. The in-app update notice (5.2) already covers people
+   who open the app, and doesn't use a notification record; the push reaches
+   those who don't.
 
 ### 7.6 In the iOS and Android apps
 
@@ -628,9 +642,9 @@ would be kept, since the relay can't read anyone's records today.
 ## 8. Privacy and abuse
 
 - The read/dismissed record is `private`: only its owner can read it.
-- The `inbox` notification is `private`: nobody else can subscribe to it or see
-  who's subscribed.
-- The notifier can only send to `inbox`; it can't read anyone's data.
+- Each person's push notifications are `private`: nobody else can subscribe to
+  them or see who's subscribed.
+- The notifier can only send to those; it can't read anyone's data.
 - Push text is written by the relay from public profile names, never by the
   sender's app.
 - A push shows the sender's name on the lock screen, the way most apps show

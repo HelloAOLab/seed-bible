@@ -90,8 +90,8 @@ function fakeCasualOS(clock: { now: number }) {
   let issued = 0;
   const sent: SentRow[] = [];
   const profiles = new Map<string, unknown>();
-  /** Recipients who turned push on, and whom they let send to their inbox. */
-  const inboxes = new Map<string, Set<string>>();
+  /** Recipients who turned push on, and whom they let send to them. */
+  const pushSetUps = new Map<string, Set<string>>();
   const pushes: { recordName: string; address: string; payload: unknown }[] =
     [];
   const calls: Call[] = [];
@@ -176,7 +176,10 @@ function fakeCasualOS(clock: { now: number }) {
     sendNotification: (call) => {
       const userId = userFor(call.headers);
       if (!userId) return failure("invalid_key");
-      const allowed = inboxes.get(String(call.input.recordName));
+      const allowed =
+        call.input.address === "friend-requests"
+          ? pushSetUps.get(String(call.input.recordName))
+          : undefined;
       if (!allowed) return failure("data_not_found");
       if (!allowed.has(userId)) return failure("not_authorized");
       pushes.push({
@@ -255,7 +258,7 @@ function fakeCasualOS(clock: { now: number }) {
     },
     /** `userId` turned push on, allowing the notifier to send to them. */
     turnOnPush: (userId: string, notifier = NOTIFIER) => {
-      inboxes.set(userId, new Set([notifier]));
+      pushSetUps.set(userId, new Set([notifier]));
     },
     request: (
       from: string,
@@ -460,10 +463,12 @@ describe("notifications relay", () => {
         body: null,
       });
 
-    it("names the notifier and the inbox when the relay is on", async () => {
+    it("names the notifier and where each kind of push goes when the relay is on", async () => {
       await expect(getConfig(relay())).resolves.toEqual({
         status: 200,
-        body: { push: { notifierUserId: NOTIFIER, inboxAddress: "inbox" } },
+        body: {
+          push: { notifierUserId: NOTIFIER, addresses: ["friend-requests"] },
+        },
       });
     });
 
@@ -490,7 +495,7 @@ describe("notifications relay", () => {
   });
 
   describe("POST /api/notifications/friend-request", () => {
-    it("pushes the request to the recipient's inbox as the notifier", async () => {
+    it("pushes the request to the recipient's own record as the notifier", async () => {
       const request = casualos.request(ADA, BEN);
 
       await expect(push(relay(), { requestId: request.id })).resolves.toEqual({
@@ -502,7 +507,7 @@ describe("notifications relay", () => {
         expect(casualos.pushes).toEqual([
           {
             recordName: BEN,
-            address: "inbox",
+            address: "friend-requests",
             payload: {
               title: "New friend request",
               body: "Ada wants to be your friend on Seed Bible.",
@@ -604,7 +609,7 @@ describe("notifications relay", () => {
       expect(casualos.pushes).toEqual([]);
     });
 
-    it("doesn't tell the sender that the recipient's inbox won't take the notifier's push", async () => {
+    it("doesn't tell the sender that the recipient's record won't take the notifier's push", async () => {
       const target = relay();
       casualos.turnOnPush(BEN, "some-other-notifier");
       const request = casualos.request(ADA, BEN);
@@ -1399,7 +1404,7 @@ describe("serveNotificationsApi", () => {
     expect(response.headers.get("content-type")).toContain("application/json");
     expect(response.headers.get("cache-control")).toBe("no-store");
     await expect(response.json()).resolves.toEqual({
-      push: { notifierUserId: NOTIFIER, inboxAddress: "inbox" },
+      push: { notifierUserId: NOTIFIER, addresses: ["friend-requests"] },
     });
   });
 

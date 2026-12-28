@@ -109,10 +109,13 @@ export interface CreatePushNotificationsManagerOptions {
 
 /** The relay's answer to `GET /api/notifications/config`. */
 export interface PushRelayConfig {
-  /** The account allowed to send to each person's inbox. */
+  /** The account allowed to send to each person's notifications. */
   notifierUserId: string;
-  /** The notification, in each person's own record, that pushes go to. */
-  inboxAddress: string;
+  /**
+   * The notifications pushes go to, in each person's own record: one for each
+   * kind of push.
+   */
+  addresses: string[];
 }
 
 const CONFIG_URL = "/api/notifications/config";
@@ -140,7 +143,9 @@ export const PUSH_RESUME_STORAGE_KEY = "sb-push-resume-user";
 const DEVICE_SCHEMA = z.object({
   userId: z.string(),
   endpoint: z.string(),
+  /** The notifications set up in the account's record, and for whom. */
   notifierUserId: z.string(),
+  addresses: z.array(z.string()),
   /** When this browser last told CasualOS it belongs to `userId`. */
   registeredAtMs: z.number(),
 });
@@ -150,7 +155,7 @@ const CONFIG_SCHEMA = z.object({
   push: z
     .object({
       notifierUserId: z.string().min(1),
-      inboxAddress: z.string().min(1),
+      addresses: z.array(z.string().min(1)).min(1),
     })
     .nullable(),
 });
@@ -446,9 +451,54 @@ export function createPushNotificationsManager(
   };
 
   /**
+   * Sets up one kind of push in the account's own record: makes its
+   * notification, subscribes this device, and lets the notifier send to it.
+   * Repeating it is harmless. Returns what went wrong, or null.
+   */
+  const setUpAddress = async (
+    userId: string,
+    address: string,
+    notifierUserId: string,
+    info: PushSubscriptionInfo
+  ): Promise<string | null> => {
+    const steps: [string, () => Promise<CasualOSResult>][] = [
+      [
+        // `private`: only the account itself can subscribe to it or see who
+        // has.
+        "recordNotification",
+        () =>
+          os.recordNotification(userId, address, {
+            description: `Seed Bible push notifications: ${address}`,
+            marker: "private",
+          }),
+      ],
+      [
+        "subscribeToNotification",
+        () => os.subscribeToNotification(userId, address, info),
+      ],
+      [
+        // Lets the notifier send to it, and do nothing else.
+        "grantPermission",
+        () =>
+          os.grantNotificationSendPermission(userId, address, notifierUserId),
+      ],
+    ];
+    for (const [name, step] of steps) {
+      const result = await step();
+      if (login.userId.peek() !== userId) {
+        return "signed in as someone else";
+      }
+      if (!result.success) {
+        return `${name} (${address}): ${result.errorCode}`;
+      }
+    }
+    return null;
+  };
+
+  /**
    * Brings this browser's subscription in line with who's signed in: drops
    * one that isn't the signed-in user's, and keeps theirs registered with
-   * CasualOS and allowed for the current notifier.
+   * CasualOS and set up for every kind of push the relay now sends.
    */
   const reconcile = async () => {
     const registration = registrationIfReady();
@@ -515,16 +565,37 @@ export function createPushNotificationsManager(
         console.warn("Could not re-register for push:", result.errorCode);
       }
     }
-    if (config && record.notifierUserId !== config.notifierUserId) {
-      const result: CasualOSResult = await os
-        .grantNotificationSendPermission(
+    if (config) {
+      // A kind of push added since this device was set up, or a different
+      // notifier.
+      const done =
+        record.notifierUserId === config.notifierUserId ? record.addresses : [];
+      const info = subscriptionInfo(subscription);
+      for (const address of config.addresses) {
+        if (done.includes(address)) {
+          continue;
+        }
+        const failure = await setUpAddress(
           userId,
-          config.inboxAddress,
-          config.notifierUserId
-        )
-        .catch(() => ({ success: false, errorCode: "network_error" }));
-      if (result.success && login.userId.peek() === userId) {
-        record = { ...record, notifierUserId: config.notifierUserId };
+          address,
+          config.notifierUserId,
+          info
+        ).catch(() => `${address}: network_error`);
+        if (login.userId.peek() !== userId) {
+          return;
+        }
+        if (failure) {
+          console.warn("Could not set up a kind of push:", failure);
+          continue;
+        }
+        record = {
+          ...record,
+          notifierUserId: config.notifierUserId,
+          addresses:
+            record.notifierUserId === config.notifierUserId
+              ? [...record.addresses, address]
+              : [address],
+        };
         writeDevice(record);
       }
     }
@@ -638,39 +709,15 @@ export function createPushNotificationsManager(
       });
 
       const info = subscriptionInfo(subscription);
-      const steps: [string, () => Promise<CasualOSResult>][] = [
-        [
-          // `private`: only the account itself can subscribe to its inbox or
-          // see who has.
-          "recordNotification",
-          () =>
-            os.recordNotification(userId, config.inboxAddress, {
-              description: "Seed Bible notifications for this account",
-              marker: "private",
-            }),
-        ],
-        [
-          "subscribeToNotification",
-          () => os.subscribeToNotification(userId, config.inboxAddress, info),
-        ],
-        [
-          // Lets the notifier send to the inbox, and do nothing else.
-          "grantPermission",
-          () =>
-            os.grantNotificationSendPermission(
-              userId,
-              config.inboxAddress,
-              config.notifierUserId
-            ),
-        ],
-      ];
-      for (const [name, step] of steps) {
-        const result = await step();
-        if (!stillSignedIn()) {
-          return fail("failed", "signed in as someone else");
-        }
-        if (!result.success) {
-          return fail("failed", `${name}: ${result.errorCode}`);
+      for (const address of config.addresses) {
+        const failure = await setUpAddress(
+          userId,
+          address,
+          config.notifierUserId,
+          info
+        );
+        if (failure) {
+          return fail("failed", failure);
         }
       }
 
@@ -678,6 +725,7 @@ export function createPushNotificationsManager(
         userId,
         endpoint: subscription.endpoint,
         notifierUserId: config.notifierUserId,
+        addresses: config.addresses,
         registeredAtMs: now(),
       });
       if (!saved) {
@@ -749,8 +797,8 @@ export function createPushNotificationsManager(
     });
     try {
       // Only this browser's subscription ends. `unsubscribeFromNotification`
-      // would end the account's subscription to its inbox, which turns push
-      // off on every one of its devices at once; the notifier keeps its
+      // would end the account's subscription to a kind of push, which turns
+      // it off on every one of its devices at once; the notifier keeps its
       // permission for the same reason.
       await serially(async () => {
         const subscription = await registration.pushManager.getSubscription();

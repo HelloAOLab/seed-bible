@@ -18,6 +18,8 @@ import { stubPageVisibility } from "../testUtils/pageVisibility";
 
 const OTHER_USER = "bbbbbbbb-0000-4000-8000-00000000000b";
 const NOTIFIER = "nnnnnnnn-0000-4000-8000-00000000000n";
+/** One for each kind of push; the second stands for a later one. */
+const ADDRESSES = ["friend-requests", "session-invites"];
 const SESSION_KEY = "vSK1.session-key-of-the-signed-in-user";
 const CASUALOS = "https://auth.seedbible.org/api/v3/callProcedure";
 /** The website, as the iOS and Android apps know it (`publicOrigin`). */
@@ -153,7 +155,7 @@ function fakeNetwork() {
     recordNotification: () => ({
       success: true,
       recordName: ME,
-      address: "inbox",
+      address: "friend-requests",
     }),
     subscribeToNotification: () => ({ success: true, subscriptionId: "s-1" }),
     grantPermission: () => ({ success: true }),
@@ -165,7 +167,7 @@ function fakeNetwork() {
     relayRequests,
     answers,
     config: {
-      push: { notifierUserId: NOTIFIER, inboxAddress: "inbox" },
+      push: { notifierUserId: NOTIFIER, addresses: ADDRESSES },
     } as unknown,
     /** Set to make reading the relay's config fail. */
     configFailure: null as "http" | "offline" | null,
@@ -219,6 +221,47 @@ function fakeNetwork() {
   vi.stubGlobal("fetch", fetch);
   return network;
 }
+
+/** What CasualOS is asked, in order, to set up one kind of push. */
+const setUpCalls = (address: string, endpoint: string) => [
+  {
+    procedure: "recordNotification",
+    input: {
+      recordName: ME,
+      item: {
+        address,
+        description: expect.any(String),
+        markers: ["private"],
+      },
+    },
+  },
+  {
+    procedure: "subscribeToNotification",
+    input: {
+      recordName: ME,
+      address,
+      pushSubscription: {
+        endpoint,
+        expirationTime: null,
+        keys: { p256dh: `p256dh-${endpoint}`, auth: `auth-${endpoint}` },
+      },
+    },
+  },
+  {
+    procedure: "grantPermission",
+    input: {
+      recordName: ME,
+      permission: {
+        subjectType: "user",
+        subjectId: NOTIFIER,
+        resourceKind: "notification",
+        resourceId: address,
+        action: "send",
+        expireTimeMs: null,
+      },
+    },
+  },
+];
 
 const storedDevice = () => {
   const raw = localStorage.getItem(PUSH_DEVICE_STORAGE_KEY);
@@ -281,6 +324,7 @@ describe("PushNotificationsManager", () => {
       userId: owner,
       endpoint: subscription.endpoint,
       notifierUserId: NOTIFIER,
+      addresses: ADDRESSES,
       registeredAtMs: clock - 60_000,
       ...overrides,
     });
@@ -609,7 +653,7 @@ describe("PushNotificationsManager", () => {
   });
 
   describe("enable()", () => {
-    it("subscribes this browser and sets up a private inbox only the notifier can send to", async () => {
+    it("subscribes this browser and sets up a private notification per kind of push, which only the notifier can send to", async () => {
       const push = start();
       await settled(push);
 
@@ -627,48 +671,13 @@ describe("PushNotificationsManager", () => {
       const endpoint = browser.state.subscription!.endpoint;
       expect(network.calls).toEqual([
         { procedure: "getNotificationsApplicationServerKey" },
-        {
-          procedure: "recordNotification",
-          input: {
-            recordName: ME,
-            item: {
-              address: "inbox",
-              description: expect.any(String),
-              markers: ["private"],
-            },
-          },
-        },
-        {
-          procedure: "subscribeToNotification",
-          input: {
-            recordName: ME,
-            address: "inbox",
-            pushSubscription: {
-              endpoint,
-              expirationTime: null,
-              keys: { p256dh: `p256dh-${endpoint}`, auth: `auth-${endpoint}` },
-            },
-          },
-        },
-        {
-          procedure: "grantPermission",
-          input: {
-            recordName: ME,
-            permission: {
-              subjectType: "user",
-              subjectId: NOTIFIER,
-              resourceKind: "notification",
-              resourceId: "inbox",
-              action: "send",
-              expireTimeMs: null,
-            },
-          },
-        },
+        ...ADDRESSES.flatMap((address) => setUpCalls(address, endpoint)),
       ]);
       expect(storedDevice()).toEqual({
         userId: ME,
         endpoint,
         notifierUserId: NOTIFIER,
+        addresses: ADDRESSES,
         registeredAtMs: START,
       });
     });
@@ -770,13 +779,14 @@ describe("PushNotificationsManager", () => {
       "subscribeToNotification",
       "grantPermission",
     ])(
-      "doesn't claim to be on when %s fails, and ends the half-made subscription",
+      "doesn't claim to be on when %s fails for any kind of push, and ends the half-made subscription",
       async (failing) => {
         const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-        network.answers[failing] = () => ({
-          success: false,
-          errorCode: "server_error",
-        });
+        const lastKind = ADDRESSES.at(-1);
+        network.answers[failing] = (input) =>
+          JSON.stringify(input).includes(`"${lastKind}"`)
+            ? { success: false, errorCode: "server_error" }
+            : { success: true };
         const push = start();
         await settled(push);
 
@@ -789,7 +799,7 @@ describe("PushNotificationsManager", () => {
         expect(storedDevice()).toBeNull();
         expect(warn).toHaveBeenCalledWith(
           expect.any(String),
-          `${failing}: server_error`
+          `${failing} (${lastKind}): server_error`
         );
       }
     );
@@ -842,6 +852,7 @@ describe("PushNotificationsManager", () => {
         userId: ME,
         endpoint: subscription.endpoint,
         notifierUserId: NOTIFIER,
+        addresses: ADDRESSES,
         registeredAtMs: clock,
       });
       window.dispatchEvent(
@@ -941,7 +952,7 @@ describe("PushNotificationsManager", () => {
       expect(push.status.value).toBe("off");
       expect(subscription.unsubscribe).toHaveBeenCalled();
       expect(storedDevice()).toBeNull();
-      // Unsubscribing the account from its inbox, or taking the notifier's
+      // Unsubscribing the account from its notifications, or taking the notifier's
       // permission away, would end push on the account's other devices too.
       expect(network.calls).toEqual([]);
     });
@@ -1189,27 +1200,44 @@ describe("PushNotificationsManager", () => {
       });
     });
 
-    it("allows a new notifier account when the server's changes", async () => {
-      pushWasOnFor(ME, { notifierUserId: "old-notifier" });
+    it("sets up a kind of push added since it was turned on, and only that", async () => {
+      const { endpoint } = pushWasOnFor(ME, { addresses: ["friend-requests"] });
       const push = start();
 
       await expect(settled(push)).resolves.toBe("on");
-      await vi.waitFor(() =>
-        expect(network.calls).toEqual([
-          {
-            procedure: "grantPermission",
-            input: expect.objectContaining({
-              recordName: ME,
-              permission: expect.objectContaining({
-                subjectId: NOTIFIER,
-                resourceId: "inbox",
-                action: "send",
-              }),
-            }),
-          },
-        ])
+      expect(network.calls).toEqual(setUpCalls("session-invites", endpoint));
+      expect(storedDevice()).toMatchObject({ addresses: ADDRESSES });
+    });
+
+    it("sets up every kind again when the server's notifier changes", async () => {
+      const { endpoint } = pushWasOnFor(ME, { notifierUserId: "old-notifier" });
+      const push = start();
+
+      await expect(settled(push)).resolves.toBe("on");
+      expect(network.calls).toEqual(
+        ADDRESSES.flatMap((address) => setUpCalls(address, endpoint))
       );
-      expect(storedDevice()).toMatchObject({ notifierUserId: NOTIFIER });
+      expect(storedDevice()).toMatchObject({
+        notifierUserId: NOTIFIER,
+        addresses: ADDRESSES,
+      });
+    });
+
+    it("tries a kind it couldn't set up again at the next check", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      pushWasOnFor(ME, { addresses: ["friend-requests"] });
+      network.answers.grantPermission = () => ({
+        success: false,
+        errorCode: "server_error",
+      });
+      await expect(settled(start())).resolves.toBe("on");
+      expect(storedDevice()).toMatchObject({ addresses: ["friend-requests"] });
+
+      network.answers.grantPermission = () => ({ success: true });
+      start();
+      await vi.waitFor(() =>
+        expect(storedDevice()).toMatchObject({ addresses: ADDRESSES })
+      );
     });
 
     it("stops for an account that signs out while re-registering, rather than carry on as the next one", async () => {

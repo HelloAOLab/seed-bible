@@ -277,7 +277,7 @@ describe("production host: custom domains", () => {
     const own = await get("seedbible.test", "/api/notifications/config");
     expect(own.status).toBe(200);
     expect(JSON.parse(own.body)).toEqual({
-      push: { notifierUserId: "notifier", inboxAddress: "inbox" },
+      push: { notifierUserId: "notifier", addresses: ["friend-requests"] },
     });
 
     const branded = await get("bible.grace.test", "/api/notifications/config");
