@@ -61,6 +61,11 @@ import { startBuildWorker, type RenderFn } from "./buildWorker";
 import Bowser from "bowser";
 import escapeHtml from "escape-html";
 import { PointerCache } from "./pointerCache";
+import {
+  BRANCH_MANIFEST_PATH,
+  branchAppFileAssetPath,
+  isBranchAppFile,
+} from "./branchAppFiles";
 import { parseAcceptLanguages } from "./lang.js";
 import { appLinksConfigFromEnv, appLinksFileFor } from "./appLinks";
 import { BRANDING_ICONS_API_PATH } from "../packages/seed-bible/seed-bible/app/brandingIcons";
@@ -79,6 +84,7 @@ import {
   type SiteResolution,
 } from "./customDomains";
 import { loadedEnvFiles } from "./envFiles";
+import { isDeploymentName, parseRequestUrl } from "./requestUrl";
 import {
   CUSTOMIZATION_ANALYTICS_PATH,
   createCustomizationAnalyticsService,
@@ -545,24 +551,27 @@ export interface Route {
  * Maps a request URL to a branch deployment. Branch deployments are mounted
  * under a `/b/<branch>` path prefix, optionally pinned to a build via
  * `/b/<branch>/<buildId>`; everything else resolves to the root branch.
+ * Returns `null` for a branch or build name no deployment can have.
  */
-function resolveRoute(rawUrl: string): Route {
+function resolveRoute(rawUrl: string): Route | null {
   const parsed = new URL(rawUrl, "http://localhost");
   const segments = parsed.pathname.split("/").filter(Boolean);
 
   if (segments[0] === "b" && segments.length >= 2) {
-    const branchSeg = segments[1]!;
-    const versionSeg = segments[2];
-    const patternVersion = versionSeg
-      ? decodeURIComponent(versionSeg)
-      : undefined;
-    const basePath = versionSeg
-      ? `/b/${branchSeg}/${versionSeg}`
-      : `/b/${branchSeg}`;
+    const branch = segments[1]!;
+    const patternVersion = segments[2];
+    if (
+      !isDeploymentName(branch) ||
+      (patternVersion !== undefined && !isDeploymentName(patternVersion))
+    ) {
+      return null;
+    }
 
     return {
-      branch: decodeURIComponent(branchSeg),
-      basePath,
+      branch,
+      basePath: patternVersion
+        ? `/b/${branch}/${patternVersion}`
+        : `/b/${branch}`,
       appUrl: `${parsed.pathname}${parsed.search}`,
       patternVersion,
     };
@@ -821,6 +830,20 @@ async function proxyAsset(
 }
 
 /**
+ * Where a root-scoped file is on the asset host. Usually the same path, but a
+ * branch's own app files (see `branchAppFiles.ts`) are found through the same
+ * pointer as its pages. Each build's copy has its own URL there, so the CDN
+ * can't hand out an older build's. Null when the root branch has no live build.
+ */
+async function assetPathFor(pathname: string): Promise<string | null> {
+  if (!isBranchAppFile(pathname)) return pathname;
+  const pointer = await resolvePointer(ROOT_BRANCH);
+  return (
+    pointer && branchAppFileAssetPath(pathname, ROOT_BRANCH, pointer.buildId)
+  );
+}
+
+/**
  * A branded domain's web app manifest: Seed Bible's own from the asset host,
  * renamed after the branding (see `CustomDomains.brandedManifest`). Falls
  * back to proxying the plain manifest when either can't be read, since a
@@ -830,10 +853,11 @@ async function serveBrandedManifest(
   req: IncomingMessage,
   res: ServerResponse,
   domains: CustomDomains,
-  domain: BrandedDomain
+  domain: BrandedDomain,
+  manifestPath: string
 ): Promise<void> {
   try {
-    const upstream = await fetch(`${ASSET_HOST}${WEB_MANIFEST_PATH}`, {
+    const upstream = await fetch(`${ASSET_HOST}${manifestPath}`, {
       signal: AbortSignal.timeout(5_000),
     });
     const base: unknown = upstream.ok ? await upstream.json() : null;
@@ -852,7 +876,7 @@ async function serveBrandedManifest(
   } catch (err) {
     console.error(`Branded manifest failed for ${domain.hostname}:`, err);
   }
-  await proxyAsset(req, res, WEB_MANIFEST_PATH);
+  await proxyAsset(req, res, manifestPath);
 }
 
 /**
@@ -874,7 +898,8 @@ async function handle(
     return;
   }
 
-  const parsedUrl = new URL(url, "http://localhost");
+  const parsedUrl = parseRequestUrl(url, res);
+  if (!parsedUrl) return;
 
   // Asked by the reverse proxy, under its own host name rather than the
   // domain in question, so it comes before anything that depends on the host.
@@ -944,7 +969,7 @@ async function handle(
         // drifting apart.
         const route =
           site.kind === "primary" ? resolveRoute(url) : rootRoute(url);
-        if (!isAssetRequest && routeName !== "/__invalidate") {
+        if (route && !isAssetRequest && routeName !== "/__invalidate") {
           metricBranch = route.branch;
         }
         await dispatch(
@@ -978,7 +1003,7 @@ async function dispatch(
   res: ServerResponse,
   url: string,
   parsedUrl: URL,
-  route: Route,
+  route: Route | null,
   site: SiteResolution,
   isAssetRequest: boolean,
   span: Span
@@ -1041,15 +1066,36 @@ async function dispatch(
   // nowhere to forward them, so let them fall through to the app router (and 404).
 
   if (isAssetRequest) {
-    if (
-      site.kind === "branded" &&
-      parsedUrl.pathname === WEB_MANIFEST_PATH &&
-      customDomains
-    ) {
-      await serveBrandedManifest(req, res, customDomains, site.domain);
+    let assetPath: string | null;
+    try {
+      assetPath = await assetPathFor(parsedUrl.pathname);
+    } catch (err) {
+      console.error(`Finding ${parsedUrl.pathname} failed:`, err);
+      res.writeHead(502, { "content-type": "text/plain" });
+      res.end("Bad gateway");
       return;
     }
-    await proxyAsset(req, res, `${parsedUrl.pathname}${parsedUrl.search}`);
+    if (assetPath === null) {
+      res.writeHead(404, { "content-type": "text/plain" });
+      res.end("Not found");
+      return;
+    }
+    if (
+      site.kind === "branded" &&
+      (parsedUrl.pathname === WEB_MANIFEST_PATH ||
+        parsedUrl.pathname === BRANCH_MANIFEST_PATH) &&
+      customDomains
+    ) {
+      await serveBrandedManifest(
+        req,
+        res,
+        customDomains,
+        site.domain,
+        assetPath
+      );
+      return;
+    }
+    await proxyAsset(req, res, `${assetPath}${parsedUrl.search}`);
     return;
   }
 
@@ -1065,6 +1111,21 @@ async function dispatch(
     }
   }
   const siteConfig = siteAppConfig(site, customDomains);
+
+  if (!route) {
+    // Often a real branch's link with something else stuck on the end.
+    const branch = parsedUrl.pathname.split("/").filter(Boolean)[1] ?? "";
+    const latestLink = isDeploymentName(branch)
+      ? `<p><a href="/b/${branch}">Open the latest build</a></p>`
+      : "";
+    sendHtml(
+      req,
+      res,
+      404,
+      `<!doctype html><meta charset=utf-8><h1>404</h1><p>No such deployment.</p>${latestLink}`
+    );
+    return;
+  }
 
   const ssrAllowed = ALLOWED_SSR_BRANCHES.has(route.branch);
 
@@ -1253,7 +1314,17 @@ export function startProdServer(port: number = PORT): Server {
   store = instrumentStore(createStore(), storeBackend);
 
   const server = createServer((req, res) => {
-    void handle(req, res);
+    // An uncaught rejection would exit the process, so a request that hits a
+    // bug must only fail itself.
+    handle(req, res).catch((err: unknown) => {
+      console.error(`Request failed for ${req.url}:`, err);
+      if (res.headersSent) {
+        res.destroy();
+        return;
+      }
+      res.writeHead(500, { "content-type": "text/plain" });
+      res.end("Internal server error");
+    });
   }).listen(port, () => {
     console.log(
       `Seed Bible host server listening on :${port} (root branch: ${ROOT_BRANCH}, store: ${storeBackend}, SSR branches: ${[...ALLOWED_SSR_BRANCHES].join(", ") || "(none)"}, default SSR branch: ${DEFAULT_SSR_BRANCH || "(none)"}, telemetry: ${telemetry.enabled ? "on" : "off"})`
@@ -1284,6 +1355,11 @@ async function startDevServer(): Promise<void> {
   const telemetry = initTelemetry({
     allowedBranches: ALLOWED_SSR_BRANCHES,
     rootBranch: ROOT_BRANCH,
+  });
+
+  // Ahead of everything else that parses the address, as in production.
+  app.use((req, res, next) => {
+    if (parseRequestUrl(req.originalUrl, res)) next();
   });
 
   // Registered ahead of Vite's middleware so it wraps the whole chain. No-op
