@@ -351,6 +351,40 @@ describe("Welcome", () => {
       expect(getVerseText).toHaveBeenCalledWith("", "JHN", 1, 1);
     });
 
+    it("shows no verse, rather than the last translation's, when the new one can't be loaded", async () => {
+      const warn = vi
+        .spyOn(console, "warn")
+        .mockImplementation(() => undefined);
+      setup();
+      await act(async () => {});
+      expect(q(".sb-today-welcome-screen-verse")!.textContent).toBe(
+        '"raw verse"'
+      );
+
+      getVerseText.mockRejectedValue(new Error("Status: 404"));
+      await act(async () => {
+        lastTranslationId.value = "GONE";
+      });
+      await act(async () => {});
+
+      expect(q(".sb-today-welcome-screen-verse")!.textContent).toBe("");
+      warn.mockRestore();
+    });
+
+    it("still shows a guest the logo when the verse can't be loaded", async () => {
+      const warn = vi
+        .spyOn(console, "warn")
+        .mockImplementation(() => undefined);
+      getVerseText.mockRejectedValue(new Error("Status: 404"));
+      setup();
+      await act(async () => {});
+
+      expect(
+        q(".sb-today-welcome-screen-logo")!.childElementCount
+      ).toBeGreaterThan(0);
+      warn.mockRestore();
+    });
+
     it("treats a missing verse text as an empty string", async () => {
       getVerseText.mockResolvedValue(null);
       setup();

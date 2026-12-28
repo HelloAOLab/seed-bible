@@ -699,6 +699,15 @@ export interface AppState {
    */
   toggleDiscoverSearch: () => void;
 
+  /** Shows the Today screen, dismissing whatever would cover it. */
+  openTodayScreen: () => void;
+
+  /**
+   * Closes a tab because the user asked to. When it was the last one, opens
+   * the Today screen rather than leaving an empty reader.
+   */
+  closeTab: (tabId: string) => void;
+
   /**
    * Whether crawlers should be told not to index this page: when it previews
    * as a friend link (see `canonicalUrl`), or shows a sample branding.
@@ -4623,6 +4632,20 @@ export function createSeedBibleState(
       });
     });
   };
+  const openTodayScreen = () => {
+    sidebar.closeSearchPanel();
+    sidebar.closeChatPanel();
+    sidebar.closeSettings();
+    sidebar.closeSidebar();
+    panes.closeAll();
+    today.open();
+  };
+  const closeTab = (tabId: string) => {
+    tabs.removeTab(tabId);
+    if (tabs.tabs.peek().length === 0) {
+      openTodayScreen();
+    }
+  };
   const toggleDiscoverSearch = () => {
     if (isMobile.peek()) {
       if (playlists.view.peek() === "discover") {
@@ -5212,6 +5235,8 @@ export function createSeedBibleState(
       closeDiscover: handleCloseDiscover,
       openDiscoverSearch,
       toggleDiscoverSearch,
+      openTodayScreen,
+      closeTab,
       noIndex,
       isSamplePage,
     },
