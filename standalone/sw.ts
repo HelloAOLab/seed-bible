@@ -14,7 +14,8 @@
  *  - Hashed chunks are NOT served from the site root. Every build publishes its
  *    own copy under `<assetRoot>branches/<branch>/<buildId>/assets/...`, so the
  *    precache manifest is rewritten at build time to those absolute URLs.
- *  - Only the root (`main`) build ships a service worker, but its scope is `/`,
+ *  - Only builds served at a site's root ship a service worker (`main`, and
+ *    `develop` on alpha; see `server/branchServiceWorker.ts`). Its scope is `/`,
  *    which also covers branch preview deployments mounted at `/b/<branch>/...`.
  *    Those are a *different* build with different assets, so this worker stays
  *    out of their way entirely.

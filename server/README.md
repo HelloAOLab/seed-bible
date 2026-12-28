@@ -36,6 +36,7 @@ NODE_ENV=production bun run server/dist/index.js
 | `POST /__invalidate`                              | Drops every cached pointer.                       |
 | `POST /api/customization-analytics`               | A Custom Branding's visitor numbers (see below).  |
 | `GET /api/tls-allowed?domain=<host>`              | Certificate check for the HTTPS proxy (below).    |
+| `GET /branch-sw.js`                               | The root branch's own service worker (alpha).     |
 
 Hashed assets are **not** served here. Each deployment's chunks are namespaced
 per branch/build (`branches/<name>/<buildId>/assets/...`) and referenced at the
@@ -312,6 +313,7 @@ branches/<name>/current.json            → { "buildId": "<id>", "commit": "..."
 branches/<name>/<buildId>/server.mjs    → SSR bundle (exports render())
 branches/<name>/<buildId>/index.html    → pre-rendered HTML
 branches/<name>/<buildId>/assets/...    → this build's content-hashed chunks
+branches/develop/<buildId>/sw.js        → alpha's service worker, served at /branch-sw.js
 sw.js, registerSW.js, manifest.webmanifest → root-scoped PWA shell (main build only)
 ```
 

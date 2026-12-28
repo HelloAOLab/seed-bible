@@ -20,6 +20,7 @@ import {
 import { htmlMetaAssetsPlugin } from "./script/lib/vite-plugin-html-meta-assets";
 import { inlineCriticalCssPlugin } from "./script/lib/vite-plugin-inline-critical-css";
 import { nativeShellPlugin } from "./script/lib/vite-plugin-native-shell";
+import { branchServiceWorkerPlugin } from "./script/lib/vite-plugin-branch-service-worker";
 
 // Directories outside `packages/` that hold an out-of-tree extension under
 // active development (see `seed-bible-extension-scripts dev`). Empty by
@@ -50,10 +51,13 @@ const assetBaseUrl =
 // The service worker is versioned-base-hostile: VitePWA bakes `base` into the
 // SW scope and registration URLs, so a per-build base would change the SW's
 // scope every deploy and break `autoUpdate`. We therefore only emit a service
-// worker for the root deployment (the `main` build, or local dev where no
-// deploy branch is set), and pin its files/scope to the site root regardless of
-// where the versioned chunks live.
+// worker for builds served at a site's root, and pin its files/scope to the
+// site root regardless of where the versioned chunks live. Those are the
+// `main` build (or local dev, where no deploy branch is set) and `develop`,
+// the root of alpha.seedbible.org. Alpha's worker has its own address; see
+// `server/branchServiceWorker.ts`.
 const isRootBuild = !deployBranch || deployBranch === "main";
+const isAlphaBuild = deployBranch === "develop";
 
 const brandingConfig = existsSync(
   path.resolve(__dirname, "seed-bible.branding.json")
@@ -223,11 +227,15 @@ export default defineConfig(({ isSsrBuild, mode }) => ({
     htmlMetaAssetsPlugin(),
     ...inlineCriticalCssPlugin(),
     ...(mode === NATIVE_MODE ? nativeShellPlugin() : []),
-    // Only the root build ships a service worker (see `isRootBuild` above).
-    ...(isRootBuild && mode !== NATIVE_MODE
+    // Only root builds ship a service worker (see `isRootBuild` above).
+    ...(isAlphaBuild && mode !== NATIVE_MODE
+      ? [branchServiceWorkerPlugin()]
+      : []),
+    ...((isRootBuild || isAlphaBuild) && mode !== NATIVE_MODE
       ? [
           VitePWA({
             registerType: "autoUpdate",
+            injectRegister: isAlphaBuild ? false : "auto",
             // A hand-written worker (`standalone/sw.ts`) rather than a
             // generated one: the offline behaviour this deployment needs —
             // per-URL HTML pages (a saved copy, or a content-free shell for

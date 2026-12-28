@@ -148,6 +148,20 @@ jobs:
             --exclude "sw.js" --exclude "registerSW.js" \
             --cache-control "public, max-age=300"
 
+      # Alpha (develop) keeps its worker with the build instead of at the
+      # bucket root, which production owns. The host serves it at
+      # /branch-sw.js (see server/branchServiceWorker.ts). It must be uploaded
+      # before the pointer flips.
+      - name: Upload alpha's service worker (develop only)
+        if: ${{ steps.ids.outputs.branch == 'develop' }}
+        env:
+          BRANCH: ${{ steps.ids.outputs.branch }}
+          BUILD_ID: ${{ steps.ids.outputs.build_id }}
+        run: |
+          aws s3 cp standalone/dist/client/sw.js \
+            "s3://$S3_BUCKET/branches/$BRANCH/$BUILD_ID/sw.js" \
+            --cache-control "no-cache"
+
       # ─── Upload this build's server bundle + manifest ───────────────────────
       - name: Upload build artifacts
         env:

@@ -61,6 +61,10 @@ import { startBuildWorker, type RenderFn } from "./buildWorker";
 import Bowser from "bowser";
 import escapeHtml from "escape-html";
 import { PointerCache } from "./pointerCache";
+import {
+  BRANCH_SERVICE_WORKER_PATH,
+  branchServiceWorkerAssetPath,
+} from "./branchServiceWorker";
 import { parseAcceptLanguages } from "./lang.js";
 import { appLinksConfigFromEnv, appLinksFileFor } from "./appLinks";
 import { BRANDING_ICONS_API_PATH } from "../packages/seed-bible/seed-bible/app/brandingIcons";
@@ -821,6 +825,35 @@ async function proxyAsset(
 }
 
 /**
+ * The service worker of the root branch's live build, found through the same
+ * pointer as its pages. Each build's copy has its own URL on the asset host,
+ * so the CDN can't hand out an older build's worker.
+ */
+async function serveBranchServiceWorker(
+  req: IncomingMessage,
+  res: ServerResponse
+): Promise<void> {
+  const pointer = await resolvePointer(ROOT_BRANCH).catch((err: unknown) => {
+    console.error("Finding the branch service worker failed:", err);
+    return undefined;
+  });
+  if (!pointer) {
+    const status = pointer === null ? 404 : 502;
+    res.writeHead(status, {
+      "content-type": "text/plain",
+      "cache-control": "no-store",
+    });
+    res.end(status === 404 ? "Not found" : "Bad gateway");
+    return;
+  }
+  await proxyAsset(
+    req,
+    res,
+    branchServiceWorkerAssetPath(ROOT_BRANCH, pointer.buildId)
+  );
+}
+
+/**
  * A branded domain's web app manifest: Seed Bible's own from the asset host,
  * renamed after the branding (see `CustomDomains.brandedManifest`). Falls
  * back to proxying the plain manifest when either can't be read, since a
@@ -1047,6 +1080,10 @@ async function dispatch(
       customDomains
     ) {
       await serveBrandedManifest(req, res, customDomains, site.domain);
+      return;
+    }
+    if (parsedUrl.pathname === BRANCH_SERVICE_WORKER_PATH) {
+      await serveBranchServiceWorker(req, res);
       return;
     }
     await proxyAsset(req, res, `${parsedUrl.pathname}${parsedUrl.search}`);
