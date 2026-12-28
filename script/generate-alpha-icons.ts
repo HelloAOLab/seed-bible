@@ -28,7 +28,8 @@ const SIZE = 512;
 const MARK_WIDTH = 290;
 const MARK_CENTER_Y = 214;
 const BAND_TOP = 336;
-const BAND_COLOR = "#c2410c";
+/** LIGHT_THEME's primaryColor in ThemeManager.tsx. */
+const BAND_COLOR = "#e07b4c";
 
 const LETTER_WIDTH = 38;
 const LETTER_HEIGHT = 48;
