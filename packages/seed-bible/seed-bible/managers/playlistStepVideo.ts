@@ -65,11 +65,12 @@ type StepVideoStatus = "wanted" | "showing" | "taken" | "dismissed";
  *
  * Every tab playing a playlist runs one of these, and they share the one
  * player. A playlist takes it when it's empty or still holds that playlist's
- * own video, and otherwise once its tab is selected, unless what the player
- * holds was started in another tab that's on screen too (the other side of a
- * split view). One whose video another tab took gets it back the same way;
- * one whose video the reader closed, or replaced in its own tab, doesn't,
- * until it reaches another step.
+ * own video, and otherwise once its tab is selected. One whose video another
+ * tab took gets it back the same way, except from a video started in another
+ * tab that's on screen too (the other side of a split view), so clicking
+ * between the sides doesn't move the player; arriving at a step still shows
+ * its video. One whose video the reader closed, or replaced in its own tab,
+ * doesn't get it back until it reaches another step.
  */
 export function startPlaylistStepVideo(
   options: PlaylistStepVideoOptions
@@ -138,6 +139,7 @@ export function startPlaylistStepVideo(
         return;
       }
       if (
+        status === "taken" &&
         playerTab !== null &&
         playerTab !== tabId &&
         options.onScreenTabIds().includes(playerTab)

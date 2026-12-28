@@ -274,6 +274,29 @@ describe("step videos of playlists playing in two tabs", () => {
     expect(app.discover.inlineVideoTabId.value).toBe("tab-b");
   });
 
+  it("shows the video of a step the reader moves to on one side of a split view, though the other side's is open", () => {
+    const app = createApp("tab-a");
+    app.onScreen.value = ["tab-a", "tab-b"];
+    setup(videoStep(VIDEO_URL), "tab-a", app);
+    app.selectedTab.value = "tab-b";
+    const b = setup(
+      [scripture(1), scripture(2, { video: { url: OTHER_VIDEO_URL } })],
+      "tab-b",
+      app
+    );
+    expect(app.discover.inlineVideo.value?.url).toBe(VIDEO_URL);
+
+    b.goTo(1);
+
+    expect(app.discover.inlineVideo.value?.url).toBe(OTHER_VIDEO_URL);
+    expect(app.discover.inlineVideoTabId.value).toBe("tab-b");
+
+    app.selectedTab.value = "tab-a";
+
+    expect(app.discover.inlineVideo.value?.url).toBe(OTHER_VIDEO_URL);
+    expect(app.discover.inlineVideoTabId.value).toBe("tab-b");
+  });
+
   const discoverVideo = {
     id: "discover-media:x",
     title: "Picked",
