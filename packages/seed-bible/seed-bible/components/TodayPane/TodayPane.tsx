@@ -32,6 +32,7 @@ import {
   resolveTodayLayout,
   type PersonalTodaySectionType,
 } from "../../managers/todayLayout";
+import "./TodayPane.inline.css";
 import "./TodayPane.css";
 
 import { memo } from "preact/compat";
@@ -98,6 +99,16 @@ export const TodayPane = memo<(props: TodayScreenProps) => preact.JSX.Element>(
   )
 );
 
+/**
+ * Set on `<html>` by index.html's early script when the page opens on Today
+ * for a signed-in reader, whom the server can't recognize and draws the
+ * guest's Welcome screen for. `"ready"` means their last visit had something
+ * to resume, so Welcome isn't the screen they are about to get and
+ * TodayPane.inline.css draws placeholders in its place; `"signed-in"` only
+ * hides the guests' logo. Removed once Today can tell for itself.
+ */
+export const EARLY_TODAY_ATTR = "data-sb-early-today";
+
 /** Pane header title. A component so it can call `useI18n`. */
 export function TodayPaneTitle() {
   const { t } = useI18n();
@@ -122,6 +133,7 @@ function TodayContainer(props: TodayScreenProps) {
   const mounted = useSignal(false);
   useLayoutEffect(() => {
     mounted.value = true;
+    document.documentElement.removeAttribute(EARLY_TODAY_ATTR);
   }, []);
   const showWelcome =
     !mounted.value || props.today.readingHistory.value.status === "empty";

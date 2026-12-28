@@ -87,6 +87,30 @@
         if (collapsed) root.setAttribute("data-sb-early-sidebar", "collapsed");
       })(document.documentElement, window);
     </script>
+    <script>
+      // The server can't see who is signed in, so it draws Today as a guest's
+      // Welcome screen. Mark a signed-in reader's page (see EARLY_TODAY_ATTR
+      // in TodayPane.tsx), and whether they have reading to resume, so they
+      // don't get that screen until the app has loaded. The keys are the ones
+      // LoginManager and TodayReadingHistory use.
+      (function (root) {
+        try {
+          if (!/\/today\/?$/.test(window.location.pathname)) return;
+          var sessionKey = localStorage.getItem("sessionKey");
+          if (!sessionKey || sessionKey.indexOf("vSK1.") !== 0) return;
+          var userId = atob(sessionKey.split(".")[1] || "");
+          if (!userId) return;
+          root.setAttribute(
+            "data-sb-early-today",
+            localStorage.getItem("sb-today-history-" + userId) === "ready"
+              ? "ready"
+              : "signed-in"
+          );
+        } catch (e) {
+          // Unreadable storage: leave the page as the server drew it.
+        }
+      })(document.documentElement);
+    </script>
     <meta name="referrer" content="origin" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta
@@ -372,8 +396,8 @@
     <!-- Fonts load without blocking first paint. The two stylesheets below
          are rewritten at build time into non-blocking preloads (see
          script/lib/inlineCriticalCss.ts); the icon stylesheet is written out
-         by hand because it also lifts the `sb-icons-pending` class that keeps
-         icon names hidden until the font is there. The hrefs must match
+         by hand because it also lifts the `sb-icons-pending` class that draws
+         icons from a small inlined font until the full one is there. The hrefs must match
          STATIC_FONT_STYLESHEETS in app/fontStylesheets.ts (a test checks). -->
     <link
       rel="stylesheet"
@@ -394,25 +418,26 @@
           root.classList.remove("sb-icons-pending");
         };
         root.classList.add("sb-icons-pending");
-        // Called once the icon stylesheet is in; the icons stay hidden until
-        // the font file itself has arrived, since until then the (invisible)
-        // glyph names would still take up their full width.
+        // Called once the icon stylesheet is in; the icons keep to the small
+        // inlined font (see `sb-icons-pending` in base.inline.css) until the
+        // full one has arrived, however long that takes. If it never does, the
+        // class stays: the icons a page opens on still show, and the rest are
+        // blank squares instead of their names spelled out over the page.
         window.__sbIconsStylesheetReady = function () {
           if (!document.fonts || !document.fonts.load) return clear();
           var tries = 0;
           (function check() {
             // Resolves with no faces until the stylesheet's @font-face is
             // registered, so an empty answer means "not yet", not "done".
-            document.fonts
-              .load("24px 'Material Symbols Outlined'", "a")
-              .then(function (faces) {
+            document.fonts.load("24px 'Material Symbols Outlined'", "a").then(
+              function (faces) {
                 if (faces.length || ++tries > 20) clear();
                 else window.setTimeout(check, 100);
-              }, clear);
+              },
+              function () {}
+            );
           })();
         };
-        // Never leave icons invisible if the font can't be fetched.
-        window.setTimeout(clear, 4000);
       })();
     </script>
     <link
@@ -424,7 +449,6 @@
         this.rel = 'stylesheet';
         window.__sbIconsStylesheetReady();
       "
-      onerror="document.documentElement.classList.remove('sb-icons-pending')"
     />
     <noscript>
       <link

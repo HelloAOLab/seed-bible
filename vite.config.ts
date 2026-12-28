@@ -228,6 +228,9 @@ export default defineConfig(({ isSsrBuild, mode }) => ({
       ? [
           VitePWA({
             registerType: "autoUpdate",
+            // The default is a plain script in the head, which holds up the
+            // first paint for a whole round trip just to register the worker.
+            injectRegister: "script-defer",
             // A hand-written worker (`standalone/sw.ts`) rather than a
             // generated one: the offline behaviour this deployment needs —
             // per-URL HTML pages (a saved copy, or a content-free shell for

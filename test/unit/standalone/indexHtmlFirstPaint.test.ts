@@ -19,6 +19,7 @@ import {
   READER_SETTINGS_MIRROR_KEY,
   UI_SIZE_SCALE_MAP,
 } from "@packages/seed-bible/seed-bible/managers/SettingsManager";
+import { EARLY_TODAY_ATTR } from "@packages/seed-bible/seed-bible/components/TodayPane/TodayPane";
 import { LAYOUT_ATTRIBUTE } from "@packages/seed-bible/seed-bible/app/layoutAttribute";
 import {
   isMobileViewport,
@@ -494,6 +495,76 @@ describe("index.html layout fallback script", () => {
   });
 });
 
+describe("index.html early Today script", () => {
+  const userId = "user-1";
+  const sessionKey = `vSK1.${btoa(userId)}.secret`;
+
+  function runEarlyToday(
+    path: string,
+    storage: Record<string, string> = {}
+  ): string | null {
+    window.history.replaceState({}, "", path);
+    for (const [key, value] of Object.entries(storage)) {
+      localStorage.setItem(key, value);
+    }
+    const script = Array.from(
+      indexHtml.matchAll(/<script>([\s\S]*?)<\/script>/g),
+      (match) => match[1]!
+    ).find((body) => body.includes(EARLY_TODAY_ATTR));
+    if (!script) throw new Error("index.html has no early Today script");
+    new Function(script)();
+    return document.documentElement.getAttribute(EARLY_TODAY_ATTR);
+  }
+
+  afterEach(() => {
+    localStorage.clear();
+    document.documentElement.removeAttribute(EARLY_TODAY_ATTR);
+    window.history.replaceState({}, "", "/");
+  });
+
+  it("leaves a guest the Welcome screen the server drew", () => {
+    expect(runEarlyToday("/en/today")).toBeNull();
+  });
+
+  it("marks a signed-in reader who has reading to resume", () => {
+    expect(
+      runEarlyToday("/en/today", {
+        sessionKey,
+        [`sb-today-history-${userId}`]: "ready",
+      })
+    ).toBe("ready");
+  });
+
+  it("keeps Welcome for a signed-in reader who has read nothing yet", () => {
+    expect(
+      runEarlyToday("/en/today", {
+        sessionKey,
+        [`sb-today-history-${userId}`]: "empty",
+      })
+    ).toBe("signed-in");
+  });
+
+  it("ignores another account's history", () => {
+    expect(
+      runEarlyToday("/en/today", {
+        sessionKey,
+        "sb-today-history-user-2": "ready",
+      })
+    ).toBe("signed-in");
+  });
+
+  it("does nothing on a chapter page", () => {
+    expect(runEarlyToday("/en/AAB/john/3", { sessionKey })).toBeNull();
+  });
+
+  it.each(["garbage", "vSK1.%%%.secret", "vSK1."])(
+    "leaves the page alone for an unreadable session key (%s)",
+    (key) => {
+      expect(runEarlyToday("/en/today", { sessionKey: key })).toBeNull();
+    }
+  );
+});
+
 describe("index.html icon reveal", () => {
   function iconReadyHandler(fonts: unknown) {
     document.documentElement.className = "sb-icons-pending";
@@ -536,6 +607,34 @@ describe("index.html icon reveal", () => {
     expect(
       document.documentElement.classList.contains("sb-icons-pending")
     ).toBe(false);
+  });
+
+  // The names used to be spelled out over the page after four seconds, which a
+  // slow connection takes longer than.
+  it("never spells the icon names out while the font is still on its way", async () => {
+    vi.useFakeTimers();
+    const ready = iconReadyHandler({ load: () => new Promise(() => {}) });
+
+    ready();
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(
+      document.documentElement.classList.contains("sb-icons-pending")
+    ).toBe(true);
+  });
+
+  it("never spells the icon names out when the font can't be fetched", async () => {
+    vi.useFakeTimers();
+    const ready = iconReadyHandler({
+      load: () => Promise.reject(new Error("offline")),
+    });
+
+    ready();
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(
+      document.documentElement.classList.contains("sb-icons-pending")
+    ).toBe(true);
   });
 
   it("reveals icons anyway when the font API is missing", () => {
