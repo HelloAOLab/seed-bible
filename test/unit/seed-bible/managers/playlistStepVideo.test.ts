@@ -240,6 +240,21 @@ describe("step videos of playlists playing in two tabs", () => {
     expect(discover.inlineVideoTabId.value).toBe("tab-a");
   });
 
+  it("lets the reader close the video on screen, giving the other playlist its own back in its tab", () => {
+    const { discover, selectedTab } = playBoth();
+
+    discover.closeInlineVideo();
+
+    expect(discover.inlineVideo.value?.url).toBe(VIDEO_URL);
+    expect(discover.inlineVideoTabId.value).toBe("tab-a");
+
+    selectedTab.value = "tab-a";
+    selectedTab.value = "tab-b";
+
+    expect(discover.inlineVideo.value?.url).toBe(VIDEO_URL);
+    expect(discover.inlineVideoTabId.value).toBe("tab-a");
+  });
+
   it("takes the player back as soon as the other playlist stops", () => {
     const { discover, b } = playBoth();
 

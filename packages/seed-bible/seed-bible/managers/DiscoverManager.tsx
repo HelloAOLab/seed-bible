@@ -402,6 +402,12 @@ export interface DiscoverManager {
   /** Closes the inline player. */
   closeInlineVideo: () => void;
   /**
+   * The video the inline player last closed, if any. Whatever fills the
+   * player straight after (another tab's playlist putting its step's video
+   * back) can't hide that this one was closed rather than replaced.
+   */
+  lastClosedInlineVideo: () => DiscoverInlineVideo | null;
+  /**
    * Whether the inline video is paused: by the app (the reader was covered,
    * the video's tab left the screen, something else started playing, the app
    * went to the background) or by the reader with the player's own controls.
@@ -526,6 +532,7 @@ export function createDiscoverManager(
   const scrollToAnnotation = signal<DiscoverScrollTarget | null>(null);
   const inlineVideo = signal<DiscoverInlineVideo | null>(null);
   const inlineVideoTabId = signal<string | null>(null);
+  let lastClosedInlineVideo: DiscoverInlineVideo | null = null;
   const inlineVideoPaused = signal(false);
   const inlineVideoPauses = signal(0);
   const inlineVideoStarts = signal(0);
@@ -806,12 +813,14 @@ export function createDiscoverManager(
     inlineVideoTabId,
     playInline,
     closeInlineVideo() {
+      lastClosedInlineVideo = inlineVideo.peek() ?? lastClosedInlineVideo;
       batch(() => {
         inlineVideo.value = null;
         inlineVideoTabId.value = null;
         inlineVideoPaused.value = false;
       });
     },
+    lastClosedInlineVideo: () => lastClosedInlineVideo,
     inlineVideoPaused,
     inlineVideoPauses,
     inlineVideoStarts,

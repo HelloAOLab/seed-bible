@@ -19,7 +19,11 @@ export function hasUnplayableVideo(item: PlaylistItemData): boolean {
 export interface PlaylistStepVideoOptions {
   discover: Pick<
     DiscoverManager,
-    "inlineVideo" | "inlineVideoTabId" | "playInline" | "closeInlineVideo"
+    | "inlineVideo"
+    | "inlineVideoTabId"
+    | "playInline"
+    | "closeInlineVideo"
+    | "lastClosedInlineVideo"
   >;
   /** The step playing now. */
   currentItem: ReadonlySignal<PlaylistItemData | null>;
@@ -116,8 +120,12 @@ export function startPlaylistStepVideo(
       if (inPlayer === shown && playerTab === tabId) {
         return;
       }
+      // Closed is closed, even when another tab's playlist has filled the
+      // player again since.
       status =
-        inPlayer && (inPlayer.fromPlaylist || playerTab !== tabId)
+        inPlayer &&
+        discover.lastClosedInlineVideo() !== shown &&
+        (inPlayer.fromPlaylist || playerTab !== tabId)
           ? "taken"
           : "dismissed";
       shown = null;
