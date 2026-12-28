@@ -73,7 +73,8 @@ export function injectCriticalStyles(
  * Rewrites every `<link rel="stylesheet">` into the standard preload-swap
  * pattern (`rel="preload" as="style" onload="...rel='stylesheet'"`) plus a
  * `<noscript>` fallback, so the stylesheet loads in parallel instead of
- * blocking the parser. Tags with another `rel` (icon, preconnect, manifest,
+ * blocking the parser. A failed load is handed to `__sbStylesheetFailed`, the
+ * inline script in `index.html` that tries it again. Tags with another `rel` (icon, preconnect, manifest,
  * the meta-asset carriers, ...) are left untouched.
  */
 export function makeStylesheetsNonBlocking(html: string): string {
@@ -93,7 +94,7 @@ function rewriteStylesheetLinks(html: string): string {
     if (!href) return tag;
 
     const crossorigin = /\bcrossorigin\b/i.test(tag) ? " crossorigin" : "";
-    const preload = `<link rel="preload" as="style"${crossorigin} href="${href}" onload="this.onload=null;this.rel='stylesheet'">`;
+    const preload = `<link rel="preload" as="style"${crossorigin} href="${href}" onload="this.onload=null;this.rel='stylesheet'" onerror="window.__sbStylesheetFailed(this)">`;
     const fallback = `<noscript><link rel="stylesheet"${crossorigin} href="${href}"></noscript>`;
     return `${preload}\n${fallback}`;
   });

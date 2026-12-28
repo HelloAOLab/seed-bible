@@ -8,6 +8,8 @@
 
 ### 🐛 Fixed
 
+- Fix the book selector and other menus staying unstyled until you restart the app, when the connection dropped while it was loading.
+
 ### 🗑️ Removed
 
 ## v1.25.0 — 2026-12-24
