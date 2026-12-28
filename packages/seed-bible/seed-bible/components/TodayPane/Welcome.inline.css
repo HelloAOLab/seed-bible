@@ -8,7 +8,9 @@
   flex-direction: column;
   align-items: center;
   box-sizing: border-box;
-  padding: 6rem 1.5rem 0;
+  /* The top balances the room kept for the bar, and gives way on a short
+     screen so everything still fits. */
+  padding: clamp(2rem, 100vh - 36rem, 6rem) 1.5rem 0;
   text-align: center;
   --sb-welcome-quiet: color-mix(in srgb, var(--sb-font-color), transparent 32%);
 }

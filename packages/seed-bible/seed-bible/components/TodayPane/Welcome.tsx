@@ -250,14 +250,11 @@ export const Welcome = (props: {
 };
 
 /**
- * Maps a `translationId` to its pre-highlighted John 1:1 text.
+ * Maps a `translationId` to its John 1:1 text.
  *
  * Keyed by exactly the unique translation IDs declared in
  * `DEFAULT_TRANSLATIONS_BY_LANGUAGE` (`BibleReadingManager`). Each value is the
- * verse text from the Free Use Bible API (helloao) with `…` tags
- * wrapped around the two semantic anchors of the verse:
- *   - the word for "beginning" (e.g. "principio", "commencement"), and
- *   - the clause "the Word was God" (e.g. "el Verbo era Dios").
+ * verse text from the Free Use Bible API (helloao).
  */
 type WelcomeVerseMap = Record<string, string>;
 

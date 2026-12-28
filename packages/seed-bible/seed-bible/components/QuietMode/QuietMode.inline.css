@@ -144,13 +144,15 @@ html[data-sb-quiet="hidden"]:not([data-sb-quiet-translation]) {
   }
 }
 
-/* The page takes the reader's color, so the space the sidebar left doesn't show
-   as an empty strip. */
-.sb-app-root {
+/* The page takes the reader's color, so neither the space the sidebar left nor
+   the frame around the reader shows as a strip. */
+.sb-app-root,
+.sb-main-content {
   transition: background-color var(--sb-duration-slow) ease-out;
 }
 
-html:not([data-sb-app-layout="mobile"])[data-sb-quiet="hidden"] .sb-app-root {
+html:not([data-sb-app-layout="mobile"])[data-sb-quiet="hidden"]
+  :is(.sb-app-root, .sb-main-content) {
   background-color: var(--sb-reader-background);
   transition-duration: var(--sb-quiet-hide-duration);
 }
@@ -166,7 +168,10 @@ html[data-sb-app-layout="mobile"][data-sb-quiet="hidden"]
    gives up its width as well, so the verse is centered without it. */
 html:not([data-sb-app-layout="mobile"], [data-sb-started])
   .sb-app-root:has(.sb-today-welcome-screen) {
-  background-color: var(--sb-reader-background);
+  &,
+  .sb-main-content {
+    background-color: var(--sb-reader-background);
+  }
 
   .sb-tabs-sidebar {
     margin-inline-start: -20rem;
@@ -208,7 +213,8 @@ html[data-sb-early-sidebar="collapsed"]:not(
     }
   }
 
-  .sb-app-root {
+  .sb-app-root,
+  .sb-main-content {
     transition: none;
   }
 }
