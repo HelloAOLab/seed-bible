@@ -710,7 +710,11 @@ export function createTodayManager(options: {
 export interface TodayPassageTarget {
   bookId: string;
   chapter: number;
-  verse?: number;
+  /**
+   * The verse, or every verse, to emphasize. The reader scrolls to the first.
+   * Left out or empty, the chapter opens with nothing emphasized.
+   */
+  verse?: number | number[];
   /**
    * Left out, an open tab on the chapter is reused in whatever translation it
    * is in (one in the reader's default translation first), and a new tab
@@ -738,6 +742,8 @@ export function openTodayPassage(
   // First, so leaving Today pushes a history entry that selecting the new tab
   // below then rewrites in place: Back returns to Today instead of skipping it.
   today.close();
+  const verses = typeof verse === "number" ? [verse] : (verse ?? []);
+  const firstVerse = verses[0];
   const defaultTranslationId = today.getDefaultTranslation();
   const existing = findReusableTab(state, {
     translationId,
@@ -751,19 +757,19 @@ export function openTodayPassage(
       initialBookId: bookId,
       initialChapterNumber: chapter,
       initialTranslationId: translationId ?? defaultTranslationId,
-      scrollToVerse: verse,
+      scrollToVerse: firstVerse,
     });
   // `scrollToVerse` only scrolls; the highlight is a separate decoration
   // (same pattern as the reader's search panel).
-  if (verse !== undefined) {
-    tab.readingState.decorateVerses(bookId, chapter, verse, {
+  if (verses.length > 0) {
+    tab.readingState.decorateVerses(bookId, chapter, verses, {
       className: "sb-verse-decoration-diminish",
       containerClassName: "sb-chapter-decoration-diminish",
       removeAfterMs: 3000,
     });
   }
   if (existing) {
-    showReusedTab(state, existing, verse);
+    showReusedTab(state, existing, firstVerse);
     return tab;
   }
   const slotId = state.tabsLayout.selectedSlotId.value;
@@ -826,7 +832,7 @@ export function openTodayAnnotationThread(
   const tab = openTodayPassage(state, today, {
     bookId,
     chapter: chapterNumber,
-    verse: annotationVerseNumbers(annotation)[0],
+    verse: annotationVerseNumbers(annotation),
     ...(translationId ? { translationId } : {}),
   });
 

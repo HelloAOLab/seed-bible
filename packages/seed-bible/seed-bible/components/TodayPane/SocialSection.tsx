@@ -529,7 +529,7 @@ function NoteRow(props: {
             props.onOpenPassage({
               bookId: item.bookId,
               chapter: item.chapter,
-              verse: item.verses[0],
+              verse: item.verses,
               ...(item.translationId
                 ? { translationId: item.translationId }
                 : {}),

@@ -33,6 +33,7 @@ import {
 } from "../../managers/customizationModel";
 import { getReadingPlanLocator } from "../../managers/ReadingPlansManager";
 import { createShowcaseTodayDemo } from "../../managers/ShowcaseTodayDemo";
+import type { TodayPassageTarget } from "../../managers/TodayManager";
 import { TodayPane } from "../TodayPane/TodayPane";
 import { BrandLogo } from "../BrandAbout/BrandLogo";
 import { ShowcaseDesktopPreview } from "./ShowcaseDesktopPreview";
@@ -712,12 +713,7 @@ function ShowcaseTodayScreen({
 }) {
   const { t } = useI18n();
   const demo = useMemo(() => {
-    const passageUrl = (target: {
-      bookId: string;
-      chapter: number;
-      verse?: number;
-      translationId?: string;
-    }) =>
+    const passageUrl = (target: TodayPassageTarget) =>
       showcasePassageUrl({
         basePath,
         language,

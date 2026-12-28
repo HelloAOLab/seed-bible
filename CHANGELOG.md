@@ -8,6 +8,8 @@
 
 ### 🐛 Fixed
 
+- Fix opening a note, highlight or save on several verses emphasizing only the first verse, from Your content, a friend's profile or Today.
+
 ### 🗑️ Removed
 
 ## v1.25.0 — 2026-12-24
