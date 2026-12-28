@@ -600,8 +600,14 @@ export function createBibleSelectorState(
     // Ensure selected-tab synchronization targets this slot, not a stale selection.
     tabsLayoutManager.selectSlot(slot.value.id);
 
-    if (slot.value.tab && !forceNewTab.value) {
-      await slot.value.tab.readingState.selectTranslationAndChapter(
+    // The slot was captured when the selector opened, and its tab may have been
+    // closed since; a closed tab would take the pick without showing it.
+    const slotTab = slot.value.tab;
+    const isSlotTabOpen = tabsManager.tabs.value.some(
+      (tab) => tab.id === slotTab?.id
+    );
+    if (slotTab && isSlotTabOpen && !forceNewTab.value) {
+      await slotTab.readingState.selectTranslationAndChapter(
         selectedTranslationId.value,
         selectedBookId,
         chapter

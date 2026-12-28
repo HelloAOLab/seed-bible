@@ -190,6 +190,8 @@ Because `init` gets the same `context` the core app uses, "what can an extension
 
 `context.tools.registerToolbarTool({...})` adds a button to the reader's toolbar. It needs an `id`, a `title` (a string, or a translation key + default value), an `icon` (a small component), a `priority` (lower numbers sort earlier: extensions should generally use 200–999, after the built-in tools), and either an `onSelect` handler or a `getItems` function that returns a submenu.
 
+The toolbar stays on screen when the user has closed every tab, so the `context.readingState` passed to a toolbar tool's callbacks is `null` then. Check for it before using it.
+
 This opens a custom pane, adapted from the example extension:
 
 ```tsx
