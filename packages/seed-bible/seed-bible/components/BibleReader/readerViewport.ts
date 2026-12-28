@@ -121,9 +121,10 @@ export function centreVerseInReader(
   verse: HTMLElement,
   scroller: HTMLElement
 ): void {
-  const { top, bottom } = measureVisibleReaderBounds(verse, scroller);
+  const visible = measureVisibleReaderBounds(verse, scroller);
   const box = verse.getBoundingClientRect();
-  const landing = top + Math.max(0, (bottom - top - box.height) / 2);
+  const top = topOnArrival(box.top, visible.top, verse, scroller);
+  const landing = top + Math.max(0, (visible.bottom - top - box.height) / 2);
   scroller.scrollTop += box.top - landing;
 }
 
@@ -195,13 +196,7 @@ export function revealReadAlongVerse(
     return;
   }
 
-  let landingTop = top;
-  if (rect.top < top) {
-    landingTop = Math.max(
-      landingTop,
-      headerTopAfterScrollingUp(verse, scroller)
-    );
-  }
+  const landingTop = topOnArrival(rect.top, top, verse, scroller);
   target.scrollBy({
     top: rect.top - landingTop - READ_ALONG_TOP_GAP_PX,
     behavior,
@@ -241,13 +236,7 @@ export function alignVerseToReaderTop(
   }
 
   const rectTop = (headingAbove(verse) ?? verse).getBoundingClientRect().top;
-  let landingTop = top;
-  if (rectTop < top) {
-    landingTop = Math.max(
-      landingTop,
-      headerTopAfterScrollingUp(verse, scroller)
-    );
-  }
+  const landingTop = topOnArrival(rectTop, top, verse, scroller);
   const delta = rectTop - landingTop - READ_ALONG_TOP_GAP_PX;
   if (Math.abs(delta) < 2) {
     return;
@@ -284,6 +273,22 @@ function headingAbove(verse: HTMLElement): HTMLElement | null {
     if (sibling.classList.contains("sb-chapter-heading")) heading = sibling;
   }
   return heading;
+}
+
+/**
+ * Where the visible reader will start once `scroller` brings something whose
+ * top is at `elementTop` into view: at `top`, measured now, unless that means
+ * scrolling up, which brings the phone header back.
+ */
+function topOnArrival(
+  elementTop: number,
+  top: number,
+  within: HTMLElement,
+  scroller: HTMLElement | null
+): number {
+  return elementTop < top
+    ? Math.max(top, headerTopAfterScrollingUp(within, scroller))
+    : top;
 }
 
 /**

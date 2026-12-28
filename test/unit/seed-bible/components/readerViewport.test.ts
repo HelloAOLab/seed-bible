@@ -486,6 +486,20 @@ describe("centreVerseInReader", () => {
 
     expect(scroller.scrollTop).toBe(940);
   });
+
+  it("lines up a tall verse above the screen below where the player will be once the header comes back", () => {
+    // The header hid while scrolling down, taking the player up with it: the
+    // player now ends at 260px, and the scroller keeps its 304px free.
+    placeAt(reader.querySelector(".sb-bible-reader-mobile-header")!, 0, 0);
+    openPlayer(0, 300);
+    scroller.style.paddingTop = "304px";
+    scroller.scrollTop = 2000;
+    placeAt(verse, -1000, -100);
+
+    centreVerseInReader(verse, scroller);
+
+    expect(scroller.scrollTop).toBe(696);
+  });
 });
 
 describe("following a verse to the top with a video player over the chapter", () => {
