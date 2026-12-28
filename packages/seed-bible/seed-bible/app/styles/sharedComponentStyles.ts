@@ -11,13 +11,11 @@
  * `app/init.tsx` imports this first. Building blocks come before what's built
  * from them. A unit test checks that every shared component is here.
  */
-import "../../components/icons.css";
 import "../../components/PortalComponent/PortalComponent.css";
 import "../../components/Spinner/Spinner.css";
 import "../../components/Skeleton/Skeleton.css";
 import "../../components/Tooltip/Tooltip.css";
 import "../../components/Button/Button.css";
-import "../../components/IconButton/IconButton.css";
 import "../../components/TextField/TextField.css";
 import "../../components/Select/Select.css";
 import "../../components/Checkbox/Checkbox.css";

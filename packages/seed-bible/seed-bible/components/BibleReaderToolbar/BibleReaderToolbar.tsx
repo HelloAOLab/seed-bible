@@ -993,10 +993,6 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
     () => selectedTab.value?.sharedSession ?? null
   );
 
-  if (!readingState.value) {
-    return null;
-  }
-
   // On desktop the playlist editor keeps this toolbar only over a scripture
   // step's page, where moving chapters can re-point the step; its list and
   // other steps' cards cover the reader.
@@ -1025,7 +1021,11 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
   // `initialLoadSettled`, not `initialChapterLoadSettled`: the catalog is a
   // separate request from the chapter, so the chapter can settle first and
   // leave that narrower latch true while the catalog is still on its way.
-  if (import.meta.env.SSR && !readingState.value.initialLoadSettled.value) {
+  if (
+    import.meta.env.SSR &&
+    readingState.value &&
+    !readingState.value.initialLoadSettled.value
+  ) {
     throw readingState.value.chapterDataPromise;
   }
 
@@ -1046,7 +1046,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
 
   const tools = useComputed(() => {
     const resolved = toolsManager.getToolbarTools({
-      readingState: readingState.value!,
+      readingState: readingState.value,
       sharedSession: sessionState.value,
       selectorState: selector,
       tabs: tabs,
@@ -1204,8 +1204,11 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
   );
 
   const verseToolbarTools = useComputed(() => {
+    if (!selectionState.value) {
+      return [];
+    }
     const resolved = toolsManager.getVerseToolbarTools({
-      readingState: selectionState.value!,
+      readingState: selectionState.value,
       sharedSession: sessionState.value,
       selectorState: selector,
       tabs: tabs,
@@ -1247,7 +1250,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
   });
 
   const hasVerseSelection = useComputed(
-    () => selectionState.value!.selectedVerses.value.length > 0
+    () => (selectionState.value?.selectedVerses.value.length ?? 0) > 0
   );
   const isMinimalEmbed = useComputed(
     () => props.state.app.isMinimalEmbed?.value ?? false
@@ -1609,11 +1612,14 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
   // The audio-reader extension's play/pause control, surfaced here instead
   // of the quick toolbar on mobile. `app` is forwarded so `showInEmbedded`
   // can hide the control in a partner-site embed.
-  const audioPlayTool = useComputed(
-    () =>
+  const audioPlayTool = useComputed(() => {
+    if (!readingState.value) {
+      return null;
+    }
+    return (
       toolsManager
         .getQuickTools({
-          readingState: readingState.value!,
+          readingState: readingState.value,
           playlists: props.state.playlists,
           annotations: props.state.annotations,
           features: props.state.features,
@@ -1623,7 +1629,8 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
           readingPlans: props.state.readingPlans,
         })
         .find((tool) => tool.id === "ext_audioReader-play") ?? null
-  );
+    );
+  });
   // The mobile floating nav pill sits above everything, including the
   // fullscreen Discover panel used for playback. While a playlist is
   // playing, its chapter prev/next arrows are replaced with playlist
@@ -1641,7 +1648,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
   );
 
   const floatingAnchor = useComputed(() =>
-    selectionState.value!.selectedVerses.value.reduce<{
+    (selectionState.value?.selectedVerses.value ?? []).reduce<{
       x: number;
       y: number;
       selectedAt: number;
@@ -2541,12 +2548,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       return;
     }
     isMoreMenuOpen.value = false;
-    sidebar.closeSearchPanel();
-    sidebar.closeChatPanel();
-    sidebar.closeSettings();
-    sidebar.closeSidebar();
-    panes.closeAll();
-    props.state.today.open();
+    props.state.app.openTodayScreen();
   };
 
   // The "You" tab. Tapping it again while the Profile screen is up closes it,
@@ -2883,6 +2885,9 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
   };
 
   const getReaderNavLabel = () => {
+    if (!readingState.value) {
+      return <div>{t("books", { defaultValue: "Books" })}</div>;
+    }
     return (
       <>
         <div>{resolveBookName(readingState.value?.bookId.value) || " "}</div>

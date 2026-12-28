@@ -444,8 +444,11 @@ html {
 /* The icon font's stylesheet loads without blocking first paint, so its base
    rule is repeated here (identical to Google's) for icons to be sized and
    shaped from the start. Until the font arrives (`sb-icons-pending`, set and
-   cleared by index.html) the glyph name is hidden and clipped to the icon's
-   square, rather than flashing as a long word that reflows the toolbar. */
+   cleared by index.html) they are drawn from the small font inlined by
+   earlyIcons.inline.css and clipped to the icon's square. That font holds only
+   the icons a page can open on; its letters are blank, so any other icon is an
+   empty square until then, rather than its name as a long word that reflows
+   the text around it. */
 .material-symbols-outlined {
   font-family: "Material Symbols Outlined";
   font-weight: normal;
@@ -460,9 +463,9 @@ html {
 }
 
 html.sb-icons-pending .material-symbols-outlined {
+  font-family: "Seed Bible Early Icons";
   width: 1em;
   overflow: hidden;
-  color: transparent;
 }
 
 /* Saved reader font size, applied by index.html's early-config script before

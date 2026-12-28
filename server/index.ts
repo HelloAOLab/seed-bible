@@ -12,6 +12,7 @@
  *      - GET /?pattern=<name>...          → 302 to ao.bot (legacy deep links)
  *      - GET /healthz                     → liveness probe
  *      - POST /__invalidate?branch=       → drop the cached pointer for a branch
+ *      - /api/notifications/*             → the push relay (`notifications.ts`)
  *      - POST /api/customization-analytics → a Custom Branding's visitor numbers
  *      - GET /api/tls-allowed?domain=     → on-demand TLS check for the proxy
  *    A request on a Custom Branding's own domain (see `customDomains.ts`)
@@ -61,7 +62,18 @@ import { startBuildWorker, type RenderFn } from "./buildWorker";
 import Bowser from "bowser";
 import escapeHtml from "escape-html";
 import { PointerCache } from "./pointerCache";
+import {
+  BRANCH_MANIFEST_PATH,
+  branchAppFileAssetPath,
+  isBranchAppFile,
+} from "./branchAppFiles";
 import { parseAcceptLanguages } from "./lang.js";
+import {
+  createNotificationsRelay,
+  readNotificationsConfig,
+  serveNotificationsApi,
+  type NotificationsRelay,
+} from "./notifications";
 import { appLinksConfigFromEnv, appLinksFileFor } from "./appLinks";
 import { BRANDING_ICONS_API_PATH } from "../packages/seed-bible/seed-bible/app/brandingIcons";
 import { handleBrandingIconsRequest, logoHostsFromEnv } from "./brandingIcons";
@@ -412,6 +424,24 @@ function sendHtml(
 
 // Instantiated by startProdServer(); never created in dev mode.
 let store!: ArtifactStore;
+
+// The push relay (`/api/notifications/*`). Created by whichever server starts.
+let notificationsRelay: NotificationsRelay | null = null;
+
+/**
+ * Answers for Custom Branding domains, where push is off: a push's link opens
+ * the main site, and people there have accounts of their own that the relay's
+ * calls to CasualOS, made in the main site's name, aren't set up for.
+ */
+const brandedSiteRelay = createNotificationsRelay({
+  config: readNotificationsConfig({}),
+});
+
+function notificationsRelayFor(
+  site: SiteResolution
+): NotificationsRelay | null {
+  return site.kind === "primary" ? notificationsRelay : brandedSiteRelay;
+}
 
 // ─── Pointer cache (branch → live buildId), short TTL ────────────────────────
 const pointerCache = new PointerCache<BranchPointer | null>(
@@ -825,6 +855,20 @@ async function proxyAsset(
 }
 
 /**
+ * Where a root-scoped file is on the asset host. Usually the same path, but a
+ * branch's own app files (see `branchAppFiles.ts`) are found through the same
+ * pointer as its pages. Each build's copy has its own URL there, so the CDN
+ * can't hand out an older build's. Null when the root branch has no live build.
+ */
+async function assetPathFor(pathname: string): Promise<string | null> {
+  if (!isBranchAppFile(pathname)) return pathname;
+  const pointer = await resolvePointer(ROOT_BRANCH);
+  return (
+    pointer && branchAppFileAssetPath(pathname, ROOT_BRANCH, pointer.buildId)
+  );
+}
+
+/**
  * A branded domain's web app manifest: Seed Bible's own from the asset host,
  * renamed after the branding (see `CustomDomains.brandedManifest`). Falls
  * back to proxying the plain manifest when either can't be read, since a
@@ -834,10 +878,11 @@ async function serveBrandedManifest(
   req: IncomingMessage,
   res: ServerResponse,
   domains: CustomDomains,
-  domain: BrandedDomain
+  domain: BrandedDomain,
+  manifestPath: string
 ): Promise<void> {
   try {
-    const upstream = await fetch(`${ASSET_HOST}${WEB_MANIFEST_PATH}`, {
+    const upstream = await fetch(`${ASSET_HOST}${manifestPath}`, {
       signal: AbortSignal.timeout(5_000),
     });
     const base: unknown = upstream.ok ? await upstream.json() : null;
@@ -856,7 +901,7 @@ async function serveBrandedManifest(
   } catch (err) {
     console.error(`Branded manifest failed for ${domain.hostname}:`, err);
   }
-  await proxyAsset(req, res, WEB_MANIFEST_PATH);
+  await proxyAsset(req, res, manifestPath);
 }
 
 /**
@@ -949,7 +994,12 @@ async function handle(
         // drifting apart.
         const route =
           site.kind === "primary" ? resolveRoute(url) : rootRoute(url);
-        if (route && !isAssetRequest && routeName !== "/__invalidate") {
+        if (
+          route &&
+          !isAssetRequest &&
+          routeName !== "/__invalidate" &&
+          !routeName.startsWith("/api/notifications/")
+        ) {
           metricBranch = route.branch;
         }
         await dispatch(
@@ -997,6 +1047,13 @@ async function dispatch(
     return;
   }
 
+  const relay = notificationsRelayFor(site);
+  if (
+    relay &&
+    (await serveNotificationsApi(relay, req, res, parsedUrl.pathname))
+  ) {
+    return;
+  }
   if (parsedUrl.pathname === BRANDING_ICONS_API_PATH) {
     await handleBrandingIconsRequest(req, res, { allowedHosts: LOGO_HOSTS });
     return;
@@ -1046,15 +1103,36 @@ async function dispatch(
   // nowhere to forward them, so let them fall through to the app router (and 404).
 
   if (isAssetRequest) {
-    if (
-      site.kind === "branded" &&
-      parsedUrl.pathname === WEB_MANIFEST_PATH &&
-      customDomains
-    ) {
-      await serveBrandedManifest(req, res, customDomains, site.domain);
+    let assetPath: string | null;
+    try {
+      assetPath = await assetPathFor(parsedUrl.pathname);
+    } catch (err) {
+      console.error(`Finding ${parsedUrl.pathname} failed:`, err);
+      res.writeHead(502, { "content-type": "text/plain" });
+      res.end("Bad gateway");
       return;
     }
-    await proxyAsset(req, res, `${parsedUrl.pathname}${parsedUrl.search}`);
+    if (assetPath === null) {
+      res.writeHead(404, { "content-type": "text/plain" });
+      res.end("Not found");
+      return;
+    }
+    if (
+      site.kind === "branded" &&
+      (parsedUrl.pathname === WEB_MANIFEST_PATH ||
+        parsedUrl.pathname === BRANCH_MANIFEST_PATH) &&
+      customDomains
+    ) {
+      await serveBrandedManifest(
+        req,
+        res,
+        customDomains,
+        site.domain,
+        assetPath
+      );
+      return;
+    }
+    await proxyAsset(req, res, `${assetPath}${parsedUrl.search}`);
     return;
   }
 
@@ -1255,7 +1333,10 @@ function installShutdownHandlers(server: Server, telemetry: Telemetry): void {
 
   const stop = (signal: NodeJS.Signals): void => {
     console.log(`Received ${signal}; shutting down.`);
-    server.close(() => void finish());
+    // The relay answers before it sends, so a push can outlast its request.
+    server.close(() => {
+      void (notificationsRelay?.idle() ?? Promise.resolve()).finally(finish);
+    });
     // A hung keep-alive connection must not block the flush indefinitely.
     setTimeout(() => void finish(), SHUTDOWN_GRACE_MS).unref();
   };
@@ -1271,6 +1352,9 @@ export function startProdServer(port: number = PORT): Server {
     rootBranch: ROOT_BRANCH,
   });
   store = instrumentStore(createStore(), storeBackend);
+  const relay = (notificationsRelay = createNotificationsRelay({
+    config: readNotificationsConfig(),
+  }));
 
   const server = createServer((req, res) => {
     // An uncaught rejection would exit the process, so a request that hits a
@@ -1286,10 +1370,11 @@ export function startProdServer(port: number = PORT): Server {
     });
   }).listen(port, () => {
     console.log(
-      `Seed Bible host server listening on :${port} (root branch: ${ROOT_BRANCH}, store: ${storeBackend}, SSR branches: ${[...ALLOWED_SSR_BRANCHES].join(", ") || "(none)"}, default SSR branch: ${DEFAULT_SSR_BRANCH || "(none)"}, telemetry: ${telemetry.enabled ? "on" : "off"})`
+      `Seed Bible host server listening on :${port} (root branch: ${ROOT_BRANCH}, store: ${storeBackend}, SSR branches: ${[...ALLOWED_SSR_BRANCHES].join(", ") || "(none)"}, default SSR branch: ${DEFAULT_SSR_BRANCH || "(none)"}, telemetry: ${telemetry.enabled ? "on" : "off"}, push relay: ${relay.isEnabled() ? "on" : "off"})`
     );
   });
 
+  void relay.signIn();
   installShutdownHandlers(server, telemetry);
   return server;
 }
@@ -1324,6 +1409,21 @@ async function startDevServer(): Promise<void> {
   // Registered ahead of Vite's middleware so it wraps the whole chain. No-op
   // unless an OTLP endpoint is configured.
   app.use(expressSpanMiddleware(ROOT_BRANCH));
+
+  // Ahead of Vite and the SSR catch-all, which would otherwise answer these
+  // paths with a page.
+  const relay = (notificationsRelay = createNotificationsRelay({
+    config: readNotificationsConfig(),
+  }));
+  app.use(async (req, res, next) => {
+    const { pathname } = new URL(req.originalUrl, "http://localhost");
+    if (!relay.handles(pathname)) {
+      next();
+      return;
+    }
+    const siteRelay = notificationsRelayFor(await resolveSite(req)) ?? relay;
+    await serveNotificationsApi(siteRelay, req, res, pathname);
+  });
 
   app.use(BRANDING_ICONS_API_PATH, (req, res) => {
     void handleBrandingIconsRequest(req, res, { allowedHosts: LOGO_HOSTS });
@@ -1485,7 +1585,7 @@ async function startDevServer(): Promise<void> {
   const envFiles = loadedEnvFiles(process.cwd(), process.env.NODE_ENV);
   const server = app.listen(PORT, () => {
     console.log(
-      `Seed Bible dev server running at http://localhost:${PORT} (telemetry: ${telemetry.enabled ? "on" : "off"})`
+      `Seed Bible dev server running at http://localhost:${PORT} (telemetry: ${telemetry.enabled ? "on" : "off"}, push relay: ${relay.isEnabled() ? "on" : "off"})`
     );
     console.log(
       envFiles.length > 0

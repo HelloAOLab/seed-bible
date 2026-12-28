@@ -270,7 +270,8 @@ export interface BibleSelectorState {
    * long after paging can reveal anything.
    */
   matchingTranslationGroupCount: ReadonlySignal<number>;
-  handleTranslationAddition: () => void;
+  /** Rejects when the address can't be loaded. */
+  handleTranslationAddition: () => Promise<void>;
   openTabs: () => void;
   saves: SavesManager;
   /** Opens "About the Apocrypha"; it closes when the selector does. */
@@ -599,8 +600,14 @@ export function createBibleSelectorState(
     // Ensure selected-tab synchronization targets this slot, not a stale selection.
     tabsLayoutManager.selectSlot(slot.value.id);
 
-    if (slot.value.tab && !forceNewTab.value) {
-      await slot.value.tab.readingState.selectTranslationAndChapter(
+    // The slot was captured when the selector opened, and its tab may have been
+    // closed since; a closed tab would take the pick without showing it.
+    const slotTab = slot.value.tab;
+    const isSlotTabOpen = tabsManager.tabs.value.some(
+      (tab) => tab.id === slotTab?.id
+    );
+    if (slotTab && isSlotTabOpen && !forceNewTab.value) {
+      await slotTab.readingState.selectTranslationAndChapter(
         selectedTranslationId.value,
         selectedBookId,
         chapter
@@ -863,9 +870,10 @@ export function createBibleSelectorState(
     }
     const translations = await dataManager.getTranslations(inputUrl);
     const firstTranslation = translations[0];
-    if (firstTranslation) {
-      selectTranslation(firstTranslation.id);
+    if (!firstTranslation) {
+      throw new Error(`No translations are listed at ${inputUrl}.`);
     }
+    selectTranslation(firstTranslation.id);
   };
 
   /**

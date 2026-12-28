@@ -10,6 +10,25 @@
   border-radius: var(--sb-radius-lg);
 }
 
+/* Reader slots sit flush by default: on a phone, and in a compact embed at any
+   frame width, since the embed renders the phone reader. */
+.sb-pane-shell:not(.sb-pane-shell-detached) {
+  margin: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* Only the docked desktop layout floats them as rounded cards. Scoped this
+   way, rather than undone for phones and embeds, so the flush values above
+   live in one place. Its extra classes also let it win on specificity, so it
+   doesn't rely on coming after the rule above. */
+:where(html:not([data-sb-app-layout="mobile"]))
+  .sb-app-root:not(.sb-embed-minimal)
+  .sb-pane-shell:not(.sb-pane-shell-detached) {
+  border-radius: var(--sb-radius-lg);
+  margin: 0.75rem 0rem;
+}
+
 .sb-panes-layout {
   height: 100%;
   width: 100%;
@@ -35,10 +54,90 @@
   position: relative;
 }
 
-.sb-pane-reader {
-  scrollbar-width: none;
-  flex-direction: column;
-  height: 100%;
+/* The `display` here matters to more than the layout: if it arrived with the
+   rest of the stylesheet, the browser would rebuild the chapter inside and
+   count it as a new, much later Largest Contentful Paint. */
+/* Flex row wrapping `.sb-pane-reader` in every slot. Always has just the one
+   child; the discover content panel floats inside `.sb-bible-reader` itself
+   (see `.sb-discover-content-panel--side` and `BibleReader.tsx`). */
+.sb-pane-reader-outer {
   display: flex;
+  flex-direction: row;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.sb-pane-reader {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
   overflow: auto;
+  scrollbar-width: none;
+}
+
+.sb-pane-reader-mobile {
+  overflow: hidden;
+}
+
+/* The detached and fullscreen panes, because a page can open on one (Today):
+   until these apply, the pane has no height and the reader shows below it. */
+.sb-pane-shell-detached {
+  position: absolute;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  box-shadow:
+    0 0 0 1px var(--sb-divider-color),
+    var(--sb-shadow-modal);
+}
+
+/* The single fullscreen pane renders inside `.sb-content-row` (see
+   PaneLayout's FullscreenPane), so it fills the reader area rather than the
+   whole viewport and the desktop sidebar stays docked beside it. These
+   properties live here rather than in an inline style so the mobile bottom
+   inset below can actually override them — an inline `bottom: 0` would win
+   over any stylesheet rule and silently defeat that mobile rule. */
+.sb-pane-shell-detached[data-placement="fullscreen"] {
+  box-shadow: none;
+  border-radius: 0;
+  position: absolute;
+  inset: 0;
+  z-index: 35;
+}
+
+/* On mobile, every pane renders fullscreen (see app.effectivePanes) and the
+   reader toolbar is a fixed bar pinned to the bottom of the viewport. Inset the
+   pane's bottom by the toolbar's height so the pane's own content (footers,
+   close controls) isn't hidden behind the toolbar. Height stays unset so the
+   pane stretches between top: 0 and this bottom inset.
+   Toolbar height = 0.5rem top padding + 3.25rem tab min-height + 0.625rem
+   bottom padding (see BibleReaderToolbar.css mobile layout). The toolbar sits
+   flush at bottom: 0 with no safe-area padding of its own, so we reserve its
+   exact box height (no env() addition, which would open a gap below the pane).
+   The verse toolbar is taller than this bar, which is why it is hidden outright
+   while a pane fills the screen rather than having room reserved for it (see
+   `isVerseToolbarVisible` in BibleReaderToolbar).
+   NOTE: `FullscreenPane` must not set `bottom` inline — an inline value beats
+   this rule and reopens the "footer hidden behind the toolbar" bug. */
+:where(html[data-sb-app-layout="mobile"])
+  .sb-pane-shell-detached[data-placement="fullscreen"] {
+  bottom: 4.375rem;
+}
+
+/* A compact embed hides that bottom bar, so the same inset would leave a
+   strip of the reader showing under a fullscreen pane (Compare, and any
+   other pane). Sit flush with the viewport instead. */
+.sb-embed-minimal .sb-pane-shell-detached[data-placement="fullscreen"] {
+  bottom: 0;
+}
+
+.sb-pane-detached-body {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  background: var(--sb-reader-background);
+  color: var(--sb-detached-pane-body-font-color);
 }

@@ -5734,6 +5734,117 @@ describe("translation suggestions", () => {
   });
 });
 
+describe("tapping a push while the app is open", () => {
+  /** Has the worker ask this window to open the list; returns its answers. */
+  async function askToOpen(createIt: () => Promise<SeedBibleState>) {
+    // What `navigator.serviceWorker` is in the production build.
+    const worker = Object.assign(new EventTarget(), {
+      getRegistration: async () => undefined,
+      ready: new Promise(() => {}),
+      startMessages: () => {},
+    });
+    Object.defineProperty(navigator, "serviceWorker", {
+      value: worker,
+      configurable: true,
+    });
+    const state = await createIt();
+    try {
+      state.app.hydrateFromStorage();
+      const answers: unknown[] = [];
+      worker.dispatchEvent(
+        Object.assign(new Event("message"), {
+          data: { type: "sb-open-notifications" },
+          ports: [{ postMessage: (answer: unknown) => answers.push(answer) }],
+        })
+      );
+      return { answers, isFeedOpen: state.notifications.isFeedOpen.value };
+    } finally {
+      state.dispose();
+      delete (navigator as { serviceWorker?: unknown }).serviceWorker;
+    }
+  }
+
+  it("opens the notifications list in this window, and tells the service worker so it doesn't reload it", async () => {
+    expect(await askToOpen(createState)).toEqual({
+      answers: [{ opened: true }],
+      isFeedOpen: true,
+    });
+  });
+
+  it("has the service worker take a showcase page to the list, since that page can't show it", async () => {
+    vi.stubEnv("VITE_CONTENT_IMPORT_URL", "https://import.example.com");
+    jsdom.reconfigure({ url: "https://example.com/en/showcase/abc" });
+    try {
+      const result = await askToOpen(async () => {
+        const state = await createTestSeedBibleState({ todayOpen: "fromUrl" });
+        expect(state.showcase.value).not.toBeNull();
+        return state;
+      });
+
+      expect(result).toEqual({
+        answers: [{ opened: false }],
+        isFeedOpen: false,
+      });
+    } finally {
+      vi.unstubAllEnvs();
+      jsdom.reconfigure({ url: "https://example.com" });
+    }
+  });
+});
+
+describe("announcing new notifications", () => {
+  /** Opens the app at `url`, on a device that last ran an older version. */
+  async function openAfterUpdate(url: string) {
+    vi.stubEnv("VITE_CONTENT_IMPORT_URL", "https://import.example.com");
+    localStorage.setItem(
+      "sb-notifications:signed-out",
+      JSON.stringify({
+        seen: {},
+        dismissed: {},
+        appVersion: {
+          version: "0.0.1",
+          previousVersion: null,
+          sinceMs: Date.now() - 1000,
+        },
+      })
+    );
+    jsdom.reconfigure({ url });
+    const state = await createTestSeedBibleState({ todayOpen: "fromUrl" });
+    try {
+      state.app.hydrateFromStorage();
+      await vi.waitFor(() =>
+        expect(state.notifications.unreadCount.value).toBe(1)
+      );
+      return {
+        toast: state.app.currentToast.value?.message,
+        announced: localStorage.getItem(
+          "sb-notifications-announced:signed-out"
+        ),
+      };
+    } finally {
+      state.dispose();
+    }
+  }
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    localStorage.clear();
+    jsdom.reconfigure({ url: "https://example.com" });
+  });
+
+  it("shows a toast in the reader", async () => {
+    const { toast, announced } = await openAfterUpdate("https://example.com/");
+    expect(toast).toContain("updated");
+    expect(announced).not.toBeNull();
+  });
+
+  it("isn't used up on a showcase page, which draws no toasts", async () => {
+    expect(
+      await openAfterUpdate("https://example.com/en/showcase/abc")
+    ).toEqual({ toast: undefined, announced: null });
+  });
+});
+
 describe("pausing the inline video when the reader is covered", () => {
   const video = {
     id: "video-1",

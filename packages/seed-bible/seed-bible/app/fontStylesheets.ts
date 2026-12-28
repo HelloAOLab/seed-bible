@@ -19,6 +19,11 @@ export const STATIC_FONT_STYLESHEETS = [
   ICON_FONT_STYLESHEET,
 ] as const;
 
+/** The first family a CSS `font-family` value names. */
+export function firstFontFamily(fontStack: string | null | undefined): string {
+  return fontStack?.split(",")[0]?.trim() ?? "";
+}
+
 /**
  * The stylesheet for font families a customization names that aren't in
  * the presets, or null when there are none. The names are already limited to
