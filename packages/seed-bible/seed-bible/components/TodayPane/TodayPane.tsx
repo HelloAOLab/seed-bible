@@ -10,6 +10,7 @@ import type {
 import { TimeProvider } from "./TimeContext";
 import { Welcome } from "./Welcome";
 import { BrandLogo } from "../BrandAbout/BrandLogo";
+import { SampleNotice } from "../SampleClaim/SampleNotice";
 import { Header } from "./Header";
 import { ResumeReadingSection } from "./ResumeReadingSection";
 import { BookmarksSection, type BookmarkStripItem } from "./BookmarksSection";
@@ -49,7 +50,8 @@ export interface TodayScreenProps {
   today: TodayManager;
   /** The search providers and content types search results are laid out by. */
   discover: Pick<DiscoverManager, "providers" | "contentTypes">;
-  login: LoginManager;
+  /** The reader Today greets and whose community it shows. */
+  login: TodayLogin;
   theme: ReadonlySignal<BibleTheme>;
   isMobile: ReadonlySignal<boolean>;
   /** The user's bookmarks, most recently moved first. */
@@ -65,17 +67,28 @@ export interface TodayScreenProps {
   customizationPending: ReadonlySignal<boolean>;
   /** Opens a passage in the reader and leaves Today. */
   onOpenPassage: (target: TodayPassageTarget) => void;
-  /** Opens someone's profile card over Today. */
-  onOpenProfile: (userId: string) => void;
+  /** Opens someone's profile card over Today; without it, names aren't links. */
+  onOpenProfile?: (userId: string) => void;
   /** Opens the book selector over the reader. */
   onOpenBookSelector: () => void;
   /** Closes Today and starts the onboarding tour. */
   onTakeTour: () => void;
-  /** Closes Today, back to the reader. */
-  onClose: () => void;
+  /** Closes Today, back to the reader. Without it there's no close button. */
+  onClose?: () => void;
+  /**
+   * Opens the dialog for claiming the active branding when it's a sample.
+   * Without it, Today shows no sample card.
+   */
+  onClaimSample?: () => void;
   /** What the active branding's own sections read and open. */
   church: TodayChurchSources;
 }
+
+/** What Today reads of the signed-in reader. */
+export type TodayLogin = Pick<
+  LoginManager,
+  "userId" | "profile" | "cachedProfile"
+>;
 
 export const TodayPane = memo<(props: TodayScreenProps) => preact.JSX.Element>(
   (props) => (
@@ -116,7 +129,12 @@ function TodayContainer(props: TodayScreenProps) {
   useTodayScrollMemory(scroller, props.today);
 
   return (
-    <div className="sb-today-pane">
+    <div
+      className="sb-today-pane"
+      // Today's styles follow this rather than the app's layout on `<html>`,
+      // so a computer's Today can be drawn inside a phone's page and back.
+      data-sb-today-layout={props.isMobile.value ? "mobile" : "desktop"}
+    >
       <div
         ref={scroller}
         className="sb-today-container"
@@ -124,6 +142,11 @@ function TodayContainer(props: TodayScreenProps) {
       >
         {showWelcome ? (
           <div className="sb-today-welcome-stack">
+            {/* After mounting, like the church sections below: the server
+                render can't be sure which branding is active yet. */}
+            {mounted.value && (
+              <TodaySampleNotice props={props} variant="compact" />
+            )}
             <Welcome
               today={props.today}
               login={props.login}
@@ -162,9 +185,24 @@ function TodayContent(props: TodayScreenProps) {
   return (
     <div className="sb-today-content">
       <Header login={props.login} onClose={props.onClose} logo={logo} />
+      <TodaySampleNotice props={props} variant="full" />
       <TodayLayoutSections props={props} />
     </div>
   );
+}
+
+function TodaySampleNotice(props: {
+  props: TodayScreenProps;
+  variant: "compact" | "full";
+}) {
+  const onClaim = props.props.onClaimSample;
+  return onClaim ? (
+    <SampleNotice
+      customization={props.props.customization.value}
+      variant={props.variant}
+      onClaim={onClaim}
+    />
+  ) : null;
 }
 
 /**

@@ -114,6 +114,7 @@ describe("TodayPane", () => {
       signedIn?: boolean;
       isMobile?: boolean;
       customization?: SeedBibleCustomization | null;
+      onClaimSample?: () => void;
     } = {}
   ) {
     const status = options.status ?? "ready";
@@ -131,6 +132,7 @@ describe("TodayPane", () => {
       isMobile: signal(options.isMobile ?? false),
       customization: signal(options.customization ?? null),
       customizationLogoUrl: signal(options.customization?.logoUrl ?? null),
+      onClaimSample: options.onClaimSample,
     });
     act(() => render(<TodayPane {...props} />, container));
     return props;
@@ -370,6 +372,82 @@ describe("TodayPane", () => {
 
       setup({ isMobile: true, customization: { ...brand, logoUrl: null } });
       expect(headerLogo()).toBeUndefined();
+    });
+  });
+
+  describe("the sample card", () => {
+    const sample: SeedBibleCustomization = {
+      id: "customization_grace",
+      name: "Grace Fellowship",
+      studioId: "studio-grace",
+      variants: [],
+      defaultVariantId: "light",
+      createdAt: 1,
+      updatedAt: 1,
+      extensionSettings: {},
+      extensionSettingDefaults: {},
+      extensionSensitiveProxies: {},
+      sample: {
+        preparedFor: "Grace Fellowship",
+        domain: "gracefellowship.org",
+        createdBy: "craig",
+        createdAt: 1,
+      },
+    };
+    const makeItYours = () =>
+      [...container.querySelectorAll("button")].find(
+        (b) => b.textContent?.trim() === "Make it yours"
+      );
+
+    it("says who a sample was prepared for above Welcome, and opens the claim", () => {
+      const onClaimSample = vi.fn();
+      setup({ status: "empty", customization: sample, onClaimSample });
+
+      const card = q(".sb-sample-notice")!;
+      expect(card.textContent).toContain(
+        "Prepared for Grace Fellowship by AO Lab"
+      );
+      expect(card.nextElementSibling?.getAttribute("data-testid")).toBe(
+        "welcome"
+      );
+
+      act(() => makeItYours()!.click());
+      expect(onClaimSample).toHaveBeenCalledTimes(1);
+    });
+
+    it("explains claiming under the greeting of the personalized layout", () => {
+      const onClaimSample = vi.fn();
+      setup({ status: "ready", customization: sample, onClaimSample });
+
+      const card = q(".sb-sample-notice")!;
+      expect(card.textContent).toContain("A Bible made for Grace Fellowship");
+      expect(card.textContent).toContain(
+        "Claim it with an email address at gracefellowship.org"
+      );
+      expect(card.previousElementSibling?.getAttribute("data-testid")).toBe(
+        "header"
+      );
+
+      act(() => makeItYours()!.click());
+      expect(onClaimSample).toHaveBeenCalledTimes(1);
+    });
+
+    it("isn't there for a branding that isn't a sample", () => {
+      setup({
+        status: "ready",
+        customization: { ...sample, sample: undefined },
+        onClaimSample: vi.fn(),
+      });
+      expect(q(".sb-sample-notice")).toBeNull();
+
+      setup({ status: "empty", customization: null, onClaimSample: vi.fn() });
+      expect(q(".sb-sample-notice")).toBeNull();
+    });
+
+    it("isn't there when the sample can't be claimed here", () => {
+      setup({ status: "ready", customization: sample });
+      expect(q(".sb-sample-notice")).toBeNull();
+      expect(makeItYours()).toBeUndefined();
     });
   });
 });

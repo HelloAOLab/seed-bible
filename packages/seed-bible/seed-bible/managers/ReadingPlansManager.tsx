@@ -31,6 +31,7 @@ import {
   type SharedPage,
   type SharedPageSeed,
 } from "./SharedPageLoader";
+import type { LoadedCustomizationLookup } from "./customizationLookup";
 import { DEFAULT_UI_LANGUAGE } from "./ReadingUrlPath";
 import {
   createFriendContentFreshness,
@@ -41,6 +42,7 @@ import {
 import { createLinkPreviewLoader } from "./linkPreview";
 import { toShareableUrl } from "../app/publicLinks";
 import {
+  collectionFeaturedSchema,
   collectionPassagesSchema,
   isContentLibraryRecord,
   readingPlanMarkers,
@@ -165,6 +167,16 @@ export const ReadingPlanMetadataSchema = z.object({
    * set on a library's plan.
    */
   passages: collectionPassagesSchema,
+  /**
+   * Shown at the top of the reader on its passages once it's published.
+   * Only ever set on a library's plan.
+   */
+  featured: collectionFeaturedSchema,
+  /**
+   * Listed in the Today screen's "Featured content" sections once it's
+   * published. Only ever set on a library's.
+   */
+  featuredOnToday: collectionFeaturedSchema,
   schemaVersion: z.number().int().default(1),
   createdAtMs: z.number().positive(),
   updatedAtMs: z.number().positive(),
@@ -1580,6 +1592,11 @@ export function createReadingPlansManager(
      * Omitted means a limit of this manager's own.
      */
     friendReads?: FriendReadLimiter;
+    /**
+     * The Custom Branding the app already has, so crediting a library's
+     * plan to it doesn't read it again.
+     */
+    findLoadedCustomization?: LoadedCustomizationLookup;
   } = {}
 ) {
   const userReadingPlanProgresses = signal<ReadingPlanProgress[]>([]);
@@ -1681,8 +1698,9 @@ export function createReadingPlansManager(
     navigation,
     kind: "readingPlan",
     schema: ReadingPlanSchema,
-    authorUserId: (plan) => plan.authorUserId,
+    author: (plan) => plan,
     initialSeed: options.initialReadingPlanPageSeed,
+    findLoadedCustomization: options.findLoadedCustomization,
   });
 
   /**

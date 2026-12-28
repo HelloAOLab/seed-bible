@@ -670,6 +670,102 @@ describe("tab options menu", () => {
     vi.useRealTimers();
   });
 
+  it('ends a session with "Don\'t show this again" ticked when browser storage is full', async () => {
+    window.innerWidth = 1280;
+    const state = await createTestSeedBibleState();
+    const tab = state.tabs.tabs.value[0]!;
+    const updateOptions = vi.fn();
+    tab.sharedSession = {
+      id: "session-1",
+      connectedUsers: signal([
+        {
+          connectionId: "guest",
+          userId: "guest",
+          isSelf: false,
+          visual: { defaultIcon: "pets", color: "#60A5FA", colorName: "blue" },
+        },
+      ]),
+      options: signal({
+        hostUserId: state.os.connectionId,
+        coHostUserIds: null,
+        endedAt: null,
+      }),
+      updateOptions,
+      dispose: vi.fn(),
+      participantPositions: signal(new Map()),
+    } as unknown as NonNullable<typeof tab.sharedSession>;
+    state.sidebar.isSidebarCollapsed.value = false;
+    act(() => {
+      render(
+        <TestHost state={state}>
+          <Sidebar state={state} />
+        </TestHost>,
+        container
+      );
+    });
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>(
+          ".sb-tab-row [aria-label='Open tab menu']"
+        )!
+        .click()
+    );
+    act(() =>
+      Array.from(document.querySelectorAll<HTMLElement>(".sb-tab-menu-item"))
+        .find((item) => item.textContent?.endsWith("Close"))!
+        .click()
+    );
+
+    const modal = state.modals.modals.value.find((m) =>
+      m.id.startsWith("session-close-confirm")
+    )!;
+    const Content = modal.content as () => preact.JSX.Element;
+    act(() => {
+      render(
+        <TestHost state={state}>
+          <Content />
+        </TestHost>,
+        container
+      );
+    });
+    act(() =>
+      container
+        .querySelector<HTMLElement>(
+          ".sb-session-close-confirm-dontshow input, .sb-session-close-confirm-dontshow [role='checkbox'], button.sb-session-close-confirm-dontshow"
+        )!
+        .click()
+    );
+    const saves = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(() => {
+        throw new DOMException("Storage is full", "QuotaExceededError");
+      });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    try {
+      act(() =>
+        container
+          .querySelector<HTMLButtonElement>(".sb-session-settings-end")!
+          .click()
+      );
+      expect(saves).toHaveBeenCalledWith(
+        "sb-session-close-confirm-dismissed",
+        "true"
+      );
+    } finally {
+      saves.mockRestore();
+      warn.mockRestore();
+    }
+
+    expect(updateOptions).toHaveBeenCalledWith({
+      endedAt: expect.any(Number),
+    });
+    expect(state.tabs.tabs.value).not.toContain(tab);
+    expect(state.modals.modals.value.some((m) => m.id === modal.id)).toBe(
+      false
+    );
+  });
+
   /** Renders the sidebar at `width` and returns the first tab's menu labels. */
   async function tabMenuLabels(width: number) {
     window.innerWidth = width;

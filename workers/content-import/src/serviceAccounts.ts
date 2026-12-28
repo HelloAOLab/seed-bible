@@ -545,7 +545,10 @@ export async function studioImporterStatus(
   deps: WorkerDeps,
   caller: Caller,
   studioId: string
-): Promise<"active" | "removed" | "none" | null> {
+): Promise<{
+  status: "active" | "removed" | "none";
+  userId: string | null;
+} | null> {
   const members = await caller.client.listStudioMembers(studioId);
   if (!members?.some((m) => m.userId === caller.userId)) {
     return null;
@@ -555,18 +558,20 @@ export async function studioImporterStatus(
       ? await getAccountRow(env, studioId)
       : null;
     if (!row) {
-      return "none";
+      return { status: "none", userId: null };
     }
     const state = await accountState(env, deps, caller, row, members);
     // Not knowing isn't a reason to warn.
-    return state === "removed"
-      ? "removed"
-      : state === "not_added"
-        ? "none"
-        : "active";
+    if (state === "removed" || state === "not_added") {
+      return {
+        status: state === "removed" ? "removed" : "none",
+        userId: null,
+      };
+    }
+    return { status: "active", userId: row.user_id };
   } catch (error) {
     console.error("Couldn't read the studio's service account:", error);
-    return "none";
+    return { status: "none", userId: null };
   }
 }
 

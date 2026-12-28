@@ -1250,6 +1250,9 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
   const isMinimalEmbed = useComputed(
     () => props.state.app.isMinimalEmbed?.value ?? false
   );
+  const isCompactEmbed = useComputed(
+    () => props.state.app.isCompactEmbed?.value ?? false
+  );
 
   const selectionDiscoveredContent = useComputed(() => {
     const rs = selectionState.value;
@@ -2378,6 +2381,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
     isHighlightPickerOpen.value,
     isSmallScreen.value,
     isMinimalEmbed.value,
+    isCompactEmbed.value,
     activeMobileTab.value,
     sessionState.value?.follow?.value?.connectionId,
     sessionState.value?.follow?.value?.status,
@@ -2989,7 +2993,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
         <div
           ref={toolbarWrapRef}
           className={`sb-reader-toolbar-wrap${
-            isMinimalEmbed.value ? " sb-reader-toolbar-wrap-embed" : ""
+            isCompactEmbed.value ? " sb-reader-toolbar-wrap-embed" : ""
           }`}
           dir={readingState.value?.translation.value?.textDirection ?? "auto"}
         >
@@ -3203,7 +3207,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
               );
             })()}
 
-          {!isMinimalEmbed.value && (
+          {!isCompactEmbed.value && (
             <div
               className={`sb-reader-toolbar${isSmallScreen.value ? " sb-reader-toolbar-mobile-layout" : " sb-reader-toolbar-labeled"}${
                 !isSmallScreen.value && audioPlayback.value

@@ -713,3 +713,12 @@ describe("critical CSS defaults agree with the settings defaults", () => {
     );
   });
 });
+
+describe("the app's container", () => {
+  // Hydration takes the container's first child for the app's root. With
+  // whitespace there, it moved the whole page, losing its scroll position
+  // and reloading its iframes.
+  it("holds nothing but the app", () => {
+    expect(indexHtml).toContain('<div id="app"><!-- APP_HTML --></div>');
+  });
+});
