@@ -3788,6 +3788,8 @@ export function createSeedBibleState(
     login,
     friends,
     toast,
+    // A showcase page takes the whole app's place and draws no toasts.
+    canShowToasts: computed(() => showcase.value === null),
     i18n,
   });
   // A toast saying there's something new has nothing left to say once the

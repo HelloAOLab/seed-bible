@@ -42,6 +42,8 @@ function fakeBrowser() {
   const browser = {
     /** False is `pnpm dev`: no worker is ever registered. */
     registered: true,
+    /** Registered, but not active yet: a first visit on a slow connection. */
+    installing: false,
     hasPushApis: true,
     permission: "default" as NotificationPermission,
     /** What the permission prompt answers when asked. */
@@ -97,7 +99,12 @@ function fakeBrowser() {
       return browser.subscribed();
     }),
   };
-  const registration = { pushManager };
+  const registration = {
+    pushManager,
+    get active() {
+      return browser.installing ? null : {};
+    },
+  };
 
   Object.assign(browser.container, {
     getRegistration: vi.fn(async () =>
@@ -123,7 +130,7 @@ function fakeBrowser() {
     }
   };
 
-  return { ...browser, state: browser, pushManager, install };
+  return { ...browser, state: browser, pushManager, registration, install };
 }
 
 /**
@@ -344,6 +351,24 @@ describe("PushNotificationsManager", () => {
       await vi.waitFor(() => expect(push.status.value).toBe("off"));
     });
 
+    it("offers push only once a worker that's still installing is active", async () => {
+      let workerReady!: () => void;
+      Object.assign(browser.container, {
+        ready: new Promise((resolve) => {
+          workerReady = () => resolve(browser.registration);
+        }),
+      });
+      browser.state.installing = true;
+      const push = start({ serviceWorkerTimeoutMs: 10_000 });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(push.status.value).toBe("checking");
+
+      browser.state.installing = false;
+      workerReady();
+
+      await expect(settled(push)).resolves.toBe("off");
+    });
+
     it("is unsupported in a browser without the push APIs", async () => {
       browser.state.hasPushApis = false;
       const push = start();
@@ -534,6 +559,43 @@ describe("PushNotificationsManager", () => {
 
         await vi.waitFor(() => expect(push.status.value).toBe("denied"));
         expect(storedDevice()).toBeNull();
+      } finally {
+        page.restore();
+      }
+    });
+  });
+
+  describe("when the browser can't say whether it has a subscription", () => {
+    it("changes nothing, and stays on", async () => {
+      const page = stubPageVisibility();
+      try {
+        const subscription = pushWasOnFor(ME);
+        const push = start();
+        await expect(settled(push)).resolves.toBe("on");
+        const before = storedDevice();
+        const checks = browser.pushManager.getSubscription.mock.calls.length;
+        browser.pushManager.getSubscription.mockRejectedValueOnce(
+          new DOMException("Internal error", "AbortError")
+        );
+
+        page.leaveAndReturn();
+        await vi.waitFor(() =>
+          expect(browser.pushManager.getSubscription).toHaveBeenCalledTimes(
+            checks + 1
+          )
+        );
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        page.leaveAndReturn();
+        await vi.waitFor(() =>
+          expect(browser.pushManager.getSubscription).toHaveBeenCalledTimes(
+            checks + 2
+          )
+        );
+        await new Promise((resolve) => setTimeout(resolve, 0));
+
+        expect(push.status.value).toBe("on");
+        expect(storedDevice()).toEqual(before);
+        expect(subscription.unsubscribe).not.toHaveBeenCalled();
       } finally {
         page.restore();
       }

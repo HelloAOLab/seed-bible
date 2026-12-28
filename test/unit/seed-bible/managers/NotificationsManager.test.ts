@@ -300,6 +300,60 @@ describe("NotificationsManager", () => {
       }
     });
 
+    it("waits for a hidden tab to be looked at before announcing", async () => {
+      const visibility = stubPageVisibility("hidden");
+      try {
+        server.requestFrom("bob");
+        const notifications = start();
+        await vi.waitFor(() => expect(notifications.isReady.value).toBe(true));
+        await flush();
+        expect(notifications.unreadCount.value).toBe(1);
+        expect(toast).not.toHaveBeenCalled();
+
+        visibility.set("visible");
+
+        await vi.waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
+      } finally {
+        visibility.restore();
+      }
+    });
+
+    it("leaves announcing to the tab that can be seen", async () => {
+      const visibility = stubPageVisibility("hidden");
+      try {
+        server.requestFrom("bob");
+        const inBackground = vi.fn();
+        const hiddenTab = start({ toast: inBackground });
+        await vi.waitFor(() => expect(hiddenTab.isReady.value).toBe(true));
+        await flush();
+        // Another tab, opened in front.
+        visibility.restore();
+        const inFront = stubPageVisibility("visible");
+        start();
+        await vi.waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
+
+        inFront.set("visible");
+        await flush();
+
+        expect(inBackground).not.toHaveBeenCalled();
+      } finally {
+        visibility.restore();
+      }
+    });
+
+    it("waits while the screen can't show toasts", async () => {
+      const canShowToasts = signal(false);
+      server.requestFrom("bob");
+      const notifications = start({ canShowToasts });
+      await vi.waitFor(() => expect(notifications.isReady.value).toBe(true));
+      await flush();
+      expect(toast).not.toHaveBeenCalled();
+
+      canShowToasts.value = true;
+
+      expect(toast).toHaveBeenCalledTimes(1);
+    });
+
     it("doesn't announce what another device has already marked as seen", async () => {
       const request = server.requestFrom("bob");
       accounts.set(ME, {

@@ -123,6 +123,11 @@ export interface CreateNotificationsManagerOptions {
   login: LoginManager;
   friends: FriendsManager;
   toast: NotificationToast;
+  /**
+   * False while this window shows a screen that draws no toasts. What's new
+   * is announced once that changes.
+   */
+  canShowToasts?: ReadonlySignal<boolean>;
   i18n: { t: (key: string, options?: Record<string, unknown>) => string };
   /** The version this build is; defaults to the one baked in at build time. */
   appVersion?: string;
@@ -231,6 +236,10 @@ export function createNotificationsManager(
   const state = signal<NotificationState>(emptyNotificationState());
   /** Notification id → when this device announced it with a toast. */
   const announced = signal<Record<string, number>>({});
+
+  const pageHidden = signal(
+    typeof document !== "undefined" && document.visibilityState === "hidden"
+  );
 
   const feedOpen = signal(false);
   /** Unread when the list was opened, or arriving while it was open. */
@@ -544,9 +553,15 @@ export function createNotificationsManager(
   // Each device announces a notification once: on the phone when it arrives,
   // and on the laptop the next time it's opened. Waits for everything to load,
   // so it doesn't announce what another device already marked as seen, or
-  // "1 new" followed a moment later by "2 new".
+  // "1 new" followed a moment later by "2 new". Waits, too, until the toast
+  // can be seen: it's gone in seconds, and no other tab would repeat it.
   const stopAnnouncing = effect(() => {
-    if (!isReady.value || typeof window === "undefined") {
+    if (
+      !isReady.value ||
+      pageHidden.value ||
+      options.canShowToasts?.value === false ||
+      typeof window === "undefined"
+    ) {
       return;
     }
     const key = accountKey.value;
@@ -643,6 +658,10 @@ export function createNotificationsManager(
     }
   };
 
+  const followPageVisibility = () => {
+    pageHidden.value = document.visibilityState === "hidden";
+  };
+
   // Another tab on this device saved its copy: what it marked as seen or
   // dismissed counts here too. (What it announced is read when this tab is
   // about to announce something; see `stopAnnouncing`.)
@@ -662,6 +681,7 @@ export function createNotificationsManager(
     window.addEventListener("focus", refreshOnReturn);
     document.addEventListener("visibilitychange", refreshOnReturn);
     document.addEventListener("visibilitychange", saveBeforeLeaving);
+    document.addEventListener("visibilitychange", followPageVisibility);
     window.addEventListener("storage", followOtherTabs);
   }
 
@@ -678,6 +698,7 @@ export function createNotificationsManager(
       window.removeEventListener("focus", refreshOnReturn);
       document.removeEventListener("visibilitychange", refreshOnReturn);
       document.removeEventListener("visibilitychange", saveBeforeLeaving);
+      document.removeEventListener("visibilitychange", followPageVisibility);
       window.removeEventListener("storage", followOtherTabs);
     }
   };

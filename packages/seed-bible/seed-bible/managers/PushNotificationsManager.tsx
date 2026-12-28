@@ -386,7 +386,9 @@ export function createPushNotificationsManager(
     async (): Promise<ServiceWorkerRegistration | null> => {
       const container = navigator.serviceWorker;
       const existing = await container.getRegistration().catch(() => undefined);
-      if (existing) {
+      // Browsers refuse to subscribe to push until the worker is active, which
+      // on a first visit is a while after it registers.
+      if (existing?.active) {
         return existing;
       }
       // `ready` never settles where no worker is ever registered.
@@ -445,9 +447,10 @@ export function createPushNotificationsManager(
     // Another tab may have changed it.
     let record = readDevice();
     device.value = record;
-    let subscription = await registration.pushManager
-      .getSubscription()
-      .catch(() => null);
+    // An error here ends the check with nothing changed. Taken for "no
+    // subscription", it would forget whose this one is, and the next check
+    // would end it.
+    let subscription = await registration.pushManager.getSubscription();
     const userId = login.userId.peek();
 
     if (subscription && (!record || !userId || record.userId !== userId)) {

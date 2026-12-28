@@ -5789,6 +5789,59 @@ describe("tapping a push while the app is open", () => {
   });
 });
 
+describe("announcing new notifications", () => {
+  /** Opens the app at `url`, on a device that last ran an older version. */
+  async function openAfterUpdate(url: string) {
+    vi.stubEnv("VITE_CONTENT_IMPORT_URL", "https://import.example.com");
+    localStorage.setItem(
+      "sb-notifications:signed-out",
+      JSON.stringify({
+        seen: {},
+        dismissed: {},
+        appVersion: {
+          version: "0.0.1",
+          previousVersion: null,
+          sinceMs: Date.now() - 1000,
+        },
+      })
+    );
+    jsdom.reconfigure({ url });
+    const state = await createTestSeedBibleState({ todayOpen: "fromUrl" });
+    try {
+      state.app.hydrateFromStorage();
+      await vi.waitFor(() =>
+        expect(state.notifications.unreadCount.value).toBe(1)
+      );
+      return {
+        toast: state.app.currentToast.value?.message,
+        announced: localStorage.getItem(
+          "sb-notifications-announced:signed-out"
+        ),
+      };
+    } finally {
+      state.dispose();
+    }
+  }
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    localStorage.clear();
+    jsdom.reconfigure({ url: "https://example.com" });
+  });
+
+  it("shows a toast in the reader", async () => {
+    const { toast, announced } = await openAfterUpdate("https://example.com/");
+    expect(toast).toContain("updated");
+    expect(announced).not.toBeNull();
+  });
+
+  it("isn't used up on a showcase page, which draws no toasts", async () => {
+    expect(
+      await openAfterUpdate("https://example.com/en/showcase/abc")
+    ).toEqual({ toast: undefined, announced: null });
+  });
+});
+
 describe("pausing the inline video when the reader is covered", () => {
   const video = {
     id: "video-1",
