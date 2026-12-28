@@ -8,10 +8,6 @@ import {
   type Signal,
 } from "@preact/signals";
 import { Welcome } from "@packages/seed-bible/seed-bible/components/TodayPane/Welcome";
-import {
-  quietStage,
-  wakeQuiet,
-} from "@packages/seed-bible/seed-bible/components/QuietMode/quietModeState";
 import type { SeedBibleCustomization } from "@packages/seed-bible/seed-bible/managers/CustomizationsManager";
 import {
   todayStub,
@@ -524,51 +520,35 @@ describe("Welcome", () => {
     });
   });
 
-  describe("show navigation", () => {
-    const isBarHidden = () =>
-      document.documentElement.hasAttribute("data-sb-welcome-bar-hidden");
-    const link = () => btn(".sb-today-welcome-screen-show-nav");
-    const enter = (pointerType: string) =>
-      act(() => {
-        const event = new MouseEvent("pointerenter");
-        Object.defineProperty(event, "pointerType", { value: pointerType });
-        link().dispatchEvent(event);
-      });
+  describe("the bottom bar", () => {
+    const bar = () =>
+      document.documentElement.getAttribute("data-sb-welcome-bar");
 
-    afterEach(() => wakeQuiet());
-
-    it("keeps the bottom bar away until the link is hovered with a mouse", () => {
-      setup();
-      expect(isBarHidden()).toBe(true);
-
-      enter("touch");
-      expect(isBarHidden()).toBe(true);
-
-      enter("mouse");
-      expect(isBarHidden()).toBe(false);
+    afterEach(() => {
+      document.documentElement.removeAttribute("data-sb-started");
     });
 
-    it("brings the bottom bar with a click, for touch and the keyboard", () => {
+    it("waits for the verse, then arrives without being asked for", () => {
+      vi.useFakeTimers();
       setup();
-      act(() => link().click());
-      expect(isBarHidden()).toBe(false);
+      expect(bar()).toBe("waiting");
+
+      act(() => void vi.advanceTimersByTime(2_000));
+      expect(bar()).toBe("arriving");
     });
 
-    it("puts the bottom bar away again once it has faded unused", () => {
+    it("stays put when the reader comes back to Today later", () => {
+      document.documentElement.setAttribute("data-sb-started", "");
       setup();
-      act(() => link().click());
-
-      act(() => {
-        quietStage.value = "hidden";
-      });
-
-      expect(isBarHidden()).toBe(true);
+      expect(bar()).toBeNull();
     });
 
-    it("gives the bottom bar back when the welcome page closes", () => {
+    it("is there when the welcome page closes before it arrived", () => {
+      vi.useFakeTimers();
       setup();
       act(() => render(null, container));
-      expect(isBarHidden()).toBe(false);
+      act(() => void vi.advanceTimersByTime(2_000));
+      expect(bar()).toBeNull();
     });
   });
 });

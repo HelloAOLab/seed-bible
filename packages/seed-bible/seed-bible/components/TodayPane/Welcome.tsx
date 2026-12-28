@@ -1,10 +1,6 @@
 import "./Welcome.inline.css";
 import "../visuallyHidden.inline.css";
-import {
-  useSignal,
-  useSignalEffect,
-  type ReadonlySignal,
-} from "@preact/signals";
+import { useSignal, type ReadonlySignal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { useI18n } from "../../i18n";
 import type { LoginManager } from "../../managers/LoginManager";
@@ -15,13 +11,15 @@ import type {
 } from "../../managers/TodayManager";
 import { BrandLogo } from "../BrandAbout/BrandLogo";
 import { Button } from "../Button/Button";
-import { quietStage, wakeQuiet } from "../QuietMode/quietModeState";
+import { wakeQuiet } from "../QuietMode/quietModeState";
 import type { SeedBibleCustomization } from "../../managers/CustomizationsManager";
 
-const HIDE_BAR_ATTRIBUTE = "data-sb-welcome-bar-hidden";
+/** On the page's root element: `waiting`, then `arriving`. */
+const BAR_ATTRIBUTE = "data-sb-welcome-bar";
+/** Lets the verse fade in and be read first. */
+const BAR_WAIT_MS = 1_500;
 /** Matches `--sb-duration-base`, which the message fades out over. */
 const LEAVE_MS = 200;
-let isPageLoad = true;
 
 /** What a reader with no history sees on Today: one verse, and one main button. */
 export const Welcome = (props: {
@@ -117,29 +115,24 @@ export const Welcome = (props: {
     };
   }, [lastTranslationId.value, welcomeBookId]);
 
-  // The bottom bar is away until the reader asks for it. Once it has faded away
-  // unused, the link comes back in its place.
-  const barShown = useSignal(false);
-  useSignalEffect(() => {
-    if (quietStage.value === "hidden") {
-      barShown.value = false;
-    }
-  });
-
-  // The bar lives outside Today, so it's hidden from the page's root element.
+  // The app opens on the verse alone, and the bottom bar follows. Coming back to
+  // Today later leaves the bar where it is. The bar lives outside Today, so
+  // it's moved from the page's root element.
   useLayoutEffect(() => {
     const root = document.documentElement;
-    if (barShown.value) {
-      wakeQuiet();
-      root.removeAttribute(HIDE_BAR_ATTRIBUTE);
+    if (root.hasAttribute("data-sb-started")) {
       return;
     }
-    root.setAttribute(HIDE_BAR_ATTRIBUTE, isPageLoad ? "instant" : "");
-    isPageLoad = false;
+    root.setAttribute(BAR_ATTRIBUTE, "waiting");
+    const timer = setTimeout(
+      () => root.setAttribute(BAR_ATTRIBUTE, "arriving"),
+      BAR_WAIT_MS
+    );
     return () => {
-      root.removeAttribute(HIDE_BAR_ATTRIBUTE);
+      clearTimeout(timer);
+      root.removeAttribute(BAR_ATTRIBUTE);
     };
-  }, [barShown.value]);
+  }, []);
 
   const leaving = useSignal(false);
   const leaveTimer = useRef<ReturnType<typeof setTimeout>>();
@@ -225,24 +218,6 @@ export const Welcome = (props: {
           onClick={() => leave(props.onTakeTour)}
         >
           {t("take-a-quick-tour", { defaultValue: "Take a quick tour" })}
-        </Button>
-      </div>
-      <div className="sb-today-welcome-screen-footer">
-        <Button
-          variant="ghost"
-          size="sm"
-          className={`sb-today-welcome-screen-link sb-today-welcome-screen-show-nav${barShown.value ? " sb-today-welcome-screen-nav-shown" : ""}`}
-          onPointerEnter={(event) => {
-            if (event.pointerType === "mouse") {
-              barShown.value = true;
-            }
-          }}
-          // Touch and the keyboard have no hover.
-          onClick={() => {
-            barShown.value = true;
-          }}
-        >
-          {t("show-navigation", { defaultValue: "Show navigation" })}
         </Button>
       </div>
     </div>

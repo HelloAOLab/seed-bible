@@ -1,6 +1,5 @@
 .sb-today-welcome-screen {
-  /* Fills the space so the message sits in the middle of the screen, with the
-     navigation link held at the bottom. */
+  /* Fills the space so the message sits in the middle of the screen. */
   flex: 1;
   width: 100%;
   min-height: 100%;
@@ -10,7 +9,7 @@
   box-sizing: border-box;
   /* The top balances the room kept for the bar, and gives way on a short
      screen so everything still fits. */
-  padding: clamp(2rem, 100vh - 36rem, 6rem) 1.5rem 0;
+  padding: clamp(2rem, 100vh - 36rem, 6rem) 1.5rem 5.5rem;
   text-align: center;
   --sb-welcome-quiet: color-mix(in srgb, var(--sb-font-color), transparent 32%);
 }
@@ -124,8 +123,6 @@
   transition:
     background-color var(--sb-duration-base) ease,
     color var(--sb-duration-base) ease,
-    opacity var(--sb-duration-slow) ease,
-    visibility var(--sb-duration-slow),
     transform var(--sb-duration-base) ease;
 }
 
@@ -153,15 +150,9 @@
   transition-duration: var(--sb-duration-fast);
 }
 
-/* Keeps the link above where the bottom bar arrives. The bar comes in on hover,
-   so over the link it would take the click meant for the link. */
-.sb-today-welcome-screen-footer {
-  padding-bottom: 5.5rem;
-}
-
 /* Phones stop Today where the bottom bar starts, leaving a strip of the reader
-   showing while the bar is away. This runs to the bottom of the screen
-   instead, and the footer keeps the bar's height clear. */
+   showing until the bar arrives. This runs to the bottom of the screen
+   instead, and the message's padding keeps the bar's height clear. */
 html[data-sb-app-layout="mobile"]
   .sb-pane-shell-detached[data-placement="fullscreen"]:has(
     .sb-today-welcome-screen
@@ -174,33 +165,27 @@ html[data-sb-app-layout="mobile"]
   padding-bottom: 6rem;
 }
 
-/* The link fades out as the bar rises over it. */
-.sb-button.sb-today-welcome-screen-nav-shown {
-  opacity: 0;
+/* The attribute is on the page's root element while the welcome page brings the
+   bar in. The bar already uses `transform` to centre itself, so this moves it
+   with `translate`. */
+html[data-sb-welcome-bar="waiting"] .sb-reader-toolbar {
   visibility: hidden;
-  transform: translateY(-0.5rem);
+  transition: none;
 }
 
-/* The attribute is on the page's root element while the welcome page
-   keeps the bar away. The bar already uses `transform` to centre itself, so
-   this moves it with `translate`. */
-html .sb-reader-toolbar {
-  transition:
-    transform var(--sb-duration-slow) ease,
-    translate var(--sb-duration-slow) ease-out,
-    opacity var(--sb-duration-slow) ease-out,
-    visibility var(--sb-duration-slow);
+html[data-sb-welcome-bar="arriving"] .sb-reader-toolbar {
+  animation: sb-welcome-bar-arrive 0.9s ease-out;
 }
 
-html[data-sb-welcome-bar-hidden] .sb-reader-toolbar {
-  translate: 0 calc(100% + 0.5rem);
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
+@keyframes sb-welcome-bar-arrive {
+  from {
+    translate: 0 1.5rem;
+    opacity: 0;
+  }
 }
 
 /* On phones the bar's wrapper keeps its place over the bottom of Today. */
-html[data-sb-welcome-bar-hidden] .sb-reader-toolbar-wrap {
+html[data-sb-welcome-bar="waiting"] .sb-reader-toolbar-wrap {
   pointer-events: none;
 }
 
@@ -211,18 +196,16 @@ html:not([data-sb-started])
   visibility: hidden;
 }
 
-/* On page load the bar is simply absent, rather than seen leaving. */
-html[data-sb-welcome-bar-hidden="instant"] .sb-reader-toolbar {
-  transition: none;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .sb-today-welcome-screen-message,
   .sb-today-welcome-screen-passage,
   .sb-button.sb-today-welcome-screen-read,
   .sb-button.sb-today-welcome-screen-link,
-  .sb-today-welcome-screen-read .material-symbols-outlined,
-  html .sb-reader-toolbar {
+  .sb-today-welcome-screen-read .material-symbols-outlined {
     transition: none;
+  }
+
+  html[data-sb-welcome-bar="arriving"] .sb-reader-toolbar {
+    animation: none;
   }
 }

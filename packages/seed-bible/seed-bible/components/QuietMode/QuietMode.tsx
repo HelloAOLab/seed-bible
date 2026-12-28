@@ -83,9 +83,9 @@ function useStart(state: SeedBibleState) {
   }, [hasLeftWelcome]);
 }
 
-/** The last is an open note or list of answers, which rides on the chapter bar. */
+/** Someone new, on the welcome page, needs to see where they can go. The last is an open note or list of answers, which rides on the chapter bar. */
 const BUSY =
-  '[role="menu"], [aria-modal="true"], .sb-verse-selected, .sb-verse-toolbar, .sb-scripture-note-sheet-bar + *';
+  '.sb-today-welcome-screen, [role="menu"], [aria-modal="true"], .sb-verse-selected, .sb-verse-toolbar, .sb-scripture-note-sheet-bar + *';
 
 /** Whether the reader is part-way through something the interface is needed for. */
 function isBusy(state: SeedBibleState) {

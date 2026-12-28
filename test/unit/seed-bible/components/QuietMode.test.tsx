@@ -186,6 +186,13 @@ describe("QuietMode", () => {
     expect(stage()).toBe("awake");
   });
 
+  it("keeps the bottom bar for someone new on the welcome page", () => {
+    find(".scroller").innerHTML = '<div class="sb-today-welcome-screen"></div>';
+    setup({ todayOpen: true });
+    wait(20_000);
+    expect(stage()).toBe("awake");
+  });
+
   it("wakes on keyboard focus reaching the interface", () => {
     setup();
     wait(11_000);
