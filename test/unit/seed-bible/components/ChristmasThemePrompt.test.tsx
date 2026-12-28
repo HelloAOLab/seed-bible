@@ -1,10 +1,11 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { signal, type Signal } from "@preact/signals";
+import { ChristmasThemePrompt } from "@packages/seed-bible/seed-bible/components/ChristmasDecorations/ChristmasThemePrompt";
 import {
   CHRISTMAS_PROMPT_ANSWERED_KEY,
-  ChristmasThemePrompt,
-} from "@packages/seed-bible/seed-bible/components/ChristmasDecorations/ChristmasThemePrompt";
+  createChristmasThemeOffer,
+} from "@packages/seed-bible/seed-bible/components/ChristmasDecorations/christmasThemeOffer";
 import { createNavigationManager } from "@packages/seed-bible/seed-bible/managers/NavigationManager";
 import { CasualOSManager } from "@packages/seed-bible/seed-bible/managers/OsManager";
 import { createSettings } from "@packages/seed-bible/seed-bible/managers/SettingsManager";
@@ -44,8 +45,6 @@ describe("ChristmasThemePrompt", () => {
   let container: HTMLDivElement;
   let theme: ThemeManager;
   let toasts: ShownToast[];
-  let promptVisible: Signal<boolean>;
-  let tutorialCompleted: Signal<boolean>;
   let customizationTheme: Signal<BibleTheme | null>;
 
   beforeEach(() => {
@@ -60,8 +59,6 @@ describe("ChristmasThemePrompt", () => {
       )
     );
     toasts = [];
-    promptVisible = signal(false);
-    tutorialCompleted = signal(true);
     customizationTheme = signal<BibleTheme | null>(null);
   });
 
@@ -71,29 +68,27 @@ describe("ChristmasThemePrompt", () => {
     localStorage.removeItem(CHRISTMAS_PROMPT_ANSWERED_KEY);
   });
 
-  async function renderPrompt(today: Date, themeManager = theme) {
+  /** Makes the offer the way a visit does, and renders whatever comes of it. */
+  function renderPrompt(today: Date, themeManager = theme) {
+    const offer = createChristmasThemeOffer({
+      theme: themeManager,
+      customizationTheme,
+      now: () => today,
+    });
+    let offered = false;
     act(() => {
+      offered = offer.offer();
       render(
         <ChristmasThemePrompt
-          theme={themeManager}
-          tutorial={{
-            promptVisible,
-            activeTutorialId: signal(null),
-            completed: tutorialCompleted,
-            optedOut: signal(false),
-          }}
-          customizationTheme={customizationTheme}
+          offer={offer}
           toast={(message, options) => toasts.push({ message, options })}
-          now={() => today}
-          showDelayMs={0}
         />,
         container
       );
     });
-    // Let the zero-delay show timer fire.
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
+    // What it reports decides whether another pop-up may take the turn.
+    expect(offered).toBe(card() !== null);
+    return offer;
   }
 
   const card = () => container.querySelector(".sb-christmas-prompt");
@@ -102,28 +97,28 @@ describe("ChristmasThemePrompt", () => {
       (b) => b.textContent?.trim() === label
     );
 
-  it("invites a reader on another theme to try it during the season", async () => {
-    await renderPrompt(IN_SEASON);
+  it("invites a reader on another theme to try it during the season", () => {
+    renderPrompt(IN_SEASON);
 
     expect(card()?.textContent).toContain("Celebrate the season");
   });
 
-  it("stays away outside the season", async () => {
-    await renderPrompt(OUT_OF_SEASON);
+  it("stays away outside the season", () => {
+    renderPrompt(OUT_OF_SEASON);
 
     expect(card()).toBeNull();
   });
 
-  it("stays away for a reader already on the Christmas theme", async () => {
+  it("stays away for a reader already on the Christmas theme", () => {
     theme.setTheme("christmas");
-    await renderPrompt(IN_SEASON);
+    renderPrompt(IN_SEASON);
 
     expect(card()).toBeNull();
   });
 
-  it("switches to the Christmas theme, with a toast that undoes it", async () => {
+  it("switches to the Christmas theme, with a toast that undoes it", () => {
     theme.setTheme("dark");
-    await renderPrompt(IN_SEASON);
+    renderPrompt(IN_SEASON);
 
     act(() => button("Try it")!.click());
 
@@ -136,55 +131,55 @@ describe("ChristmasThemePrompt", () => {
     expect(theme.currentTheme.value).toBe(DARK_THEME);
   });
 
-  it("doesn't ask again this season once answered, even after switching back", async () => {
-    await renderPrompt(IN_SEASON);
+  it("doesn't ask again this season once answered, even after switching back", () => {
+    renderPrompt(IN_SEASON);
     act(() => button("Try it")!.click());
     act(() => theme.setTheme("light"));
     act(() => render(null, container));
 
-    await renderPrompt(IN_SEASON);
+    renderPrompt(IN_SEASON);
 
     expect(card()).toBeNull();
   });
 
-  it('puts itself away for the season on "Not now"', async () => {
-    await renderPrompt(IN_SEASON);
+  it('puts itself away for the season on "Not now"', () => {
+    renderPrompt(IN_SEASON);
 
     act(() => button("Not now")!.click());
     expect(card()).toBeNull();
     expect(theme.currentTheme.value).toBe(LIGHT_THEME);
 
     act(() => render(null, container));
-    await renderPrompt(IN_SEASON);
+    renderPrompt(IN_SEASON);
     expect(card()).toBeNull();
   });
 
-  it("asks again in the next season", async () => {
+  it("asks again in the next season", () => {
     localStorage.setItem(CHRISTMAS_PROMPT_ANSWERED_KEY, "2025");
-    await renderPrompt(IN_SEASON);
+    renderPrompt(IN_SEASON);
 
     expect(card()).not.toBeNull();
   });
 
-  it("waits while the tutorial offer is showing", async () => {
-    promptVisible.value = true;
-    await renderPrompt(IN_SEASON);
+  it("asks again another visit when it was taken down unanswered", () => {
+    const offer = renderPrompt(IN_SEASON);
+    act(() => offer.withdraw());
     expect(card()).toBeNull();
+    act(() => render(null, container));
 
-    act(() => {
-      promptVisible.value = false;
-    });
+    renderPrompt(IN_SEASON);
+
     expect(card()).not.toBeNull();
   });
 
-  it("stays away while a Customization's own theme is on screen", async () => {
+  it("stays away while a Customization's own theme is on screen", () => {
     customizationTheme.value = { ...LIGHT_THEME, id: "variant_brand" };
-    await renderPrompt(IN_SEASON);
+    renderPrompt(IN_SEASON);
 
     expect(card()).toBeNull();
   });
 
-  it("stays away where the Christmas theme isn't offered", async () => {
+  it("stays away where the Christmas theme isn't offered", () => {
     const brandedTheme = createTheme(
       createSettings(
         CasualOSManager(),
@@ -193,19 +188,8 @@ describe("ChristmasThemePrompt", () => {
       ),
       [{ ...LIGHT_THEME, id: "brand" }]
     );
-    await renderPrompt(IN_SEASON, brandedTheme);
+    renderPrompt(IN_SEASON, brandedTheme);
 
     expect(card()).toBeNull();
-  });
-
-  it("waits for a new visitor to answer the tutorial offer first", async () => {
-    tutorialCompleted.value = false;
-    await renderPrompt(IN_SEASON);
-    expect(card()).toBeNull();
-
-    act(() => {
-      tutorialCompleted.value = true;
-    });
-    expect(card()).not.toBeNull();
   });
 });

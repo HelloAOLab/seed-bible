@@ -68,6 +68,12 @@ export function AdoptDeviceContentModalContent(props: {
   );
 }
 
+interface AdoptionPresentation {
+  open: () => boolean;
+  isOpen: () => boolean;
+  onSkipped: () => void;
+}
+
 /**
  * One prompt per sign-in, shared by every sync manager that asks.
  *
@@ -75,15 +81,20 @@ export function AdoptDeviceContentModalContent(props: {
  * their own adoption effect), so the first opens the dialog and later ones join it:
  * `openModal` upserts by id, which re-renders the body with every kind named.
  * All callers get the same answer. Closing the dialog any other way resolves
- * `keep`, so a dismissed prompt never blocks the sign-in sync pass.
+ * `keep`, so a dismissed prompt never blocks the sign-in sync pass. So does
+ * never showing it: the content is asked about again when the app next opens.
  */
 export function createAdoptionPrompt(
-  modals: ModalManager
+  modals: ModalManager,
+  /** Shows the dialog when it may appear. The app passes `PromptsManager`. */
+  present: (prompt: AdoptionPresentation) => void = (prompt) => prompt.open()
 ): (owner: string, kind: DeviceContentKind) => Promise<AdoptionChoice> {
   let open: {
     owner: string;
     kinds: Set<DeviceContentKind>;
     resolvers: ((choice: AdoptionChoice) => void)[];
+    /** False while the dialog is still waiting for its turn. */
+    shown: boolean;
   } | null = null;
 
   const settle = (choice: AdoptionChoice) => {
@@ -101,8 +112,9 @@ export function createAdoptionPrompt(
   const show = () => {
     const current = open;
     if (!current) {
-      return;
+      return false;
     }
+    current.shown = true;
     modals.openModal({
       id: MODAL_ID,
       title: {
@@ -116,14 +128,17 @@ export function createAdoptionPrompt(
         />
       ),
     });
+    return true;
   };
 
+  const isOpen = () => modals.modals.value.some((m) => m.id === MODAL_ID);
+
   // The host's close button bypasses `settle`; treat that as "keep". `show`
-  // sets `open` before opening the modal and `settle` clears it before
+  // sets `shown` before opening the modal and `settle` clears it before
   // closing, so this only ever fires on a close that came from the host.
   effect(() => {
-    const stillOpen = modals.modals.value.some((m) => m.id === MODAL_ID);
-    if (open && !stillOpen) {
+    const stillOpen = isOpen();
+    if (open?.shown && !stillOpen) {
       settle("keep");
     }
   });
@@ -133,9 +148,28 @@ export function createAdoptionPrompt(
       if (open && open.owner === owner) {
         open.kinds.add(kind);
         open.resolvers.push(resolve);
-      } else {
-        open = { owner, kinds: new Set([kind]), resolvers: [resolve] };
+        if (open.shown) {
+          show();
+        }
+        return;
       }
-      show();
+      // Another account's prompt can still be up or waiting; it's moot now.
+      settle("keep");
+      const asked = {
+        owner,
+        kinds: new Set([kind]),
+        resolvers: [resolve],
+        shown: false,
+      };
+      open = asked;
+      present({
+        open: () => open === asked && show(),
+        isOpen,
+        onSkipped: () => {
+          if (open === asked) {
+            settle("keep");
+          }
+        },
+      });
     });
 }

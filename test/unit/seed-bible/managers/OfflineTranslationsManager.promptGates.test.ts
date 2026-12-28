@@ -76,8 +76,10 @@ function responses(): WebResponseMap {
 }
 
 /**
- * A fresh manager, which is also a fresh session — the "one prompt per session"
- * rule lives in the manager instance, so a new one models a new page load.
+ * A fresh manager, which is also a fresh session — what was
+ * suggested this session lives in the manager instance, so a new one models a
+ * new page load. That only one pop-up is shown per visit is `PromptsManager`'s
+ * rule, tested there.
  */
 async function startSession(): Promise<BibleDataManager> {
   const mocked = responses();
@@ -106,20 +108,6 @@ describe("offering the offline download", () => {
       true
     );
     expect(manager.offline.downloadPrompt.value?.id).toBe("AAB");
-  });
-
-  it("shows nothing further once a prompt has been shown this session", async () => {
-    const manager = await startSession();
-
-    expect(manager.offline.offerDownloadPrompt(aabBooks.translation)).toBe(
-      true
-    );
-    manager.offline.dismissDownloadPrompt();
-
-    // A different translation that has never been offered — still refused,
-    // because one prompt is the whole session's budget.
-    expect(manager.offline.offerDownloadPrompt(BSB)).toBe(false);
-    expect(manager.offline.downloadPrompt.value).toBeNull();
   });
 
   it("does not offer the same translation again on a later visit", async () => {
@@ -214,7 +202,7 @@ describe("suggesting a download after a failed chapter load recovers", () => {
       false
     );
     expect(manager.offline.offerRecoveryPrompt(BSB)).toBe(true);
-    // The regular prompt still keeps to its own one-per-session budget.
+    // Suggesting it counts as having offered it.
     manager.offline.dismissRecoveryPrompt();
     expect(manager.offline.offerDownloadPrompt(BSB)).toBe(false);
   });
@@ -243,16 +231,6 @@ describe("suggesting a download after a failed chapter load recovers", () => {
     // Downloaded from the translation list rather than from the card.
     await manager.offline.downloadTranslation("AAB");
 
-    expect(manager.offline.recoveryPrompt.value).toBeNull();
-  });
-
-  it("is not stacked on top of a download prompt still on screen", async () => {
-    const manager = await startSession();
-    expect(manager.offline.offerDownloadPrompt(aabBooks.translation)).toBe(
-      true
-    );
-
-    expect(manager.offline.offerRecoveryPrompt(BSB)).toBe(false);
     expect(manager.offline.recoveryPrompt.value).toBeNull();
   });
 

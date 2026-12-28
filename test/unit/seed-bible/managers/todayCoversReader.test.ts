@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { TUTORIAL_OFFER_DELAY_MS } from "@packages/seed-bible/seed-bible/managers/TutorialManager";
+import { SUGGESTION_DELAY_MS } from "@packages/seed-bible/seed-bible/managers/PromptsManager";
 import {
   createTestSeedBibleState,
   waitFor,
@@ -61,7 +61,7 @@ describe("reader visibility while Today is open", () => {
     expect(state.today.isOpen.value).toBe(false);
     await waitFor(
       () => state.tutorial.promptVisible.value,
-      TUTORIAL_OFFER_DELAY_MS + 1500
+      SUGGESTION_DELAY_MS + 1500
     );
     expect(state.tutorial.promptVisible.value).toBe(true);
   });
@@ -82,7 +82,7 @@ describe("reader visibility while Today is open", () => {
 
     await waitFor(
       () => state.tutorial.promptVisible.value,
-      TUTORIAL_OFFER_DELAY_MS + 1500
+      SUGGESTION_DELAY_MS + 1500
     );
     expect(state.tutorial.promptVisible.value).toBe(true);
   });
@@ -114,7 +114,7 @@ describe("the offer card waits until the reader has stayed uncovered", () => {
     expect(state.tutorial.promptVisible.value).toBe(false);
 
     state.login.isLoginOpen.value = true;
-    await advance(TUTORIAL_OFFER_DELAY_MS);
+    await advance(SUGGESTION_DELAY_MS);
     expect(state.tutorial.promptVisible.value).toBe(false);
 
     state.login.isLoginOpen.value = false;
@@ -122,7 +122,7 @@ describe("the offer card waits until the reader has stayed uncovered", () => {
     expect(state.isProfileOpen.value).toBe(true);
 
     state.closeProfile();
-    await advance(TUTORIAL_OFFER_DELAY_MS - 1);
+    await advance(SUGGESTION_DELAY_MS - 1);
     expect(state.tutorial.promptVisible.value).toBe(false);
     await advance(1);
     expect(state.tutorial.promptVisible.value).toBe(true);
@@ -138,16 +138,16 @@ describe("the offer card waits until the reader has stayed uncovered", () => {
       content: "Covering the reader",
     });
     state.today.close();
-    await advance(TUTORIAL_OFFER_DELAY_MS);
+    await advance(SUGGESTION_DELAY_MS);
     expect(state.tutorial.promptVisible.value).toBe(false);
 
     state.modals.closeModal("cover");
     state.login.isLoginOpen.value = true;
-    await advance(TUTORIAL_OFFER_DELAY_MS);
+    await advance(SUGGESTION_DELAY_MS);
     expect(state.tutorial.promptVisible.value).toBe(false);
 
     state.login.isLoginOpen.value = false;
-    await advance(TUTORIAL_OFFER_DELAY_MS - 1);
+    await advance(SUGGESTION_DELAY_MS - 1);
     expect(state.tutorial.promptVisible.value).toBe(false);
     await advance(1);
     expect(state.tutorial.promptVisible.value).toBe(true);
@@ -160,28 +160,28 @@ describe("the offer card waits until the reader has stayed uncovered", () => {
 
     state.openTerms();
     state.today.close();
-    await advance(TUTORIAL_OFFER_DELAY_MS);
+    await advance(SUGGESTION_DELAY_MS);
     expect(state.tutorial.promptVisible.value).toBe(false);
 
     state.closeTerms();
     state.openPrivacy();
-    await advance(TUTORIAL_OFFER_DELAY_MS);
+    await advance(SUGGESTION_DELAY_MS);
     expect(state.tutorial.promptVisible.value).toBe(false);
 
     state.closePrivacy();
     state.openCodeOfConduct();
-    await advance(TUTORIAL_OFFER_DELAY_MS);
+    await advance(SUGGESTION_DELAY_MS);
     expect(state.tutorial.promptVisible.value).toBe(false);
 
     state.closeCodeOfConduct();
     state.onboarding.openInstall();
     expect(state.onboarding.step.value).toBe("install");
-    await advance(TUTORIAL_OFFER_DELAY_MS);
+    await advance(SUGGESTION_DELAY_MS);
     expect(state.tutorial.promptVisible.value).toBe(false);
 
     state.onboarding.dismissInstall();
     expect(state.onboarding.step.value).toBe("done");
-    await advance(TUTORIAL_OFFER_DELAY_MS - 1);
+    await advance(SUGGESTION_DELAY_MS - 1);
     expect(state.tutorial.promptVisible.value).toBe(false);
     await advance(1);
     expect(state.tutorial.promptVisible.value).toBe(true);
@@ -192,15 +192,15 @@ describe("the offer card waits until the reader has stayed uncovered", () => {
     useOfferClock();
 
     state.today.close();
-    await advance(TUTORIAL_OFFER_DELAY_MS - 1);
+    await advance(SUGGESTION_DELAY_MS - 1);
     expect(state.tutorial.promptVisible.value).toBe(false);
 
     state.today.open();
-    await advance(TUTORIAL_OFFER_DELAY_MS);
+    await advance(SUGGESTION_DELAY_MS);
     expect(state.tutorial.promptVisible.value).toBe(false);
 
     state.today.close();
-    await advance(TUTORIAL_OFFER_DELAY_MS - 1);
+    await advance(SUGGESTION_DELAY_MS - 1);
     expect(state.tutorial.promptVisible.value).toBe(false);
     await advance(1);
     expect(state.tutorial.promptVisible.value).toBe(true);

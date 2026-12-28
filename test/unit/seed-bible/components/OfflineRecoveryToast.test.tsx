@@ -107,9 +107,9 @@ describe("OfflineRecoveryToast", () => {
       offline.offerRecoveryPrompt(aabBooks.translation);
     });
 
-    expect(
-      container.querySelector(".sb-offline-recovery-title")?.textContent
-    ).toBe(`Save ${aabBooks.translation.shortName} for offline reading?`);
+    expect(container.querySelector(".sb-prompt-card-title")?.textContent).toBe(
+      `Save ${aabBooks.translation.shortName} for offline reading?`
+    );
     // Not a modal: the reader has just got their chapter back.
     expect(card()?.getAttribute("aria-modal")).toBe("false");
   });

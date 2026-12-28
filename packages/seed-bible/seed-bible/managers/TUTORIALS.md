@@ -36,7 +36,7 @@ onClick={() => {
 
 ## Two kinds of tour
 
-**The introduction.** The first-run tour of the basics. Desktop uses `ONBOARDING_STEPS` and phones use `MOBILE_TUTORIAL_STEPS`. A new user is offered it with the `TutorialPrompt` card once the reader has stayed open and uncovered (no pane or modal over it) for `TUTORIAL_OFFER_DELAY_MS`. It can be started again from Settings and the About page, which call `start()`. Its id is `INTRODUCTION_TUTORIAL_ID` (`"introduction"`).
+**The introduction.** The first-run tour of the basics. Desktop uses `ONBOARDING_STEPS` and phones use `MOBILE_TUTORIAL_STEPS`. A new user is offered it with the `TutorialPrompt` card once the reader has stayed open and uncovered (no pane or modal over it) for a moment. When that is, and that no other pop-up shows with it, is up to `PromptsManager` ([Automated pop-ups](../../../../docs/automated-prompts.md)). It can be started again from Settings and the About page, which call `start()`. Its id is `INTRODUCTION_TUTORIAL_ID` (`"introduction"`).
 
 **Contextual tours.** A short tour of one feature, shown the first time the user opens that feature. Each has a feature id, which is also what "seen" is recorded under. Most are listed in `CONTEXTUAL_TUTORIALS`:
 
@@ -69,13 +69,13 @@ All of these are on `state.tutorial` (`TutorialManager`).
 
 `startContextual` does nothing when:
 
-- another tour is already running,
+- another tour is already running, or a dialog is open,
 - Seed Bible is in a compact partner-site embed,
 - the visit started from a shared link (a session invite, a playlist, a reading plan),
 - the user turned tutorials off,
 - the user has already seen this tour.
 
-`replayContextual` stops only for the first two. `startTutorial` stops only in an embed, or for a desktop-only tour on a phone; it doesn't wait for a running tour but replaces it. Both return `false` when nothing started. If your **Take a tour** button also changes the screen for the tour, do that only when it returns `true`, or a tour that's already running ends up pointing at something that isn't shown. This is the one case where the screen changes after the tour starts; that's fine, because the overlay keeps looking for a step's target until it appears. The Custom Branding editor's button does this:
+`replayContextual` stops only for a running tour or an embed. `startTutorial` stops only in an embed, or for a desktop-only tour on a phone; it doesn't wait for a running tour but replaces it. Both return `false` when nothing started. If your **Take a tour** button also changes the screen for the tour, do that only when it returns `true`, or a tour that's already running ends up pointing at something that isn't shown. This is the one case where the screen changes after the tour starts; that's fine, because the overlay keeps looking for a step's target until it appears. The Custom Branding editor's button does this:
 
 ```ts
 onClick={() => {
@@ -169,7 +169,7 @@ One limitation: the overlay looks step text up in Seed Bible's own `en.json`, an
 | `completed` / `optedOut` / `featuresSeen` | signals | Introduction seen / tutorials turned off / contextual tours seen, by id.                         |
 | `promptVisible` / `skipPromptVisible`     | signals | Whether the first-run offer card / the "turn off tutorials?" question is showing.                |
 
-Also exported from `TutorialManager.tsx`: the `TutorialStep`, `TutorialPlacement` and `TutorialManager` types; `CONTEXTUAL_TUTORIALS`, `ONBOARDING_STEPS`, `MOBILE_TUTORIAL_STEPS`, `INTRODUCTION_TUTORIAL_ID`, `LINKABLE_TUTORIAL_IDS` and `TUTORIAL_OFFER_DELAY_MS`.
+Also exported from `TutorialManager.tsx`: the `TutorialStep`, `TutorialPlacement` and `TutorialManager` types; `CONTEXTUAL_TUTORIALS`, `ONBOARDING_STEPS`, `MOBILE_TUTORIAL_STEPS`, `INTRODUCTION_TUTORIAL_ID` and `LINKABLE_TUTORIAL_IDS`.
 
 ---
 

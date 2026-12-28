@@ -12,6 +12,10 @@
 
 ### 🔧 Changed
 
+- Show one suggestion at most each time you open Seed Bible, such as taking the tour, installing the app, saving a translation or trying the Christmas theme, instead of one after another.
+  - Signing in, too, asks you one thing at most.
+  - The References extension waits for a quiet moment before offering to save its data, instead of asking as soon as it starts.
+
 ### 🐛 Fixed
 
 - Fix the book selector and other menus staying unstyled until you restart the app, when the connection dropped while it was loading. ([#2527](https://github.com/HelloAOLab/seed-bible/pull/2527))

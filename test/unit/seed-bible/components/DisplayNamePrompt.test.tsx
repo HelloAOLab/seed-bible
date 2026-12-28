@@ -1,9 +1,8 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { signal } from "@preact/signals";
+import { signal, type Signal } from "@preact/signals";
 import { DisplayNamePrompt } from "@packages/seed-bible/seed-bible/components/DisplayNamePrompt/DisplayNamePrompt";
 import type { LoginManager } from "@packages/seed-bible/seed-bible/managers/LoginManager";
-import type { OnboardingManager } from "@packages/seed-bible/seed-bible/managers/OnboardingManager";
 import { getUserAnimalVisual } from "@packages/seed-bible/seed-bible/managers/SessionsManager";
 import { visualAnonymousLabel } from "@packages/seed-bible/seed-bible/managers/Utils";
 import { mockTranslate } from "../testUtils/mockI18n";
@@ -17,34 +16,20 @@ const USER_ID = "abcdefghijklmnop";
 
 describe("DisplayNamePrompt", () => {
   let container: HTMLDivElement;
-  let needsDisplayNamePrompt: ReturnType<typeof signal<boolean>>;
-  let dismissDisplayNamePrompt: ReturnType<typeof vi.fn>;
+  let visible: Signal<boolean>;
   let updateProfile: ReturnType<typeof vi.fn>;
-  let onboardingStep: ReturnType<typeof signal<"done" | "install">>;
 
   const login = () =>
     ({
       userId: signal(USER_ID),
-      profile: signal({ name: "" }),
-      needsDisplayNamePrompt,
-      dismissDisplayNamePrompt,
       updateProfile,
     }) as unknown as LoginManager;
-
-  const onboarding = () =>
-    ({
-      step: onboardingStep,
-    }) as unknown as OnboardingManager;
 
   beforeEach(() => {
     container = document.createElement("div");
     document.body.appendChild(container);
-    needsDisplayNamePrompt = signal(true);
-    dismissDisplayNamePrompt = vi.fn(() => {
-      needsDisplayNamePrompt.value = false;
-    });
+    visible = signal(true);
     updateProfile = vi.fn();
-    onboardingStep = signal<"done" | "install">("done");
   });
 
   afterEach(() => {
@@ -55,7 +40,7 @@ describe("DisplayNamePrompt", () => {
   const mount = () => {
     act(() => {
       render(
-        <DisplayNamePrompt login={login()} onboarding={onboarding()} />,
+        <DisplayNamePrompt login={login()} visible={visible} />,
         container
       );
     });
@@ -71,14 +56,8 @@ describe("DisplayNamePrompt", () => {
     expect(container.textContent).toContain("Choose a display name");
   });
 
-  it("stays hidden while onboarding is still up", () => {
-    onboardingStep.value = "install";
-    mount();
-    expect(container.textContent).toBe("");
-  });
-
-  it("stays hidden when the prompt flag is off", () => {
-    needsDisplayNamePrompt.value = false;
+  it("stays hidden until it is its turn", () => {
+    visible.value = false;
     mount();
     expect(container.textContent).toBe("");
   });
@@ -90,7 +69,6 @@ describe("DisplayNamePrompt", () => {
     );
     act(() => keep!.click());
     expect(updateProfile).toHaveBeenCalledWith({ name: "" });
-    expect(dismissDisplayNamePrompt).not.toHaveBeenCalled();
   });
 
   it("saves a typed name onto the profile", () => {

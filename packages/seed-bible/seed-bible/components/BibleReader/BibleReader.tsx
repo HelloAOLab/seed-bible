@@ -4118,11 +4118,7 @@ export function BibleReader(props: BibleReaderProps) {
     // A recovery only if the reader ended up on the translation that failed:
     // retrying a failed switch lands there, but a reader who moved somewhere
     // else mid-retry is looking at a chapter that never failed to load.
-    if (
-      !offline ||
-      error.peek() ||
-      translationId.peek() !== attemptedTranslationId
-    ) {
+    if (error.peek() || translationId.peek() !== attemptedTranslationId) {
       return;
     }
     const recoveredTranslation = resolveTranslation(
@@ -4132,7 +4128,7 @@ export function BibleReader(props: BibleReaderProps) {
       state?.bibleData?.availableTranslations?.peek()
     );
     if (recoveredTranslation) {
-      offline.offerRecoveryPrompt(recoveredTranslation);
+      state?.suggestDownloadAfterRecovery(recoveredTranslation);
     }
   };
   const showLoadError = (!!error.value && !loading.value) || retrying;

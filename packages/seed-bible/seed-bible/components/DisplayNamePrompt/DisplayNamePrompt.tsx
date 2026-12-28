@@ -1,9 +1,8 @@
 import "../Onboarding/Onboarding.css";
 import "./DisplayNamePrompt.css";
-import { useSignal } from "@preact/signals";
+import { useSignal, type ReadonlySignal } from "@preact/signals";
 import { useI18n } from "../../i18n/I18nManager";
 import type { LoginManager } from "../../managers/LoginManager";
-import type { OnboardingManager } from "../../managers/OnboardingManager";
 import { getUserAnimalVisual } from "../../managers/SessionsManager";
 import { visualAnonymousLabel } from "../../managers/Utils";
 import { Avatar } from "../Avatar/Avatar";
@@ -12,7 +11,7 @@ import { Button } from "../Button/Button";
 /**
  * First-login name prompt: shown once when a brand-new account gets a blank
  * profile. Offers the Color + Icon default (matching their avatar) or a name
- * they type. Kept behind onboarding so it doesn't stack on the install card.
+ * they type. `PromptsManager` decides when it appears.
  *
  * Keeping the default leaves `name` empty — display surfaces resolve the
  * Color + Icon at render time — so the label stays in sync with the avatar
@@ -20,25 +19,18 @@ import { Button } from "../Button/Button";
  */
 export function DisplayNamePrompt({
   login,
-  onboarding,
+  visible,
   className = "",
 }: {
-  login: Pick<
-    LoginManager,
-    "userId" | "profile" | "needsDisplayNamePrompt" | "updateProfile"
-  >;
-  onboarding: Pick<OnboardingManager, "step">;
+  login: Pick<LoginManager, "userId" | "updateProfile">;
+  visible: ReadonlySignal<boolean>;
   className?: string;
 }) {
   const { t } = useI18n();
   const draftName = useSignal("");
 
   const userId = login.userId.value;
-  if (
-    !userId ||
-    !login.needsDisplayNamePrompt.value ||
-    onboarding.step.value !== "done"
-  ) {
+  if (!userId || !visible.value) {
     return null;
   }
 

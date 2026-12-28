@@ -158,6 +158,7 @@ import {
   type ApiResponseCache,
   FreeUseBibleAPI,
   getDefaultAPIEndpoint,
+  type Translation,
   type TranslationBook,
 } from "../managers/FreeUseBibleAPI";
 import { createPanes } from "../managers/PanesManager";
@@ -364,6 +365,14 @@ import {
   createOnboardingManager,
   type OnboardingManager,
 } from "../managers/OnboardingManager";
+import {
+  createPromptsManager,
+  type PromptsManager,
+} from "../managers/PromptsManager";
+import {
+  createChristmasThemeOffer,
+  type ChristmasThemeOffer,
+} from "../components/ChristmasDecorations/christmasThemeOffer";
 import {
   createTutorialManager,
   parseTutorialLink,
@@ -791,6 +800,17 @@ export interface SeedBibleState {
   onboarding: OnboardingManager;
   /** Guided coachmark tour of the main UI. */
   tutorial: TutorialManager;
+  /** Decides which automated pop-up may be on screen, and when. */
+  prompts: PromptsManager;
+  /** The seasonal invitation to try the Christmas theme. */
+  christmasThemeOffer: ChristmasThemeOffer;
+  /** Whether the first-login "Choose a display name" dialog is on screen. */
+  displayNamePromptVisible: ReadonlySignal<boolean>;
+  /**
+   * Suggests saving a translation for offline reading, after a chapter of it
+   * that had failed to load came back on a retry.
+   */
+  suggestDownloadAfterRecovery: (translation: Translation) => void;
   /** In-app URL/state navigation manager for same-document routing. */
   navigation: NavigationManager;
   /**
@@ -1067,6 +1087,7 @@ import {
 } from "./FriendLinkPreviewLoader";
 import {
   ADD_FRIEND_PARAM,
+  FRIEND_REQUEST_PARAM,
   PERSON_PARAM,
 } from "../components/FriendsPane/friendLinks";
 import { safeLocalStorage } from "../app/localStorage";
@@ -1225,9 +1246,30 @@ export function createSeedBibleState(
     onCustomDomain: Boolean(options.config?.customDomain),
   });
   const modals = createModalManager();
+  // Every pop-up the app shows without being asked to goes through this, so
+  // that they never stack or follow one another. Both conditions are defined
+  // further down, once everything they look at exists.
+  const prompts = createPromptsManager({
+    isScreenBusy: () => screenBusy.value,
+    canSuggest: () => canSuggest.value,
+  });
+  // Names each sign-in, since several pop-ups can follow from one.
+  let signIns = 0;
+  effect(() => {
+    if (login.userId.value) {
+      signIns += 1;
+    }
+  });
+  const signInTrigger = () => `sign-in-${signIns}`;
   // Every manager asks through the same prompt, so one sign-in raises one
   // dialog even when the device holds highlights, notes and bookmarks.
-  const askToAdopt = createAdoptionPrompt(modals);
+  const askToAdopt = createAdoptionPrompt(modals, (prompt) =>
+    prompts.followUp({
+      ...prompt,
+      id: "adopt-device-content",
+      trigger: signInTrigger(),
+    })
+  );
   // One limit on reading friends' content, shared by every manager that does.
   const friendReads = createFriendReadLimiter();
   const highlights = createHighlightsManager(os, login, {
@@ -1291,6 +1333,13 @@ export function createSeedBibleState(
     isEnabled: () => settings.settings.value.askToSwitchUiLanguage,
     disable: () => settings.setAskToSwitchUiLanguage(false),
   });
+  i18n.setUiLanguagePromptPresenter((open) =>
+    prompts.followUp({
+      id: "ui-language-switch",
+      open,
+      isOpen: () => i18n.uiLanguageSwitchPrompt.value !== null,
+    })
+  );
 
   const panelsEnabled = computed(() => !settings.settings.value.disablePanels);
   const themeManager = createTheme(settings, brandingThemes);
@@ -1540,8 +1589,11 @@ export function createSeedBibleState(
   const extensionReviews = createExtensionReviewsManager(os, login);
   const extensions = createExtensionManager(login, {
     defaultExtensions: SEED_BIBLE_EXTENSIONS,
-    requestSandboxConsent: (request) =>
-      openExtensionConsentModal(
+    requestSandboxConsent: (request) => {
+      // An extension's update can ask as soon as the app opens. A suggestion
+      // shouldn't be waiting behind that.
+      prompts.endSuggestions();
+      return openExtensionConsentModal(
         modals,
         request,
         {
@@ -1549,7 +1601,8 @@ export function createSeedBibleState(
           friends,
         },
         extensionReviews
-      ),
+      );
+    },
     records: os,
     fileRecords: os,
   });
@@ -2247,21 +2300,43 @@ export function createSeedBibleState(
     return !coveredByPane;
   });
 
-  // Dialogs that cover the reader. Pop-ups opened through `modals` are only
-  // part of the list: sign-in, Terms, Privacy, Code of Conduct, and the
-  // onboarding cards are drawn on their own in `app/main.tsx`. A new dialog
-  // that does not go through `modals` has to be added here, or the offer card
-  // can show on top of it. `onboarding.step` starts at "done" and only leaves
-  // it while an onboarding card is actually up, so a normal first visit is
-  // not held back. `?tutorial=` links use `readerVisible` alone.
-  const modalCoveringReader = computed(
+  // Whether a dialog or a tour is up. Pop-ups opened through `modals` are only
+  // part of the list: the rest are drawn on their own in `app/main.tsx`. A new
+  // dialog that does not go through `modals` has to be added here, or an
+  // automated pop-up can show on top of it.
+  const screenBusy = computed(
     () =>
+      // A showcase page takes the whole app's place and draws no pop-ups.
+      showcase.value !== null ||
       modals.modals.value.length > 0 ||
       login.isLoginOpen.value ||
       termsOpen.value ||
       privacyOpen.value ||
       codeOfConductOpen.value ||
-      onboarding.step.value !== "done"
+      onboarding.step.value !== "done" ||
+      displayNamePromptVisible.value ||
+      i18n.languageFallbackPrompt.value !== null ||
+      i18n.uiLanguageSwitchPrompt.value !== null ||
+      data.offline.downloadPrompt.value !== null ||
+      data.offline.updatePrompt.value !== null ||
+      isJoiningSession.value ||
+      (sampleClaimOpen.value &&
+        !!customizations.activeCustomization.value?.sample) ||
+      tutorial.running.value ||
+      tutorial.skipPromptVisible.value
+  );
+
+  // Someone in a partner site's embed didn't come for our tour, theme or
+  // install offer, and someone opening a shared link came for what it holds.
+  // A profile that hasn't loaded yet may say a suggestion was already answered.
+  const canSuggest = computed(
+    () =>
+      !isMinimalEmbed.value &&
+      !openedViaContentLink.value &&
+      !(login.userId.value && login.profile.value === null) &&
+      readerVisible.value &&
+      !selector.isOpen.value &&
+      !sidebar.isMobileOpen.value
   );
 
   // Client-only: SSR can't run the tour, and launching it there would put
@@ -2279,74 +2354,120 @@ export function createSeedBibleState(
     openedViaContentLink,
     isMinimalEmbed,
     tutorialLink,
-    modalCoveringReader
+    (start) =>
+      prompts.followUp({
+        id: "tutorial-tip",
+        open: start,
+        isOpen: () => tutorial.running.value,
+      })
   );
 
   if (!import.meta.env.SSR) {
     mirrorTutorialToUrl(tutorial, navigation, tutorialLink);
   }
 
-  // Once the tutorial has been resolved (seen, skipped, declined, or opted
-  // out) and the reader is visible, offer the install prompt — to any
-  // not-yet-installed user, logged in or not. Deferring past the tutorial
-  // means the profile has had time to load, so there's no "stale prompt"
-  // concern the way there was on startup. One-shot via `installOfferChecked`.
-  //
-  // "No, thanks" and leaving the introduction tour before it finishes are
-  // the exception: don't open install, and don't mark the offer resolved.
-  // The download prompt waits on `installOfferResolved`, so it stays quiet
-  // for the rest of this visit without a rule of its own. The next visit
-  // starts fresh and shows install, unless that prompt was already dismissed
-  // on this device (`sb-install-dismissed`). Finishing the tour still chains
-  // install, then download, as before.
-  //
-  // `installOfferResolved` flips once that check has had its turn, whether or
-  // not it showed anything — except the early-leave case above. The
-  // offline-download offer waits on it so the two never stack, and so "offer
-  // the download after the install prompt" holds.
-  const installOfferResolved = signal(false);
-
-  let installOfferChecked = false;
-  effect(() => {
-    if (installOfferChecked) {
-      return;
-    }
-    // A visitor inside someone else's iframe should not be asked to install
-    // our app. Resolve the offer so the offline-download prompt can take its
-    // own turn and refuse for the same reason.
-    if (isMinimalEmbed.value) {
-      installOfferChecked = true;
-      installOfferResolved.value = true;
-      return;
-    }
-    if (openedViaContentLink.value) {
-      return;
-    }
-    if (login.userId.value && login.profile.value === null) {
-      return;
-    }
-    if (!readerVisible.value) {
-      return;
-    }
-    const tutorialResolved =
-      !tutorial.promptVisible.value &&
-      !tutorial.running.value &&
-      (tutorial.completed.value || tutorial.optedOut.value);
-    if (!tutorialResolved) {
-      return;
-    }
-    // Read after the tour has actually ended, in the same flush that marks
-    // it seen (see `dismissPrompt` / `skip`). Leaving `installOfferResolved`
-    // false is what keeps the download prompt from taking a turn this visit.
-    if (tutorial.leftIntroductionEarly.value) {
-      installOfferChecked = true;
-      return;
-    }
-    installOfferChecked = true;
-    if (onboarding.installAvailable.value) {
+  // Suggestions put forward on every visit. `PromptsManager` shows the first
+  // that applies, in the order of its `PROMPT_RULES`, and leaves the others
+  // for another visit.
+  prompts.suggest({
+    id: "tutorial-offer",
+    open: tutorial.offerIntroduction,
+    isOpen: () => tutorial.promptVisible.value,
+    close: tutorial.withdrawOffer,
+  });
+  prompts.suggest({
+    id: "install-app",
+    open: () => {
+      if (!onboarding.installAvailable.peek()) {
+        return false;
+      }
       onboarding.openInstall();
+      return true;
+    },
+    isOpen: () => onboarding.step.value !== "done",
+  });
+  const chapterLoaded = computed(
+    () => !!selectedTab.value?.readingState.chapterData.value
+  );
+  effect(() => {
+    // Not before: until then there is no translation to offer, and on a slow
+    // connection its turn would be over by the time there is.
+    if (!chapterLoaded.value) {
+      return;
     }
-    installOfferResolved.value = true;
+    prompts.suggest({
+      id: "offline-download",
+      open: () => {
+        const chapter = selectedTab.peek()?.readingState.chapterData.peek();
+        return (
+          !!chapter && data.offline.offerDownloadPrompt(chapter.translation)
+        );
+      },
+      isOpen: () => data.offline.downloadPrompt.value !== null,
+    });
+  });
+  const christmasThemeOffer = createChristmasThemeOffer({
+    theme: themeManager,
+    customizationTheme: customizations.activeResolvedTheme,
+  });
+  prompts.suggest({
+    id: "christmas-theme",
+    open: christmasThemeOffer.offer,
+    isOpen: () => christmasThemeOffer.visible.value,
+    close: christmasThemeOffer.withdraw,
+  });
+  effect(() => {
+    if (!data.offline.updateToOffer.value) {
+      return;
+    }
+    prompts.suggest({
+      id: "offline-update",
+      open: data.offline.offerUpdatePrompt,
+      isOpen: () => data.offline.updatePrompt.value !== null,
+    });
+  });
+
+  // Finishing a tour, however it started, isn't a cue for the next pop-up.
+  effect(() => {
+    if (tutorial.running.value) {
+      prompts.endSuggestions();
+    }
+  });
+  // Nor is answering the dialog a friend link or a claim link opens.
+  const { searchParams: initialParams } = navigation.initialUrl;
+  if (
+    initialParams.has(ADD_FRIEND_PARAM) ||
+    initialParams.has(FRIEND_REQUEST_PARAM) ||
+    initialParams.get("claim") === "1"
+  ) {
+    prompts.endSuggestions();
+  }
+
+  const suggestDownloadAfterRecovery = (translation: Translation) =>
+    prompts.followUp({
+      id: "offline-recovery",
+      open: () => data.offline.offerRecoveryPrompt(translation),
+      isOpen: () => data.offline.recoveryPrompt.value !== null,
+    });
+
+  const displayNamePromptShown = signal(false);
+  const displayNamePromptVisible = computed(
+    () => displayNamePromptShown.value && login.needsDisplayNamePrompt.value
+  );
+  effect(() => {
+    if (!login.needsDisplayNamePrompt.value) {
+      displayNamePromptShown.value = false;
+      return;
+    }
+    prompts.followUp({
+      id: "display-name",
+      trigger: signInTrigger(),
+      open: () => {
+        displayNamePromptShown.value = login.needsDisplayNamePrompt.peek();
+        return displayNamePromptShown.peek();
+      },
+      isOpen: () => displayNamePromptVisible.value,
+    });
   });
 
   // A phone held sideways: landscape orientation with the short viewport
@@ -2798,9 +2919,10 @@ export function createSeedBibleState(
     // Restoring can replace the tab a playing playlist's URL started playback
     // on; start it again on whichever tab is active now.
     playlists.resumePlaybackFromUrl();
-    // Deliberately outside the batch: this can set `promptVisible`, and it must
-    // observe the settled reader state rather than a half-applied one.
+    // Deliberately outside the batch: these must observe the settled reader
+    // state rather than a half-applied one.
     tutorial.armAutoStart();
+    prompts.start();
     // After the tutorial flags, so "new user" sees the stored seen/opted-out
     // state rather than the empty SSR seed.
     armSidebarCollapsed();
@@ -3574,44 +3696,6 @@ export function createSeedBibleState(
       stopCrediting();
       clearTimeout(posthogTimeoutId);
     };
-  });
-
-  // Offer to save the current translation for offline reading, once the
-  // tutorial and install prompts have had their turn so we never stack two
-  // dialogs. One-shot per load via `downloadOfferChecked`; the manager decides
-  // whether the offer is actually warranted (first save on a device with
-  // nothing downloaded, or the current translation after a day). Leaving the
-  // introduction early never resolves the install offer, so this effect
-  // simply doesn't run that visit — it has no separate "come back next time"
-  // flag. The next visit follows these same rules.
-  let downloadOfferChecked = false;
-  effect(() => {
-    if (downloadOfferChecked) {
-      return;
-    }
-    if (isMinimalEmbed.value) {
-      downloadOfferChecked = true;
-      return;
-    }
-    if (openedViaContentLink.value) {
-      return;
-    }
-    if (!installOfferResolved.value) {
-      return;
-    }
-    // The install modal is up until the user resolves it.
-    if (onboarding.step.value !== "done") {
-      return;
-    }
-    if (tutorial.promptVisible.value || tutorial.running.value) {
-      return;
-    }
-    const chapter = selectedTab.value?.readingState.chapterData.value;
-    if (!chapter) {
-      return;
-    }
-    downloadOfferChecked = true;
-    data.offline.offerDownloadPrompt(chapter.translation);
   });
 
   const closeSidebarAndSettings = () => {
@@ -5099,6 +5183,10 @@ export function createSeedBibleState(
     audioPlayback,
     tutorial,
     onboarding,
+    prompts,
+    christmasThemeOffer,
+    displayNamePromptVisible,
+    suggestDownloadAfterRecovery,
     yourContent,
     isYourContentOpen,
     openYourContent,

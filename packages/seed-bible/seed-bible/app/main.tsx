@@ -403,25 +403,30 @@ function MainContent(props: {
 
         <DisplayNamePrompt
           login={state.login}
-          onboarding={state.onboarding}
+          visible={state.displayNamePromptVisible}
           className={`${webkitClass}`}
         />
 
-        <TutorialPrompt
-          tutorial={state.tutorial}
-          className={`${webkitClass}`}
-          customizationName={
-            state.customizations.activeCustomization.value?.name
-          }
-        />
-
-        {!isMinimalEmbed && (
-          <ChristmasThemePrompt
-            theme={theme}
-            tutorial={state.tutorial}
-            customizationTheme={state.customizations.activeResolvedTheme}
-            toast={state.app.toast}
-          />
+        {/* Corner cards, which step aside while a dialog or a tour is up. */}
+        {!state.prompts.screenBusy.value && (
+          <>
+            <TutorialPrompt
+              tutorial={state.tutorial}
+              className={`${webkitClass}`}
+              customizationName={
+                state.customizations.activeCustomization.value?.name
+              }
+            />
+            <ChristmasThemePrompt
+              offer={state.christmasThemeOffer}
+              toast={state.app.toast}
+            />
+            <OfflineRecoveryToast
+              offline={state.bibleData.offline}
+              toast={state.app.toast}
+              className={`${webkitClass}`}
+            />
+          </>
         )}
 
         {!isMinimalEmbed && <SampleClaim state={state} />}
@@ -437,12 +442,6 @@ function MainContent(props: {
           offline={state.bibleData.offline}
           toast={state.app.toast}
           isMobile={state.app.isMobile.value}
-          className={`${webkitClass}`}
-        />
-
-        <OfflineRecoveryToast
-          offline={state.bibleData.offline}
-          toast={state.app.toast}
           className={`${webkitClass}`}
         />
 

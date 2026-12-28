@@ -627,7 +627,9 @@ describe("automatically applying an update to the translation in use", () => {
     const manager = await harnessWithDetectedUpdate();
 
     await manager.offline.checkAndApplyUpdate("AAB");
+    expect(manager.offline.updateToOffer.value?.id).toBe("AAB");
 
+    expect(manager.offline.offerUpdatePrompt()).toBe(true);
     expect(manager.offline.updatePrompt.value?.id).toBe("AAB");
     // Nothing was downloaded — the stored copy is still the old one.
     expect(manager.offline.downloaded.value.get("AAB")?.updateAvailable).toBe(
@@ -635,51 +637,17 @@ describe("automatically applying an update to the translation in use", () => {
     );
   });
 
-  it("does not offer a download for another translation while an update prompt is on screen", async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-03-01T09:00:00Z"));
-
-    setConnection(true);
-    const manager = await harnessWithDetectedUpdate();
-
-    // NIV clears every other gate `offerDownloadPrompt` checks: it's been in
-    // use for over a day, it's never been offered before, and the device is
-    // online — so without the fix, only the update prompt already on screen
-    // stands between it and stacking a second modal.
-    const niv = translations.translations[1]!;
-    manager.offline.noteTranslationInUse(niv.id);
-    vi.setSystemTime(new Date("2026-03-02T10:00:00Z")); // 25 hours later
-
-    await manager.offline.checkAndApplyUpdate("AAB");
-    expect(manager.offline.updatePrompt.value?.id).toBe("AAB");
-
-    expect(manager.offline.offerDownloadPrompt(niv)).toBe(false);
-    expect(manager.offline.downloadPrompt.value).toBeNull();
-  });
-
-  it("offers the update in place of a recovery suggestion still on screen", async () => {
-    setConnection(true);
-    const manager = await harnessWithDetectedUpdate();
-    // A corner card the reader is free to ignore — it must not hold the
-    // update back for the rest of the visit.
-    const niv = translations.translations[1]!;
-    expect(manager.offline.offerRecoveryPrompt(niv)).toBe(true);
-
-    await manager.offline.checkAndApplyUpdate("AAB");
-
-    expect(manager.offline.updatePrompt.value?.id).toBe("AAB");
-    expect(manager.offline.recoveryPrompt.value).toBeNull();
-  });
-
   it("does not re-offer the same update once it has already been shown", async () => {
     setConnection(true);
     const manager = await harnessWithDetectedUpdate();
 
     await manager.offline.checkAndApplyUpdate("AAB");
+    expect(manager.offline.offerUpdatePrompt()).toBe(true);
     expect(manager.offline.updatePrompt.value?.id).toBe("AAB");
     manager.offline.dismissUpdatePrompt();
 
     await manager.offline.checkAndApplyUpdate("AAB");
+    expect(manager.offline.offerUpdatePrompt()).toBe(false);
     expect(manager.offline.updatePrompt.value).toBeNull();
   });
 
@@ -687,13 +655,28 @@ describe("automatically applying an update to the translation in use", () => {
     setConnection(true);
     const manager = await harnessWithDetectedUpdate();
     await manager.offline.checkAndApplyUpdate("AAB");
+    manager.offline.offerUpdatePrompt();
     manager.offline.dismissUpdatePrompt();
 
     setWebResponses(defaultResponses({}, "hash-three"));
     await manager.offline.checkForUpdates();
     await manager.offline.checkAndApplyUpdate("AAB");
+    expect(manager.offline.updateToOffer.value?.id).toBe("AAB");
 
+    expect(manager.offline.offerUpdatePrompt()).toBe(true);
     expect(manager.offline.updatePrompt.value?.id).toBe("AAB");
+  });
+
+  it("has nothing to offer once the update was downloaded some other way", async () => {
+    setConnection(true);
+    const manager = await harnessWithDetectedUpdate();
+    await manager.offline.checkAndApplyUpdate("AAB");
+
+    // Updated from the translation list while the offer waited for its turn.
+    await manager.offline.downloadTranslation("AAB");
+
+    expect(manager.offline.offerUpdatePrompt()).toBe(false);
+    expect(manager.offline.updatePrompt.value).toBeNull();
   });
 
   it("does not retry a failed download attempt on every subsequent call", async () => {

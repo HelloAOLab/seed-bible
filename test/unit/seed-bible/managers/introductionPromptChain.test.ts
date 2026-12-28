@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { createInMemoryTranslationStore } from "@packages/seed-bible/seed-bible/managers/OfflineTranslationStore";
-import { TUTORIAL_OFFER_DELAY_MS } from "@packages/seed-bible/seed-bible/managers/TutorialManager";
+import { SUGGESTION_DELAY_MS } from "@packages/seed-bible/seed-bible/managers/PromptsManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import {
   createTestSeedBibleState,
@@ -15,12 +15,10 @@ import {
 } from "./testUtils/mockBibleApiData";
 
 /**
- * Declining the introduction ("No, thanks") or leaving that tour before the
- * end keeps both follow-up prompts quiet for the rest of the visit. Install
- * is the only one with a later trigger: the next visit shows it, unless this
- * device already dismissed it. Download is not deferred on its own — it keeps
- * its existing rules, and this visit it simply never gets a turn because the
- * install offer does not resolve.
+ * Each visit (each new state here) suggests one thing at most. Whatever comes
+ * of the first-run tour, it doesn't lead to the install dialog, and answering
+ * that doesn't lead to the offline download dialog: each waits for a visit of
+ * its own.
  */
 
 const PRIVATE_API_ENDPOINT = "https://vmfnri.helloao.org";
@@ -57,7 +55,7 @@ async function createState() {
 async function offerCard(state: SeedBibleState) {
   await waitFor(
     () => state.tutorial.promptVisible.value,
-    TUTORIAL_OFFER_DELAY_MS + 1500
+    SUGGESTION_DELAY_MS + 1500
   );
 }
 
@@ -70,130 +68,121 @@ function finishTour(state: SeedBibleState) {
   expect(state.tutorial.running.value).toBe(false);
 }
 
-describe("introduction tutorial follow-up prompts", () => {
+function expectNoSuggestion(state: SeedBibleState) {
+  expect(state.tutorial.promptVisible.value).toBe(false);
+  expect(state.onboarding.step.value).toBe("done");
+  expect(state.bibleData.offline.downloadPrompt.value).toBeNull();
+  expect(state.christmasThemeOffer.visible.value).toBe(false);
+}
+
+/** Expects nothing now, nor once any wait that had begun is over. */
+async function expectNothingFollows(state: SeedBibleState) {
+  expectNoSuggestion(state);
+  await vi.advanceTimersByTimeAsync(SUGGESTION_DELAY_MS * 2);
+  expectNoSuggestion(state);
+}
+
+/** Lets `expectNothingFollows` skip the wait instead of sitting through it. */
+function holdClock() {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+}
+
+describe("suggestions from one visit to the next", () => {
   beforeEach(() => {
     window.localStorage.clear();
   });
 
-  it("shows scripture only after No thanks, then install on the next visit", async () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("suggests the tour, installing, and downloading on a visit each", async () => {
     const first = await createState();
     await offerCard(first);
-
-    first.tutorial.dismissPrompt();
-
-    expect(first.tutorial.promptVisible.value).toBe(false);
-    expect(first.tutorial.running.value).toBe(false);
-    expect(first.tutorial.skipPromptVisible.value).toBe(false);
-    expect(first.tutorial.leftIntroductionEarly.value).toBe(true);
+    // Only one is up, and the others aren't recorded as having been shown.
     expect(first.onboarding.step.value).toBe("done");
     expect(first.bibleData.offline.downloadPrompt.value).toBeNull();
-    // Not dismissed — the next visit is allowed to show it.
-    expect(window.localStorage.getItem(INSTALL_DISMISSED_KEY)).toBeNull();
-    // Download was not offered, so its "already shown" record stays empty.
-    expect(window.localStorage.getItem(PROMPT_SHOWN_KEY)).toBeNull();
+    holdClock();
+    first.tutorial.dismissPrompt();
+    await expectNothingFollows(first);
     expect(window.localStorage.getItem(TUTORIAL_SEEN_KEY)).toBe("true");
+    expect(window.localStorage.getItem(INSTALL_DISMISSED_KEY)).toBeNull();
+    expect(window.localStorage.getItem(PROMPT_SHOWN_KEY)).toBeNull();
+    vi.useRealTimers();
 
     const second = await createState();
-
-    expect(second.tutorial.leftIntroductionEarly.value).toBe(false);
-    expect(second.onboarding.step.value).toBe("install");
-    // Download still waits until install has had its turn.
-    expect(second.bibleData.offline.downloadPrompt.value).toBeNull();
-
-    second.onboarding.dismissInstall();
-
     await waitFor(
-      () => second.bibleData.offline.downloadPrompt.value != null,
-      2000
+      () => second.onboarding.step.value === "install",
+      SUGGESTION_DELAY_MS + 1500
     );
+    expect(second.bibleData.offline.downloadPrompt.value).toBeNull();
+    holdClock();
+    second.onboarding.dismissInstall();
+    await expectNothingFollows(second);
+    expect(window.localStorage.getItem(PROMPT_SHOWN_KEY)).toBeNull();
+    vi.useRealTimers();
 
     const third = await createState();
-
-    // Dismissed on this device: never again.
-    expect(third.onboarding.step.value).toBe("done");
-    expect(third.bibleData.offline.downloadPrompt.value).toBeNull();
-  });
-
-  it("does not follow an early exit from the introduction tour with install or download", async () => {
-    const state = await createState();
-    await offerCard(state);
-
-    state.tutorial.acceptPrompt();
-    expect(state.tutorial.running.value).toBe(true);
-
-    state.tutorial.skip();
-
-    expect(state.tutorial.leftIntroductionEarly.value).toBe(true);
-    expect(state.tutorial.skipPromptVisible.value).toBe(true);
-    expect(state.onboarding.step.value).toBe("done");
-    expect(state.bibleData.offline.downloadPrompt.value).toBeNull();
-    expect(window.localStorage.getItem(INSTALL_DISMISSED_KEY)).toBeNull();
-    expect(window.localStorage.getItem(PROMPT_SHOWN_KEY)).toBeNull();
-
-    state.tutorial.keepTutorials();
-
-    expect(state.onboarding.step.value).toBe("done");
-    expect(state.bibleData.offline.downloadPrompt.value).toBeNull();
-  });
-
-  it("still offers install, then download, after the introduction tour is finished", async () => {
-    const state = await createState();
-    await offerCard(state);
-
-    state.tutorial.acceptPrompt();
-    finishTour(state);
-
-    expect(state.tutorial.leftIntroductionEarly.value).toBe(false);
-    expect(state.onboarding.step.value).toBe("install");
-    expect(state.bibleData.offline.downloadPrompt.value).toBeNull();
-
-    state.onboarding.dismissInstall();
-
     await waitFor(
-      () => state.bibleData.offline.downloadPrompt.value != null,
-      2000
+      () => third.bibleData.offline.downloadPrompt.value !== null,
+      SUGGESTION_DELAY_MS + 1500
     );
-  });
+    expect(third.onboarding.step.value).toBe("done");
+  }, 20_000);
 
-  it("does not let a skipped contextual tip cancel the install prompt", async () => {
+  it("suggests nothing more after the tour, finished or skipped", async () => {
+    for (const leave of [
+      finishTour,
+      (state: SeedBibleState) => {
+        state.tutorial.skip();
+        expect(state.tutorial.skipPromptVisible.value).toBe(true);
+        state.tutorial.keepTutorials();
+      },
+    ]) {
+      window.localStorage.clear();
+      const state = await createState();
+      await offerCard(state);
+      holdClock();
+      state.tutorial.acceptPrompt();
+      expect(state.tutorial.running.value).toBe(true);
+
+      leave(state);
+
+      await expectNothingFollows(state);
+      expect(window.localStorage.getItem(INSTALL_DISMISSED_KEY)).toBeNull();
+      expect(window.localStorage.getItem(PROMPT_SHOWN_KEY)).toBeNull();
+      vi.useRealTimers();
+    }
+  }, 20_000);
+
+  it("takes the offer down for a tip, and makes it again another visit", async () => {
     const state = await createState();
     await offerCard(state);
+    holdClock();
 
     state.tutorial.startContextual("search");
+
     expect(state.tutorial.running.value).toBe(true);
-
-    state.tutorial.skip();
-
-    expect(state.tutorial.leftIntroductionEarly.value).toBe(false);
-    expect(state.onboarding.step.value).toBe("done");
-
-    state.tutorial.keepTutorials();
-    state.tutorial.acceptPrompt();
+    expect(state.tutorial.promptVisible.value).toBe(false);
     finishTour(state);
+    await expectNothingFollows(state);
+    vi.useRealTimers();
 
-    expect(state.onboarding.step.value).toBe("install");
-  });
+    await offerCard(await createState());
+  }, 20_000);
 
-  it("keeps download on its own rules when install was already dismissed", async () => {
-    // Install was shown and dismissed on this device before the visitor ever
-    // reached the introduction. That must stick. Download is a separate
-    // prompt: quiet for the visit where the introduction is declined, then
-    // offered on the next visit because nothing is saved and it has never
-    // been shown — not because the introduction deferred it.
-    window.localStorage.setItem(INSTALL_DISMISSED_KEY, "true");
+  it("suggests nothing after a dialog that a friend link opened", async () => {
+    window.localStorage.setItem(TUTORIAL_SEEN_KEY, "true");
+    window.history.replaceState(null, "", "/?addFriend=someone");
+    holdClock();
+    const state = await createTestSeedBibleState({
+      responses: responsesWithAChapter(),
+      offlineStore: createInMemoryTranslationStore(),
+    });
+    for (const modal of [...state.modals.modals.value]) {
+      state.modals.closeModal(modal.id);
+    }
 
-    const first = await createState();
-    await offerCard(first);
-    first.tutorial.dismissPrompt();
-
-    expect(first.onboarding.step.value).toBe("done");
-    expect(first.bibleData.offline.downloadPrompt.value).toBeNull();
-    expect(window.localStorage.getItem(PROMPT_SHOWN_KEY)).toBeNull();
-    expect(window.localStorage.getItem(INSTALL_DISMISSED_KEY)).toBe("true");
-
-    const second = await createState();
-
-    expect(second.onboarding.step.value).toBe("done");
-    expect(second.bibleData.offline.downloadPrompt.value).not.toBeNull();
+    await expectNothingFollows(state);
   });
 });

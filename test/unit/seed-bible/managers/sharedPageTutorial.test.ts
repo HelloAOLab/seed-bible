@@ -10,7 +10,7 @@ import {
   makeUrl,
   translations,
 } from "./testUtils/mockBibleApiData";
-import { TUTORIAL_OFFER_DELAY_MS } from "@packages/seed-bible/seed-bible/managers/TutorialManager";
+import { SUGGESTION_DELAY_MS } from "@packages/seed-bible/seed-bible/managers/PromptsManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import {
   MOBILE_BREAKPOINT,
@@ -367,7 +367,7 @@ describe.each(PAGES)(
 
       await waitFor(
         () => state.tutorial.promptVisible.value,
-        TUTORIAL_OFFER_DELAY_MS + 1500
+        SUGGESTION_DELAY_MS + 1500
       );
       expect(state.tutorial.promptVisible.value).toBe(true);
     });

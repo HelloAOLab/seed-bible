@@ -7,7 +7,7 @@ import { OfflinePromptCard } from "./OfflinePromptCard";
  * a newer version has been found while the device wants to save data.
  *
  * The offer itself is decided by {@link OfflineTranslationsManager} — see
- * `checkAndApplyUpdate` — which only shows this when
+ * `checkAndApplyUpdate` — which only has one to make when
  * `navigator.connection.saveData` is true; otherwise the update is downloaded
  * without asking and this never renders. The same card as
  * `OfflineDownloadPrompt`, since it presents the same kind of choice.

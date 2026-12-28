@@ -3,13 +3,13 @@ import { getBrandedAppText, useI18n } from "../../i18n/I18nManager";
 import type { TutorialManager } from "../../managers/TutorialManager";
 import { useAppConfig } from "../../app/appConfig";
 import { Button } from "../Button/Button";
+import { PromptCard } from "../PromptCard/PromptCard";
 import { nameAfterThe, namesABible } from "../../managers/ShowcaseManager";
 
 /**
- * First-run tutorial offer. A small card pinned to the top-right of the screen
- * that invites the user to take the guided tour, shown once onboarding is done
- * instead of launching the tour unannounced. Accepting starts the tour;
- * dismissing records the tour as seen (replayable from Settings).
+ * First-run tutorial offer. A small card in the corner that invites the user to
+ * take the guided tour, instead of launching it unannounced. Accepting starts
+ * the tour; dismissing records it as seen (replayable from Settings).
  */
 export function TutorialPrompt({
   tutorial,
@@ -29,14 +29,10 @@ export function TutorialPrompt({
   }
 
   return (
-    <div
+    <PromptCard
       className={`sb-tutorial-prompt ${className}`}
-      role="dialog"
-      aria-modal="false"
-      aria-labelledby="sb-tutorial-prompt-title"
-    >
-      <h3 className="sb-tutorial-prompt-title" id="sb-tutorial-prompt-title">
-        {customizationName
+      title={
+        customizationName
           ? namesABible(customizationName)
             ? t("tutorial.promptTitle-named-bible", {
                 name: nameAfterThe(customizationName),
@@ -56,10 +52,10 @@ export function TutorialPrompt({
               t,
               branding,
               customizationName
-            )}
-      </h3>
-      <p className="sb-tutorial-prompt-body">
-        {customizationName
+            )
+      }
+      body={
+        customizationName
           ? namesABible(customizationName)
             ? t("tutorial.promptBody-named-bible", {
                 name: nameAfterThe(customizationName),
@@ -79,19 +75,21 @@ export function TutorialPrompt({
               t,
               branding,
               customizationName
-            )}
-      </p>
-      <div className="sb-tutorial-prompt-actions">
-        <Button variant="ghost" onClick={tutorial.dismissPrompt}>
-          {t("tutorial.promptDecline", { defaultValue: "No, thanks" })}
-        </Button>
-        <Button variant="primary" onClick={tutorial.acceptPrompt}>
-          {t("tutorial.promptAccept", { defaultValue: "Take the tour" })}
-          <span className="sb-tutorial-prompt-arrow" aria-hidden="true">
-            →
-          </span>
-        </Button>
-      </div>
-    </div>
+            )
+      }
+      actions={
+        <>
+          <Button variant="ghost" onClick={tutorial.dismissPrompt}>
+            {t("tutorial.promptDecline", { defaultValue: "No, thanks" })}
+          </Button>
+          <Button variant="primary" onClick={tutorial.acceptPrompt}>
+            {t("tutorial.promptAccept", { defaultValue: "Take the tour" })}
+            <span className="sb-tutorial-prompt-arrow" aria-hidden="true">
+              →
+            </span>
+          </Button>
+        </>
+      }
+    />
   );
 }

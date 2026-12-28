@@ -27,14 +27,6 @@ const PROFILE_TUTORIAL_SEEN = "tutorialSeen";
 const PROFILE_TUTORIAL_OPTED_OUT = "tutorialOptedOut";
 const PROFILE_TUTORIAL_FEATURES_SEEN = "tutorialFeaturesSeen";
 
-/**
- * How long the reader has to stay uncovered before the first-run offer card
- * appears. Long enough that a one-frame gap between panes — Today closing,
- * then Profile opening — cannot trip it, and that the card arrives after the
- * reader rather than in the same moment.
- */
-export const TUTORIAL_OFFER_DELAY_MS = 1750;
-
 /** Where the popover sits relative to its highlighted target. */
 export type TutorialPlacement = "top" | "bottom" | "left" | "right";
 
@@ -428,24 +420,23 @@ export interface TutorialManager {
   optedOut: ReadonlySignal<boolean>;
   /**
    * Whether the first-run offer card ("Would you like a tutorial?") is showing.
-   * Set once for new users after onboarding finishes, instead of launching the
-   * tour unannounced. Resolved by {@link acceptPrompt} / {@link dismissPrompt}.
+   * Put up by {@link offerIntroduction}, and resolved by {@link acceptPrompt} /
+   * {@link dismissPrompt}.
    */
   promptVisible: ReadonlySignal<boolean>;
+  /**
+   * Shows the first-run offer card, unless the tour was already taken,
+   * declined or turned off. Returns whether it was shown.
+   */
+  offerIntroduction: () => boolean;
+  /** Takes the offer card down unanswered, so it's offered again another visit. */
+  withdrawOffer: () => void;
   /**
    * Whether the "turn off all tutorials?" follow-up dialog is showing. Raised
    * by {@link skip} once the tour it interrupted has ended, and resolved by
    * {@link keepTutorials} / {@link optOut}.
    */
   skipPromptVisible: ReadonlySignal<boolean>;
-  /**
-   * True for the rest of this visit after the user declines the introduction
-   * offer ("No, thanks") or leaves that tour before finishing it. Not stored.
-   * The install prompt stays hidden while this is set and can still appear on
-   * the next visit; the download prompt stays hidden too, because the install
-   * offer never resolves this visit. A contextual tip does not set it.
-   */
-  leftIntroductionEarly: ReadonlySignal<boolean>;
   /** Per-feature contextual tutorial completion flags. */
   featuresSeen: ReadonlySignal<Record<string, boolean>>;
   /** Starts (or restarts) the onboarding tour from the first step. */
@@ -484,8 +475,7 @@ export interface TutorialManager {
   /**
    * Ends the current tour (like {@link finish}) and raises the "turn off all
    * tutorials?" follow-up dialog, rather than asking that question on the
-   * tour dialog itself. Leaving the introduction tour this way also keeps the
-   * install and download prompts from opening afterwards.
+   * tour dialog itself.
    */
   skip: () => void;
   /** Dismisses the skip follow-up dialog, leaving future tutorials enabled. */
@@ -500,8 +490,7 @@ export interface TutorialManager {
   acceptPrompt: () => void;
   /**
    * Declines the first-run offer card: hides it and records the onboarding tour
-   * as seen (still replayable from Settings). Keeps the install and download
-   * prompts from following it this visit.
+   * as seen (still replayable from Settings).
    */
   dismissPrompt: () => void;
 
@@ -515,24 +504,17 @@ export interface TutorialManager {
   hydrateStoredFlags: () => void;
 
   /**
-   * Starts watching for the moment the first-run offer card should appear.
-   * Deliberately separate from construction: the condition it waits on is
-   * already true before the client's first render, so arming it eagerly would
-   * put the card in the client tree but not in the SSR HTML. Call once from a
-   * post-mount effect (via `AppState.hydrateFromStorage`). Idempotent.
-   *
-   * The card waits until the reader has stayed visible, with no pane or modal
-   * over it, for `TUTORIAL_OFFER_DELAY_MS`. Covering the reader during that
-   * wait starts the wait over. A `?tutorial=` link still launches as soon as
-   * the reader is visible.
+   * Launches the tour a `?tutorial=` link asked for, as soon as the reader is
+   * visible. Call once from a post-mount effect (via
+   * `AppState.hydrateFromStorage`), so the tour isn't in the client's first
+   * render when the server's HTML has none. Idempotent.
    */
   armAutoStart: () => void;
 }
 
 /**
- * Drives the guided coachmark tour. Offers itself once for new users once the
- * reader has stayed open to a chapter and uncovered — no fullscreen pane and
- * no modal — for a short moment, and can be replayed from Settings. Completion
+ * Drives the guided coachmark tour. `PromptsManager` decides when a new user
+ * is offered it, and it can be replayed from Settings. Completion
  * is recorded on the user's profile (backend) plus a local cache.
  */
 export function createTutorialManager(
@@ -544,8 +526,7 @@ export function createTutorialManager(
   sidebar: SidebarManager,
   /**
    * The visit started from a shared link (a session invite, a playlist, a
-   * reading plan). While true, neither the offer card nor contextual tips
-   * appear. A signal because a playlist link lifts it once the visitor closes
+   * reading plan). While true, contextual tips don't appear. A signal because a playlist link lifts it once the visitor closes
    * the playlist without starting it and lands on the home screen.
    */
   openedViaContentLink: ReadonlySignal<boolean> = signal(false),
@@ -557,12 +538,10 @@ export function createTutorialManager(
   isMinimalEmbed: ReadonlySignal<boolean> = signal(false),
   linkedTutorial: TutorialLinkRequest | null = null,
   /**
-   * True while a dialog covers the reader. The app builds this from
-   * `ModalManager` plus the dialogs drawn separately in `app/main.tsx`. The
-   * offer card waits this out the same way it waits out a fullscreen pane.
-   * A `?tutorial=` link does not consult it.
+   * Starts a contextual tip if it may appear right now. The app passes these
+   * through `PromptsManager`, since nobody asked for them.
    */
-  modalCoveringReader: ReadonlySignal<boolean> = signal(false)
+  showTip: (start: () => boolean) => void = (start) => start()
 ): TutorialManager {
   const running = signal<boolean>(false);
   const index = signal<number>(0);
@@ -571,9 +550,6 @@ export function createTutorialManager(
   // "Turn off all tutorials?" follow-up dialog visibility (see
   // `skipPromptVisible` in the interface).
   const skipPromptVisible = signal<boolean>(false);
-  // See `leftIntroductionEarly`. A closure-lifetime signal, not storage: the
-  // next page load starts over and may still offer install.
-  const leftIntroductionEarly = signal<boolean>(false);
 
   // The active step set is chosen at `start()` / `startContextual()` time
   // (snapshotted so a resize mid-tour doesn't swap the steps out from under us).
@@ -763,19 +739,16 @@ export function createTutorialManager(
     saveProfileConfigValue(login, PROFILE_TUTORIAL_OPTED_OUT, true);
   };
 
-  // Set once the first-run offer has been resolved — either the effect below
-  // decided, or `start()` was called directly (the welcome screen's tour
-  // button) before the reader was visible.
+  // Set once a linked tour has launched, or `start()` was called directly (the
+  // welcome screen's tour button) before the reader was visible.
   let autoStartChecked = false;
 
   const start = (startIndex = 0) => {
     if (isMinimalEmbed.value) {
       return;
     }
-    // An explicit start resolves the first-run offer. Marking that before
-    // tearing Today down matters: closing the pane is what makes the reader
-    // visible, and the offer effect would otherwise pop the card on top of
-    // the tour it was waiting to show.
+    // Marked before tearing Today down: closing the pane is what makes the
+    // reader visible, and a linked tour would otherwise launch over this one.
     autoStartChecked = true;
     promptVisible.value = false;
 
@@ -835,7 +808,7 @@ export function createTutorialManager(
     if (featuresSeen.value[featureId]) {
       return;
     }
-    replayContextual(featureId, steps);
+    showTip(() => replayContextual(featureId, steps));
   };
 
   const replayContextual = (
@@ -897,22 +870,9 @@ export function createTutorialManager(
     }
   };
 
-  /**
-   * The introduction tour is on screen right now (not a contextual tip).
-   * Checked before anything clears `running`, which is what the install
-   * prompt is waiting on.
-   */
-  const introductionTourOpen = () =>
-    running.value && mode.value !== "contextual";
-
   const optOut = () => {
     // Record opt-out first so contextual tours can't restart during teardown.
-    // Batched with the "left early" flag so the install prompt sees both at
-    // once and doesn't open in the gap.
     batch(() => {
-      if (introductionTourOpen()) {
-        leftIntroductionEarly.value = true;
-      }
       markOptedOut();
       // Also mark the current tour as resolved so it doesn't replay.
       if (mode.value === "contextual") {
@@ -934,11 +894,6 @@ export function createTutorialManager(
       return;
     }
     batch(() => {
-      // Skip on the introduction tour, not a contextual tip, and not Done
-      // (that goes through `next` → `finish` and should still chain install).
-      if (introductionTourOpen()) {
-        leftIntroductionEarly.value = true;
-      }
       finish();
       skipPromptVisible.value = true;
     });
@@ -953,12 +908,25 @@ export function createTutorialManager(
     start();
   };
 
+  const offerIntroduction = () => {
+    if (
+      isMinimalEmbed.peek() ||
+      running.peek() ||
+      completed.peek() ||
+      optedOut.peek()
+    ) {
+      return false;
+    }
+    promptVisible.value = true;
+    return true;
+  };
+
+  const withdrawOffer = () => {
+    promptVisible.value = false;
+  };
+
   const dismissPrompt = () => {
-    // The flag has to land in the same flush as "seen". The install prompt
-    // reacts to that seen flag, and a separate write would let it open on
-    // top of "No, thanks".
     batch(() => {
-      leftIntroductionEarly.value = true;
       promptVisible.value = false;
       // Treat declining as having resolved the onboarding offer so it isn't
       // re-shown on the next load; the tour stays replayable from Settings.
@@ -980,88 +948,18 @@ export function createTutorialManager(
     }
   };
 
-  // Offer the tour once for new users, but only once the reader is open to a
-  // chapter and has stayed uncovered — no fullscreen pane (e.g. Today) and no
-  // modal — for `TUTORIAL_OFFER_DELAY_MS`. The wait is what keeps a one-frame
-  // gap (Today closing, then Profile opening) from latching the card onto the
-  // screen that covers the reader, and what lets the reader land before the
-  // card asks for attention. Covering the reader during the wait starts it
-  // over. When logged in, the wait also holds until the profile has loaded,
-  // otherwise a returning user could see the offer before their recorded
-  // completion arrives. Rather than launching the tour unannounced we surface
-  // the offer card; accepting it starts the tour. One-shot via `autoStartChecked`.
-  //
-  // Deliberately NOT armed at construction. `readerVisible` derives from the
-  // chapter data, which the client entry (`app/init.tsx`) already awaits before
-  // it calls `hydrate()` — so an eager effect flips `promptVisible` true during
-  // the client's *first* render while the SSR pass captured it as false
-  // (`renderToStringAsync` only re-renders the subtree that threw, and the offer
-  // card renders before it). That puts an element in the client tree that the
-  // served HTML doesn't have, which is exactly the divergence `hydrate()`
-  // reports. `armAutoStart` is called from `AppState.hydrateFromStorage` after
-  // the first commit, so the card is not part of the hydrated tree.
   let autoStartArmed = false;
   const armAutoStart = () => {
-    if (autoStartArmed) {
+    if (autoStartArmed || !linkedTutorial) {
       return;
     }
     autoStartArmed = true;
     effect(() => {
-      if (autoStartChecked || running.value) {
+      if (autoStartChecked || running.value || !readerVisible.value) {
         return;
       }
-      // A `?tutorial=` link asked for a specific tour: launch it (once the
-      // reader is ready to be pointed at) in place of the offer card. Checked
-      // before the session-link guard because it is an explicit request, and
-      // it does not wait out the offer delay.
-      if (linkedTutorial) {
-        if (!readerVisible.value) {
-          return;
-        }
-        autoStartChecked = true;
-        startTutorial(linkedTutorial.id, linkedTutorial.step);
-        return;
-      }
-      // Opened via a shared-session invite link: don't auto-launch the onboarding
-      // tour over the join. We don't record completion, so the tour still
-      // auto-starts on a later visit that isn't a session link.
-      if (openedViaContentLink.value) {
-        return;
-      }
-      // A partner-site embed has none of the chrome the tour points at.
-      if (isMinimalEmbed.value) {
-        return;
-      }
-      // Uncovered means the chapter is on screen, no pane or dialog covers it,
-      // and the "Turn off all tutorials?" follow-up isn't open. A profile that
-      // hasn't loaded yet holds the wait too, so a returning user's completion
-      // can arrive first.
-      if (
-        !readerVisible.value ||
-        modalCoveringReader.value ||
-        skipPromptVisible.value ||
-        (login.userId.value && login.profile.value === null)
-      ) {
-        return;
-      }
-      // Latch without showing, so a later uncover can't offer the card to
-      // someone who already finished, skipped, or opted out.
-      if (completed.value || optedOut.value) {
-        autoStartChecked = true;
-        return;
-      }
-
-      const timer = setTimeout(() => {
-        if (autoStartChecked || running.peek() || skipPromptVisible.peek()) {
-          return;
-        }
-        autoStartChecked = true;
-        if (!completed.peek() && !optedOut.peek()) {
-          promptVisible.value = true;
-        }
-      }, TUTORIAL_OFFER_DELAY_MS);
-
-      return () => clearTimeout(timer);
+      autoStartChecked = true;
+      startTutorial(linkedTutorial.id, linkedTutorial.step);
     });
   };
 
@@ -1079,7 +977,6 @@ export function createTutorialManager(
     optedOut,
     promptVisible,
     skipPromptVisible,
-    leftIntroductionEarly,
     featuresSeen,
     start: () => start(),
     startContextual,
@@ -1091,6 +988,8 @@ export function createTutorialManager(
     skip,
     keepTutorials,
     optOut,
+    offerIntroduction,
+    withdrawOffer,
     acceptPrompt,
     dismissPrompt,
     hydrateStoredFlags,

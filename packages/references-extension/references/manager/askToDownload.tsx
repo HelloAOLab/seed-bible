@@ -292,24 +292,27 @@ function openAskToDownloadModal(state: SeedBibleState): void {
 }
 
 /**
- * Offers the download once, when the extension is first installed on this
- * device, and returns the cleanup that takes the offer back down.
+ * Offers the download once on this device, at the app's next quiet moment
+ * after the extension is installed, and returns the cleanup that takes the
+ * offer back down.
  *
- * A device that's offline isn't asked and isn't marked as asked, so the offer
- * still gets made on a later visit — there'd be nothing to download now.
+ * Only an offer that was actually shown is remembered as made. A device that's
+ * offline isn't asked, so the offer still gets made on a later visit: there'd
+ * be nothing to download now.
  */
 export function offerReferenceDownload(state: SeedBibleState): () => void {
-  const close = () => state.modals.closeModal(MODAL_ID);
-
-  if (typeof window === "undefined") {
-    return close;
-  }
-  if (hasBeenOffered() || !navigator.onLine) {
-    return close;
-  }
-
-  rememberOffered();
-  openAskToDownloadModal(state);
-
-  return close;
+  return state.prompts.suggest({
+    id: "ext_references-download",
+    open: () => {
+      if (hasBeenOffered() || !navigator.onLine) {
+        return false;
+      }
+      rememberOffered();
+      openAskToDownloadModal(state);
+      return true;
+    },
+    isOpen: () =>
+      state.modals.modals.value.some((modal) => modal.id === MODAL_ID),
+    close: () => state.modals.closeModal(MODAL_ID),
+  });
 }

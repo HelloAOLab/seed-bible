@@ -2,6 +2,10 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
 import { createModalManager } from "@packages/seed-bible/seed-bible/managers/ModalManager";
+import {
+  createPromptsManager,
+  SUGGESTION_DELAY_MS,
+} from "@packages/seed-bible/seed-bible/managers/PromptsManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import type { Translation } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
 
@@ -22,8 +26,20 @@ const { mockI18nTranslations, mockTranslate, resetMockI18n } =
 const shippedEnglish: Record<string, string> = (
   await import("@packages/references-extension/extension.json")
 ).default.translations.en;
-const { offerReferenceDownload } =
+const { offerReferenceDownload: registerOffer } =
   await import("@packages/references-extension/references/manager/askToDownload");
+
+/** Makes the offer and lets its quiet moment arrive. */
+function offerReferenceDownload(state: SeedBibleState): () => void {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const cleanup = registerOffer(state);
+    vi.advanceTimersByTime(SUGGESTION_DELAY_MS);
+    return cleanup;
+  } finally {
+    vi.useRealTimers();
+  }
+}
 
 /** One book, one chapter, so a full download is a single request. */
 const ONE_CHAPTER_DATASET = {
@@ -66,8 +82,16 @@ function createTestState(options?: {
     options?.translation ?? null
   );
 
+  const modals = createModalManager();
+  const prompts = createPromptsManager({
+    isScreenBusy: () => modals.modals.value.length > 0,
+    canSuggest: () => true,
+  });
+  prompts.start();
+
   const state = {
-    modals: createModalManager(),
+    modals,
+    prompts,
     app: {
       toast: (message: string) => toasts.push(message),
       currentReadingState: signal({
@@ -185,6 +209,18 @@ describe("offerReferenceDownload()", () => {
 
     // The offer wasn't spent, so the next visit online still gets it.
     setOnline(true);
+    const laterVisit = createTestState();
+    offerReferenceDownload(laterVisit.state);
+
+    expect(laterVisit.state.modals.modals.value).toHaveLength(1);
+  });
+
+  it("isn't counted as made when something else popped up instead", () => {
+    const busyVisit = createTestState();
+    busyVisit.state.prompts.endSuggestions();
+    offerReferenceDownload(busyVisit.state);
+    expect(busyVisit.state.modals.modals.value).toHaveLength(0);
+
     const laterVisit = createTestState();
     offerReferenceDownload(laterVisit.state);
 

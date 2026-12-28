@@ -6,7 +6,6 @@ import {
   mirrorTutorialToUrl,
   MOBILE_TUTORIAL_STEPS,
   ONBOARDING_STEPS,
-  TUTORIAL_OFFER_DELAY_MS,
   type TutorialLinkRequest,
   type TutorialStep,
 } from "@packages/seed-bible/seed-bible/managers/TutorialManager";
@@ -48,11 +47,6 @@ function createPanes(): PanesManager {
   } as unknown as PanesManager;
 }
 
-/** Lets the offer delay elapse. Call only while fake timers are installed. */
-async function elapseOfferDelay(ms = TUTORIAL_OFFER_DELAY_MS) {
-  await vi.advanceTimersByTimeAsync(ms);
-}
-
 function createSidebar(collapsed = false): SidebarManager {
   const isSidebarCollapsed = signal(collapsed);
   return {
@@ -72,60 +66,6 @@ describe("createTutorialManager — session-link joins", () => {
     // Flags persist in localStorage; start each test from a clean slate so
     // `completed`/`optedOut` don't leak between cases.
     window.localStorage.clear();
-  });
-
-  it("does NOT offer the onboarding tour when joined via a session link", () => {
-    // The auto-start surfaces an offer card (`promptVisible`) rather than
-    // launching the tour unannounced; a session-link join suppresses that card
-    // (and so never reaches `running`).
-    const tutorial = createTutorialManager(
-      createLogin(),
-      createReaderVisible(true),
-      createSelector(),
-      signal(false),
-      createPanes(),
-      createSidebar(),
-      /* openedViaContentLink */ signal(true)
-    );
-
-    // `createTutorialManager` no longer reads storage or watches for the
-    // offer-card moment at construction — both would put the card in the
-    // client's first render but not the SSR HTML. The real app makes these two
-    // calls from a post-mount effect via `app.hydrateFromStorage()`.
-    tutorial.hydrateStoredFlags();
-    tutorial.armAutoStart();
-
-    expect(tutorial.promptVisible.value).toBe(false);
-    expect(tutorial.running.value).toBe(false);
-  });
-
-  it("offers the onboarding tour on a normal (non-session-link) visit", async () => {
-    // Control for the test above: same state, only the flag differs — proving
-    // it's the session-link flag that suppresses the offer, not the setup.
-    vi.useFakeTimers();
-    try {
-      const tutorial = createTutorialManager(
-        createLogin(),
-        createReaderVisible(true),
-        createSelector(),
-        signal(false),
-        createPanes(),
-        createSidebar()
-      );
-
-      // `createTutorialManager` no longer reads storage or watches for the
-      // offer-card moment at construction — both would put the card in the
-      // client's first render but not the SSR HTML. The real app makes these two
-      // calls from a post-mount effect via `app.hydrateFromStorage()`.
-      tutorial.hydrateStoredFlags();
-      tutorial.armAutoStart();
-
-      expect(tutorial.promptVisible.value).toBe(false);
-      await elapseOfferDelay();
-      expect(tutorial.promptVisible.value).toBe(true);
-    } finally {
-      vi.useRealTimers();
-    }
   });
 
   it("does NOT pop a contextual tutorial when joined via a session link", () => {
@@ -346,9 +286,6 @@ describe("createTutorialManager — skip flow", () => {
     expect(tutorial.running.value).toBe(false);
     expect(tutorial.skipPromptVisible.value).toBe(true);
     expect(tutorial.optedOut.value).toBe(false);
-    // A contextual tip is not the introduction tour. Skipping it must not
-    // quiet the install prompt that follows the introduction.
-    expect(tutorial.leftIntroductionEarly.value).toBe(false);
   });
 
   it("keepTutorials() dismisses the prompt and leaves future tutorials enabled", () => {
@@ -392,7 +329,6 @@ describe("createTutorialManager — skip flow", () => {
 
     expect(tutorial.skipPromptVisible.value).toBe(false);
     expect(tutorial.optedOut.value).toBe(true);
-    expect(tutorial.leftIntroductionEarly.value).toBe(false);
 
     // Opted out — a different contextual tutorial no longer pops.
     tutorial.startContextual("pane-layout");
@@ -400,7 +336,7 @@ describe("createTutorialManager — skip flow", () => {
   });
 });
 
-describe("createTutorialManager — leaving the introduction early", () => {
+describe("createTutorialManager — the first-run offer", () => {
   beforeEach(() => {
     window.localStorage.clear();
   });
@@ -415,294 +351,71 @@ describe("createTutorialManager — leaving the introduction early", () => {
       createSidebar()
     );
     tutorial.hydrateStoredFlags();
-    tutorial.armAutoStart();
     return tutorial;
   }
 
-  it("records No thanks without treating a finished tour the same way", async () => {
-    vi.useFakeTimers();
-    try {
+  it("offers the tour to someone who hasn't answered yet", () => {
+    const tutorial = createTutorial();
+
+    expect(tutorial.offerIntroduction()).toBe(true);
+    expect(tutorial.promptVisible.value).toBe(true);
+  });
+
+  it("has nothing to offer once the tour was completed, skipped, or opted out", () => {
+    for (const key of ["sb-tutorial-seen", "sb-tutorial-opted-out"]) {
+      window.localStorage.clear();
+      window.localStorage.setItem(key, "true");
       const tutorial = createTutorial();
-      await elapseOfferDelay();
 
-      expect(tutorial.promptVisible.value).toBe(true);
-      tutorial.dismissPrompt();
-
+      expect(tutorial.offerIntroduction()).toBe(false);
       expect(tutorial.promptVisible.value).toBe(false);
-      expect(tutorial.running.value).toBe(false);
-      expect(tutorial.completed.value).toBe(true);
-      expect(tutorial.leftIntroductionEarly.value).toBe(true);
-    } finally {
-      vi.useRealTimers();
     }
   });
 
-  it("records leaving the introduction tour before the end", () => {
+  it("doesn't offer again after No, thanks", () => {
     const tutorial = createTutorial();
-    tutorial.acceptPrompt();
-    expect(tutorial.running.value).toBe(true);
+    tutorial.offerIntroduction();
 
-    tutorial.skip();
+    tutorial.dismissPrompt();
 
-    expect(tutorial.running.value).toBe(false);
-    expect(tutorial.skipPromptVisible.value).toBe(true);
-    expect(tutorial.leftIntroductionEarly.value).toBe(true);
-
-    // Closing "Turn off tutorials?" does not undo the early exit.
-    tutorial.keepTutorials();
-    expect(tutorial.skipPromptVisible.value).toBe(false);
-    expect(tutorial.leftIntroductionEarly.value).toBe(true);
+    expect(tutorial.promptVisible.value).toBe(false);
+    expect(createTutorial().offerIntroduction()).toBe(false);
   });
 
-  it("records opting out while the introduction tour is still open", () => {
+  it("offers again another visit when it was taken down unanswered", () => {
     const tutorial = createTutorial();
-    tutorial.start();
+    tutorial.offerIntroduction();
 
-    tutorial.optOut();
+    tutorial.withdrawOffer();
 
-    expect(tutorial.running.value).toBe(false);
-    expect(tutorial.optedOut.value).toBe(true);
-    expect(tutorial.leftIntroductionEarly.value).toBe(true);
+    expect(tutorial.promptVisible.value).toBe(false);
+    expect(createTutorial().offerIntroduction()).toBe(true);
   });
 
-  it("does not record finishing the introduction tour", () => {
-    const tutorial = createTutorial();
-    tutorial.acceptPrompt();
-
-    let guard = 0;
-    while (tutorial.running.value && guard < 30) {
-      tutorial.next();
-      guard += 1;
-    }
-
-    expect(tutorial.running.value).toBe(false);
-    expect(tutorial.completed.value).toBe(true);
-    expect(tutorial.leftIntroductionEarly.value).toBe(false);
-  });
-});
-
-describe("createTutorialManager — reader visibility gate", () => {
-  beforeEach(() => {
-    window.localStorage.clear();
-  });
-
-  it("does NOT offer the tour while the reader isn't visible", () => {
+  it("starts a tip only when it is let through", () => {
+    let letThrough = false;
     const tutorial = createTutorialManager(
       createLogin(),
-      createReaderVisible(false),
+      createReaderVisible(true),
       createSelector(),
       signal(false),
       createPanes(),
-      createSidebar()
+      createSidebar(),
+      signal(false),
+      signal(false),
+      null,
+      (start) => {
+        if (letThrough) start();
+      }
     );
 
-    // `createTutorialManager` no longer reads storage or watches for the
-    // offer-card moment at construction — both would put the card in the
-    // client's first render but not the SSR HTML. The real app makes these two
-    // calls from a post-mount effect via `app.hydrateFromStorage()`.
-    tutorial.hydrateStoredFlags();
-    tutorial.armAutoStart();
+    tutorial.startContextual("search");
+    expect(tutorial.running.value).toBe(false);
 
-    expect(tutorial.promptVisible.value).toBe(false);
-  });
-
-  it("offers the tour only after the reader has stayed visible for the delay", async () => {
-    vi.useFakeTimers();
-    try {
-      const readerVisible = signal(false);
-
-      const tutorial = createTutorialManager(
-        createLogin(),
-        readerVisible,
-        createSelector(),
-        signal(false),
-        createPanes(),
-        createSidebar()
-      );
-
-      // `createTutorialManager` no longer reads storage or watches for the
-      // offer-card moment at construction — both would put the card in the
-      // client's first render but not the SSR HTML. The real app makes these two
-      // calls from a post-mount effect via `app.hydrateFromStorage()`.
-      tutorial.hydrateStoredFlags();
-      tutorial.armAutoStart();
-
-      expect(tutorial.promptVisible.value).toBe(false);
-
-      readerVisible.value = true;
-
-      await elapseOfferDelay(TUTORIAL_OFFER_DELAY_MS - 1);
-      expect(tutorial.promptVisible.value).toBe(false);
-
-      await elapseOfferDelay(1);
-      expect(tutorial.promptVisible.value).toBe(true);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("restarts the wait when the reader is covered before the delay elapses", async () => {
-    vi.useFakeTimers();
-    try {
-      const readerVisible = signal(true);
-      const tutorial = createTutorialManager(
-        createLogin(),
-        readerVisible,
-        createSelector(),
-        signal(false),
-        createPanes(),
-        createSidebar()
-      );
-      tutorial.hydrateStoredFlags();
-      tutorial.armAutoStart();
-
-      await elapseOfferDelay(TUTORIAL_OFFER_DELAY_MS - 1);
-      readerVisible.value = false;
-      await elapseOfferDelay();
-      expect(tutorial.promptVisible.value).toBe(false);
-
-      readerVisible.value = true;
-      await elapseOfferDelay(TUTORIAL_OFFER_DELAY_MS - 1);
-      expect(tutorial.promptVisible.value).toBe(false);
-      await elapseOfferDelay(1);
-      expect(tutorial.promptVisible.value).toBe(true);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("holds the offer while the skip dialog from a feature tip is open", async () => {
-    vi.useFakeTimers();
-    try {
-      const tutorial = createTutorialManager(
-        createLogin(),
-        createReaderVisible(true),
-        createSelector(),
-        signal(false),
-        createPanes(),
-        createSidebar()
-      );
-      tutorial.hydrateStoredFlags();
-      tutorial.armAutoStart();
-
-      tutorial.startContextual("search");
-      expect(tutorial.running.value).toBe(true);
-      tutorial.skip();
-      expect(tutorial.running.value).toBe(false);
-      expect(tutorial.skipPromptVisible.value).toBe(true);
-
-      await elapseOfferDelay();
-      expect(tutorial.promptVisible.value).toBe(false);
-
-      tutorial.keepTutorials();
-      await elapseOfferDelay(TUTORIAL_OFFER_DELAY_MS - 1);
-      expect(tutorial.promptVisible.value).toBe(false);
-      await elapseOfferDelay(1);
-      expect(tutorial.promptVisible.value).toBe(true);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("holds the offer while a modal covers the reader, then waits the full delay", async () => {
-    vi.useFakeTimers();
-    try {
-      const modalCoveringReader = signal(true);
-      const tutorial = createTutorialManager(
-        createLogin(),
-        createReaderVisible(true),
-        createSelector(),
-        signal(false),
-        createPanes(),
-        createSidebar(),
-        signal(false),
-        signal(false),
-        null,
-        modalCoveringReader
-      );
-      tutorial.hydrateStoredFlags();
-      tutorial.armAutoStart();
-
-      await elapseOfferDelay();
-      expect(tutorial.promptVisible.value).toBe(false);
-
-      modalCoveringReader.value = false;
-      await elapseOfferDelay(TUTORIAL_OFFER_DELAY_MS - 1);
-      expect(tutorial.promptVisible.value).toBe(false);
-      await elapseOfferDelay(1);
-      expect(tutorial.promptVisible.value).toBe(true);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("does not offer the card once the tour was completed, skipped, or opted out", async () => {
-    vi.useFakeTimers();
-    try {
-      for (const key of ["sb-tutorial-seen", "sb-tutorial-opted-out"]) {
-        window.localStorage.clear();
-        window.localStorage.setItem(key, "true");
-        const tutorial = createTutorialManager(
-          createLogin(),
-          createReaderVisible(true),
-          createSelector(),
-          signal(false),
-          createPanes(),
-          createSidebar()
-        );
-        tutorial.hydrateStoredFlags();
-        tutorial.armAutoStart();
-        await elapseOfferDelay();
-        expect(tutorial.promptVisible.value).toBe(false);
-      }
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("waits out a still-loading profile, and skips the card when that profile already finished the tour", async () => {
-    vi.useFakeTimers();
-    try {
-      const login = createLogin();
-      login.userId.value = "user-1";
-      const tutorial = createTutorialManager(
-        login,
-        createReaderVisible(true),
-        createSelector(),
-        signal(false),
-        createPanes(),
-        createSidebar()
-      );
-      tutorial.hydrateStoredFlags();
-      tutorial.armAutoStart();
-
-      await elapseOfferDelay();
-      expect(tutorial.promptVisible.value).toBe(false);
-
-      login.profile.value = { name: "Ada", config: { tutorialSeen: true } };
-      await elapseOfferDelay();
-      expect(tutorial.promptVisible.value).toBe(false);
-
-      const fresh = createLogin();
-      fresh.userId.value = "user-2";
-      const offered = createTutorialManager(
-        fresh,
-        createReaderVisible(true),
-        createSelector(),
-        signal(false),
-        createPanes(),
-        createSidebar()
-      );
-      offered.hydrateStoredFlags();
-      offered.armAutoStart();
-      fresh.profile.value = { name: "Bea", config: {} };
-      await elapseOfferDelay(TUTORIAL_OFFER_DELAY_MS - 1);
-      expect(offered.promptVisible.value).toBe(false);
-      await elapseOfferDelay(1);
-      expect(offered.promptVisible.value).toBe(true);
-    } finally {
-      vi.useRealTimers();
-    }
+    // Not recorded as seen, so it's still there for the next time.
+    letThrough = true;
+    tutorial.startContextual("search");
+    expect(tutorial.running.value).toBe(true);
   });
 });
 
@@ -988,23 +701,19 @@ describe("createTutorialManager — onboarding start", () => {
     expect(sidebar.isSidebarCollapsed.value).toBe(true);
   });
 
-  it("does not raise the offer card when the tour was started before the reader was visible", () => {
-    const readerVisible = signal(false);
+  it("has nothing to offer while the tour is running", () => {
     const tutorial = createTutorialManager(
       createLogin(),
-      readerVisible,
+      createReaderVisible(true),
       createSelector(),
       signal(false),
       createPanes(),
       createSidebar()
     );
-    tutorial.hydrateStoredFlags();
-    tutorial.armAutoStart();
 
     tutorial.start();
-    readerVisible.value = true;
 
-    expect(tutorial.running.value).toBe(true);
+    expect(tutorial.offerIntroduction()).toBe(false);
     expect(tutorial.promptVisible.value).toBe(false);
   });
 });
@@ -1032,6 +741,7 @@ describe("createTutorialManager — compact embed", () => {
     tutorial.hydrateStoredFlags();
     tutorial.armAutoStart();
 
+    expect(tutorial.offerIntroduction()).toBe(false);
     expect(tutorial.promptVisible.value).toBe(false);
     expect(tutorial.running.value).toBe(false);
     expect(tutorial.skipPromptVisible.value).toBe(false);

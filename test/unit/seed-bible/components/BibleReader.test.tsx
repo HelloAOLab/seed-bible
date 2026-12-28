@@ -8946,6 +8946,8 @@ describe("BibleReader — ways out of a failed chapter load", () => {
 
     const state = createMobileState();
     Object.assign(state.bibleData, { offline: dataManager.offline });
+    state.suggestDownloadAfterRecovery = (translation) =>
+      void dataManager.offline.offerRecoveryPrompt(translation);
     fixture.readingState.error.value = "Failed to fetch";
 
     act(() => {

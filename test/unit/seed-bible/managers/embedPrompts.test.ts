@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { createInMemoryTranslationStore } from "@packages/seed-bible/seed-bible/managers/OfflineTranslationStore";
-import { TUTORIAL_OFFER_DELAY_MS } from "@packages/seed-bible/seed-bible/managers/TutorialManager";
+import { SUGGESTION_DELAY_MS } from "@packages/seed-bible/seed-bible/managers/PromptsManager";
 import {
   createTestSeedBibleState,
   waitFor,
@@ -57,9 +57,22 @@ async function createState(options: { embed?: boolean; offline?: boolean }) {
   return state;
 }
 
+/** Long enough for a suggestion to have appeared, had one been coming. */
+async function outlastSuggestionDelay() {
+  await vi.advanceTimersByTimeAsync(SUGGESTION_DELAY_MS * 2);
+}
+
+function useSuggestionClock() {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+}
+
 describe("first-run prompts in a compact embed", () => {
   beforeEach(() => {
     window.localStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("offers the tutorial once a chapter is loaded", async () => {
@@ -68,13 +81,15 @@ describe("first-run prompts in a compact embed", () => {
     expect(state.today.isOpen.value).toBe(false);
     await waitFor(
       () => state.tutorial.promptVisible.value,
-      TUTORIAL_OFFER_DELAY_MS + 1500
+      SUGGESTION_DELAY_MS + 1500
     );
     expect(state.tutorial.promptVisible.value).toBe(true);
   });
 
   it("does not offer, run, or follow up the tutorial in an embed", async () => {
+    useSuggestionClock();
     const state = await createState({ embed: true });
+    await outlastSuggestionDelay();
 
     expect(state.today.isOpen.value).toBe(false);
     expect(state.tutorial.promptVisible.value).toBe(false);
@@ -87,13 +102,18 @@ describe("first-run prompts in a compact embed", () => {
 
     const state = await createState({});
 
-    expect(state.onboarding.step.value).toBe("install");
+    await waitFor(
+      () => state.onboarding.step.value === "install",
+      SUGGESTION_DELAY_MS + 1500
+    );
   });
 
   it("does not open the install prompt in an embed", async () => {
     window.localStorage.setItem(TUTORIAL_SEEN_KEY, "true");
 
+    useSuggestionClock();
     const state = await createState({ embed: true });
+    await outlastSuggestionDelay();
 
     expect(state.today.isOpen.value).toBe(false);
     expect(state.onboarding.step.value).toBe("done");
@@ -105,14 +125,19 @@ describe("first-run prompts in a compact embed", () => {
 
     const state = await createState({ offline: true });
 
-    expect(state.bibleData.offline.downloadPrompt.value).not.toBeNull();
+    await waitFor(
+      () => state.bibleData.offline.downloadPrompt.value !== null,
+      SUGGESTION_DELAY_MS + 1500
+    );
   });
 
   it("does not offer to save the translation in an embed", async () => {
     window.localStorage.setItem(TUTORIAL_SEEN_KEY, "true");
     window.localStorage.setItem(INSTALL_DISMISSED_KEY, "true");
 
+    useSuggestionClock();
     const state = await createState({ embed: true, offline: true });
+    await outlastSuggestionDelay();
 
     expect(state.bibleData.offline.downloadPrompt.value).toBeNull();
   });

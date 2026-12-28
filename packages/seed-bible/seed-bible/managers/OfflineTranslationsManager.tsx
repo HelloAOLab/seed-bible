@@ -22,13 +22,7 @@
  * network — see `getTranslationBookChapter` there.
  */
 
-import {
-  batch,
-  computed,
-  effect,
-  signal,
-  type ReadonlySignal,
-} from "@preact/signals";
+import { computed, effect, signal, type ReadonlySignal } from "@preact/signals";
 // Type-only, so this doesn't create a runtime cycle with BibleDataManager (which
 // imports this module to construct the manager).
 import type { MergeTranslationsOptions } from "./BibleDataManager";
@@ -245,11 +239,22 @@ export interface OfflineTranslationsManager {
   /**
    * The translation currently being offered as an update to its downloaded
    * copy, or null when no update offer is on screen. Populated by
-   * {@link checkAndApplyUpdate} instead of downloading automatically, only when
-   * the device reports `navigator.connection.saveData` — see that method's doc
-   * comment.
+   * {@link offerUpdatePrompt}.
    */
   updatePrompt: ReadonlySignal<Translation | null>;
+
+  /**
+   * A translation with an update that {@link checkAndApplyUpdate} left for the
+   * user to decide on, because the device wants to save data. Null when there
+   * is none, or once it has been offered.
+   */
+  updateToOffer: ReadonlySignal<Translation | null>;
+
+  /**
+   * Offers {@link updateToOffer}, once per version per session. Returns
+   * whether the offer was opened.
+   */
+  offerUpdatePrompt: () => boolean;
 
   /**
    * Records that the user is reading in a translation, stamping the first time
@@ -265,16 +270,15 @@ export interface OfflineTranslationsManager {
 
   /**
    * Offers to save a translation for offline reading, if every condition is
-   * met: the device can store downloads, no prompt has been shown yet this
-   * session, no other offer ({@link updatePrompt}, {@link recoveryPrompt}) is
-   * already on screen, the
+   * met: the device can store downloads, the
    * device is online, this translation isn't already downloaded or
    * downloading, it has never been offered before, and — unless this is the
    * first offer the device has ever made — the user has been reading this
    * translation for at least a day.
    *
    * Returns whether the offer was actually opened. Showing it also records the
-   * offer, so declining doesn't bring it back on the next visit.
+   * offer, so declining doesn't bring it back on the next visit. Which pop-up
+   * may be on screen, and when, is up to `PromptsManager`.
    */
   offerDownloadPrompt: (translation: Translation) => boolean;
 
@@ -284,22 +288,20 @@ export interface OfflineTranslationsManager {
   /**
    * The translation currently being suggested for download after a chapter
    * that failed to load came back on a retry, or null when no suggestion is
-   * on screen. Clears itself once that translation is saved or downloading,
-   * and gives way to {@link downloadPrompt} or {@link updatePrompt} — it never
-   * holds either back.
+   * on screen. Clears itself once that translation is saved or downloading.
    */
   recoveryPrompt: ReadonlySignal<Translation | null>;
 
   /**
    * Suggests saving a translation for offline reading right after the reader
    * recovered from a failed chapter load. Shown at most once per translation
-   * per session and never on top of another offer, and skips
+   * per session, and skips
    * {@link offerDownloadPrompt}'s day-of-tenure and offered-before checks: a
    * load that just failed is reason enough to ask, however new the
    * translation is.
    *
-   * Isn't blocked by that offer's one-per-session budget, but does use it up,
-   * so the regular offer doesn't follow this one later in the same visit.
+   * Counts as having offered the translation, so the regular offer doesn't
+   * bring it up again.
    *
    * Returns whether the suggestion was actually shown.
    */
@@ -346,8 +348,8 @@ export interface OfflineTranslationsManager {
    * - No `navigator.connection` info at all → the update is downloaded
    *   immediately, since there's nothing to say the user would mind.
    * - `navigator.connection.saveData` is true → nothing is downloaded
-   *   automatically; the translation is offered through {@link updatePrompt}
-   *   instead, so the user decides whether to spend the data.
+   *   automatically; the translation is put in {@link updateToOffer} instead,
+   *   so the user decides whether to spend the data.
    * - Otherwise (connection info exists, `saveData` false or unset) → the
    *   update is downloaded immediately, same as with no connection info.
    *
@@ -1325,17 +1327,7 @@ export function createOfflineTranslationsManager(
   const downloadPrompt = signal<Translation | null>(null);
   const updatePrompt = signal<Translation | null>(null);
   const recoveryPrompt = signal<Translation | null>(null);
-  const blockingPromptOnScreen = () =>
-    !!downloadPrompt.value || !!updatePrompt.value;
-  const showBlockingPrompt = (
-    prompt: typeof downloadPrompt,
-    translation: Translation
-  ) => {
-    batch(() => {
-      recoveryPrompt.value = null;
-      prompt.value = translation;
-    });
-  };
+  const updateToOffer = signal<Translation | null>(null);
 
   const stopWatchingRecoveryPrompt = effect(() => {
     const suggested = recoveryPrompt.value;
@@ -1346,12 +1338,6 @@ export function createOfflineTranslationsManager(
       recoveryPrompt.value = null;
     }
   });
-
-  // "When we show one prompt, we should never show any more download prompts
-  // for that session." Deliberately a closure rather than storage: it resets on
-  // the next load, while the per-translation record in PROMPT_SHOWN_KEY is what
-  // stops the same translation being offered again.
-  let promptedThisSession = false;
 
   // Which content hash has already been acted on for a translation this
   // session — either downloaded automatically or offered through
@@ -1399,15 +1385,25 @@ export function createOfflineTranslationsManager(
     }
 
     // The device wants to save data, so ask instead of spending bandwidth on
-    // its behalf. Never stack this on top of another prompt already on screen
-    // — and don't mark the hash handled until it's actually offered, so a
-    // prompt that couldn't be shown this time still gets a next try.
-    if (blockingPromptOnScreen()) {
-      return;
-    }
+    // its behalf. The hash isn't marked handled until it's actually offered,
+    // so an offer that doesn't get its turn still gets a next try.
+    updateToOffer.value = translation;
+  };
 
-    handledUpdateHashForTranslation.set(translationId, translation.sha256);
-    showBlockingPrompt(updatePrompt, translation);
+  const offerUpdatePrompt = (): boolean => {
+    const translation = updateToOffer.peek();
+    updateToOffer.value = null;
+    if (
+      !translation?.sha256 ||
+      !isOnline.peek() ||
+      !downloaded.peek().get(translation.id)?.updateAvailable ||
+      downloads.peek().has(translation.id)
+    ) {
+      return false;
+    }
+    handledUpdateHashForTranslation.set(translation.id, translation.sha256);
+    updatePrompt.value = translation;
+    return true;
   };
 
   const dismissUpdatePrompt = () => {
@@ -1435,11 +1431,6 @@ export function createOfflineTranslationsManager(
     if (store === null) {
       return false;
     }
-    // Never stack one offer on top of another already on screen — see the
-    // matching guard in `checkAndApplyUpdate`.
-    if (blockingPromptOnScreen()) {
-      return false;
-    }
     // Offering a download with no connection would only fail.
     if (!isOnline.value) {
       return false;
@@ -1452,7 +1443,7 @@ export function createOfflineTranslationsManager(
   };
 
   const offerDownloadPrompt = (translation: Translation): boolean => {
-    if (promptedThisSession || !canShowOffer(translation)) {
+    if (!canShowOffer(translation)) {
       return false;
     }
     const translationId = translation.id;
@@ -1477,12 +1468,11 @@ export function createOfflineTranslationsManager(
       }
     }
 
-    promptedThisSession = true;
     writeTimestamps(PROMPT_SHOWN_KEY, {
       ...shown,
       [translationId]: Date.now(),
     });
-    showBlockingPrompt(downloadPrompt, translation);
+    downloadPrompt.value = translation;
     return true;
   };
 
@@ -1501,7 +1491,6 @@ export function createOfflineTranslationsManager(
     }
     recoveryOfferedThisSession.add(translation.id);
 
-    promptedThisSession = true;
     writeTimestamps(PROMPT_SHOWN_KEY, {
       ...readTimestamps(PROMPT_SHOWN_KEY),
       [translation.id]: Date.now(),
@@ -1525,6 +1514,8 @@ export function createOfflineTranslationsManager(
     isDownloaded,
     downloadPrompt,
     updatePrompt,
+    updateToOffer,
+    offerUpdatePrompt,
     noteTranslationInUse,
     offerDownloadPrompt,
     dismissDownloadPrompt,

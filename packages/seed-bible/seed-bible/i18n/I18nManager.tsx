@@ -460,6 +460,17 @@ export function createI18nManager(
   };
 
   /**
+   * Wired by SeedBibleState to `PromptsManager`, which opens the switch prompt
+   * only when nothing else is on screen. Opens straight away until then.
+   */
+  let showUiLanguagePrompt: (open: () => boolean) => void = (open) => open();
+  const setUiLanguagePromptPresenter = (
+    presenter: (open: () => boolean) => void
+  ) => {
+    showUiLanguagePrompt = presenter;
+  };
+
+  /**
    * The mirror image of `applyBibleTranslationForUiLanguage`: the user picked
    * the Bible text first, so offer to move the interface to match it.
    *
@@ -487,12 +498,15 @@ export function createI18nManager(
     if (safeSessionStorage.getItem(UI_LANGUAGE_PROMPT_SHOWN_KEY)) {
       return;
     }
-    safeSessionStorage.setItem(UI_LANGUAGE_PROMPT_SHOWN_KEY, "true");
 
-    uiLanguageSwitchPrompt.value = {
-      targetLanguage,
-      t: i18n.getFixedT(targetLanguage, "seed-bible"),
-    };
+    showUiLanguagePrompt(() => {
+      safeSessionStorage.setItem(UI_LANGUAGE_PROMPT_SHOWN_KEY, "true");
+      uiLanguageSwitchPrompt.value = {
+        targetLanguage,
+        t: i18n.getFixedT(targetLanguage, "seed-bible"),
+      };
+      return true;
+    });
 
     // Every language but English is fetched on demand, so the first `t` above
     // may still be falling back to English. Re-fix it once the chunk lands and
@@ -544,6 +558,7 @@ export function createI18nManager(
     languageFallbackPrompt,
     uiLanguageSwitchPrompt,
     setUiLanguagePromptPreference,
+    setUiLanguagePromptPresenter,
     maybePromptUiLanguageSwitch,
     confirmUiLanguageSwitch,
     dismissUiLanguageSwitch,

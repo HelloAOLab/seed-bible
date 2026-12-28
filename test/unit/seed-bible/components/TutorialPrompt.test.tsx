@@ -38,8 +38,8 @@ describe("TutorialPrompt", () => {
       );
     });
     return {
-      title: container.querySelector(".sb-tutorial-prompt-title")?.textContent,
-      body: container.querySelector(".sb-tutorial-prompt-body")?.textContent,
+      title: container.querySelector(".sb-prompt-card-title")?.textContent,
+      body: container.querySelector(".sb-prompt-card-body")?.textContent,
     };
   }
 
