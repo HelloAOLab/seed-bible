@@ -355,6 +355,72 @@
         }
       })();
     </script>
+    <script>
+      // The app's stylesheets load without blocking the page (see
+      // script/lib/inlineCriticalCss.ts), so when one fails the app still
+      // starts, but everything outside the inlined critical CSS stays unstyled
+      // until a restart. A dropped mobile connection is enough to cause that,
+      // so a failed stylesheet is asked for again: after a growing delay, and
+      // as soon as the device is back online or the app is back on screen.
+      // The new link takes the failed one's place, since the order of
+      // stylesheets decides which rules win. Only the stylesheets' `onerror`
+      // calls this.
+      (function (win, doc) {
+        // The first try is immediate because Chrome answers it with the failed
+        // preload it remembers, without asking the network; the next one is
+        // a real request.
+        var delays = [0, 1000, 2000, 4000, 8000, 15000, 30000];
+        var waiting = [];
+        function retryNow(entry) {
+          var index = waiting.indexOf(entry);
+          if (index === -1) return;
+          waiting.splice(index, 1);
+          win.clearTimeout(entry.timer);
+          if (!entry.link.isConnected) return;
+          // A link that failed once is never fetched again; a new one is.
+          var link = doc.createElement("link");
+          link.rel = "stylesheet";
+          if (entry.link.hasAttribute("crossorigin")) {
+            link.crossOrigin = entry.link.crossOrigin;
+          }
+          link.href = entry.link.href;
+          link.onerror = function () {
+            waitToRetry(link, entry.attempt + 1);
+          };
+          entry.link.replaceWith(link);
+        }
+        function waitToRetry(link, attempt) {
+          var entry = { link: link, attempt: attempt, timer: 0 };
+          // Tells the note editor's own retry (retryChunkImport.ts) to leave
+          // this link alone; its copy wouldn't be retried from here.
+          link.setAttribute("data-sb-retry", "");
+          waiting.push(entry);
+          // Out of timed tries (a file that is really gone, say): only coming
+          // back online or on screen tries again.
+          if (attempt < delays.length) {
+            entry.timer = win.setTimeout(function () {
+              retryNow(entry);
+            }, delays[attempt]);
+          }
+        }
+        function retryAll() {
+          waiting.slice().forEach(function (entry) {
+            // Start the delays over: a phone often says it's online a moment
+            // before requests really work.
+            entry.attempt = 0;
+            retryNow(entry);
+          });
+        }
+        win.addEventListener("online", retryAll);
+        doc.addEventListener("visibilitychange", function () {
+          if (doc.visibilityState === "visible") retryAll();
+        });
+        win.__sbStylesheetFailed = function (link) {
+          link.onload = link.onerror = null;
+          waitToRetry(link, 0);
+        };
+      })(window, document);
+    </script>
     <!-- The reading font's latin file (27 KB; Google serves it from a
          versioned, immutable URL), fetched alongside the stylesheet that names
          it instead of after it, so on a decent connection it is in before the
@@ -424,7 +490,10 @@
         this.rel = 'stylesheet';
         window.__sbIconsStylesheetReady();
       "
-      onerror="document.documentElement.classList.remove('sb-icons-pending')"
+      onerror="
+        document.documentElement.classList.remove('sb-icons-pending');
+        window.__sbStylesheetFailed(this);
+      "
     />
     <noscript>
       <link
