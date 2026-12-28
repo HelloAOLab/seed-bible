@@ -18,6 +18,7 @@ A built-in extension's `context` is the app's own state. Its functionality lives
 - **Chat.** An in-app chat panel. Chat "providers" (registered by the app or by extensions) can act as an AI participant in a chat: see [§3](#3-what-built-in-extensions-can-plug-into) for a real example that wires in an external chatbot.
 - **Discover.** A contextual side panel that shows extra content for whatever chapter you're reading: cross-references, study notes, or arbitrary custom content. What shows up there comes from "Discover providers," which (again) extensions can register.
 - **Playlists and reading plans.** Playlists are ordered, shareable queues of Bible content (and other media) that can be played back sequentially. Reading plans are structured, calendar-driven reading schedules with progress tracking.
+- **Friends and notifications.** Friend requests and friendships, and the notifications list on Today: friend requests, update notices, and push notifications to the user's devices. `context.notifications` lists what's unread and dismissed; [`docs/notifications.md`](notifications.md) explains the design and how to add a new kind of notification.
 - **Search.** Full-text Bible search, backed by Typesense.
 - **Themes.** Light/dark mode plus configurable color schemes, applied via CSS variables.
 - **Internationalization.** The UI is translated into about 75 languages (`packages/seed-bible/seed-bible/i18n/`; see `CLAUDE.md` for the translation workflow), with layout that adapts to right-to-left languages.
@@ -147,8 +148,8 @@ Putting it together, here's the full life of an extension:
 A couple of details worth knowing if you're building UI around extensions (or just want to understand why installs behave the way they do):
 
 - Installed-extension IDs are tracked in two places, `localStorage` (works while logged out) and the logged-in user's synced profile (works across devices), and merged together using install/uninstall timestamps, specifically so that uninstalling an extension on one device doesn't get silently undone by a stale copy of "still installed" from another device.
-- `autoinstall: true` in `extension.json` means the extension is installed automatically the first time a user's session sees it (e.g. you shipped a new default extension in a release). It is deliberately a one-time nudge: if a user uninstalls it, that decision sticks, even on their next visit.
-- Extensions can also be force-installed via a URL query parameter for testing (`?autoinstall-<extension-id>=true`), independent of the `autoinstall` metadata flag.
+- `autoinstall: true` in `extension.json` means the extension is installed automatically the first time a user's session sees it (e.g. you shipped a new default extension in a release). It is deliberately a one-time nudge: if a user uninstalls it, that decision sticks, even on their next visit or when they sign in on a new device. If a device was signed out when they uninstalled it, the newer change wins when they sign in there: an install made on the account since then brings it back.
+- Extensions can also be force-installed via a URL query parameter for testing (`?autoinstall-<extension-id>=true`), independent of the `autoinstall` metadata flag. Opening such a link counts as the user asking for the extension, so it brings back one they had uninstalled.
 
 ### 2.4 Dependencies between extensions
 

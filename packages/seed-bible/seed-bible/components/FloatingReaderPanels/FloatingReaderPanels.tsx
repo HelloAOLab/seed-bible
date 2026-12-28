@@ -448,7 +448,7 @@ export function FloatingChatPanel(props: FloatingReaderPanelsProps) {
       </header>
 
       {selectedChat ? (
-        <ChatView chat={selectedChat} state={state} />
+        <ChatView key={selectedChat.id} chat={selectedChat} state={state} />
       ) : (
         <ChatList chats={chats} state={state} />
       )}

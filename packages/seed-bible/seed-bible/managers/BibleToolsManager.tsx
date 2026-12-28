@@ -34,6 +34,7 @@ import {
 import type { BibleSelectorState } from "../managers/BibleSelectorManager";
 import { sortBy } from "es-toolkit";
 import type { BibleReadingSession } from "../managers/SessionsManager";
+import { askAi } from "./AskAi";
 import type { ChatsManager } from "./ChatsManager";
 import type { ModalManager } from "./ModalManager";
 import type { EmbedThemeChoice } from "./EmbedMode";
@@ -778,42 +779,8 @@ function AskAiIcon() {
 }
 
 /**
- * Most recent local (non-shared) chat that already includes this AI provider.
- * Shared/remote chats are skipped so asking about verses stays a personal
- * conversation. Returns null when none exists so the caller can create one.
- */
-function findLocalChatForProvider(chats: ChatsManager, providerId: string) {
-  const sessions = chats.chats?.value ?? [];
-  for (let i = sessions.length - 1; i >= 0; i--) {
-    const chat = sessions[i];
-    if (!chat) {
-      continue;
-    }
-    const participants = chat.participants?.value;
-    if (
-      !participants ||
-      participants.some((participant) => participant.isRemote)
-    ) {
-      continue;
-    }
-    if (
-      participants.some(
-        (participant) =>
-          participant.isAI && participant.providerId === providerId
-      )
-    ) {
-      return chat;
-    }
-  }
-  return null;
-}
-
-/**
- * Opens (or reuses) a local chat with `providerId`, prefills the compose field
- * with the selected verses plus two trailing newlines, then dismisses the
- * verse selection. Reuses an existing thread with that agent when possible so
- * follow-up questions keep conversation context. No-ops when there is nothing
- * to ask about, the provider is gone, or a chat cannot be created.
+ * Opens a chat with `providerId`, prefilled with the selected verses plus two
+ * trailing newlines, ready for a question. No-ops when nothing is selected.
  */
 function openAskAiForSelectedVerses(
   context: BibleToolContext,
@@ -823,26 +790,13 @@ function openAskAiForSelectedVerses(
     return;
   }
 
-  const provider = context.chats.providers.value.find(
-    (entry) => entry.id === providerId
-  );
-  if (!provider) {
-    return;
-  }
-
   const verseText = formatSelectedVerses(context.readingState);
-  if (context.chats.composerDraft) {
-    context.chats.composerDraft.value = verseText ? `${verseText}\n\n` : "";
-  }
-
-  const existingChat = findLocalChatForProvider(context.chats, providerId);
-  const chat = existingChat ?? context.chats.createLocalSession?.();
-  if (!chat) {
-    return;
-  }
-  chat.addParticipant(providerId);
-  context.chats.selectChat(chat.id);
-  context.openChat?.();
+  askAi({
+    chats: context.chats,
+    openChat: context.openChat,
+    providerId,
+    text: verseText ? `${verseText}\n\n` : "",
+  });
 }
 
 function OpenInSelectorIcon() {
