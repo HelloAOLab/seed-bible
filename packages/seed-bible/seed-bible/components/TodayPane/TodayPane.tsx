@@ -7,6 +7,10 @@ import type {
   TodayManager,
   TodayPassageTarget,
 } from "../../managers/TodayManager";
+import type {
+  TodayFeaturedEntry,
+  TodayFeaturedManager,
+} from "../../managers/TodayFeaturedManager";
 import { TimeProvider } from "./TimeContext";
 import { Welcome } from "./Welcome";
 import { BrandLogo } from "../BrandAbout/BrandLogo";
@@ -17,6 +21,7 @@ import { BookmarksSection, type BookmarkStripItem } from "./BookmarksSection";
 import { SearchSection } from "./SearchSection";
 import { SocialSection } from "./SocialSection";
 import { VerseOfTheDaySection } from "./VerseOfTheDaySection";
+import { FeaturedSection } from "./FeaturedSection";
 import { useI18n } from "../../i18n";
 import {
   ChurchGroupSection,
@@ -34,6 +39,7 @@ import {
 } from "../../managers/todayLayout";
 import "./TodayPane.css";
 
+import { Fragment } from "preact";
 import { memo } from "preact/compat";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { useTodayScrollMemory } from "./useTodayScrollMemory";
@@ -82,6 +88,13 @@ export interface TodayScreenProps {
   onClaimSample?: () => void;
   /** What the active branding's own sections read and open. */
   church: TodayChurchSources;
+  /**
+   * What the Seed Bible team features. Not shown with a Custom Branding on:
+   * what its Today features is the ministry's to choose.
+   */
+  featured: Pick<TodayFeaturedManager, "entries" | "load">;
+  /** Opens a featured playlist's or reading plan's page. */
+  onOpenFeatured: (entry: TodayFeaturedEntry) => void;
 }
 
 /** What Today reads of the signed-in reader. */
@@ -160,6 +173,15 @@ function TodayContainer(props: TodayScreenProps) {
             {/* After mounting: what a visitor dismissed or folded away is in
                 this browser's storage, which the server render can't see. */}
             {mounted.value && <WelcomeChurchSections {...props} />}
+            {mounted.value &&
+              !props.customizationPending.value &&
+              !props.customization.value && (
+                <FeaturedSection
+                  featured={props.featured}
+                  onOpen={props.onOpenFeatured}
+                  wrapperClassName="sb-today-content"
+                />
+              )}
           </div>
         ) : (
           <TodayContent {...props} />
@@ -226,12 +248,19 @@ export function TodayLayoutSections(props: { props: TodayScreenProps }) {
       {layout.map((entry) => {
         if (isPersonalTodaySection(entry)) {
           return entry.hidden ? null : (
-            <PersonalTodaySectionView
-              key={entry.type}
-              type={entry.type}
-              props={screen}
-              mode="view"
-            />
+            <Fragment key={entry.type}>
+              <PersonalTodaySectionView
+                type={entry.type}
+                props={screen}
+                mode="view"
+              />
+              {entry.type === "verseOfTheDay" && !customization && (
+                <FeaturedSection
+                  featured={screen.featured}
+                  onOpen={screen.onOpenFeatured}
+                />
+              )}
+            </Fragment>
           );
         }
         if (!context || !customization) {

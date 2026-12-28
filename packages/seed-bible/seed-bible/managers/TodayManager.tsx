@@ -53,7 +53,10 @@ import {
 } from "./TodayReadingHistory";
 import { PERSON_PARAM } from "../components/FriendsPane/friendLinks";
 import { buildSharedPagePath } from "./SharedPagePath";
-import type { ContentFeaturedEntry } from "./customContent/schema";
+import type {
+  ContentCollectionRef,
+  ContentFeaturedEntry,
+} from "./customContent/schema";
 
 /**
  * Id of the Today pane. Exported because `readerVisible` and the toolbar both
@@ -775,6 +778,25 @@ export function openTodayPassage(
 }
 
 /**
+ * Leaves Today for a playlist's or reading plan's own page. Going to its
+ * address is what leaves: closing Today first would add the reader to the
+ * history between the two, and Back would land there instead of on Today.
+ */
+export function openTodayCollection(
+  state: SeedBibleState,
+  collection: ContentCollectionRef & { title: string | null }
+): void {
+  state.navigation.push(
+    buildSharedPagePath({
+      kind: collection.kind,
+      language: state.i18n.language.peek(),
+      locator: collection.locator,
+      title: collection.title,
+    })
+  );
+}
+
+/**
  * Opens something a branding's library features, from Today. A playlist or
  * reading plan opens its own page. A link or video opens beside the passage
  * it's about, as in the reader's featured block: a video plays there, and
@@ -786,15 +808,10 @@ export function openTodayFeatured(
   entry: ContentFeaturedEntry
 ): void {
   if (entry.collection) {
-    today.close();
-    state.navigation.push(
-      buildSharedPagePath({
-        kind: entry.collection.kind,
-        language: state.i18n.language.peek(),
-        locator: entry.collection.locator,
-        title: entry.title,
-      })
-    );
+    openTodayCollection(state, {
+      ...entry.collection,
+      title: entry.title,
+    });
     return;
   }
   if (entry.reference) {

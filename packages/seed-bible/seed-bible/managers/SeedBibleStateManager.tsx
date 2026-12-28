@@ -19,6 +19,7 @@ import {
   getTodayPageRedirect,
   isTodayPagePath,
   openTodayAnnotationThread,
+  openTodayCollection,
   openTodayFeatured,
   openTodayPassage,
   shouldRedirectToTodayPage,
@@ -127,6 +128,10 @@ import {
   AdminPaneTitle,
 } from "../components/AdminPage/AdminPage";
 import { createAdminManager, type AdminManager } from "./AdminManager";
+import {
+  createTodayFeaturedManager,
+  type TodayFeaturedManager,
+} from "./TodayFeaturedManager";
 import {
   EXTENSIONS_PANE_ID,
   ExtensionsPage,
@@ -758,6 +763,8 @@ export interface SeedBibleState {
   friends: FriendsManager;
   /** Access to the Admin page and the admin users it manages. */
   admin: AdminManager;
+  /** The playlists and reading plans the Seed Bible team features on Today. */
+  todayFeatured: TodayFeaturedManager;
   /** The profile behind the `?addFriend=` link the app was opened with, for its link preview. */
   friendLinkPreview: FriendLinkPreviewLoader;
   /** Annotation manager for notes/metadata. */
@@ -1230,6 +1237,7 @@ export function createSeedBibleState(
   });
   const friends = createFriendsManager(os, login);
   const admin = createAdminManager(os, login);
+  const todayFeatured = createTodayFeaturedManager(os, navigation);
   const friendLinkPreview = createFriendLinkPreviewLoader({
     login,
     navigation,
@@ -4977,6 +4985,7 @@ export function createSeedBibleState(
     bookmarks,
     friends,
     admin,
+    todayFeatured,
     friendLinkPreview,
     annotations,
     chats,
@@ -5286,17 +5295,12 @@ export function createSeedBibleState(
         : noReadingPlan;
     },
     readingPlanProgresses: readingPlans.userReadingPlanProgresses,
-    onOpenReadingPlan: (plan) => {
-      today.close();
-      navigation.push(
-        buildSharedPagePath({
-          kind: "readingPlan",
-          language: i18n.language.peek(),
-          locator: getReadingPlanLocator(plan),
-          title: plan.title,
-        })
-      );
-    },
+    onOpenReadingPlan: (plan) =>
+      openTodayCollection(state, {
+        kind: "readingPlan",
+        locator: getReadingPlanLocator(plan),
+        title: plan.title,
+      }),
     onOpenFeatured: (entry) => openTodayFeatured(state, today, entry),
   };
   const todayScreenProps: TodayScreenProps = {
@@ -5320,6 +5324,8 @@ export function createSeedBibleState(
         }
       : undefined,
     church: todayChurchSources,
+    featured: todayFeatured,
+    onOpenFeatured: (entry) => openTodayCollection(state, entry),
   };
   // A function declaration so the `state` object above can refer to it.
   function getTodayScreenProps(): TodayScreenProps {

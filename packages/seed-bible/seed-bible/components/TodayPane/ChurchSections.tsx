@@ -330,11 +330,12 @@ export function RecentContentSection(props: {
 }
 
 /** A library entry's picture (or an icon in its place), title and a line under it. */
-function ContentEntryBody(props: {
+export function ContentEntryBody(props: {
   image: string | undefined;
   icon: string;
   title: string;
   meta: string | undefined;
+  description?: string;
 }) {
   return (
     <>
@@ -356,6 +357,11 @@ function ContentEntryBody(props: {
         {props.meta && (
           <span className="sb-today-recent-content-meta" dir="auto">
             {props.meta}
+          </span>
+        )}
+        {props.description && (
+          <span className="sb-today-recent-content-description" dir="auto">
+            {props.description}
           </span>
         )}
       </span>

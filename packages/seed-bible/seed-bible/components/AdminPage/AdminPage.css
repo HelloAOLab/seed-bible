@@ -128,6 +128,14 @@
   text-transform: uppercase;
 }
 
+.sb-admin-featured-image {
+  flex-shrink: 0;
+  width: 4rem;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--sb-radius-md);
+  object-fit: cover;
+}
+
 .sb-admin-user-text {
   flex: 1 1 auto;
   min-width: 0;
