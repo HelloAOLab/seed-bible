@@ -39,6 +39,7 @@ export function notificationsHarness() {
   const names: Record<string, string> = {};
   const login = {
     userId,
+    sessionEnded: signal(null),
     login: vi.fn().mockResolvedValue(null),
     getPublicProfile: vi.fn(async (id: string) => ({
       name: names[id] ?? "",

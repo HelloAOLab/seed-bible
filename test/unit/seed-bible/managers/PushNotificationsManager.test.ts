@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
 import { signal, type Signal } from "@preact/signals";
 import { createFriendsManager } from "@packages/seed-bible/seed-bible/managers/FriendsManager";
-import type { LoginManager } from "@packages/seed-bible/seed-bible/managers/LoginManager";
+import type {
+  LoginManager,
+  SessionEndedEvent,
+} from "@packages/seed-bible/seed-bible/managers/LoginManager";
 import { CasualOSManager } from "@packages/seed-bible/seed-bible/managers/OsManager";
 import {
   applicationServerKeyBytes,
@@ -229,6 +232,7 @@ describe("PushNotificationsManager", () => {
   let os: CasualOSManager;
   let userId: Signal<string | null>;
   let login: LoginManager;
+  let sessionEnded: Signal<SessionEndedEvent | null>;
   let browser: ReturnType<typeof fakeBrowser>;
   let network: ReturnType<typeof fakeNetwork>;
   let clock: number;
@@ -289,8 +293,10 @@ describe("PushNotificationsManager", () => {
     os = CasualOSManager();
     os.sessionKey.value = SESSION_KEY;
     userId = signal<string | null>(ME);
+    sessionEnded = signal(null);
     login = {
       userId,
+      sessionEnded,
       login: vi.fn().mockResolvedValue(null),
       getPublicProfile: vi.fn(async () => ({ name: "Ada", pictureUrl: null })),
     } as unknown as LoginManager;
@@ -848,6 +854,21 @@ describe("PushNotificationsManager", () => {
       expect(push.error.value).toBeNull();
     });
 
+    it("stays off, and says so, when the browser can't save whose it is", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const push = start();
+      await settled(push);
+      vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+        throw new DOMException("Full", "QuotaExceededError");
+      });
+
+      await push.enable();
+
+      expect(push.status.value).toBe("off");
+      expect(push.error.value).toBe("failed");
+      expect(browser.state.subscription).toBeNull();
+    });
+
     it("can be tried again after a failure", async () => {
       vi.spyOn(console, "warn").mockImplementation(() => {});
       network.answers.grantPermission = () => ({
@@ -995,6 +1016,125 @@ describe("PushNotificationsManager", () => {
 
       await expect(settled(push)).resolves.toBe("off");
       expect(storedDevice()).toBeNull();
+    });
+  });
+
+  describe("a session that ended by itself", () => {
+    let sessionsEnded = 0;
+    const endSession = (reason: SessionEndedEvent["reason"] = "signed_out") => {
+      userId.value = null;
+      sessionEnded.value = { reason, id: ++sessionsEnded };
+    };
+    const ended = (subscription: FakeSubscription) =>
+      vi.waitFor(() => {
+        expect(subscription.unsubscribe).toHaveBeenCalled();
+        expect(storedDevice()).toBeNull();
+      });
+    const nothingMoreHappens = () =>
+      new Promise((resolve) => setTimeout(resolve, 20));
+
+    it("ends push, and turns it on again when the same person signs back in", async () => {
+      const subscription = pushWasOnFor(ME);
+      const push = start();
+      await expect(settled(push)).resolves.toBe("on");
+
+      endSession();
+      await ended(subscription);
+      expect(browser.state.subscription).toBeNull();
+
+      userId.value = ME;
+      await vi.waitFor(() => expect(push.status.value).toBe("on"));
+      expect(storedDevice()).toMatchObject({ userId: ME });
+      expect(browser.requestPermission).not.toHaveBeenCalled();
+    });
+
+    it("turns it on again after a reload in between", async () => {
+      const subscription = pushWasOnFor(ME);
+      const before = start();
+      await settled(before);
+      endSession();
+      await ended(subscription);
+      before.dispose();
+
+      sessionEnded.value = null;
+      userId.value = ME;
+      const push = start();
+
+      await vi.waitFor(() => expect(push.status.value).toBe("on"));
+    });
+
+    it("leaves it off when they had signed out themselves, even after an earlier session ended", async () => {
+      const first = pushWasOnFor(ME);
+      const push = start();
+      await settled(push);
+      endSession();
+      await ended(first);
+      userId.value = ME;
+      await vi.waitFor(() => expect(push.status.value).toBe("on"));
+      const second = browser.state.subscription!;
+
+      userId.value = null;
+      await ended(second);
+      userId.value = ME;
+      await nothingMoreHappens();
+
+      expect(push.status.value).toBe("off");
+      expect(browser.state.subscription).toBeNull();
+    });
+
+    it("gives nothing to someone else who signs in, nor to the first person after them", async () => {
+      const subscription = pushWasOnFor(ME);
+      const push = start();
+      await settled(push);
+      endSession();
+      await ended(subscription);
+
+      for (const next of [OTHER_USER, null, ME]) {
+        userId.value = next;
+        await nothingMoreHappens();
+        expect(push.status.value).not.toBe("on");
+        expect(browser.state.subscription).toBeNull();
+      }
+    });
+
+    it("leaves it off after an account was suspended", async () => {
+      const subscription = pushWasOnFor(ME);
+      const push = start();
+      await settled(push);
+      endSession("account_suspended");
+      await ended(subscription);
+
+      userId.value = ME;
+      await nothingMoreHappens();
+
+      expect(push.status.value).toBe("off");
+    });
+
+    it("tries again at the next check when turning it on fails, without an error on the card", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const page = stubPageVisibility();
+      try {
+        const subscription = pushWasOnFor(ME);
+        const push = start();
+        await settled(push);
+        endSession();
+        await ended(subscription);
+        browser.state.subscribeError = new Error("push service unreachable");
+        userId.value = ME;
+        await vi.waitFor(() =>
+          expect(browser.pushManager.subscribe).toHaveBeenCalled()
+        );
+        await nothingMoreHappens();
+        expect(push.status.value).toBe("off");
+        expect(push.error.value).toBeNull();
+
+        browser.state.subscribeError = null;
+        page.leaveAndReturn();
+
+        await vi.waitFor(() => expect(push.status.value).toBe("on"));
+      } finally {
+        page.restore();
+      }
     });
   });
 

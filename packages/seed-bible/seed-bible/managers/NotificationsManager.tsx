@@ -172,6 +172,9 @@ type AccountStatus =
   /** Signed out: this device's copy is the only copy. */
   | "local";
 
+const isPageHidden = () =>
+  typeof document !== "undefined" && document.visibilityState === "hidden";
+
 function parseJson(raw: string | null): unknown {
   try {
     return raw ? JSON.parse(raw) : null;
@@ -237,9 +240,7 @@ export function createNotificationsManager(
   /** Notification id → when this device announced it with a toast. */
   const announced = signal<Record<string, number>>({});
 
-  const pageHidden = signal(
-    typeof document !== "undefined" && document.visibilityState === "hidden"
-  );
+  const pageHidden = signal(isPageHidden());
 
   const feedOpen = signal(false);
   /** Unread when the list was opened, or arriving while it was open. */
@@ -550,6 +551,22 @@ export function createNotificationsManager(
 
   // ─── Toasts ────────────────────────────────────────────────────────────────
 
+  /** What this device hasn't announced yet, and when it announced the rest. */
+  const findUnannounced = (key: string) => {
+    // Read again here rather than trusting the copy loaded with the account:
+    // another tab on this device may have announced the same notification
+    // since, and this way it isn't toasted twice. Two tabs deciding at the
+    // very same moment can still both toast.
+    const done = {
+      ...parseAnnounced(readLocalJson(announcedStorageKey(key))),
+      ...announced.value,
+    };
+    const fresh = items.value.filter(
+      (item) => item.isUnread && !(item.notification.id in done)
+    );
+    return { done, fresh };
+  };
+
   // Each device announces a notification once: on the phone when it arrives,
   // and on the laptop the next time it's opened. Waits for everything to load,
   // so it doesn't announce what another device already marked as seen, or
@@ -568,17 +585,7 @@ export function createNotificationsManager(
     if (!key) {
       return;
     }
-    // Read again here rather than trusting the copy loaded with the account:
-    // another tab on this device may have announced the same notification
-    // since, and this way it isn't toasted twice. Two tabs deciding at the
-    // very same moment can still both toast.
-    const done = {
-      ...parseAnnounced(readLocalJson(announcedStorageKey(key))),
-      ...announced.value,
-    };
-    const fresh = items.value.filter(
-      (item) => item.isUnread && !(item.notification.id in done)
-    );
+    const { done, fresh } = findUnannounced(key);
     if (fresh.length === 0) {
       return;
     }
@@ -658,13 +665,25 @@ export function createNotificationsManager(
     }
   };
 
-  const followPageVisibility = () => {
-    pageHidden.value = document.visibilityState === "hidden";
+  // What's waiting to be announced may have been dealt with on another device
+  // while this page was hidden, so it's checked again before the toast.
+  const followPageVisibility = async () => {
+    if (isPageHidden()) {
+      pageHidden.value = true;
+      return;
+    }
+    const key = accountKey.peek();
+    if (key && isReady.peek() && findUnannounced(key).fresh.length > 0) {
+      await refresh().catch(() => {});
+    }
+    if (!isPageHidden()) {
+      pageHidden.value = false;
+    }
   };
 
   // Another tab on this device saved its copy: what it marked as seen or
   // dismissed counts here too. (What it announced is read when this tab is
-  // about to announce something; see `stopAnnouncing`.)
+  // about to announce something; see `findUnannounced`.)
   const followOtherTabs = (event: StorageEvent) => {
     const key = accountKey.peek();
     if (!key || event.key !== stateStorageKey(key)) {
@@ -678,10 +697,11 @@ export function createNotificationsManager(
   };
 
   if (typeof window !== "undefined") {
+    // Before `refreshOnReturn`, which then skips an account read made here.
+    document.addEventListener("visibilitychange", followPageVisibility);
     window.addEventListener("focus", refreshOnReturn);
     document.addEventListener("visibilitychange", refreshOnReturn);
     document.addEventListener("visibilitychange", saveBeforeLeaving);
-    document.addEventListener("visibilitychange", followPageVisibility);
     window.addEventListener("storage", followOtherTabs);
   }
 

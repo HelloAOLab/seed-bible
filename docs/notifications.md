@@ -194,7 +194,8 @@ notifications that another device has already marked as seen, or announce
 It also waits until it can be seen. A toast is gone in a few seconds, so a tab
 in the background holds it until someone comes back to it, or leaves it to the
 tab in front; a showcase page, which draws no toasts, holds it until the reader
-is showing.
+is showing. On coming back, the lists and the account's state are read again
+first, so it doesn't announce what was dealt with on another device meanwhile.
 
 No toast while the list is open: the person is already looking at it. Opening
 the list, from the bell or the toast, also takes away a toast still on screen
@@ -278,6 +279,12 @@ subscription the record doesn't vouch for — left by an account that signed
 out, by another account on a shared computer, or by a setup that failed
 halfway — is ended as soon as the app sees it (on start, on a sign-in change,
 when the app comes back into view, and when another tab changes the record).
+
+**When a session ends by itself** (it expired, say), push ends as it does on
+signing out, since the next person here may be someone else. The device
+remembers the account (`sb-push-resume-user`), and if that account is the next
+to sign in, push is turned on again without asking. Signing out by choice, a
+suspended account, or someone else signing in first leaves it off.
 
 **Turning it off** only ends this browser's subscription. It doesn't
 unsubscribe the account from its `inbox` (that would turn push off on all its

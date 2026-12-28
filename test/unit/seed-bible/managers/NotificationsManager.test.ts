@@ -14,6 +14,7 @@ import {
   NOTIFICATION_STATE_ADDRESS,
   type NotificationState,
 } from "@packages/seed-bible/seed-bible/managers/NotificationState";
+import type { SharedPermission } from "@casual-simulation/aux-records";
 import { CasualOSManager } from "@packages/seed-bible/seed-bible/managers/OsManager";
 import { signal, type Signal } from "@preact/signals";
 import { fakeSharedPermissions, ME } from "../testUtils/fakeSharedPermissions";
@@ -309,6 +310,72 @@ describe("NotificationsManager", () => {
         await flush();
         expect(notifications.unreadCount.value).toBe(1);
         expect(toast).not.toHaveBeenCalled();
+
+        visibility.set("visible");
+
+        await vi.waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
+      } finally {
+        visibility.restore();
+      }
+    });
+
+    it.each([
+      [
+        "answered",
+        (request: SharedPermission) => {
+          request.status = "accepted";
+          request.recipientUserId = ME;
+          request.recipientRecordName = ME;
+        },
+      ],
+      [
+        "dismissed",
+        (request: SharedPermission) =>
+          accounts.set(ME, {
+            seen: {},
+            dismissed: { [`friend-request:${request.id}`]: Date.now() },
+            appVersion: {
+              version: "1.18.0",
+              previousVersion: null,
+              sinceMs: Date.now(),
+            },
+          }),
+      ],
+    ])(
+      "doesn't announce, on coming back, what was %s on another device meanwhile",
+      async (_how, dealWith) => {
+        const visibility = stubPageVisibility("hidden");
+        try {
+          const request = server.requestFrom("bob");
+          const notifications = start();
+          await vi.waitFor(() =>
+            expect(notifications.unreadCount.value).toBe(1)
+          );
+          await vi.waitFor(() =>
+            expect(notifications.isReady.value).toBe(true)
+          );
+          await flush();
+          dealWith(request);
+
+          visibility.set("visible");
+
+          await vi.waitFor(() => expect(notifications.items.value).toEqual([]));
+          await flush();
+          expect(toast).not.toHaveBeenCalled();
+        } finally {
+          visibility.restore();
+        }
+      }
+    );
+
+    it("still announces on coming back when the check fails", async () => {
+      const visibility = stubPageVisibility("hidden");
+      try {
+        server.requestFrom("bob");
+        const notifications = start();
+        await vi.waitFor(() => expect(notifications.isReady.value).toBe(true));
+        await flush();
+        failReads = true;
 
         visibility.set("visible");
 

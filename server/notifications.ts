@@ -864,7 +864,9 @@ export function createNotificationsRelay(
       // A real attempt: it still counts against the limits, or giving it
       // back would show whether the recipient has push on.
       log.info(
-        `[notifications] ${recipientId} hasn't turned push on (${result.errorCode}).`
+        result.errorCode === "not_authorized"
+          ? `[notifications] ${recipientId} hasn't turned push on for this notifier, or CasualOS doesn't let the notifier send (not_authorized).`
+          : `[notifications] ${recipientId} hasn't turned push on (${result.errorCode}).`
       );
       return;
     }

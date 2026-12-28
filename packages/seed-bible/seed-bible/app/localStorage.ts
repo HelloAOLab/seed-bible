@@ -37,6 +37,7 @@ const KEYS = [
   "sb-dev-tools-unlocked",
   "sb-dev-tools",
   "sb-push-user",
+  "sb-push-resume-user",
 
   // Installed extensions
   "sb-installed-extensions",

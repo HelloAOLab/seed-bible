@@ -579,6 +579,18 @@ describe("notifications relay", () => {
       ).toEqual([0, 1]);
     });
 
+    it("logs a refused send as either side's doing, not just the recipient's", async () => {
+      const target = relay();
+      casualos.turnOnPush(BEN, "another-notifier");
+
+      await push(target, { requestId: casualos.request(ADA, BEN).id });
+      await target.idle();
+
+      expect(log.info).toHaveBeenCalledWith(
+        expect.stringContaining("CasualOS doesn't let the notifier send")
+      );
+    });
+
     it("doesn't tell the sender that the recipient never turned push on", async () => {
       const target = relay();
       const request = casualos.request(ADA, "no-push-user");

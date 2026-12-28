@@ -131,6 +131,12 @@ const OPEN_NOTIFICATIONS_MESSAGE = "sb-open-notifications";
  */
 export const PUSH_DEVICE_STORAGE_KEY = "sb-push-user";
 
+/**
+ * The account push was on for when its session ended by itself. Push is turned
+ * on again if that account is the next to sign in on this browser.
+ */
+export const PUSH_RESUME_STORAGE_KEY = "sb-push-resume-user";
+
 const DEVICE_SCHEMA = z.object({
   userId: z.string(),
   endpoint: z.string(),
@@ -294,23 +300,29 @@ export function createPushNotificationsManager(
     })
   );
 
-  const writeDevice = (record: DeviceRecord | null) => {
+  /** False when it couldn't be saved, e.g. because the storage is full. */
+  const writeDevice = (record: DeviceRecord | null): boolean => {
     device.value = record;
-    try {
-      if (record) {
-        safeLocalStorage.setItem(
-          PUSH_DEVICE_STORAGE_KEY,
-          JSON.stringify(record)
-        );
-      } else {
-        safeLocalStorage.removeItem(PUSH_DEVICE_STORAGE_KEY);
-      }
-    } catch (storageError) {
-      console.warn(
-        "Could not save the push subscription's owner:",
-        storageError
+    if (record) {
+      return safeLocalStorage.setItem(
+        PUSH_DEVICE_STORAGE_KEY,
+        JSON.stringify(record)
       );
     }
+    safeLocalStorage.removeItem(PUSH_DEVICE_STORAGE_KEY);
+    return true;
+  };
+
+  /** The last ended session that's been followed by a sign-in. */
+  let settledSessionEndId: number | undefined;
+  /** Whether the person is signed out because their session ended by itself. */
+  const wasSignedOutByServer = () => {
+    const ended = login.sessionEnded.peek();
+    return (
+      !!ended &&
+      ended.id !== settledSessionEndId &&
+      ended.reason !== "account_suspended"
+    );
   };
 
   /** Runs `task` after any other push task, in this tab and others. */
@@ -464,11 +476,17 @@ export function createPushNotificationsManager(
       subscription = null;
     }
     if (!subscription || !record || record.userId !== userId) {
+      if (record && !userId && wasSignedOutByServer()) {
+        safeLocalStorage.setItem(PUSH_RESUME_STORAGE_KEY, record.userId);
+      }
       if (record) {
         writeDevice(null);
         record = null;
       }
       endpoint.value = subscription?.endpoint ?? null;
+      if (userId) {
+        await resume(userId, registration);
+      }
       return;
     }
 
@@ -513,6 +531,31 @@ export function createPushNotificationsManager(
     endpoint.value = subscription.endpoint;
   };
 
+  /**
+   * Turns push on again for someone whose session ended by itself and who has
+   * signed back in. Tried again at the next check if it fails.
+   */
+  const resume = async (
+    userId: string,
+    registration: ServiceWorkerRegistration
+  ) => {
+    const resumeUserId = safeLocalStorage.getItem(PUSH_RESUME_STORAGE_KEY);
+    if (!resumeUserId) {
+      return;
+    }
+    if (resumeUserId !== userId || Notification.permission !== "granted") {
+      safeLocalStorage.removeItem(PUSH_RESUME_STORAGE_KEY);
+      return;
+    }
+    const config = await loadConfig();
+    if (!config || config === "unknown" || login.userId.peek() !== userId) {
+      return;
+    }
+    await subscribe(userId, config, registration);
+    // They didn't ask for this just now, so the card doesn't report a failure.
+    error.value = null;
+  };
+
   const scheduleReconcile = () => {
     if (reconcileQueued) {
       return;
@@ -543,17 +586,21 @@ export function createPushNotificationsManager(
     const userId = login.userId.value;
     if (userId !== followedUserId) {
       followedUserId = userId;
+      if (userId) {
+        settledSessionEndId = login.sessionEnded.peek()?.id;
+      }
       scheduleReconcile();
     }
   });
 
   // ─── Turning it on and off ─────────────────────────────────────────────────
 
+  /** Returns whether push is on now. */
   const subscribe = async (
     userId: string,
     config: PushRelayConfig,
     registration: ServiceWorkerRegistration
-  ) => {
+  ): Promise<boolean> => {
     const stillSignedIn = () => login.userId.peek() === userId;
     let subscription: PushSubscription | null = null;
     const fail = async (reason: PushNotificationError, detail: unknown) => {
@@ -563,6 +610,7 @@ export function createPushNotificationsManager(
       if (stillSignedIn()) {
         error.value = reason;
       }
+      return false;
     };
 
     try {
@@ -626,16 +674,22 @@ export function createPushNotificationsManager(
         }
       }
 
-      writeDevice({
+      const saved = writeDevice({
         userId,
         endpoint: subscription.endpoint,
         notifierUserId: config.notifierUserId,
         registeredAtMs: now(),
       });
+      if (!saved) {
+        // The next check would find a subscription without an owner, and end it.
+        writeDevice(null);
+        return fail("failed", "couldn't save whose subscription it is");
+      }
+      safeLocalStorage.removeItem(PUSH_RESUME_STORAGE_KEY);
       endpoint.value = subscription.endpoint;
-      captureEvent("push_notifications_enabled");
+      return true;
     } catch (subscribeError) {
-      await fail("failed", subscribeError);
+      return fail("failed", subscribeError);
     }
   };
 
@@ -670,7 +724,9 @@ export function createPushNotificationsManager(
         }
         return;
       }
-      await serially(() => subscribe(userId, config, registration));
+      if (await serially(() => subscribe(userId, config, registration))) {
+        captureEvent("push_notifications_enabled");
+      }
     } catch (permissionError) {
       console.warn(
         "Could not ask for notification permission:",
