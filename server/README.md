@@ -342,7 +342,7 @@ the route is a bounded label (`/`, `/healthz`, `/__invalidate`, `/b/:branch`,
 (evaluating a branch's SSR bundle — the cold-start cost), `ssr.render`, and
 `asset.proxy`. Inside `ssr.render`, each thing the render waits on before it
 can produce HTML gets its own span — `ssr.wait.i18n`, `ssr.wait.chapter`,
-`ssr.wait.playlistPage`, `ssr.wait.readingPlanPage`,
+`ssr.wait.playlistPage`, `ssr.wait.readingPlanPage`, `ssr.wait.customization`,
 `ssr.wait.playlistPlayback` (only the ones that apply to that page) — followed
 by `ssr.renderToString` for turning the app into HTML. The render runs in a
 worker thread with no tracer of its own, so it records plain start/end times

@@ -3,7 +3,7 @@ import type {
   TranslationBook,
   TranslationBooks,
 } from "../managers/FreeUseBibleAPI";
-import { safeLocalStorage } from "../app/ssrEnv";
+import { safeLocalStorage } from "../app/localStorage";
 import type {
   BibleDataManager,
   CatalogStatus,

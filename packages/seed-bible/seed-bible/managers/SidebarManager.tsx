@@ -1,6 +1,7 @@
 import { computed, signal } from "@preact/signals";
 import type { NavigationManager } from "./NavigationManager";
 import type { ChatsManager } from "./ChatsManager";
+import { safeLocalStorage } from "../app/localStorage";
 
 /**
  * Which settings subpage the SettingsPage should jump to on its next mount.
@@ -24,10 +25,7 @@ export type RequestedSettingsView =
 export const SIDEBAR_COLLAPSED_STORAGE_KEY = "sb-sidebar-collapsed";
 
 function readStoredSidebarCollapsed(): boolean | null {
-  if (typeof window === "undefined") {
-    return null;
-  }
-  const stored = window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY);
+  const stored = safeLocalStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY);
   if (stored === "true") {
     return true;
   }
@@ -52,10 +50,7 @@ export function clearEarlySidebarCollapsed() {
 }
 
 function writeStoredSidebarCollapsed(collapsed: boolean) {
-  if (typeof window === "undefined") {
-    return;
-  }
-  window.localStorage.setItem(
+  safeLocalStorage.setItem(
     SIDEBAR_COLLAPSED_STORAGE_KEY,
     collapsed ? "true" : "false"
   );

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import {
   acceptLanguageRedirect,
+  blockOnAppStylesheets,
   legacyReadingUrlRedirect,
   showcaseLinkRedirect,
   sharedPageQueryRedirect,
@@ -16,10 +17,31 @@ import {
   makeChapter,
   makeUrl,
 } from "../seed-bible/managers/testUtils/mockBibleApiData";
+import { makeStylesheetsNonBlocking } from "../../../script/lib/inlineCriticalCss";
 import { buildChapterUrl } from "../../../script/lib/sitemap";
 import { resetSsrTranslationsCacheForTests } from "../../../standalone/ssrTranslationsCache";
 import { resetSsrApiResponseCacheForTests } from "../../../standalone/ssrApiResponseCache";
 import i18n from "i18next";
+
+describe("blockOnAppStylesheets", () => {
+  it("undoes the build's non-blocking load for the app's own stylesheets only", () => {
+    const built = makeStylesheetsNonBlocking(
+      '<link rel="stylesheet" crossorigin href="https://assets.test/assets/index-abc.css">'
+    );
+    expect(built).toContain('rel="preload"');
+    const font =
+      '<link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Roboto" onload="this.onload=null;this.rel=\'stylesheet\'" />';
+    const fontFile =
+      '<link rel="preload" as="font" type="font/woff2" href="/font.woff2" />';
+
+    const html = blockOnAppStylesheets(`${font}${fontFile}${built}`);
+
+    expect(html).toContain(`${font}${fontFile}`);
+    expect(html.slice(font.length + fontFile.length)).toMatch(
+      /^<link rel="stylesheet" crossorigin href="https:\/\/assets\.test\/assets\/index-abc\.css">/
+    );
+  });
+});
 
 describe("showcaseLinkRedirect", () => {
   it("sends an old showcase link to the showcase's own page", () => {
@@ -733,6 +755,7 @@ describe("render() server-rendered meta tags", () => {
     '<link rel="apple-touch-icon" href="/standalone/img/apple-touch-icon.png" />',
     '<style id="sb-theme-styles"><!-- THEME_STYLE_TAG --></style>',
     '<script type="application/json" id="sb-theme-presets"><!-- THEME_PRESETS_JSON --></script>',
+    `<link rel="preload" as="style" href="/assets/index.css" onload="this.onload=null;this.rel='stylesheet'">`,
     "<!-- META -->",
     '</head><body><script type="application/json" id="app-config"><!-- CONFIG_JSON --></script>',
     '<script type="application/json" id="app-seed-data"><!-- SEED_JSON --></script>',
@@ -1550,7 +1573,10 @@ describe("render() server-rendered meta tags", () => {
     // that first render attempt is what actually exercises the suspend.
     function mockFetchWithCustomizationResponse(
       customizationResponse: unknown,
-      extraResponses: Record<string, () => Response> = {}
+      extraResponses: Record<
+        string,
+        () => Response | ReturnType<typeof createResponse>
+      > = {}
     ) {
       const responses = createDefaultManagerResponseMap();
       globalThis.fetch = (async (input: string | URL) => {
@@ -1626,6 +1652,116 @@ describe("render() server-rendered meta tags", () => {
       };
     }
 
+    describe("link preview description", () => {
+      function readDescriptions(html: string): (string | undefined)[] {
+        return [
+          /<meta name="description" content="([^"]*)"/,
+          /<meta property="og:description" content="([^"]*)"/,
+          /<meta name="twitter:description" content="([^"]*)"/,
+        ].map((pattern) => pattern.exec(html)?.[1]);
+      }
+
+      // jsdom's window starts at "/", and the app syncs its address from the
+      // window while the branding loads. Real SSR has no window to sync from.
+      function renderPage(path: string): Promise<string> {
+        jsdom.reconfigure({ url: `http://ssr.local${path}` });
+        return renderHtml(path);
+      }
+
+      it.each(["today", "about"])(
+        "names the branding instead of Seed Bible on the %s page",
+        async (page) => {
+          mockFetchWithCustomizationResponse(brandingResponse());
+
+          const html = await renderPage(
+            `/en/${page}?useFreeBibleAPI=true&customization=owner.customization_shared`
+          );
+
+          for (const description of readDescriptions(html)) {
+            expect(description).toMatch(
+              /^The Grace Fellowship Bible is a free Bible app/
+            );
+            expect(description).not.toContain("Seed Bible");
+          }
+        }
+      );
+
+      it("names the branding when the chapter has no text to quote", async () => {
+        mockFetchWithCustomizationResponse(brandingResponse(), {
+          [makeUrl("/api/AAB/GEN/1.json")]: () =>
+            createResponse(makeChapter(aabBooks, "GEN", 1, [])),
+        });
+
+        const html = await renderPage(
+          "/en/AAB/genesis/1?useFreeBibleAPI=true&customization=owner.customization_shared"
+        );
+
+        for (const description of readDescriptions(html)) {
+          expect(description).toBe(
+            "Read Genesis 1 in the Grace Fellowship Bible"
+          );
+        }
+      });
+
+      it("doesn't add a second Bible to a name that ends in one", async () => {
+        mockFetchWithCustomizationResponse(
+          brandingResponse({ name: "Grace Study Bible" })
+        );
+
+        const html = await renderPage(
+          "/en/today?useFreeBibleAPI=true&customization=owner.customization_shared"
+        );
+
+        for (const description of readDescriptions(html)) {
+          expect(description).toMatch(
+            /^The Grace Study Bible is a free Bible app/
+          );
+        }
+      });
+
+      it('says "The" once for a name that starts with it', async () => {
+        mockFetchWithCustomizationResponse(
+          brandingResponse({ name: "The Chapel" })
+        );
+
+        const html = await renderPage(
+          "/en/today?useFreeBibleAPI=true&customization=owner.customization_shared"
+        );
+
+        for (const description of readDescriptions(html)) {
+          expect(description).toMatch(/^The Chapel Bible is a free Bible app/);
+        }
+      });
+
+      it("stays in the page's language when the branded sentence isn't translated yet", async () => {
+        mockFetchWithCustomizationResponse(brandingResponse());
+
+        const html = await renderPage(
+          "/es/today?useFreeBibleAPI=true&customization=owner.customization_shared"
+        );
+
+        for (const description of readDescriptions(html)) {
+          expect(description).toMatch(
+            /^Grace Fellowship es una aplicación bíblica gratuita/
+          );
+        }
+      });
+
+      it("names no app in a language that translates Seed Bible's name", async () => {
+        mockFetchWithCustomizationResponse(brandingResponse());
+
+        const html = await renderPage(
+          "/hi/today?useFreeBibleAPI=true&customization=owner.customization_shared"
+        );
+
+        for (const description of readDescriptions(html)) {
+          expect(description).toBe(
+            "बाइबल को ऑनलाइन पढ़ें, खोजें और अध्ययन करें। कई भाषाओं में निःशुल्क अनुवाद, हाइलाइट्स, नोट्स, बुकमार्क और पठन योजनाएँ उपलब्ध हैं।"
+          );
+        }
+      });
+    });
+
     it("keeps a sample branding's page out of search results and sends no referrer", async () => {
       mockFetchWithCustomizationResponse(
         brandingResponse({
@@ -1666,8 +1802,15 @@ describe("render() server-rendered meta tags", () => {
       studioId: "owner",
       brandingId: "customization_shared",
       preparedFor: "Grace Fellowship Church",
+      noteHeading: null,
       note: "Pastor Dan, we built this from your sermons on John.",
-      contact: { name: "Craig", email: null, userId: null },
+      contact: {
+        name: "Craig",
+        email: null,
+        userId: null,
+        title: null,
+        signatureUrl: null,
+      },
       passage: {
         translation: "BSB",
         book: "JHN",
@@ -1739,6 +1882,39 @@ describe("render() server-rendered meta tags", () => {
       );
       expect(result.html).toContain(`class="sb-showcase"`);
       expect(result.html).not.toContain(`class="sb-main-content"`);
+    });
+
+    // Its CSS isn't inlined like the reader's, so painting before it arrives
+    // would show the page unstyled and then jump.
+    it("waits for the stylesheet on a showcase page, but not on a reading page", async () => {
+      const showcase = await renderShowcase(() =>
+        Response.json(showcaseBody())
+      );
+      expect(showcase.html).toContain(
+        '<link rel="stylesheet" href="/assets/index.css">'
+      );
+
+      jsdom.reconfigure({ url: "http://ssr.local/" });
+      const reader = await renderResult(
+        "/en/AAB/genesis/1?useFreeBibleAPI=true"
+      );
+      expect(reader.html).toContain(
+        '<link rel="preload" as="style" href="/assets/index.css"'
+      );
+    });
+
+    // Suspending on the branding would wrap the styles in marker comments,
+    // and hydration then moves the font's stylesheet, dropping the font.
+    it("has the branding before drawing, so its font isn't inside suspense markers", async () => {
+      const { html } = await renderShowcase(() =>
+        Response.json(showcaseBody())
+      );
+      const app = html.slice(html.indexOf('<div id="app">'));
+
+      expect(app).toMatch(
+        /^<div id="app"><div[^>]*class="sb-app-root[^>]*><link rel="stylesheet" href="https:\/\/fonts\.googleapis\.com\//
+      );
+      expect(app).not.toContain("<!--$s");
     });
 
     it("draws the whole showcase on the server and sends its record with the page", async () => {
@@ -2295,6 +2471,37 @@ describe("render() server-rendered meta tags", () => {
       expect(notFound).toBeUndefined();
       expect(html).toMatch(/<title>[^<]*Exodus 2/);
       expect(html).not.toContain("sb-playlist-page-modal");
+    });
+
+    it("names the active branding when the playlist has no description", async () => {
+      mockRecords({
+        "owner/playlist_shared": { ...PLAYLIST, description: "" },
+        "studio/customization_shared": {
+          id: "customization_shared",
+          name: "Grace Fellowship",
+          variants: [
+            {
+              id: "variant_shared",
+              name: "Shared variant",
+              themes: {},
+              createdAt: 1,
+              updatedAt: 1,
+            },
+          ],
+          defaultVariantId: "variant_shared",
+          logoUrl: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      });
+
+      const { html } = await renderResult(
+        `${PAGE_PATH}&customization=studio.customization_shared`
+      );
+
+      expect(html).toContain(
+        '<meta property="og:description" content="A Bible reading playlist on the Grace Fellowship Bible."'
+      );
     });
 
     it("opens a link whose title slug is out of date, pointing the canonical URL at the current title", async () => {

@@ -3881,6 +3881,123 @@ describe("CustomizationsManager", () => {
     expect(manager.activeCustomization.value?.extensionSettings).toEqual({});
   });
 
+  describe("findLoadedCustomization", () => {
+    const sharedRecord = {
+      id: "customization_shared",
+      name: "Grace Church",
+      variants: [
+        {
+          id: "variant_shared",
+          name: "Shared variant",
+          themes: {},
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+      defaultVariantId: "variant_shared",
+      logoUrl: null,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    const linkedNavigation = (locator: string) =>
+      createNavigationManager({
+        initialHref: `http://localhost/?customization=${locator}`,
+      });
+
+    it("hands back the linked branding without reading it again", async () => {
+      getDataMock.mockResolvedValue({ success: true, data: sharedRecord });
+      const { manager } = createManager(
+        linkedNavigation("other-user.customization_shared")
+      );
+      await manager.initialCustomizationLoadPromise;
+      getDataMock.mockClear();
+
+      const found = await manager.findLoadedCustomization(
+        "other-user.customization_shared"
+      );
+
+      expect(found?.name).toBe("Grace Church");
+      expect(getDataMock).not.toHaveBeenCalled();
+    });
+
+    it("waits for the linked branding while it's still loading instead of reading it twice", async () => {
+      let answer: (value: unknown) => void = () => {};
+      getDataMock.mockImplementation((recordName: string, address: string) =>
+        recordName === "other-user" && address === "customization_shared"
+          ? new Promise((resolve) => (answer = resolve))
+          : Promise.resolve({ success: false, errorCode: "data_not_found" })
+      );
+      const { manager } = createManager(
+        linkedNavigation("other-user.customization_shared")
+      );
+
+      const pending = manager.findLoadedCustomization(
+        "other-user.customization_shared"
+      );
+      expect(pending).not.toBeNull();
+      answer({ success: true, data: sharedRecord });
+
+      expect((await pending)?.name).toBe("Grace Church");
+      expect(
+        getDataMock.mock.calls.filter(
+          ([recordName, address]) =>
+            recordName === "other-user" && address === "customization_shared"
+        )
+      ).toHaveLength(1);
+    });
+
+    it("knows a branding that moved into a studio by both its old and new address", async () => {
+      getDataMock.mockImplementation(async (recordName: string) =>
+        recordName === "owner-1"
+          ? {
+              success: true,
+              data: {
+                movedTo: { recordName: "studio-1", id: "customization_shared" },
+              },
+            }
+          : {
+              success: true,
+              data: { ...sharedRecord, studioId: "studio-1" },
+            }
+      );
+      const { manager } = createManager(
+        linkedNavigation("owner-1.customization_shared")
+      );
+      await manager.initialCustomizationLoadPromise;
+      getDataMock.mockClear();
+
+      expect(
+        (await manager.findLoadedCustomization("owner-1.customization_shared"))
+          ?.name
+      ).toBe("Grace Church");
+      expect(
+        (await manager.findLoadedCustomization("studio-1.customization_shared"))
+          ?.name
+      ).toBe("Grace Church");
+      expect(getDataMock).not.toHaveBeenCalled();
+    });
+
+    it("leaves any other branding for the caller to read", async () => {
+      getDataMock.mockResolvedValue({ success: true, data: sharedRecord });
+      const { manager } = createManager(
+        linkedNavigation("other-user.customization_shared")
+      );
+      await manager.initialCustomizationLoadPromise;
+
+      expect(
+        manager.findLoadedCustomization("someone-else.customization_other")
+      ).toBeNull();
+    });
+
+    it("has nothing to hand back when no branding is linked", () => {
+      const { manager } = createManager();
+
+      expect(
+        manager.findLoadedCustomization("other-user.customization_shared")
+      ).toBeNull();
+    });
+  });
+
   describe("PostHog customization tracking", () => {
     const sharedRecord = {
       id: "customization_shared",

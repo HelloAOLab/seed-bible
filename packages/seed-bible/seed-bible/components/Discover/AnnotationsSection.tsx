@@ -1114,7 +1114,7 @@ export function AnnotationsSection(props: {
   const pending = annotations.pendingCountForChapter(bookId, chapterNumber);
 
   return (
-    <DiscoverSection title={title}>
+    <DiscoverSection title={title} className="sb-annotations-section">
       {overrideBanner}
       {pending > 0 ? (
         <p className="sb-annotations-pending-sync">
@@ -1148,32 +1148,36 @@ export function AnnotationsSection(props: {
           </button>
         </EmptyState>
       ) : (
-        groups.map((group) => {
-          const groupKey = annotationGroupKey(group);
-          const groupHighlight =
-            highlight.value?.groupKey === groupKey ? highlight.value : null;
-          return (
-            <AnnotationGroupSection
-              key={groupKey}
-              id={groupElementId(groupKey)}
-              group={group}
-              ownAnnotations={ownAnnotations}
-              annotations={annotations}
-              modals={modals}
-              toast={toast}
-              login={login}
-              bibleData={bibleData}
-              tabs={tabs}
-              panes={panes}
-              onReferenceClick={onReferenceClick}
-              otherPeoplePresent={otherPeoplePresent}
-              highlighted={!!groupHighlight && groupHighlight.threadId === null}
-              highlightedThreadId={groupHighlight?.threadId}
-              threadElementId={threadElementId}
-              onNoteOpened={onNoteOpened}
-            />
-          );
-        })
+        <div className="sb-annotation-groups">
+          {groups.map((group) => {
+            const groupKey = annotationGroupKey(group);
+            const groupHighlight =
+              highlight.value?.groupKey === groupKey ? highlight.value : null;
+            return (
+              <AnnotationGroupSection
+                key={groupKey}
+                id={groupElementId(groupKey)}
+                group={group}
+                ownAnnotations={ownAnnotations}
+                annotations={annotations}
+                modals={modals}
+                toast={toast}
+                login={login}
+                bibleData={bibleData}
+                tabs={tabs}
+                panes={panes}
+                onReferenceClick={onReferenceClick}
+                otherPeoplePresent={otherPeoplePresent}
+                highlighted={
+                  !!groupHighlight && groupHighlight.threadId === null
+                }
+                highlightedThreadId={groupHighlight?.threadId}
+                threadElementId={threadElementId}
+                onNoteOpened={onNoteOpened}
+              />
+            );
+          })}
+        </div>
       )}
     </DiscoverSection>
   );
