@@ -30,6 +30,33 @@ Settings → Developer lists switchable tools for working on Seed Bible.
 - **Adding a tool:** add an entry to `ALL_DEV_TOOLS` in `packages/seed-bible/seed-bible/app/devTools/devTools.ts` with a `start` and a `stop`. Set `safeInProduction: true` only if it's harmless for any user to switch on; unmarked tools only show in dev builds, but their code still ships in production's on-demand chunk, so never put anything sensitive in one.
 - **Build check:** `pnpm build:client` and `pnpm build:native` fail if developer-tools code reaches what production loads at startup, or the native apps at all. If a new tool's code contains none of the markers in `script/lib/devToolsBundleCheck.ts`, add one.
 
+### Auditing the CSS
+
+`pnpm css-audit` shows what CSS every visitor downloads and what could be shared, merged, loaded later or deleted. It reads the source and changes nothing, takes about 10 seconds, and doesn't need a build.
+
+| Command                             | Shows                                                                                   |
+| ----------------------------------- | --------------------------------------------------------------------------------------- |
+| `pnpm css-audit`                    | A summary, with what each kind of change would save                                     |
+| `pnpm css-audit report`             | Everything below as a page you can search (`css-audit/index.html`) and as JSON          |
+| `pnpm css-audit class sb-button`    | Where a class is styled and used; `*` matches anything                                  |
+| `pnpm css-audit property [z-index]` | How often each property is used, or one property's values                               |
+| `pnpm css-audit duplicates`         | Rules with exactly the same declarations                                                |
+| `pnpm css-audit shared`             | Declarations many rules have in common                                                  |
+| `pnpm css-audit lookalikes`         | Nearly identical rules, and where they differ                                           |
+| `pnpm css-audit media`              | Repeated media, container and supports blocks, and breakpoints that clash               |
+| `pnpm css-audit unused`             | Classes nothing seems to use                                                            |
+| `pnpm css-audit load`               | Which stylesheet each file ships in: every page's HTML, startup, or on demand           |
+| `pnpm css-audit slow`               | Rules that animate layout, use `transition: all` or `:has()`, and repeated `@keyframes` |
+
+Add `--file Tabs` to `duplicates`, `shared` or `lookalikes` to see only what involves files you're working on, and `--limit` to list more.
+
+Reading the results:
+
+- **Judge download size by the gzipped figure.** gzip already squeezes out repetition, so joining rules into `.a, .b { }` lists often makes the download slightly bigger even though the file gets smaller. Share rules to keep components consistent; to make the download smaller, delete CSS or load it on demand.
+- **Order risks** (`!`) name a rule that would end up on the other side of one it competes with, which can change how something looks. No warning means none was found, not that there is none, so still look at the result.
+- **Unused** means no usage was found in this repo. Search for the class before deleting it.
+- Shared components can't use the app's global utility classes (see `CLAUDE.md`), even where `shared` points out one that matches.
+
 ### Extensions
 
 Extensions now need the following:

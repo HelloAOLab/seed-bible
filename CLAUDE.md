@@ -29,6 +29,7 @@ This project requires **pnpm v10+**. Do not use npm or yarn.
 pnpm lint              # ESLint (includes i18n translation key validation) + stylelint (duplicate selectors/declarations, fixed colors paired with theme colors, raw values that have a design token)
 pnpm check:ts          # TypeScript type check — client + patterns (non-emit)
 pnpm pattern pack <name>  # Package a patterns/<name> portal into .aux
+pnpm css-audit         # Map CSS usage and find CSS to share, merge or delete (see DEVELOPERS.md)
 pnpm build:native      # Static web build for the Capacitor iOS/Android apps (mobile/)
 ```
 
