@@ -8,6 +8,8 @@
 
 ### 🐛 Fixed
 
+- Fix long links and names in a note covering its options button.
+
 ### 🗑️ Removed
 
 ## v1.25.0 — 2026-12-24
