@@ -47,7 +47,8 @@ export interface CustomizationVariantSelectionsManager {
   /**
    * Persists the viewer's variant choice for a customization locator — to
    * their CasualOS profile when signed in, to `login.localConfig` (and so
-   * `localStorage`) when signed out.
+   * `localStorage`) when signed out. If their profile can't be read, the
+   * choice lasts for this visit, and is saved with the next one that can be.
    */
   selectVariant: (locator: string, variantId: string) => Promise<void>;
 }
@@ -58,6 +59,21 @@ export function createCustomizationVariantSelectionsManager(
 ): CustomizationVariantSelectionsManager {
   const remoteSelections = signal<Record<string, string>>({});
   const loadedUserId = signal<string | null>(null);
+  /**
+   * Choices made before the viewer's record was read. Every choice lives in
+   * that one record, so writing it unread would erase the others.
+   */
+  let unsavedSelections: Record<string, string> = {};
+
+  const finishLoading = (userId: string, saved: Record<string, string>) => {
+    // A second load can land after the first one, and any choice saved since.
+    if (loadedUserId.peek() === userId) {
+      return;
+    }
+    remoteSelections.value = { ...saved, ...unsavedSelections };
+    unsavedSelections = {};
+    loadedUserId.value = userId;
+  };
 
   /**
    * Recovers a selection adopted into `profile.config` by `LoginManager`'s
@@ -92,13 +108,12 @@ export function createCustomizationVariantSelectionsManager(
       return "nothing";
     }
 
-    remoteSelections.value = adopted;
-    loadedUserId.value = userId;
+    finishLoading(userId, adopted);
     try {
       await os.recordData(
         userId,
         VARIANT_SELECTIONS_ADDRESS,
-        { selections: adopted },
+        { selections: remoteSelections.value },
         { marker: "publicRead" }
       );
     } catch (error) {
@@ -117,13 +132,18 @@ export function createCustomizationVariantSelectionsManager(
     if (login.userId.value !== userId) {
       return;
     }
+    // Only a record that doesn't exist yet counts as empty. Any other failure
+    // leaves `loadedUserId` unset, so nothing writes over the unread record.
+    if (!result.success && result.errorCode !== "data_not_found") {
+      console.warn("Failed to load customization variant selections:", result);
+      return;
+    }
     if (!result.success || !result.data) {
       const recovery = await recoverAdoptedSelections(userId);
       if (recovery !== "nothing") {
         return;
       }
-      remoteSelections.value = {};
-      loadedUserId.value = userId;
+      finishLoading(userId, {});
       return;
     }
     const parsed = variantSelectionsPayloadSchema.safeParse(result.data);
@@ -132,17 +152,21 @@ export function createCustomizationVariantSelectionsManager(
         "Failed to parse customization variant selections:",
         parsed.error
       );
-      remoteSelections.value = {};
-      loadedUserId.value = userId;
+      finishLoading(userId, {});
       return;
     }
-    remoteSelections.value = parsed.data.selections;
-    loadedUserId.value = userId;
+    finishLoading(userId, parsed.data.selections);
   };
+
+  const tryLoad = (userId: string): Promise<void> =>
+    load(userId).catch((error: unknown) => {
+      console.warn("Failed to load customization variant selections:", error);
+    });
 
   effect(() => {
     const userId = login.userId.value;
     if (!userId) {
+      unsavedSelections = {};
       remoteSelections.value = {};
       loadedUserId.value = null;
       return;
@@ -150,9 +174,10 @@ export function createCustomizationVariantSelectionsManager(
     if (loadedUserId.value === userId) {
       return;
     }
-    load(userId).catch((error: unknown) => {
-      console.warn("Failed to load customization variant selections:", error);
-    });
+    // The previous account's, if this one's can't be read.
+    remoteSelections.value = {};
+    unsavedSelections = {};
+    void tryLoad(userId);
   });
 
   const localSelections = computed<Record<string, string>>(() =>
@@ -181,12 +206,21 @@ export function createCustomizationVariantSelectionsManager(
       };
       return;
     }
-    const next = { ...remoteSelections.value, [locator]: variantId };
-    remoteSelections.value = next;
+    remoteSelections.value = {
+      ...remoteSelections.value,
+      [locator]: variantId,
+    };
+    if (loadedUserId.value !== userId) {
+      unsavedSelections = { ...unsavedSelections, [locator]: variantId };
+      await tryLoad(userId);
+      if (login.userId.value !== userId || loadedUserId.value !== userId) {
+        return;
+      }
+    }
     await os.recordData(
       userId,
       VARIANT_SELECTIONS_ADDRESS,
-      { selections: next },
+      { selections: remoteSelections.value },
       { marker: "publicRead" }
     );
   };

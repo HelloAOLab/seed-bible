@@ -164,6 +164,8 @@ export const Welcome = (props: {
           if (isActive) {
             // Not the last translation's verse, which may be another book's.
             welcomeVerse.value = "";
+            // The guests' logo waits for the verse, which isn't coming.
+            verseRevealed.value = true;
           }
         }
       );

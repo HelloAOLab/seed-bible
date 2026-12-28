@@ -371,6 +371,20 @@ describe("Welcome", () => {
       warn.mockRestore();
     });
 
+    it("still shows a guest the logo when the verse can't be loaded", async () => {
+      const warn = vi
+        .spyOn(console, "warn")
+        .mockImplementation(() => undefined);
+      getVerseText.mockRejectedValue(new Error("Status: 404"));
+      setup();
+      await act(async () => {});
+
+      expect(
+        q(".sb-today-welcome-screen-logo")!.childElementCount
+      ).toBeGreaterThan(0);
+      warn.mockRestore();
+    });
+
     it("treats a missing verse text as an empty string", async () => {
       getVerseText.mockResolvedValue(null);
       setup();

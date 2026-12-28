@@ -378,7 +378,8 @@ export default defineConfig(({ isSsrBuild, mode }) => ({
               ...(isAlphaBuild ? alphaManifest(assetBaseUrl) : {}),
             },
           }),
-          registerSwErrorsPlugin(),
+          // Only a root client build has the script this changes.
+          ...(isAlphaBuild || isSsrBuild ? [] : [registerSwErrorsPlugin()]),
         ]
       : []),
     // The report would otherwise be written into the native output and

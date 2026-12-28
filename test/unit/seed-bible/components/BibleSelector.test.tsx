@@ -2254,9 +2254,19 @@ describe("BibleSelector translation selector", () => {
     expect(allTranslations.some((t) => t.id === "CST")).toBe(true);
   });
 
-  it("says so when a custom translation URL can't be imported", async () => {
+  it.each([
+    ["can't be reached", undefined],
+    ["lists no translations", createResponse({ translations: [] })],
+  ])("says so when a custom translation URL %s", async (_name, catalog) => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const state = await createTestSeedBibleState();
+    const state = await createTestSeedBibleState(
+      catalog && {
+        responses: {
+          ...createDefaultManagerResponseMap(),
+          "https://not-an-api.example/api/available_translations.json": catalog,
+        },
+      }
+    );
     const slot = state.tabsLayout.slots.value[0] as TabSlot;
     await state.selector.setOpen(true, slot);
     act(() => {

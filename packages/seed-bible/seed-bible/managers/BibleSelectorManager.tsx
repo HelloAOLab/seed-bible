@@ -870,9 +870,10 @@ export function createBibleSelectorState(
     }
     const translations = await dataManager.getTranslations(inputUrl);
     const firstTranslation = translations[0];
-    if (firstTranslation) {
-      selectTranslation(firstTranslation.id);
+    if (!firstTranslation) {
+      throw new Error(`No translations are listed at ${inputUrl}.`);
     }
+    selectTranslation(firstTranslation.id);
   };
 
   /**

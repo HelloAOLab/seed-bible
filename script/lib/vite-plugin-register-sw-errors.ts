@@ -24,7 +24,7 @@ export function handleRegistrationFailure(script: string): string {
 /**
  * Applies `handleRegistrationFailure` to the script vite-plugin-pwa generates,
  * which has no option for it. List it after `VitePWA`, which emits the script
- * in the same hook.
+ * in the same hook, and only in builds that ship the script.
  */
 export function registerSwErrorsPlugin(): Plugin {
   return {
@@ -35,7 +35,11 @@ export function registerSwErrorsPlugin(): Plugin {
       order: "post",
       handler(_options, bundle) {
         const script = bundle[REGISTER_SCRIPT];
-        if (script?.type !== "asset") return;
+        if (script?.type !== "asset") {
+          throw new Error(
+            `The build has no ${REGISTER_SCRIPT}, so a failed service worker registration would go unhandled.`
+          );
+        }
         script.source = handleRegistrationFailure(script.source.toString());
       },
     },

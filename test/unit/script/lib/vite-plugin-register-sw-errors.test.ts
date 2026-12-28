@@ -1,4 +1,7 @@
-import { handleRegistrationFailure } from "../../../../script/lib/vite-plugin-register-sw-errors";
+import {
+  handleRegistrationFailure,
+  registerSwErrorsPlugin,
+} from "../../../../script/lib/vite-plugin-register-sw-errors";
 
 // What vite-plugin-pwa generates for a build.
 const GENERATED =
@@ -32,5 +35,14 @@ describe("handleRegistrationFailure", () => {
     expect(() => handleRegistrationFailure("register()")).toThrow(
       /no longer registers/
     );
+  });
+});
+
+describe("registerSwErrorsPlugin", () => {
+  it("fails the build if the generated script is missing", () => {
+    const { handler } = registerSwErrorsPlugin().generateBundle as {
+      handler: (options: unknown, bundle: Record<string, unknown>) => void;
+    };
+    expect(() => handler({}, {})).toThrow(/no registerSW\.js/);
   });
 });
