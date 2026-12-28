@@ -186,6 +186,30 @@ jobs:
             -H "x-invalidation-secret: ${{ secrets.INVALIDATION_SECRET }}" \
             "${HOST_INVALIDATE_URL}?branch=${{ steps.ids.outputs.branch }}" \
             || echo "invalidate ping failed (non-fatal)"
+
+      # ─── Clear the CDN's copies of the PWA shell (main only) ────────────────
+      # These files keep the same URL across deploys, and CloudFront has kept
+      # serving copies weeks old despite their `no-cache`, which left visitors
+      # on an old service worker that doesn't save the live build's files.
+      # Runs after the pointer flip: a new worker saves the live page as it
+      # installs, and that has to be this build's page.
+      # A failure only warns, since the deployment is already live by now.
+      # Needs the CLOUDFRONT_DISTRIBUTION_ID variable (the distribution in front
+      # of the asset bucket) and `cloudfront:CreateInvalidation` on the role.
+      - name: Invalidate PWA shell on CloudFront (main only)
+        if: ${{ steps.ids.outputs.branch == 'main' }}
+        env:
+          DISTRIBUTION_ID: ${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}
+        run: |
+          if [ -z "$DISTRIBUTION_ID" ]; then
+            echo "::warning::CLOUDFRONT_DISTRIBUTION_ID is not set, so CloudFront may keep serving an old service worker."
+            exit 0
+          fi
+          aws cloudfront create-invalidation \
+            --distribution-id "$DISTRIBUTION_ID" \
+            --paths "/sw.js" "/registerSW.js" "/manifest.webmanifest" \
+            || echo "::warning::CloudFront invalidation failed, so it may keep serving an old service worker."
+
       - uses: actions/upload-artifact@v7
         with:
           name: "client-stats.html"
