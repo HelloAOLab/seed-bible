@@ -489,9 +489,10 @@ worker turns into text with its own translations.
 `NOTIFICATIONS_SITE_ORIGIN` (below) must be exactly that origin — with or
 without `www.` as the site is served — or every tap opens the home page.
 
-Only the production (`main`) build has a service worker, so push can't be
-tried in `pnpm dev` or on a branch preview. Everything else — the bell, the
-list, toasts, update notices — works everywhere.
+Only production (`main`) and alpha (`develop`, at the root of
+alpha.seedbible.org) have a service worker, so push can't be tried in
+`pnpm dev` or on a branch preview. Everything else — the bell, the list,
+toasts, update notices — works everywhere.
 
 ### 7.4 Server configuration
 

@@ -38,6 +38,8 @@ NODE_ENV=production bun run server/dist/index.js
 | `POST /api/notifications/friend-request`          | Pushes a just-sent friend request to its target.  |
 | `POST /api/customization-analytics`               | A Custom Branding's visitor numbers (see below).  |
 | `GET /api/tls-allowed?domain=<host>`              | Certificate check for the HTTPS proxy (below).    |
+| `GET /branch-sw.js`                               | The root branch's own service worker (alpha).     |
+| `GET /branch-manifest.webmanifest`                | The root branch's own web app manifest (alpha).   |
 
 The two `/api/notifications/*` routes are the push relay
 ([notifications.ts](notifications.ts)); the dev server answers them too. What
@@ -342,6 +344,8 @@ branches/<name>/current.json            → { "buildId": "<id>", "commit": "..."
 branches/<name>/<buildId>/server.mjs    → SSR bundle (exports render())
 branches/<name>/<buildId>/index.html    → pre-rendered HTML
 branches/<name>/<buildId>/assets/...    → this build's content-hashed chunks
+branches/develop/<buildId>/sw.js        → alpha's service worker, served at /branch-sw.js
+branches/develop/<buildId>/branch-manifest.webmanifest → alpha's web app manifest
 sw.js, registerSW.js, manifest.webmanifest → root-scoped PWA shell (main build only)
 ```
 
