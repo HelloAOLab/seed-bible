@@ -196,6 +196,8 @@ jobs:
 
       # ─── Tell the host to drop its cached pointer immediately ───────────────
       - name: Invalidate host pointer cache
+        env:
+          BRANCH: ${{ steps.ids.outputs.branch }}
         run: |
           if [ "$BRANCH" = "main" ]; then
             HOST_INVALIDATE_URL="https://prod.seedbible.org/__invalidate"

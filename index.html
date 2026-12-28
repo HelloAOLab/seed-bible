@@ -391,6 +391,9 @@
         }
         function waitToRetry(link, attempt) {
           var entry = { link: link, attempt: attempt, timer: 0 };
+          // Tells the note editor's own retry (retryChunkImport.ts) to leave
+          // this link alone; its copy wouldn't be retried from here.
+          link.setAttribute("data-sb-retry", "");
           waiting.push(entry);
           // Out of timed tries (a file that is really gone, say): only coming
           // back online or on screen tries again.
@@ -401,7 +404,12 @@
           }
         }
         function retryAll() {
-          waiting.slice().forEach(retryNow);
+          waiting.slice().forEach(function (entry) {
+            // Start the delays over: a phone often says it's online a moment
+            // before requests really work.
+            entry.attempt = 0;
+            retryNow(entry);
+          });
         }
         win.addEventListener("online", retryAll);
         doc.addEventListener("visibilitychange", function () {
@@ -482,7 +490,10 @@
         this.rel = 'stylesheet';
         window.__sbIconsStylesheetReady();
       "
-      onerror="document.documentElement.classList.remove('sb-icons-pending')"
+      onerror="
+        document.documentElement.classList.remove('sb-icons-pending');
+        window.__sbStylesheetFailed(this);
+      "
     />
     <noscript>
       <link

@@ -1,13 +1,18 @@
 // @vitest-environment jsdom
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { reloadFailedStylesheets } from "@packages/seed-bible/seed-bible/components/CreateAnnotationForm/retryChunkImport";
 import { makeStylesheetsNonBlocking } from "../../../script/lib/inlineCriticalCss";
+
+const indexHtml = readFileSync(
+  resolve(__dirname, "../../../index.html"),
+  "utf8"
+);
 
 /** The retry script from the real `index.html`, so this runs what ships. */
 function readRetryScript(): string {
-  const html = readFileSync(resolve(__dirname, "../../../index.html"), "utf8");
   const script = Array.from(
-    html.matchAll(/<script>([\s\S]*?)<\/script>/g),
+    indexHtml.matchAll(/<script>([\s\S]*?)<\/script>/g),
     (match) => match[1]!
   ).find((body) => body.includes("__sbStylesheetFailed ="));
   if (!script) throw new Error("index.html has no stylesheet retry script");
@@ -121,5 +126,53 @@ describe("retrying a stylesheet that failed to load", () => {
     window.dispatchEvent(new Event("online"));
 
     expect(appLink()).not.toBe(last);
+  });
+
+  it("starts the delays over when back online, in case that try fails too", () => {
+    for (let i = 0; i < 7; i++) {
+      fail(appLink());
+      vi.advanceTimersByTime(30_000);
+    }
+    fail(appLink());
+    window.dispatchEvent(new Event("online"));
+    const triedOnline = appLink();
+    fail(triedOnline);
+
+    vi.advanceTimersByTime(1000);
+
+    expect(appLink()).not.toBe(triedOnline);
+  });
+
+  it("keeps retrying after the note editor reloads failed stylesheets", () => {
+    fail(appLink());
+    vi.advanceTimersByTime(0);
+    const failed = appLink();
+    fail(failed);
+
+    reloadFailedStylesheets();
+    expect(appLink()).toBe(failed);
+    vi.advanceTimersByTime(1000);
+
+    expect(appLink()).not.toBe(failed);
+  });
+
+  it("retries the icon stylesheet, showing icon names meanwhile", () => {
+    const tag = indexHtml.match(
+      /<link\s+rel="preload"\s+as="style"[^>]*Material\+Symbols[^>]*>/
+    )![0];
+    document.head.innerHTML = tag;
+    document.documentElement.classList.add("sb-icons-pending");
+    const failed = document.head.querySelector("link")!;
+    fail(failed);
+    expect(
+      document.documentElement.classList.contains("sb-icons-pending")
+    ).toBe(false);
+
+    vi.advanceTimersByTime(0);
+
+    const retried = document.head.querySelector("link")!;
+    expect(retried).not.toBe(failed);
+    expect(retried.rel).toBe("stylesheet");
+    expect(retried.href).toBe(failed.href);
   });
 });
