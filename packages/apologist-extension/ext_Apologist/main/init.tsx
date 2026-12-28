@@ -201,8 +201,7 @@ export default function initApologistExtension() {
       const readLinkText = (key: string): string | null =>
         url.searchParams.get(key)?.trim() || null;
       const urlName = readLinkText("apologistName");
-      const apologistIconUrl =
-        readLinkText("apologistIconUrl") ?? ApologistIcon;
+      const urlIconUrl = readLinkText("apologistIconUrl");
       const customApologistDomain = readLinkText("apologistDomain");
       const apologistDomain = customApologistDomain ?? DEFAULT_APOLOGIST_DOMAIN;
       const apologistApiKey = readLinkText("apologistApiKey");
@@ -231,6 +230,17 @@ export default function initApologistExtension() {
         return typeof saved === "string" && saved.trim() ? saved.trim() : null;
       };
       const customName = computed(() => urlName ?? readSavedText("name"));
+      const iconUrl = computed(() => {
+        if (urlIconUrl) {
+          return urlIconUrl;
+        }
+        // Anything but a full https address (a half-typed one, say) would
+        // show as a broken image, so it falls back to the default.
+        const saved = readSavedText("iconUrl");
+        return saved && /^https:\/\/[^/\s]/i.test(saved)
+          ? saved
+          : ApologistIcon;
+      });
       const contentAuthor = computed(() => readSavedText("contentAuthor"));
       // Checked against the opposite of each default so that `undefined` (the
       // manifest isn't registered yet) keeps chat on and Discover off.
@@ -273,14 +283,17 @@ export default function initApologistExtension() {
         return;
       }
 
-      const createChatProvider = (name: string | null): ChatProvider => ({
+      const createChatProvider = (
+        name: string | null,
+        icon: string
+      ): ChatProvider => ({
         id: PROVIDER_ID,
         name: name ?? {
           key: "title",
           defaultValue: "Apologist",
           ns: "ext_Apologist",
         },
-        iconUrl: apologistIconUrl,
+        iconUrl: icon,
         supportsSharedChats: true,
         supportsToolCalling: true,
         // Suggests categories and passages for Custom Branding content
@@ -565,13 +578,14 @@ export default function initApologistExtension() {
       });
 
       // Registering under the same id swaps the provider in place, so a new
-      // name shows in every open chat. Unregistering first would instead
+      // name or icon shows in every open chat. Unregistering first would instead
       // remove the agent from those chats, which is only wanted when chat is
       // turned off.
       let unregisterChatProvider: (() => void) | null = null;
       const disposeChatEffect = effect(() => {
         const enabled = chatEnabled.value;
         const name = customName.value;
+        const icon = iconUrl.value;
         untracked(() => {
           if (!enabled) {
             unregisterChatProvider?.();
@@ -579,7 +593,7 @@ export default function initApologistExtension() {
             return;
           }
           unregisterChatProvider = context.chats.registerProvider(
-            createChatProvider(name)
+            createChatProvider(name, icon)
           );
         });
       });

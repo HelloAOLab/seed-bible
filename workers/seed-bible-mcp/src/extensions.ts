@@ -5,13 +5,21 @@ import type {
   DefaultExtensionAvailability,
   ExtensionAvailability,
 } from "../../../packages/seed-bible/seed-bible/managers/customizationModel";
+import {
+  isSensitiveSetting,
+  settingConstraintProblems,
+  type ExtensionSettingValue,
+} from "../../../packages/seed-bible/seed-bible/managers/extensionSettingConstraints";
 import { sourcedExtensionId } from "../../../packages/seed-bible/seed-bible/managers/ExtensionPermissions";
 import {
   isExtensionSet,
   isUploadedExtension,
 } from "../../../packages/seed-bible/seed-bible/managers/extensionSetShape";
 import { BrandingEditError, type StoredCustomization } from "./branding";
-import { BUILT_IN_EXTENSIONS } from "./built-in-extensions";
+import {
+  BUILT_IN_EXTENSIONS,
+  type DescribedSetting,
+} from "./built-in-extensions";
 import { fetchPublicBytes } from "./images";
 
 /** The tools' names for the app's availabilities. */
@@ -40,6 +48,7 @@ export interface LinkedExtension {
   id: string;
   name: string;
   description: string;
+  settings?: Readonly<Record<string, DescribedSetting>>;
 }
 
 /**
@@ -107,9 +116,39 @@ export async function fetchExtensionSet(
       id,
       name: english.title,
       description: english.description,
+      settings: readSettings(entry.meta.settings, english),
     });
   }
   return offered;
+}
+
+/**
+ * The settings a linked extension declares. The app's shape check doesn't
+ * cover them, so any entry that isn't a setting definition is left out.
+ */
+function readSettings(
+  declared: unknown,
+  english: Record<string, string>
+): Record<string, DescribedSetting> | undefined {
+  if (!isRecord(declared)) return undefined;
+  const text = (key: string) =>
+    typeof english[key] === "string" ? english[key] : undefined;
+  const settings = Object.entries(declared).flatMap(([key, definition]) =>
+    isRecord(definition) &&
+    ["string", "boolean", "number"].includes(definition.type as string)
+      ? [
+          [
+            key,
+            {
+              ...definition,
+              title: text(`setting-${key}-title`) ?? key,
+              description: text(`setting-${key}-description`),
+            } as DescribedSetting,
+          ] as const,
+        ]
+      : []
+  );
+  return settings.length > 0 ? Object.fromEntries(settings) : undefined;
 }
 
 /** As the app's `unwrapRecordData`: a set kept in a records server data record arrives wrapped. */
@@ -147,18 +186,83 @@ function linksOf(c: StoredCustomization): ExtensionSetLink[] {
     : [];
 }
 
+function settingDefaultsOf(
+  c: StoredCustomization
+): Record<string, Record<string, ExtensionSettingValue>> {
+  return isRecord(c.extensionSettingDefaults)
+    ? (c.extensionSettingDefaults as Record<
+        string,
+        Record<string, ExtensionSettingValue>
+      >)
+    : {};
+}
+
 function defaultOf(c: StoredCustomization): DefaultExtensionAvailability {
   return c.defaultExtensionAvailability === "hidden" ? "hidden" : "available";
 }
 
 export type ExtensionChange =
-  | { id: string; mode: ExtensionMode | "default" }
+  | {
+      id: string;
+      mode?: ExtensionMode | "default";
+      /** The branding's values for the extension's settings; null clears one. */
+      settings?: Record<string, ExtensionSettingValue | null>;
+    }
   | { url: string; mode?: ExtensionMode };
 
 export interface ExtensionsEdit {
   changes: ExtensionChange[];
   removeLinks: string[];
   defaultMode?: DefaultExtensionAvailability;
+}
+
+/**
+ * `current` with `changes` applied, refusing any value the app would ignore.
+ * `declared` is undefined when the extension's settings couldn't be read;
+ * values can still be cleared then.
+ */
+function applySettingValues(
+  extensionId: string,
+  declared: Readonly<Record<string, DescribedSetting>> | undefined,
+  current: Record<string, ExtensionSettingValue>,
+  changes: Record<string, ExtensionSettingValue | null>
+): Record<string, ExtensionSettingValue> {
+  const next = { ...current };
+  for (const [key, value] of Object.entries(changes)) {
+    if (value === null && Object.hasOwn(next, key)) {
+      delete next[key];
+      continue;
+    }
+    if (!declared) {
+      throw new BrandingEditError(
+        `The settings of "${extensionId}" couldn't be read: it has none, or its extension link didn't load.`
+      );
+    }
+    const definition = Object.hasOwn(declared, key) ? declared[key] : undefined;
+    if (!definition) {
+      throw new BrandingEditError(
+        `"${extensionId}" has no setting "${key}". Its settings: ${
+          Object.keys(declared)
+            .filter((k) => !isSensitiveSetting(declared[k]))
+            .join(", ") || "none"
+        }.`
+      );
+    }
+    if (isSensitiveSetting(definition)) {
+      throw new BrandingEditError(
+        `"${key}" of "${extensionId}" is a secret, so it can't be set here. Someone who manages the branding can enter it in Seed Bible: Customize → Extensions → the extension's settings.`
+      );
+    }
+    if (value === null) continue;
+    const problems = settingConstraintProblems(value, definition);
+    if (problems.length > 0) {
+      throw new BrandingEditError(
+        `"${key}" of "${extensionId}" can't be set: ${problems.join("; ")}.`
+      );
+    }
+    next[key] = value;
+  }
+  return next;
 }
 
 /**
@@ -174,9 +278,7 @@ export function applyExtensionsEdit(
 ): StoredCustomization {
   let links = linksOf(c);
   const settings = { ...settingsOf(c) };
-  const settingDefaults = isRecord(c.extensionSettingDefaults)
-    ? { ...c.extensionSettingDefaults }
-    : {};
+  const settingDefaults = { ...settingDefaultsOf(c) };
 
   for (const url of edit.removeLinks) {
     const removed = links.find((link) => link.url === url);
@@ -225,8 +327,9 @@ export function applyExtensionsEdit(
         : [...links, next];
       continue;
     }
+    const builtIn = BUILT_IN_EXTENSIONS.find((e) => e.id === change.id);
     const known =
-      BUILT_IN_EXTENSIONS.some((e) => e.id === change.id) ||
+      builtIn !== undefined ||
       links.some((link) => link.extensionIds.includes(change.id));
     if (!known) {
       // An extension its publisher added to a linked set after the link was:
@@ -247,8 +350,21 @@ export function applyExtensionsEdit(
     }
     if (change.mode === "default") {
       delete settings[change.id];
-    } else {
+    } else if (change.mode) {
       settings[change.id] = TO_AVAILABILITY[change.mode];
+    }
+    if (change.settings) {
+      const source =
+        builtIn ??
+        links
+          .flatMap((link) => fetched.get(link.url) ?? [])
+          .find((e) => e.id === change.id);
+      settingDefaults[change.id] = applySettingValues(
+        change.id,
+        source?.settings,
+        settingDefaults[change.id] ?? {},
+        change.settings
+      );
     }
   }
 
@@ -265,11 +381,12 @@ export function applyExtensionsEdit(
 
 /**
  * When `changes` set an id that's neither built in nor among the ids saved
- * with the branding's links, downloads those links into `fetched`, so
- * `applyExtensionsEdit` can find one that offers it now. A link that doesn't
- * load is left out; the id is then refused as unknown.
+ * with the branding's links, or the settings of one that isn't built in,
+ * downloads those links into `fetched`, so `applyExtensionsEdit` can find what
+ * offers it now and which settings it declares. A link that doesn't load is
+ * left out; a new id or setting value only it offers is then refused.
  */
-export async function fetchLinksOfferingNewIds(
+export async function fetchLinksForChanges(
   located: { customization: StoredCustomization },
   changes: ExtensionChange[],
   fetched: Map<string, LinkedExtension[]>,
@@ -281,7 +398,7 @@ export async function fetchLinksOfferingNewIds(
     (change) =>
       "id" in change &&
       !BUILT_IN_EXTENSIONS.some((e) => e.id === change.id) &&
-      !savedIds.has(change.id)
+      (!savedIds.has(change.id) || change.settings !== undefined)
   );
   if (!needsLookup) return;
   await Promise.all(
@@ -297,6 +414,12 @@ export async function fetchLinksOfferingNewIds(
   );
 }
 
+/** A setting's definition and label, and the branding's own value if it has one. */
+export type SettingDescription = DescribedSetting & {
+  key: string;
+  value?: ExtensionSettingValue;
+};
+
 export interface ExtensionDescription {
   id: string;
   name: string | null;
@@ -308,6 +431,8 @@ export interface ExtensionDescription {
   mode?: ExtensionMode;
   /** Whether `mode` comes from the branding's default rather than its own setting. */
   followsDefault?: boolean;
+  /** The settings a branding can set; absent when there are none. */
+  settings?: SettingDescription[];
 }
 
 export interface ExtensionsDescription {
@@ -319,6 +444,7 @@ export interface ExtensionsDescription {
 
 const NOTES = [
   'Modes: "available" lists the extension in Settings → Extensions for readers to install themselves; "auto" installs it for every reader while the branding is on; "hidden" doesn\'t offer it.',
+  "Settings: an extension's settings list what setCustomBrandingExtensions() can set. A setting's value is the branding's own; without one, readers get its default. A reader's own choice wins over both. API keys and other secrets aren't listed, and are entered in Seed Bible's Customize panel.",
   "Readers still approve the permissions of an extension from a link before it runs, even an auto-installed one.",
   "The iPhone and Android apps only offer built-in extensions; extensions from links work on the web.",
 ];
@@ -341,11 +467,30 @@ export async function describeExtensions(
       followsDefault: explicit === undefined,
     };
   };
-  const extensions: ExtensionDescription[] = BUILT_IN_EXTENSIONS.map((e) => ({
-    ...e,
-    builtIn: true,
-    ...modeOf(e.id),
-  }));
+  const describeSettings = (
+    id: string,
+    declared: Readonly<Record<string, DescribedSetting>> | undefined
+  ): { settings?: SettingDescription[] } => {
+    const values = c ? settingDefaultsOf(c)[id] : undefined;
+    const settings = Object.entries(declared ?? {})
+      .filter(([, definition]) => !isSensitiveSetting(definition))
+      .map(([key, definition]) => ({
+        key,
+        ...definition,
+        ...(values && Object.hasOwn(values, key) ? { value: values[key] } : {}),
+      }));
+    return settings.length > 0 ? { settings } : {};
+  };
+  const extensions: ExtensionDescription[] = BUILT_IN_EXTENSIONS.map(
+    ({ id, name, description, settings }) => ({
+      id,
+      name,
+      description,
+      builtIn: true,
+      ...modeOf(id),
+      ...describeSettings(id, settings),
+    })
+  );
   if (!c) return { extensions, notes: NOTES };
 
   const links = await Promise.all(
@@ -377,6 +522,7 @@ export async function describeExtensions(
         builtIn: false,
         link: link.url,
         ...modeOf(id),
+        ...describeSettings(id, found?.settings),
       });
     }
   }

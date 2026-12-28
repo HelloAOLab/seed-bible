@@ -106,7 +106,7 @@ const ACCOUNT_INSTRUCTIONS =
   "Use listCustomBrandings() to find the user’s brandings and their ids, and getCustomBranding() for one’s details. " +
   "createCustomBranding() makes a new one; updateCustomBranding() changes its name and default translation; setCustomBrandingLogo() and setCustomBrandingIcon() set its images. " +
   "updateCustomBrandingAbout() fills in its website and the About card readers see when they tap its logo (description, links, contact details, service times). " +
-  "listAvailableExtensions() shows the extensions a branding can offer, and setCustomBrandingExtensions() makes each one available, auto-installed or hidden. " +
+  "listAvailableExtensions() shows the extensions a branding can offer, and setCustomBrandingExtensions() makes each one available, auto-installed or hidden and changes its settings, such as the name and icon of the Apologist chat agent. " +
   "Before changing colors or fonts, call getThemeOptions() for the keys and the base themes’ values, then use updateCustomBrandingTheme(), addCustomBrandingTheme() or deleteCustomBrandingTheme(). " +
   "Changes are saved right away and seen by everyone using the branding, so confirm what the user wants before changing a branding that’s in use. " +
   'A sample is a branding prepared for a ministry before they’ve asked for one: createCustomBranding() with kind "sample", preparedFor (the ministry’s name) and domain (the email domain that can claim it). Someone who signs in with an address at that domain can claim it from its claimLink and becomes its Manager, and the user is taken off its team. deleteCustomBranding() deletes a sample nobody has claimed, only with confirm: true after the user agrees. ' +

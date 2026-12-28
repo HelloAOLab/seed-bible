@@ -696,6 +696,9 @@ export function describeCustomization(located: LocatedCustomization) {
           ? c.defaultExtensionAvailability
           : "available",
       settings: extensionSettings,
+      settingValues: isRecord(c.extensionSettingDefaults)
+        ? c.extensionSettingDefaults
+        : {},
       extensionSetUrls: extensionSets,
       extensionsWithSharedKeys: sharedKeys,
     },

@@ -794,6 +794,109 @@ describe("extension tools", () => {
     ).toMatchObject({ mode: "hidden", followsDefault: true });
   });
 
+  it("sets the Apologist agent's name and icon, and clears them", async () => {
+    const result = await callStructured("setCustomBrandingExtensions", {
+      brandingId: "c_own",
+      extensions: [
+        {
+          id: "ext_Apologist",
+          mode: "auto",
+          settings: { name: "Ask Grace", iconUrl: "https://a.example/i.png" },
+        },
+      ],
+    });
+
+    let saved = records.get(USER, "c_own") as any;
+    expect(saved.extensionSettings.ext_Apologist).toBe("auto-installed");
+    expect(parseAppCustomization(saved)!.extensionSettingDefaults).toEqual({
+      ext_Apologist: { name: "Ask Grace", iconUrl: "https://a.example/i.png" },
+    });
+    const { settings } = result.extensions.find(
+      (e: any) => e.id === "ext_Apologist"
+    );
+    expect(settings).toContainEqual(
+      expect.objectContaining({
+        key: "name",
+        type: "string",
+        title: "Agent name",
+        value: "Ask Grace",
+      })
+    );
+    expect(settings.map((s: any) => s.key)).not.toContain("apiKey");
+
+    // Changing one setting leaves the other and the mode alone.
+    await callStructured("setCustomBrandingExtensions", {
+      brandingId: "c_own",
+      extensions: [{ id: "ext_Apologist", settings: { name: null } }],
+    });
+    saved = records.get(USER, "c_own") as any;
+    expect(saved.extensionSettings.ext_Apologist).toBe("auto-installed");
+    expect(saved.extensionSettingDefaults.ext_Apologist).toEqual({
+      iconUrl: "https://a.example/i.png",
+    });
+  });
+
+  it.each([
+    [{ apiKey: "secret" }, /is a secret/],
+    [{ nickname: "Grace" }, /no setting "nickname".*name, iconUrl/],
+    [{ name: 7 }, /7 is a number, but this setting is a string/],
+    [{ teamId: 0 }, /less than minimum 1/],
+    [{}, /pass mode or settings/],
+  ])("refuses the settings %j, and saves nothing", async (settings, error) => {
+    const before = structuredClone(records.get(USER, "c_own"));
+
+    const result = await callTool("setCustomBrandingExtensions", {
+      brandingId: "c_own",
+      extensions: [{ id: "ext_Apologist", settings }],
+    });
+
+    expect(result.error).toMatch(error);
+    expect(records.get(USER, "c_own")).toEqual(before);
+  });
+
+  it("sets a linked extension's settings, and clears them when its link is down", async () => {
+    let up = true;
+    await connectWithSet(() =>
+      up
+        ? {
+            id: "grace-set",
+            extensions: [
+              entry("wall", {
+                settings: {
+                  tone: { type: "string", enum: ["plain", "warm"] },
+                  broken: "not a setting",
+                },
+              }),
+            ],
+          }
+        : { error: "down" }
+    );
+    const linked = await callStructured("setCustomBrandingExtensions", {
+      brandingId: "c_own",
+      extensions: [{ url: SET_URL }],
+    });
+    const wall = linked.extensions.find((e: any) => e.name === "wall");
+    expect(wall.settings).toEqual([
+      { key: "tone", type: "string", enum: ["plain", "warm"], title: "tone" },
+    ]);
+    const set = (tone: string | null) =>
+      callTool("setCustomBrandingExtensions", {
+        brandingId: "c_own",
+        extensions: [{ id: wall.id, settings: { tone } }],
+      });
+
+    expect((await set("loud")).error).toMatch(/"loud" is not one of/);
+    await set("warm");
+    const values = () =>
+      (records.get(USER, "c_own") as any).extensionSettingDefaults[wall.id];
+    expect(values()).toEqual({ tone: "warm" });
+
+    up = false;
+    expect((await set("plain")).error).toMatch(/couldn't be read/);
+    await set(null);
+    expect(values()).toEqual({});
+  });
+
   it("refuses an extension it doesn’t know, and saves nothing", async () => {
     const before = structuredClone(records.get(USER, "c_own"));
 
