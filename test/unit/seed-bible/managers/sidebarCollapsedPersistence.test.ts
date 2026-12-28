@@ -40,6 +40,30 @@ describe("desktop sidebar collapse for new visitors", () => {
     );
   });
 
+  it("opens the welcome page on the rail over a saved expanded choice, and leaves the choice alone", async () => {
+    window.history.replaceState(null, "", "/en/today");
+    window.localStorage.setItem("sb-tutorial-seen", "true");
+    const state = await createTestSeedBibleState({
+      sidebarCollapsed: false,
+    });
+
+    expect(state.today.isOpen.value).toBe(true);
+    expect(state.sidebar.isSidebarCollapsed.value).toBe(true);
+    expect(window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY)).toBe(
+      "false"
+    );
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("keeps a saved expanded sidebar on the welcome page when quiet mode is off", async () => {
+    window.history.replaceState(null, "", "/en/today?app.quietMode=false");
+    const state = await createTestSeedBibleState({ sidebarCollapsed: false });
+
+    expect(state.today.isOpen.value).toBe(true);
+    expect(state.sidebar.isSidebarCollapsed.value).toBe(false);
+    window.history.replaceState(null, "", "/");
+  });
+
   it("stays expanded for a visitor who already finished or opted out of the tour", async () => {
     window.localStorage.setItem("sb-tutorial-seen", "true");
     const seen = await createTestSeedBibleState({

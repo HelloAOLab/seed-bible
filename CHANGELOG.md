@@ -4,7 +4,17 @@
 
 ### ✨ Added
 
+- Fade the menus and buttons away while you read, so only the text is left, with the new Quiet mode. ([#PRNUM](https://github.com/HelloAOLab/seed-bible/pull/PRNUM))
+  - Move toward them, tap, or scroll up on a phone, and everything comes back at once.
+  - It's on to begin with. Turn it off in Settings, under Display & Theme.
+  - You can keep the translation button on screen while the rest fades.
+
 ### 🔧 Changed
+
+- Open Today with one verse and a button to start reading, when you have no reading history yet. ([#PRNUM](https://github.com/HelloAOLab/seed-bible/pull/PRNUM))
+  - The sidebar stays away until you start reading, take the tour or pick a page.
+  - Hover over or tap Show navigation to bring up the bottom bar.
+- Offer the tour after 10 seconds of reading, instead of 2. ([#PRNUM](https://github.com/HelloAOLab/seed-bible/pull/PRNUM))
 
 ### 🐛 Fixed
 

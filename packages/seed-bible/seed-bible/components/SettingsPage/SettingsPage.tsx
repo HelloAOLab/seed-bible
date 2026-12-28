@@ -858,6 +858,35 @@ function DisplayAndThemeSettingsView(props: { state: SeedBibleState }) {
         </SettingRow>
 
         <SettingRow
+          label={t("quiet-mode", { defaultValue: "Quiet mode" })}
+          description={t("quiet-mode-description", {
+            defaultValue: "Fade buttons and menus away while you read",
+          })}
+        >
+          <Switch
+            checked={current.quietMode}
+            onToggled={(checked) => {
+              settings.setQuietMode(checked);
+            }}
+          />
+        </SettingRow>
+
+        {current.quietMode && (
+          <SettingRow
+            label={t("quiet-mode-hide-translation", {
+              defaultValue: "Hide translation in quiet mode",
+            })}
+          >
+            <Switch
+              checked={current.quietModeHidesTranslation}
+              onToggled={(checked) => {
+                settings.setQuietModeHidesTranslation(checked);
+              }}
+            />
+          </SettingRow>
+        )}
+
+        <SettingRow
           label={t("ask-to-switch-ui-language", {
             defaultValue: "Offer to switch language with translation",
           })}

@@ -137,6 +137,21 @@ export function MobileSettingsSheet(props: MobileSettingsSheetProps) {
         />
       </SettingRow>
 
+      <SettingRow
+        className="sb-mobile-settings-sheet-toggle-row"
+        label={t("quiet-mode", { defaultValue: "Quiet mode" })}
+        description={t("quiet-mode-description", {
+          defaultValue: "Fade buttons and menus away while you read",
+        })}
+      >
+        <Switch
+          checked={current.quietMode}
+          onToggled={(checked) => {
+            settings.setQuietMode(checked);
+          }}
+        />
+      </SettingRow>
+
       {!state.app.isMinimalEmbed?.value && (
         <>
           <div className="sb-mobile-settings-sheet-divider" />

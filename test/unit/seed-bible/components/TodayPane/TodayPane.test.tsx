@@ -274,7 +274,6 @@ describe("TodayPane", () => {
       expect(propsOf(Welcome)).toMatchObject({
         today: props.today,
         login: props.login,
-        onOpenBookSelector: props.onOpenBookSelector,
         onOpenPassage: props.onOpenPassage,
         onTakeTour: props.onTakeTour,
       });

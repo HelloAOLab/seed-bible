@@ -16,6 +16,7 @@ import { useEffect } from "preact/hooks";
 import { useSignalEffect, type ReadonlySignal } from "@preact/signals";
 import { closeContextMenus } from "../components/ContextMenu/ContextMenu";
 import type { BibleTheme } from "../managers/ThemeManager";
+import { QuietMode } from "../components/QuietMode/QuietMode";
 import { ModalHost } from "../components/ModalHost/ModalHost";
 import { ToastHost } from "../components/ToastHost/ToastHost";
 import { ChristmasDecorations } from "../components/ChristmasDecorations/ChristmasDecorations";
@@ -362,6 +363,8 @@ function MainContent(props: {
         <Suspense fallback={null}>
           <BibleReaderToolbar state={state} />
         </Suspense>
+
+        {!isMinimalEmbed && <QuietMode state={state} />}
 
         <SharedSessionsToasts state={state} />
 

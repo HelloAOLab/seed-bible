@@ -8,7 +8,10 @@ import {
   type Signal,
 } from "@preact/signals";
 import { Welcome } from "@packages/seed-bible/seed-bible/components/TodayPane/Welcome";
-import { TimeProvider } from "@packages/seed-bible/seed-bible/components/TodayPane/TimeContext";
+import {
+  quietStage,
+  wakeQuiet,
+} from "@packages/seed-bible/seed-bible/components/QuietMode/quietModeState";
 import type { SeedBibleCustomization } from "@packages/seed-bible/seed-bible/managers/CustomizationsManager";
 import {
   todayStub,
@@ -16,10 +19,10 @@ import {
   loginWithName,
 } from "../../testUtils/todayStubs";
 
-// The pre-highlighted John 1:1 for `AAB`, straight out of the table Welcome
+// The John 1:1 for `AAB`, straight out of the table Welcome
 // owns. Asserted verbatim so a silent edit to the data shows up here.
 const AAB_JOHN_1_1 =
-  "In the <hl>beginning</hl> was the Word, and the Word was with God, and the <hl>Word was God.</hl>";
+  "In the beginning was the Word, and the Word was with God, and the Word was God.";
 
 vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
   const { mockI18nManager } = await import("../../testUtils/mockI18n");
@@ -54,7 +57,6 @@ function deferred<T>() {
 
 describe("Welcome", () => {
   let container: HTMLDivElement;
-  let onOpenBookSelector: Mock;
   let onOpenPassage: Mock;
   let onTakeTour: Mock;
   let getVerseText: Mock;
@@ -68,7 +70,6 @@ describe("Welcome", () => {
   beforeEach(() => {
     container = document.createElement("div");
     document.body.appendChild(container);
-    onOpenBookSelector = vi.fn();
     onOpenPassage = vi.fn();
     onTakeTour = vi.fn();
     getVerseText = vi.fn(async () => "raw verse");
@@ -108,18 +109,15 @@ describe("Welcome", () => {
     });
     act(() =>
       render(
-        <TimeProvider>
-          <Welcome
-            today={today}
-            login={loginWithName(options.username)}
-            customization={customization}
-            customizationLogoUrl={customizationLogoUrl}
-            isMobile={isMobile}
-            onOpenBookSelector={onOpenBookSelector}
-            onOpenPassage={onOpenPassage}
-            onTakeTour={onTakeTour}
-          />
-        </TimeProvider>,
+        <Welcome
+          today={today}
+          login={loginWithName(options.username)}
+          customization={customization}
+          customizationLogoUrl={customizationLogoUrl}
+          isMobile={isMobile}
+          onOpenPassage={onOpenPassage}
+          onTakeTour={onTakeTour}
+        />,
         container
       )
     );
@@ -129,23 +127,18 @@ describe("Welcome", () => {
     container.querySelector<T>(sel);
   const btn = (sel: string) => container.querySelector<HTMLButtonElement>(sel)!;
 
+  /** Waits out the message's fade before the next screen opens. */
+  const finishLeaving = () => act(() => void vi.advanceTimersByTime(250));
+
   describe("greeting", () => {
     it("uses a personal greeting when a username is present", () => {
       setup({ username: "Gabriel" });
-      expect(q(".sb-today-welcome-screen-greeting")!.textContent).toBe(
-        "Welcome Gabriel"
-      );
-      expect(q(".sb-today-welcome-screen-greeting-name")!.textContent).toBe(
-        "Gabriel"
-      );
+      expect(q("h1")!.textContent).toBe("Welcome Gabriel");
     });
 
     it("uses an anonymous greeting when there is no username", () => {
       setup({ username: undefined });
-      expect(q(".sb-today-welcome-screen-greeting")!.textContent).toBe(
-        "Welcome!"
-      );
-      expect(q(".sb-today-welcome-screen-greeting-name")).toBeNull();
+      expect(q("h1")!.textContent).toBe("Welcome!");
     });
 
     it.each(["", "   "])(
@@ -160,31 +153,23 @@ describe("Welcome", () => {
         });
         act(() =>
           render(
-            <TimeProvider>
-              <Welcome
-                today={today}
-                login={loginStub({
-                  userId: signal("user-1"),
-                  profile: signal({ name: blankName }) as never,
-                  cachedProfile: signal({ name: "John" }) as never,
-                })}
-                customization={customization}
-                customizationLogoUrl={customizationLogoUrl}
-                isMobile={isMobile}
-                onOpenBookSelector={onOpenBookSelector}
-                onOpenPassage={onOpenPassage}
-                onTakeTour={onTakeTour}
-              />
-            </TimeProvider>,
+            <Welcome
+              today={today}
+              login={loginStub({
+                userId: signal("user-1"),
+                profile: signal({ name: blankName }) as never,
+                cachedProfile: signal({ name: "John" }) as never,
+              })}
+              customization={customization}
+              customizationLogoUrl={customizationLogoUrl}
+              isMobile={isMobile}
+              onOpenPassage={onOpenPassage}
+              onTakeTour={onTakeTour}
+            />,
             container
           )
         );
-        expect(q(".sb-today-welcome-screen-greeting")!.textContent).toBe(
-          "Welcome John"
-        );
-        expect(q(".sb-today-welcome-screen-greeting-name")!.textContent).toBe(
-          "John"
-        );
+        expect(q("h1")!.textContent).toBe("Welcome John");
       }
     );
 
@@ -200,63 +185,42 @@ describe("Welcome", () => {
       });
       act(() =>
         render(
-          <TimeProvider>
-            <Welcome
-              today={today}
-              login={loginStub({
-                userId: signal("user-1"),
-                profile: profile as never,
-                cachedProfile: cachedProfile as never,
-              })}
-              customization={customization}
-              customizationLogoUrl={customizationLogoUrl}
-              isMobile={isMobile}
-              onOpenBookSelector={onOpenBookSelector}
-              onOpenPassage={onOpenPassage}
-              onTakeTour={onTakeTour}
-            />
-          </TimeProvider>,
+          <Welcome
+            today={today}
+            login={loginStub({
+              userId: signal("user-1"),
+              profile: profile as never,
+              cachedProfile: cachedProfile as never,
+            })}
+            customization={customization}
+            customizationLogoUrl={customizationLogoUrl}
+            isMobile={isMobile}
+            onOpenPassage={onOpenPassage}
+            onTakeTour={onTakeTour}
+          />,
           container
         )
       );
-      expect(q(".sb-today-welcome-screen-greeting")!.textContent).toBe(
-        "Welcome!"
-      );
+      expect(q("h1")!.textContent).toBe("Welcome!");
 
       act(() => {
         cachedProfile.value = { name: "John" };
       });
-      expect(q(".sb-today-welcome-screen-greeting")!.textContent).toBe(
-        "Welcome John"
-      );
-      expect(q(".sb-today-welcome-screen-greeting-name")!.textContent).toBe(
-        "John"
-      );
-    });
-
-    it("shows the date above the greeting", () => {
-      vi.useFakeTimers();
-      vi.setSystemTime(new Date(2026, 5, 15, 8, 0, 0));
-      setup();
-      const expectedMonth = new Date(2026, 5, 15)
-        .toLocaleString("en", { month: "short" })
-        .toUpperCase();
-      expect(q(".sb-today-welcome-screen-date")!.textContent).toBe(
-        `15 ${expectedMonth}`
-      );
-      vi.useRealTimers();
+      expect(q("h1")!.textContent).toBe("Welcome John");
     });
   });
 
   describe("book reference", () => {
-    it("formats the John 1:1 reference in uppercase", () => {
+    it("names the verse as John 1:1", () => {
       setup({ bookNames: new Map([["JHN", "John"]]) });
-      expect(q(".sb-today-welcome-screen-book")!.textContent).toBe("JOHN 1:1");
+      expect(q(".sb-today-welcome-screen-reference")!.textContent).toBe(
+        "— John 1:1"
+      );
     });
 
     it("renders nothing until the translation's books have loaded", () => {
       setup({ bookNames: new Map() });
-      const book = q(".sb-today-welcome-screen-book")!;
+      const book = q(".sb-today-welcome-screen-reference")!;
       expect(book.textContent).toBe("");
       expect(book.className).not.toContain(
         "sb-today-welcome-screen-passage-visible"
@@ -268,14 +232,14 @@ describe("Welcome", () => {
         bookNames: new Map([["GEN", "Genesis"]]),
         firstBook: { id: "GEN", name: "Genesis" },
       });
-      expect(q(".sb-today-welcome-screen-book")!.textContent).toBe(
-        "GENESIS 1:1"
+      expect(q(".sb-today-welcome-screen-reference")!.textContent).toBe(
+        "— Genesis 1:1"
       );
     });
   });
 
   describe("welcome verse", () => {
-    it("prefers the pre-highlighted text for a mapped translation, skipping the API", async () => {
+    it("prefers the built-in text for a mapped translation, skipping the API", async () => {
       lastTranslationId.value = "AAB";
       setup();
       await act(async () => {});
@@ -284,23 +248,7 @@ describe("Welcome", () => {
       // no fetch to wait on or to have superseded it.
       expect(getVerseText).not.toHaveBeenCalled();
       expect(q(".sb-today-welcome-screen-verse")!.textContent).toBe(
-        `"${AAB_JOHN_1_1.replace(/<\/?hl>/g, "")}"`
-      );
-    });
-
-    it("renders the highlight markers as markup, not text", async () => {
-      lastTranslationId.value = "AAB";
-      setup();
-      await act(async () => {});
-
-      const verse = q(".sb-today-welcome-screen-verse")!;
-      const highlights = [
-        ...verse.querySelectorAll(".sb-today-welcome-screen-verse-highlight"),
-      ].map((el) => el.textContent);
-
-      expect(highlights).toEqual(["beginning", "Word was God."]);
-      expect(verse.textContent).toBe(
-        '"In the beginning was the Word, and the Word was with God, and the Word was God."'
+        AAB_JOHN_1_1
       );
     });
 
@@ -311,15 +259,11 @@ describe("Welcome", () => {
       await act(async () => {});
 
       const verse = q(".sb-today-welcome-screen-verse")!;
-      expect(verse.textContent).toBe('"In the beginning"');
-      expect(
-        verse.querySelector(".sb-today-welcome-screen-verse-highlight")
-      ).toBeNull();
+      expect(verse.textContent).toBe("In the beginning");
     });
 
     it("escapes markup in the API-sourced fallback text", async () => {
-      // The table's `<hl>` markers are author-controlled, but this text is not:
-      // it comes straight from the Bible API, and used to be injected as HTML.
+      // This text comes straight from the Bible API.
       lastTranslationId.value = "not-a-translation";
       getVerseText.mockResolvedValue('<img src=x onerror="boom">');
       setup();
@@ -327,7 +271,7 @@ describe("Welcome", () => {
 
       const verse = q(".sb-today-welcome-screen-verse")!;
       expect(verse.querySelector("img")).toBeNull();
-      expect(verse.textContent).toBe('"<img src=x onerror="boom">"');
+      expect(verse.textContent).toBe('<img src=x onerror="boom">');
     });
 
     it("falls back to the default translation when there is no last one", async () => {
@@ -338,7 +282,7 @@ describe("Welcome", () => {
 
       expect(getVerseText).toHaveBeenCalledWith("DEF", "JHN", 1, 1);
       expect(q(".sb-today-welcome-screen-verse")!.textContent).toBe(
-        '"raw verse"'
+        "raw verse"
       );
     });
 
@@ -357,7 +301,7 @@ describe("Welcome", () => {
       await act(async () => {});
 
       // "KJV" is unmapped, so nothing masks a null slipping through.
-      expect(q(".sb-today-welcome-screen-verse")!.textContent).toBe('""');
+      expect(q(".sb-today-welcome-screen-verse")!.textContent).toBe("");
     });
 
     it("skips the John 1:1 table and fetches the first book's first verse when John is unavailable", async () => {
@@ -375,7 +319,7 @@ describe("Welcome", () => {
 
       expect(getVerseText).toHaveBeenCalledWith("AAB", "GEN", 1, 1);
       expect(q(".sb-today-welcome-screen-verse")!.textContent).toBe(
-        '"In the beginning God created the heavens and the earth."'
+        "In the beginning God created the heavens and the earth."
       );
     });
 
@@ -384,7 +328,7 @@ describe("Welcome", () => {
       getVerseText.mockReturnValue(verseDeferred.promise);
       setup({ bookNames: new Map([["JHN", "John"]]) });
 
-      const book = q(".sb-today-welcome-screen-book")!;
+      const book = q(".sb-today-welcome-screen-reference")!;
       const verse = q(".sb-today-welcome-screen-verse")!;
       const visibleClass = "sb-today-welcome-screen-passage-visible";
 
@@ -426,174 +370,67 @@ describe("Welcome", () => {
       });
 
       expect(q(".sb-today-welcome-screen-verse")!.textContent).toBe(
-        '"fresh text"'
+        "fresh text"
       );
     });
   });
 
-  describe("Seed Bible logo", () => {
-    const logo = () => q(".sb-today-welcome-screen-logo");
-    const logoIcon = () => q(".sb-today-welcome-screen-logo svg");
-    const finishVerseReveal = () =>
-      act(() => {
-        q(".sb-today-welcome-screen-verse")!.dispatchEvent(
-          new Event("transitionend", { bubbles: true })
-        );
-      });
-
-    it("holds the logo's place for a guest, but waits for the verse before showing it", async () => {
-      lastTranslationId.value = "AAB";
+  describe("Custom Branding logo", () => {
+    it("shows no logo to a guest without a Custom Branding", () => {
       setup({ username: undefined });
-      await act(async () => {});
-
-      expect(logo()).not.toBeNull();
-      expect(logoIcon()).toBeNull();
+      expect(q(".sb-today-welcome-screen-logo")).toBeNull();
     });
 
-    it("plays the logo's intro for a guest once the verse has finished revealing", async () => {
-      lastTranslationId.value = "AAB";
-      setup({ username: undefined });
-      await act(async () => {});
-
-      finishVerseReveal();
-
-      expect(logoIcon()).not.toBeNull();
-      expect(
-        q(".sb-today-welcome-screen-logo .sb-seed-icon-seed")
-      ).not.toBeNull();
-    });
-
-    it("ignores a reveal that finishes inside the verse rather than on it", async () => {
-      lastTranslationId.value = "AAB";
-      setup({ username: undefined });
-      await act(async () => {});
-
-      act(() => {
-        q(".sb-today-welcome-screen-verse-highlight")!.dispatchEvent(
-          new Event("transitionend", { bubbles: true })
-        );
-      });
-
-      expect(logoIcon()).toBeNull();
-    });
-
-    it("doesn't show the logo before the verse has loaded", async () => {
-      const verse = deferred<string>();
-      lastTranslationId.value = "not-a-translation";
-      getVerseText.mockReturnValue(verse.promise);
-      setup({ username: undefined });
-      await act(async () => {});
-
-      finishVerseReveal();
-
-      expect(logoIcon()).toBeNull();
-    });
-
-    it("shows the logo anyway if the verse's reveal never reports finishing", async () => {
-      vi.useFakeTimers();
-      lastTranslationId.value = "AAB";
-      setup({ username: undefined });
-      await act(async () => {});
-      expect(logoIcon()).toBeNull();
-
-      act(() => {
-        vi.advanceTimersByTime(1500);
-      });
-
-      expect(logoIcon()).not.toBeNull();
-    });
-
-    it("fades in the active customization's logo instead of the Seed Bible animation", async () => {
+    it("shows a guest the active Custom Branding's logo", () => {
       customization.value = brand();
-      lastTranslationId.value = "AAB";
       setup({ username: undefined });
-      await act(async () => {});
-      expect(q(".sb-today-welcome-screen-logo img")).toBeNull();
 
-      finishVerseReveal();
-
-      const image = q<HTMLImageElement>(".sb-today-welcome-screen-logo img")!;
-      expect(image.getAttribute("src")).toBe(
+      expect(q("img")!.getAttribute("src")).toBe(
         "https://example.com/church-logo.png"
       );
-      expect(q(".sb-today-welcome-screen-logo .sb-seed-icon-seed")).toBeNull();
     });
 
-    it("opens the Custom Branding's About card from its logo, as a sheet on a phone", async () => {
+    it("opens the Custom Branding's About card from its logo, as a sheet on a phone", () => {
       customization.value = brand({
         about: { description: "A church on the river." },
       });
       isMobile.value = true;
-      lastTranslationId.value = "AAB";
       setup({ username: undefined });
-      await act(async () => {});
-      finishVerseReveal();
 
-      const button = q<HTMLButtonElement>(
-        "button.sb-today-welcome-screen-logo-link"
-      )!;
-      expect(button.querySelector("img")?.getAttribute("src")).toBe(
-        "https://example.com/church-logo.png"
-      );
-      act(() => button.click());
+      act(() => q("img")!.closest("button")!.click());
 
       expect(
         document.body.querySelector(".sb-brand-about-sheet")?.textContent
       ).toContain("A church on the river.");
     });
 
-    it("links the Custom Branding's logo to its website when it has no About card", async () => {
+    it("links the Custom Branding's logo to its website when it has no About card", () => {
       customization.value = brand({
         websiteUrl: "https://church.example.org/",
       });
-      lastTranslationId.value = "AAB";
       setup({ username: undefined });
-      await act(async () => {});
-      finishVerseReveal();
 
-      expect(
-        q("a.sb-today-welcome-screen-logo-link")?.getAttribute("href")
-      ).toBe("https://church.example.org/");
+      expect(q("img")!.closest("a")!.getAttribute("href")).toBe(
+        "https://church.example.org/"
+      );
     });
 
-    it("never shows the logo to a signed-in reader", async () => {
-      lastTranslationId.value = "AAB";
+    it("never shows the logo to a signed-in reader", () => {
+      customization.value = brand();
       setup({ username: "Gabriel" });
-      await act(async () => {});
 
-      finishVerseReveal();
-
-      expect(logo()).toBeNull();
-    });
-  });
-
-  describe("book selector", () => {
-    it("renders the selector text and a themed icon", () => {
-      setup();
-      expect(btn(".sb-today-book-selector-button").textContent).toBe(
-        "Open Bible"
-      );
-
-      const icon = q<SVGSVGElement>(".sb-today-seed-bible-icon")!;
-      // A CSS variable rather than a resolved colour, so customised themes and
-      // theme switches restyle the icon without a re-render.
-      expect(icon.style.getPropertyValue("fill")).toBe(
-        "var(--sb-reader-font-color)"
-      );
-      expect(icon.style.width).toBe("1.25rem");
-    });
-
-    it("opens the book selector when clicked", () => {
-      setup();
-      act(() => btn(".sb-today-book-selector-button").click());
-      expect(onOpenBookSelector).toHaveBeenCalledTimes(1);
+      expect(q("img")).toBeNull();
     });
   });
 
   describe("start button", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
     it("renders the start text and the forward arrow", () => {
       setup();
-      const button = btn(".sb-today-welcome-screen-start-button");
+      const button = btn(".sb-today-welcome-screen-read");
       expect(button.textContent).toContain("Read John 1");
       expect(button.disabled).toBe(false);
       expect(
@@ -603,14 +440,15 @@ describe("Welcome", () => {
 
     it("disables the button with a generic label until the translation's books have loaded", () => {
       setup({ bookNames: new Map() });
-      const button = btn(".sb-today-welcome-screen-start-button");
+      const button = btn(".sb-today-welcome-screen-read");
       expect(button.disabled).toBe(true);
       expect(button.textContent).toContain("Read the Bible");
     });
 
     it("does nothing when clicked while disabled", () => {
       setup({ bookNames: new Map() });
-      act(() => btn(".sb-today-welcome-screen-start-button").click());
+      act(() => btn(".sb-today-welcome-screen-read").click());
+      finishLeaving();
       expect(onOpenPassage).not.toHaveBeenCalled();
     });
 
@@ -619,7 +457,7 @@ describe("Welcome", () => {
         bookNames: new Map([["GEN", "Genesis"]]),
         firstBook: { id: "GEN", name: "Genesis" },
       });
-      const button = btn(".sb-today-welcome-screen-start-button");
+      const button = btn(".sb-today-welcome-screen-read");
       expect(button.textContent).toContain("Read Genesis 1");
     });
 
@@ -630,7 +468,8 @@ describe("Welcome", () => {
         firstBook: { id: "GEN", name: "Genesis" },
       });
 
-      act(() => btn(".sb-today-welcome-screen-start-button").click());
+      act(() => btn(".sb-today-welcome-screen-read").click());
+      finishLeaving();
 
       expect(onOpenPassage).toHaveBeenCalledWith({
         bookId: "GEN",
@@ -643,7 +482,8 @@ describe("Welcome", () => {
       lastTranslationId.value = "KJV";
       setup();
 
-      act(() => btn(".sb-today-welcome-screen-start-button").click());
+      act(() => btn(".sb-today-welcome-screen-read").click());
+      finishLeaving();
 
       expect(onOpenPassage).toHaveBeenCalledWith({
         bookId: "JHN",
@@ -658,7 +498,8 @@ describe("Welcome", () => {
       lastTranslationId.value = undefined;
       setup();
 
-      act(() => btn(".sb-today-welcome-screen-start-button").click());
+      act(() => btn(".sb-today-welcome-screen-read").click());
+      finishLeaving();
 
       expect(onOpenPassage).toHaveBeenCalledWith({
         bookId: "JHN",
@@ -669,24 +510,65 @@ describe("Welcome", () => {
   });
 
   describe("take a tour", () => {
-    it("renders a Take a tour button below the reading actions", () => {
+    it("starts the tour once, however often it's clicked", () => {
+      vi.useFakeTimers();
       setup();
-      const actions = q(".sb-today-welcome-screen-actions")!;
-      const buttons = Array.from(actions.querySelectorAll("button"));
-      expect(buttons.map((button) => button.className)).toEqual([
-        expect.stringContaining("sb-today-book-selector-button"),
-        expect.stringContaining("sb-today-welcome-screen-start-button"),
-        expect.stringContaining("sb-today-welcome-screen-tour-button"),
-      ]);
-      expect(btn(".sb-today-welcome-screen-tour-button").textContent).toBe(
-        "Take a tour"
-      );
+      const button = btn(".sb-today-welcome-screen-tour");
+      expect(button.textContent).toBe("Take a quick tour");
+
+      act(() => button.click());
+      act(() => button.click());
+      finishLeaving();
+
+      expect(onTakeTour).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("show navigation", () => {
+    const isBarHidden = () =>
+      document.documentElement.hasAttribute("data-sb-welcome-bar-hidden");
+    const link = () => btn(".sb-today-welcome-screen-show-nav");
+    const enter = (pointerType: string) =>
+      act(() => {
+        const event = new MouseEvent("pointerenter");
+        Object.defineProperty(event, "pointerType", { value: pointerType });
+        link().dispatchEvent(event);
+      });
+
+    afterEach(() => wakeQuiet());
+
+    it("keeps the bottom bar away until the link is hovered with a mouse", () => {
+      setup();
+      expect(isBarHidden()).toBe(true);
+
+      enter("touch");
+      expect(isBarHidden()).toBe(true);
+
+      enter("mouse");
+      expect(isBarHidden()).toBe(false);
     });
 
-    it("starts the tour when clicked", () => {
+    it("brings the bottom bar with a click, for touch and the keyboard", () => {
       setup();
-      act(() => btn(".sb-today-welcome-screen-tour-button").click());
-      expect(onTakeTour).toHaveBeenCalledTimes(1);
+      act(() => link().click());
+      expect(isBarHidden()).toBe(false);
+    });
+
+    it("puts the bottom bar away again once it has faded unused", () => {
+      setup();
+      act(() => link().click());
+
+      act(() => {
+        quietStage.value = "hidden";
+      });
+
+      expect(isBarHidden()).toBe(true);
+    });
+
+    it("gives the bottom bar back when the welcome page closes", () => {
+      setup();
+      act(() => render(null, container));
+      expect(isBarHidden()).toBe(false);
     });
   });
 });

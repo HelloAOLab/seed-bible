@@ -49,7 +49,17 @@
         try {
           var storage = win.localStorage;
           var stored = storage.getItem("sb-sidebar-collapsed");
-          if (stored === "true" || stored === "false") {
+          // Quiet mode, on by default, starts a guest's Today page on the rail
+          // whatever was saved. A signed-in reader may have history, and so no
+          // welcome page.
+          var path = win.location.pathname;
+          if (
+            (/\/today\/?$/.test(path) ||
+              (path === "/" && !win.location.search)) &&
+            !storage.getItem("sessionKey")
+          ) {
+            collapsed = true;
+          } else if (stored === "true" || stored === "false") {
             collapsed = collapsed || stored === "true";
           } else if (!collapsed) {
             var params = new URLSearchParams(win.location.search);

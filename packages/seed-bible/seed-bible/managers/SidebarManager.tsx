@@ -200,6 +200,15 @@ export function createSidebar(options: CreateSidebarOptions) {
   };
 
   /**
+   * Collapses an expanded sidebar nobody is using, for quiet mode. Assigned
+   * directly so the saved preference still decides how the next visit opens.
+   */
+  const minimizeIdleSidebar = () => {
+    rememberUserResize();
+    isSidebarCollapsed.value = true;
+  };
+
+  /**
    * Applies a saved rail preference. Returns false when nothing is stored so
    * the caller can fall back to the new-user default; the signal stays at its
    * SSR seed (expanded) in that case.
@@ -268,6 +277,7 @@ export function createSidebar(options: CreateSidebarOptions) {
     closeSettings,
     toggleSidebarCollapsed,
     setSidebarCollapsed,
+    minimizeIdleSidebar,
     isUserResize,
     hydrateStoredCollapsed,
     openSidebar,

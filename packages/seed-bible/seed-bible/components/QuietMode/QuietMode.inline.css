@@ -1,0 +1,201 @@
+/* Quiet mode. `data-sb-quiet` on the page's root element is the interface's
+   stage: awake, dim or hidden. Hidden controls keep their place and stay
+   focusable, so moving to one, or the Tab key, brings everything back. A
+   transition comes from the stage being entered: slow on the way out, and
+   quick on the way back. */
+html[data-sb-quiet] {
+  --sb-quiet-fade: var(--sb-duration-fast) ease-out;
+  --sb-quiet-dim-duration: 1s;
+  --sb-quiet-hide-duration: 1.5s;
+
+  .sb-tabs-sidebar:not(.sb-tabs-sidebar-resizing) {
+    transition:
+      margin var(--sb-duration-slow) ease,
+      opacity var(--sb-quiet-fade);
+  }
+
+  .sb-bible-reader-discover-panel {
+    transition: opacity var(--sb-quiet-fade);
+  }
+
+  .sb-reader-toolbar,
+  .sb-reader-floating-nav,
+  .sb-bible-reader-actions {
+    transition:
+      transform var(--sb-duration-slow) ease,
+      translate var(--sb-duration-slow) ease-out,
+      opacity var(--sb-quiet-fade),
+      visibility var(--sb-duration-slow);
+  }
+
+  .sb-bible-reader-mobile-header {
+    transition:
+      transform var(--sb-duration-slow) ease,
+      max-height var(--sb-duration-slow) ease,
+      padding var(--sb-duration-slow) ease,
+      background-color var(--sb-quiet-fade),
+      border-color var(--sb-quiet-fade),
+      opacity var(--sb-quiet-fade);
+  }
+
+  .sb-bible-reader-translation,
+  .sb-bible-reader-mobile-header-translation {
+    transition:
+      background-color var(--sb-duration-fast) ease,
+      color var(--sb-duration-fast) ease,
+      opacity var(--sb-quiet-fade);
+  }
+}
+
+/* Twice as quick on phones, like the waits in quietModeState.ts. */
+html[data-sb-app-layout="mobile"][data-sb-quiet] {
+  --sb-quiet-dim-duration: 0.5s;
+  --sb-quiet-hide-duration: 0.75s;
+}
+
+html:not([data-sb-app-layout="mobile"])[data-sb-quiet="dim"] .sb-tabs-sidebar,
+html[data-sb-quiet="dim"][data-sb-quiet-translation]
+  .sb-bible-reader-translation,
+html[data-sb-quiet="dim"] .sb-bible-reader-actions,
+html[data-sb-quiet="dim"] .sb-bible-reader-discover-panel {
+  --sb-quiet-fade: var(--sb-quiet-dim-duration) ease;
+  opacity: 0.4;
+}
+
+/* These float over the text, so only what's on them dims: a see-through bar
+   would leave its labels tangled up with the verses behind it. */
+html[data-sb-quiet] .sb-reader-toolbar > *,
+html[data-sb-quiet] .sb-reader-floating-nav > *,
+html[data-sb-quiet] .sb-bible-reader-mobile-header > *,
+html[data-sb-quiet]
+  .sb-bible-reader-mobile-header-actions
+  > :not(.sb-bible-reader-mobile-header-translation) {
+  transition: opacity var(--sb-quiet-fade);
+}
+
+html[data-sb-quiet="dim"] .sb-reader-toolbar > *,
+html[data-sb-quiet="dim"] .sb-reader-floating-nav > *,
+html[data-sb-quiet="dim"]
+  .sb-bible-reader-mobile-header
+  > :not(.sb-bible-reader-mobile-header-actions),
+html[data-sb-quiet="dim"]
+  .sb-bible-reader-mobile-header-actions
+  > :not(.sb-bible-reader-mobile-header-translation),
+html[data-sb-quiet="dim"][data-sb-quiet-translation]
+  .sb-bible-reader-mobile-header-translation,
+html[data-sb-quiet="hidden"] .sb-reader-toolbar > *,
+html[data-sb-quiet="hidden"] .sb-reader-floating-nav > *,
+html[data-sb-quiet="hidden"]
+  .sb-bible-reader-mobile-header
+  > :not(.sb-bible-reader-mobile-header-actions),
+html[data-sb-quiet="hidden"]
+  .sb-bible-reader-mobile-header-actions
+  > :not(.sb-bible-reader-mobile-header-translation),
+html[data-sb-quiet="hidden"][data-sb-quiet-translation]
+  .sb-bible-reader-mobile-header-translation {
+  --sb-quiet-fade: var(--sb-quiet-dim-duration) ease;
+  opacity: 0.4;
+}
+
+html:not([data-sb-app-layout="mobile"])[data-sb-quiet="hidden"]
+  .sb-tabs-sidebar,
+html[data-sb-quiet="hidden"] .sb-reader-toolbar,
+html[data-sb-quiet="hidden"] .sb-reader-floating-nav,
+html[data-sb-quiet="hidden"][data-sb-quiet-translation]
+  .sb-bible-reader-mobile-header,
+html[data-sb-quiet="hidden"][data-sb-quiet-translation]
+  .sb-bible-reader-translation,
+html[data-sb-quiet="hidden"] .sb-bible-reader-actions,
+html[data-sb-quiet="hidden"] .sb-bible-reader-discover-panel {
+  --sb-quiet-fade: var(--sb-quiet-hide-duration) ease;
+  opacity: 0;
+  pointer-events: none;
+}
+
+html[data-sb-quiet="hidden"] .sb-reader-toolbar-wrap {
+  pointer-events: none;
+}
+
+/* A reader can keep the translation in view. On phones it's then all that's left
+   of the header, so it needs a background of its own over the text. */
+html[data-sb-quiet="hidden"]:not([data-sb-quiet-translation]) {
+  .sb-bible-reader-mobile-header {
+    --sb-quiet-fade: var(--sb-quiet-hide-duration) ease;
+    background-color: transparent;
+    border-color: transparent;
+    pointer-events: none;
+  }
+
+  .sb-bible-reader-mobile-header > :not(.sb-bible-reader-mobile-header-actions),
+  .sb-bible-reader-mobile-header-actions
+    > :not(.sb-bible-reader-mobile-header-translation) {
+    --sb-quiet-fade: var(--sb-quiet-hide-duration) ease;
+    opacity: 0;
+  }
+
+  .sb-bible-reader-mobile-header-translation {
+    background: color-mix(
+      in srgb,
+      var(--sb-font-color) 10%,
+      var(--sb-reader-background)
+    );
+    pointer-events: auto;
+  }
+}
+
+/* The page takes the reader's color, so the space the sidebar left doesn't show
+   as an empty strip. */
+.sb-app-root {
+  transition: background-color var(--sb-duration-slow) ease-out;
+}
+
+html:not([data-sb-app-layout="mobile"])[data-sb-quiet="hidden"] .sb-app-root {
+  background-color: var(--sb-reader-background);
+  transition-duration: var(--sb-quiet-hide-duration);
+}
+
+/* On phones Today stops where the bottom bar starts, which would show a strip
+   of the reader once the bar has gone. */
+html[data-sb-app-layout="mobile"][data-sb-quiet="hidden"]
+  .sb-pane-shell-detached[data-placement="fullscreen"] {
+  bottom: 0;
+}
+
+/* A first visit's welcome page has the whole window to itself. The sidebar
+   gives up its width as well, so the verse is centered without it. */
+html:not([data-sb-app-layout="mobile"], [data-sb-started])
+  .sb-app-root:has(.sb-today-welcome-screen) {
+  background-color: var(--sb-reader-background);
+
+  .sb-tabs-sidebar {
+    margin-inline-start: -20rem;
+    opacity: 0;
+    visibility: hidden;
+  }
+
+  .sb-tabs-sidebar-collapsed {
+    margin-inline-start: -4.1rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-sb-quiet] {
+    .sb-tabs-sidebar,
+    .sb-reader-toolbar,
+    .sb-reader-floating-nav,
+    .sb-reader-toolbar > *,
+    .sb-reader-floating-nav > *,
+    .sb-bible-reader-mobile-header,
+    .sb-bible-reader-mobile-header > *,
+    .sb-bible-reader-mobile-header-actions > *,
+    .sb-bible-reader-translation,
+    .sb-bible-reader-actions,
+    .sb-bible-reader-discover-panel {
+      transition: none;
+    }
+  }
+
+  .sb-app-root {
+    transition: none;
+  }
+}

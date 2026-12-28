@@ -64,6 +64,11 @@ const visits: Visit[] = [
     name: "a new visitor opening a reading plan link",
     path: "/?readingPlan=x",
   },
+  {
+    name: "a visitor who saved an expanded sidebar, opening Today",
+    path: "/en/today",
+    storage: { [SIDEBAR_COLLAPSED_STORAGE_KEY]: "false" },
+  },
   { name: "a new visitor in the narrow desktop band", width: 700 },
   {
     name: "a visitor who saved an expanded sidebar, in the narrow band",

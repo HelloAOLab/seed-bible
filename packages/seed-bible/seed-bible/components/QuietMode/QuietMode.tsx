@@ -1,0 +1,223 @@
+import "./QuietMode.inline.css";
+import { useEffect, useLayoutEffect } from "preact/hooks";
+import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
+import {
+  createApproachDetector,
+  msSinceUsed,
+  QUIET_SIDEBAR_OPEN_MS,
+  quietStage,
+  settleQuiet,
+  wakeQuiet,
+} from "./quietModeState";
+
+const SIDEBAR = ".sb-tabs-sidebar";
+const INTERFACE = `${SIDEBAR}, .sb-reader-toolbar, .sb-reader-floating-nav`;
+/** Drawn in the reader, so out of sight while Today covers it. */
+const READER_INTERFACE =
+  ".sb-bible-reader-mobile-header, .sb-bible-reader-translation, .sb-bible-reader-actions, .sb-bible-reader-discover-panel";
+
+const interfaceSelector = (state: SeedBibleState) =>
+  state.today.isOpen.value ? INTERFACE : `${INTERFACE}, ${READER_INTERFACE}`;
+
+/** How close to a control, or to the top or bottom of the screen, counts as on it. */
+const NEAR_PX = 32;
+const TICK_MS = 250;
+/** Measured, because hidden controls ignore the mouse and get no events. */
+const isNearInterface = (state: SeedBibleState, x: number, y: number) =>
+  y <= NEAR_PX ||
+  y >= innerHeight - NEAR_PX ||
+  [...document.querySelectorAll(interfaceSelector(state))].some((element) => {
+    const box = element.getBoundingClientRect();
+    return (
+      box.width > 0 &&
+      x >= box.left - NEAR_PX &&
+      x <= box.right + NEAR_PX &&
+      y >= box.top - NEAR_PX &&
+      y <= box.bottom + NEAR_PX &&
+      getComputedStyle(element).visibility !== "hidden"
+    );
+  });
+
+const isWithinInterface = (state: SeedBibleState, target: EventTarget | null) =>
+  target instanceof Element && !!target.closest(interfaceSelector(state));
+
+function createSidebarApproachDetector() {
+  const isApproaching = createApproachDetector();
+  return (x: number) => {
+    const box = document.querySelector(SIDEBAR)?.getBoundingClientRect();
+    if (!box) {
+      return false;
+    }
+    const isOnLeft = box.left < innerWidth / 2;
+    const distance = isOnLeft ? x - box.right : box.left - x;
+    return isApproaching(Math.max(0, distance), Date.now());
+  };
+}
+
+/**
+ * A first visit opens on the welcome page without the sidebar, so the verse has
+ * the middle of the whole window. The sidebar arrives once the reader goes
+ * somewhere: into the Bible, on the tour, or through the bottom bar. The
+ * stylesheet keeps it away until `data-sb-started` is set, from first paint on.
+ */
+function useStart(state: SeedBibleState) {
+  const hasLeftWelcome =
+    !state.today.isOpen.value || state.tutorial.running.value;
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    if (hasLeftWelcome) {
+      root.setAttribute("data-sb-started", "");
+      return;
+    }
+    const onClick = ({ target }: MouseEvent) => {
+      if (target instanceof Element && target.closest(".sb-reader-toolbar")) {
+        root.setAttribute("data-sb-started", "");
+      }
+    };
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
+  }, [hasLeftWelcome]);
+}
+
+/** Whether the reader is part-way through something the interface is needed for. */
+function isBusy(state: SeedBibleState) {
+  return (
+    state.tutorial.running.value ||
+    state.tutorial.promptVisible.value ||
+    state.selector.isOpen.value ||
+    state.sidebar.isSettingsOpen.value ||
+    state.sidebar.isMobileOpen.value ||
+    state.modals.modals.value.length > 0 ||
+    state.app.effectivePanes.value.some(
+      (pane) => pane.placement === "fullscreen" && !state.today.isOpen.value
+    ) ||
+    !!document.querySelector(
+      '[role="menu"], [aria-modal="true"], .sb-verse-selected, .sb-verse-toolbar'
+    )
+  );
+}
+
+/** Fades the interface away while nobody is using it, so the text stands out. */
+export function QuietMode({ state }: { state: SeedBibleState }) {
+  const isOn = state.settings.settings.value.quietMode;
+  const isCollapsed = state.sidebar.isSidebarCollapsed.value;
+  const hidesTranslation =
+    state.settings.settings.value.quietModeHidesTranslation;
+  useStart(state);
+
+  useEffect(() => {
+    if (!isCollapsed) {
+      wakeQuiet();
+    }
+  }, [isCollapsed]);
+
+  useEffect(() => {
+    wakeQuiet();
+    if (!isOn) {
+      return;
+    }
+    let mouse: { x: number; y: number } | null = null;
+    const isApproachingSidebar = createSidebarApproachDetector();
+    const scrollTops = new WeakMap<Element, number>();
+
+    const wakeUnderMouse = () => {
+      if (mouse && isNearInterface(state, mouse.x, mouse.y)) {
+        wakeQuiet();
+      }
+    };
+
+    const onPointerMove = (event: PointerEvent) => {
+      if (event.pointerType !== "mouse") {
+        return;
+      }
+      mouse = { x: event.clientX, y: event.clientY };
+      wakeUnderMouse();
+      if (isApproachingSidebar(mouse.x)) {
+        wakeQuiet();
+      }
+    };
+    const onPointerLeave = () => {
+      mouse = null;
+    };
+    // Touch has no hover, so a tap anywhere brings everything back.
+    const onClick = (event: MouseEvent) => {
+      if ((event as PointerEvent).pointerType !== "mouse") {
+        wakeQuiet();
+      }
+    };
+    const onFocus = (event: FocusEvent) => {
+      if (isWithinInterface(state, event.target)) {
+        wakeQuiet();
+      }
+    };
+    // Scrolling back up is how phone readers ask for the controls.
+    const onScroll = (event: Event) => {
+      const scroller = event.target;
+      if (!(scroller instanceof Element) || !state.app.isMobile.value) {
+        return;
+      }
+      const before = scrollTops.get(scroller) ?? scroller.scrollTop;
+      scrollTops.set(scroller, scroller.scrollTop);
+      if (scroller.scrollTop < before - 4) {
+        wakeQuiet();
+      }
+    };
+
+    const timer = setInterval(() => {
+      if (isBusy(state)) {
+        wakeQuiet();
+        return;
+      }
+      wakeUnderMouse();
+      const focused = document.activeElement;
+      if (
+        focused?.matches(":focus-visible") &&
+        isWithinInterface(state, focused)
+      ) {
+        wakeQuiet();
+      }
+      // A fully open sidebar holds everything back, then gets its own wait.
+      if (
+        !state.app.isMobile.value &&
+        !state.sidebar.isSidebarCollapsed.value
+      ) {
+        if (msSinceUsed() >= QUIET_SIDEBAR_OPEN_MS) {
+          state.sidebar.minimizeIdleSidebar();
+          wakeQuiet();
+        }
+        return;
+      }
+      settleQuiet(state.app.isMobile.value);
+    }, TICK_MS);
+
+    document.addEventListener("pointermove", onPointerMove);
+    document.documentElement.addEventListener("pointerleave", onPointerLeave);
+    document.addEventListener("click", onClick, true);
+    document.addEventListener("focusin", onFocus);
+    document.addEventListener("scroll", onScroll, true);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("pointermove", onPointerMove);
+      document.documentElement.removeEventListener(
+        "pointerleave",
+        onPointerLeave
+      );
+      document.removeEventListener("click", onClick, true);
+      document.removeEventListener("focusin", onFocus);
+      document.removeEventListener("scroll", onScroll, true);
+    };
+  }, [isOn]);
+
+  const stage = quietStage.value;
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.setAttribute("data-sb-quiet", stage);
+    root.toggleAttribute("data-sb-quiet-translation", hidesTranslation);
+    return () => {
+      root.removeAttribute("data-sb-quiet");
+      root.removeAttribute("data-sb-quiet-translation");
+    };
+  }, [stage, hidesTranslation]);
+
+  return null;
+}

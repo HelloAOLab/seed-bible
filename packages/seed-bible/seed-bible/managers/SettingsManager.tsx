@@ -129,6 +129,10 @@ export interface AppSettings {
   fontOverride?: string | undefined;
   discoveredContent: DiscoveredContentBehavior;
   keepScreenAwake: boolean;
+  /** Whether the interface fades away while nobody is using it. */
+  quietMode: boolean;
+  /** Whether the translation button fades away with it. */
+  quietModeHidesTranslation: boolean;
   /**
    * Whether picking a Bible translation written in another language may offer
    * to switch the UI to that language. Cleared by the prompt's "Never ask
@@ -196,6 +200,8 @@ const TAG_TEXT_CONFIG = "app.textConfig";
 const TAG_VERSE_LINE_HEIGHT = "app.verseLineHeight";
 const TAG_FONT_OVERRIDE = "app.fontOverride";
 const TAG_KEEP_AWAKE = "app.keepScreenAwake";
+const TAG_QUIET_MODE = "app.quietMode";
+const TAG_QUIET_MODE_HIDES_TRANSLATION = "app.quietModeHidesTranslation";
 const TAG_ASK_TO_SWITCH_UI_LANGUAGE = "app.askToSwitchUiLanguage";
 const TAG_CUSTOM_HIGHLIGHT_COLORS = "app.customHighlightColors";
 const TAG_SCRIPTURE_WIDTH = "app.scriptureWidth";
@@ -217,6 +223,8 @@ const PROFILE_TEXT_CONFIG = "textConfig";
 const PROFILE_VERSE_LINE_HEIGHT = "verseLineHeight";
 const PROFILE_FONT_OVERRIDE = "fontOverride";
 const PROFILE_KEEP_AWAKE = "keepScreenAwake";
+const PROFILE_QUIET_MODE = "quietMode";
+const PROFILE_QUIET_MODE_HIDES_TRANSLATION = "quietModeHidesTranslation";
 const PROFILE_ASK_TO_SWITCH_UI_LANGUAGE = "askToSwitchUiLanguage";
 const PROFILE_CUSTOM_HIGHLIGHT_COLORS = "customHighlightColors";
 const PROFILE_SCRIPTURE_WIDTH = "scriptureWidth";
@@ -257,6 +265,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   fontOverride: undefined,
   discoveredContent: DEFAULT_DISCOVERED_CONTENT,
   keepScreenAwake: false,
+  quietMode: true,
+  quietModeHidesTranslation: true,
   askToSwitchUiLanguage: true,
   customHighlightColors: [],
   scriptureWidth: DEFAULT_SCRIPTURE_WIDTH,
@@ -531,6 +541,8 @@ export interface SettingsManager {
   /** Set the verse line-height (Scripture line-spacing control). */
   setVerseLineHeight: (lineHeight: number) => void;
   setKeepScreenAwake: (enabled: boolean) => void;
+  setQuietMode: (enabled: boolean) => void;
+  setQuietModeHidesTranslation: (enabled: boolean) => void;
   addCustomHighlightColor: (color: string) => void;
   removeCustomHighlightColor: (color: string) => void;
   resetToDefaults: () => void;
@@ -703,6 +715,17 @@ export function createSettings(
       keepScreenAwake: parseBoolean(
         read(PROFILE_KEEP_AWAKE, TAG_KEEP_AWAKE),
         DEFAULT_SETTINGS.keepScreenAwake
+      ),
+      quietMode: parseBoolean(
+        read(PROFILE_QUIET_MODE, TAG_QUIET_MODE),
+        DEFAULT_SETTINGS.quietMode
+      ),
+      quietModeHidesTranslation: parseBoolean(
+        read(
+          PROFILE_QUIET_MODE_HIDES_TRANSLATION,
+          TAG_QUIET_MODE_HIDES_TRANSLATION
+        ),
+        DEFAULT_SETTINGS.quietModeHidesTranslation
       ),
       askToSwitchUiLanguage: parseBoolean(
         read(PROFILE_ASK_TO_SWITCH_UI_LANGUAGE, TAG_ASK_TO_SWITCH_UI_LANGUAGE),
@@ -899,6 +922,22 @@ export function createSettings(
     saveProfileConfigValue(login, PROFILE_KEEP_AWAKE, nextValue);
   };
 
+  const setQuietMode = (enabled: boolean) => {
+    settings.value = { ...settings.value, quietMode: enabled };
+    sessionOverrides[TAG_QUIET_MODE] = enabled;
+    saveProfileConfigValue(login, PROFILE_QUIET_MODE, enabled);
+  };
+
+  const setQuietModeHidesTranslation = (enabled: boolean) => {
+    settings.value = { ...settings.value, quietModeHidesTranslation: enabled };
+    sessionOverrides[TAG_QUIET_MODE_HIDES_TRANSLATION] = enabled;
+    saveProfileConfigValue(
+      login,
+      PROFILE_QUIET_MODE_HIDES_TRANSLATION,
+      enabled
+    );
+  };
+
   const writeCustomHighlightColors = (colors: string[]) => {
     settings.value = { ...settings.value, customHighlightColors: colors };
     sessionOverrides[TAG_CUSTOM_HIGHLIGHT_COLORS] = colors;
@@ -985,6 +1024,9 @@ export function createSettings(
     sessionOverrides[TAG_DISCOVERED_CONTENT] =
       DEFAULT_SETTINGS.discoveredContent;
     sessionOverrides[TAG_KEEP_AWAKE] = DEFAULT_SETTINGS.keepScreenAwake;
+    sessionOverrides[TAG_QUIET_MODE] = DEFAULT_SETTINGS.quietMode;
+    sessionOverrides[TAG_QUIET_MODE_HIDES_TRANSLATION] =
+      DEFAULT_SETTINGS.quietModeHidesTranslation;
     sessionOverrides[TAG_ASK_TO_SWITCH_UI_LANGUAGE] =
       DEFAULT_SETTINGS.askToSwitchUiLanguage;
     sessionOverrides[TAG_CUSTOM_HIGHLIGHT_COLORS] = [];
@@ -1046,6 +1088,16 @@ export function createSettings(
       login,
       PROFILE_KEEP_AWAKE,
       DEFAULT_SETTINGS.keepScreenAwake
+    );
+    saveProfileConfigValue(
+      login,
+      PROFILE_QUIET_MODE,
+      DEFAULT_SETTINGS.quietMode
+    );
+    saveProfileConfigValue(
+      login,
+      PROFILE_QUIET_MODE_HIDES_TRANSLATION,
+      DEFAULT_SETTINGS.quietModeHidesTranslation
     );
     saveProfileConfigValue(
       login,
@@ -1234,6 +1286,8 @@ export function createSettings(
     setScriptureWidth,
     setVerseLineHeight,
     setKeepScreenAwake,
+    setQuietMode,
+    setQuietModeHidesTranslation,
     addCustomHighlightColor,
     removeCustomHighlightColor,
     resetToDefaults,

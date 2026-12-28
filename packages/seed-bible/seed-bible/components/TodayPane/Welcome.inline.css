@@ -1,0 +1,204 @@
+.sb-today-welcome-screen {
+  /* Fills the space so the message sits in the middle of the screen, with the
+     navigation link held at the bottom. */
+  flex: 1;
+  width: 100%;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  box-sizing: border-box;
+  padding: 4.5rem 1.5rem 1rem;
+  text-align: center;
+  --sb-welcome-quiet: color-mix(in srgb, var(--sb-font-color), transparent 32%);
+}
+
+.sb-today-pane:has(.sb-today-welcome-screen) .sb-today-container {
+  padding-bottom: 0;
+}
+
+.sb-today-welcome-stack:has(.sb-today-welcome-screen) {
+  min-height: 100%;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.sb-today-welcome-screen-message {
+  margin: auto 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transition:
+    opacity var(--sb-duration-base) ease,
+    transform var(--sb-duration-base) ease;
+}
+
+/* On the way to the reader or the tour. */
+.sb-today-welcome-screen-leaving .sb-today-welcome-screen-message {
+  opacity: 0;
+  transform: translateY(-0.5rem);
+}
+
+.sb-today-welcome-screen-reference {
+  margin: 0;
+  font-family: inherit;
+  font-size: var(--sb-font-size-12);
+  font-weight: 500;
+  line-height: 1.5;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--sb-welcome-quiet);
+}
+
+/* The typeface and weight Today's opening verse already uses. */
+.sb-today-welcome-screen-verse {
+  max-width: 28.5rem;
+  margin: 0 0 1.5rem;
+  font-family: var(--sb-book-title-font-family);
+  font-size: var(--sb-font-size-32);
+  font-weight: 500;
+  line-height: 2.75rem;
+  text-wrap: balance;
+  color: var(--sb-font-color);
+}
+
+:where([data-sb-today-layout="mobile"]) .sb-today-welcome-screen-verse {
+  font-size: 1.75rem;
+}
+
+.sb-today-welcome-screen-passage {
+  opacity: 0;
+  transform: translateY(0.5rem);
+  transition:
+    opacity 1s ease,
+    transform 1s ease;
+}
+
+.sb-today-welcome-screen-passage.sb-today-welcome-screen-passage-visible {
+  opacity: 1;
+  transform: none;
+}
+
+.sb-button.sb-today-welcome-screen-read {
+  margin: 2.25rem 0 0.5rem;
+}
+
+.sb-button.sb-today-welcome-screen-link {
+  --sb-button-color: var(--sb-welcome-quiet);
+  font-weight: 500;
+}
+
+:where([data-sb-today-layout="mobile"])
+  .sb-button.sb-today-welcome-screen-link {
+  --sb-button-height: 2.75rem;
+}
+
+.sb-button.sb-today-welcome-screen-read,
+.sb-button.sb-today-welcome-screen-link {
+  transition:
+    background-color var(--sb-duration-base) ease,
+    color var(--sb-duration-base) ease,
+    opacity var(--sb-duration-slow) ease,
+    visibility var(--sb-duration-slow),
+    transform var(--sb-duration-base) ease;
+}
+
+.sb-today-welcome-screen-read .material-symbols-outlined {
+  transition: transform var(--sb-duration-base) ease;
+}
+
+@media (hover: hover) {
+  .sb-button.sb-today-welcome-screen-link:hover {
+    --sb-button-color: var(--sb-font-color);
+  }
+
+  .sb-today-welcome-screen-read:hover .material-symbols-outlined {
+    transform: translateX(0.1875rem);
+  }
+
+  [dir="rtl"] .sb-today-welcome-screen-read:hover .material-symbols-outlined {
+    transform: translateX(-0.1875rem);
+  }
+}
+
+.sb-button.sb-today-welcome-screen-read:active,
+.sb-button.sb-today-welcome-screen-link:active {
+  transform: scale(0.97);
+  transition-duration: var(--sb-duration-fast);
+}
+
+/* Always as tall as the bottom bar, so nothing moves when the bar arrives. */
+.sb-today-welcome-screen-footer {
+  display: flex;
+  align-items: flex-end;
+}
+
+:where([data-sb-today-layout="desktop"]) .sb-today-welcome-screen-footer {
+  min-height: 5rem;
+}
+
+/* Phones stop Today where the bottom bar starts, leaving a strip of the reader
+   showing while the bar is away. This runs to the bottom of the screen
+   instead, and the footer keeps the bar's height clear. */
+html[data-sb-app-layout="mobile"]
+  .sb-pane-shell-detached[data-placement="fullscreen"]:has(
+    .sb-today-welcome-screen
+  ) {
+  bottom: 0;
+}
+
+:where([data-sb-today-layout="mobile"]) .sb-today-welcome-screen-footer {
+  min-height: 4.375rem;
+}
+
+/* The link fades out as the bar rises over it. */
+.sb-button.sb-today-welcome-screen-nav-shown {
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-0.5rem);
+}
+
+/* The attribute is on the page's root element while the welcome page
+   keeps the bar away. The bar already uses `transform` to centre itself, so
+   this moves it with `translate`. */
+html .sb-reader-toolbar {
+  transition:
+    transform var(--sb-duration-slow) ease,
+    translate var(--sb-duration-slow) ease-out,
+    opacity var(--sb-duration-slow) ease-out,
+    visibility var(--sb-duration-slow);
+}
+
+html[data-sb-welcome-bar-hidden] .sb-reader-toolbar {
+  translate: 0 calc(100% + 0.5rem);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* On phones the bar's wrapper keeps its place over the bottom of Today. */
+html[data-sb-welcome-bar-hidden] .sb-reader-toolbar-wrap {
+  pointer-events: none;
+}
+
+/* The server's page has no script yet to set the attribute. */
+.sb-app-root:has(.sb-today-welcome-screen-starting) .sb-reader-toolbar {
+  visibility: hidden;
+}
+
+/* On page load the bar is simply absent, rather than seen leaving. */
+html[data-sb-welcome-bar-hidden="instant"] .sb-reader-toolbar {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sb-today-welcome-screen-message,
+  .sb-today-welcome-screen-passage,
+  .sb-button.sb-today-welcome-screen-read,
+  .sb-button.sb-today-welcome-screen-link,
+  .sb-today-welcome-screen-read .material-symbols-outlined,
+  html .sb-reader-toolbar {
+    transition: none;
+  }
+}

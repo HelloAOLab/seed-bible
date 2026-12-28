@@ -305,6 +305,27 @@ describe("fontSize / disablePanels (merged from ConfigManager)", () => {
     expect(settings.settings.value.bookOrientation).toBe("traditional");
   });
 
+  it("has quiet mode on until the reader turns it off, and saves the choice", () => {
+    const login = makeFakeLogin({
+      name: "Test",
+      config: {},
+    } as unknown as UserProfile);
+    const settings = createSettings(CasualOSManager(), login, navWith());
+    expect(settings.settings.value.quietMode).toBe(true);
+    expect(settings.settings.value.quietModeHidesTranslation).toBe(true);
+
+    settings.setQuietMode(false);
+    settings.setQuietModeHidesTranslation(false);
+
+    const nextVisit = createSettings(CasualOSManager(), login, navWith());
+    expect(nextVisit.settings.value.quietMode).toBe(false);
+    expect(nextVisit.settings.value.quietModeHidesTranslation).toBe(false);
+
+    nextVisit.resetToDefaults();
+    expect(nextVisit.settings.value.quietMode).toBe(true);
+    expect(nextVisit.settings.value.quietModeHidesTranslation).toBe(true);
+  });
+
   it("resetToDefaults resets fontSize and disablePanels along with everything else", () => {
     const login = makeFakeLogin({
       name: "Test",

@@ -153,7 +153,6 @@ function TodayContainer(props: TodayScreenProps) {
               customization={props.customization}
               customizationLogoUrl={props.customizationLogoUrl}
               isMobile={props.isMobile}
-              onOpenBookSelector={props.onOpenBookSelector}
               onOpenPassage={props.onOpenPassage}
               onTakeTour={props.onTakeTour}
             />

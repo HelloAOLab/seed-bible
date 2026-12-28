@@ -32,12 +32,13 @@ Once the page opens, the address in the browser changes to a shorter form (for e
 
 These set the starting value for the visit. A setting the reader saved in their Seed Bible account takes priority, and if the reader changes a setting while they're on the page, their choice wins. With `embed=minimal`, `app.themeId` always applies.
 
-| Parameter             | Value                                                          | Example |
-| --------------------- | -------------------------------------------------------------- | ------- |
-| `app.themeId`         | `light`, `dark`, or `system` (follow the device's setting).    | `dark`  |
-| `app.fontSize`        | Size of the Bible text: `XS`, `S`, `M`, `L`, `XL` or `XXL`.    | `L`     |
-| `app.uiSize`          | Size of the interface (menus, buttons): `S`, `M`, `L` or `XL`. | `M`     |
-| `app.keepScreenAwake` | `true` keeps the phone's screen from dimming while reading.    | `true`  |
+| Parameter             | Value                                                                                            | Example |
+| --------------------- | ------------------------------------------------------------------------------------------------ | ------- |
+| `app.themeId`         | `light`, `dark`, or `system` (follow the device's setting).                                      | `dark`  |
+| `app.fontSize`        | Size of the Bible text: `XS`, `S`, `M`, `L`, `XL` or `XXL`.                                      | `L`     |
+| `app.uiSize`          | Size of the interface (menus, buttons): `S`, `M`, `L` or `XL`.                                   | `M`     |
+| `app.keepScreenAwake` | `true` keeps the phone's screen from dimming while reading.                                      | `true`  |
+| `app.quietMode`       | `false` keeps the menus and buttons on screen. They fade away while nobody uses them by default. | `false` |
 
 ### Navigation and session parameters
 

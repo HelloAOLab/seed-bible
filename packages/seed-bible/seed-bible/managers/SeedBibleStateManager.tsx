@@ -2437,6 +2437,19 @@ export function createSeedBibleState(
         sidebar.isSidebarCollapsed.value = true;
       }
 
+      // Quiet mode opens the welcome page on its verse alone, so the sidebar
+      // starts as the rail even over a saved "expanded" choice, which is left
+      // as it is for the next visit.
+      if (
+        !mobile &&
+        !openedViaContentLink.peek() &&
+        settings.settings.peek().quietMode &&
+        isTodayPage.peek() &&
+        today.readingHistory.peek().status === "empty"
+      ) {
+        sidebar.isSidebarCollapsed.value = true;
+      }
+
       // Applying a saved "expanded" choice undoes the band collapse the
       // effects above already did at startup. Put it back without writing
       // storage — the band is a viewport constraint, not a preference.

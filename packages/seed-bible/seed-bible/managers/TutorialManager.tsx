@@ -29,11 +29,11 @@ const PROFILE_TUTORIAL_FEATURES_SEEN = "tutorialFeaturesSeen";
 
 /**
  * How long the reader has to stay uncovered before the first-run offer card
- * appears. Long enough that a one-frame gap between panes — Today closing,
- * then Profile opening — cannot trip it, and that the card arrives after the
- * reader rather than in the same moment.
+ * appears. Long enough that someone who has just come in from Today gets to
+ * read first, and that a one-frame gap between panes — Today closing, then
+ * Profile opening — cannot trip it.
  */
-export const TUTORIAL_OFFER_DELAY_MS = 1750;
+export const TUTORIAL_OFFER_DELAY_MS = 10_000;
 
 /** Where the popover sits relative to its highlighted target. */
 export type TutorialPlacement = "top" | "bottom" | "left" | "right";
