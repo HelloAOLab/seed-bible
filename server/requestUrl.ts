@@ -38,13 +38,12 @@ export function parseRequestUrl(
 }
 
 /**
- * Decodes a path segment, leaving one with a broken percent-escape (`%zz`)
- * as it is so it's looked up, and not found, like any other unknown name.
+ * Whether a `/b/<branch>/<buildId>` path segment could name a deployment.
+ * These names become file paths and S3 keys, so anything that could point
+ * outside the deployment's own folder (`..%2F..`) must be turned away. The
+ * deploy workflow only ever uses these characters, so names are checked as
+ * they appear in the address and never decoded.
  */
-export function decodePathSegment(segment: string): string {
-  try {
-    return decodeURIComponent(segment);
-  } catch {
-    return segment;
-  }
+export function isDeploymentName(segment: string): boolean {
+  return /^[\w.-]+$/.test(segment) && segment !== "." && segment !== "..";
 }

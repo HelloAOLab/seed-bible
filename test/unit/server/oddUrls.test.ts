@@ -15,7 +15,7 @@ export async function render(opts) {
 }
 `;
 
-describe("production host: malformed and double-slash addresses", () => {
+describe("production host: malformed and unsafe addresses", () => {
   let dir: string;
   let server: Server;
   const savedEnv = { ...process.env };
@@ -53,7 +53,15 @@ describe("production host: malformed and double-slash addresses", () => {
 
   beforeAll(async () => {
     dir = await mkdtemp(path.join(os.tmpdir(), "odd-urls-"));
-    const branchDir = path.join(dir, "branches", "main");
+    const storeDir = path.join(dir, "store");
+    // A build beside the store, where no request may reach.
+    await mkdir(path.join(dir, "outside", "x"), { recursive: true });
+    await writeFile(path.join(dir, "outside", "x", "index.html"), "secret");
+    await writeFile(
+      path.join(dir, "outside", "current.json"),
+      JSON.stringify({ buildId: "x" })
+    );
+    const branchDir = path.join(storeDir, "branches", "main");
     await mkdir(path.join(branchDir, "b1"), { recursive: true });
     await writeFile(path.join(branchDir, "b1", "server.mjs"), BUNDLE);
     await writeFile(path.join(branchDir, "b1", "index.html"), "html");
@@ -63,7 +71,7 @@ describe("production host: malformed and double-slash addresses", () => {
     );
     Object.assign(process.env, {
       STORE_BACKEND: "local",
-      STORE_DIR: dir,
+      STORE_DIR: storeDir,
       ROOT_BRANCH: "main",
       ALLOWED_SSR_BRANCHES: "main",
       DEFAULT_SSR_BRANCH: "",
@@ -102,9 +110,34 @@ describe("production host: malformed and double-slash addresses", () => {
     expect((await get("http://[")).status).toBe(400);
   });
 
-  it("answers 404 to a branch or build with a broken percent-escape", async () => {
-    expect((await get("/b/%zz")).status).toBe(404);
-    expect((await get("/b/main/%zz")).status).toBe(404);
+  it.each([
+    // Out of the store, by the branch's name or the build's.
+    "/b/..%2F..%2Foutside",
+    "/b/..%2F..%2Foutside/x",
+    "/b/..%5C..%5Coutside/x",
+    "/b/main/..%2F..%2F..%2Foutside%2Fx",
+    // Characters no deployment's name has.
+    "/b/a%00b/x",
+    "/b/main/a:b",
+    // A broken percent-escape.
+    "/b/%zz",
+    "/b/main/%zz",
+  ])("answers 404 to %s", async (target) => {
+    const page = await get(target);
+    expect(page.status).toBe(404);
+    expect(page.location).toBeUndefined();
+    expect(page.body).not.toContain("secret");
+  });
+
+  it("still serves a real branch and build", async () => {
+    expect(await get("/b/main")).toMatchObject({
+      status: 302,
+      location: "/b/main/b1",
+    });
+    expect(await get("/b/main/b1/en")).toMatchObject({
+      status: 200,
+      body: "rendered /b/main/b1/en",
+    });
   });
 
   it("leaves double slashes later in the address alone", async () => {
