@@ -163,7 +163,7 @@ describe("production host: SSR runs only a branch's latest build", () => {
     expect(page.status).toBe(404);
   });
 
-  it("escapes the branch and build named in a 404 page", async () => {
+  it("never puts markup from the address in a 404 page", async () => {
     const missingBuild = await get(
       `/b/main/${encodeURIComponent("<img src=x onerror=alert(1)>")}`
     );
@@ -174,7 +174,7 @@ describe("production host: SSR runs only a branch's latest build", () => {
     for (const page of [missingBuild, missingBranch]) {
       expect(page.status).toBe(404);
       expect(page.body).not.toContain("<img");
-      expect(page.body).toContain("&lt;img src=x onerror=alert(1)&gt;");
+      expect(page.body).not.toContain("onerror");
     }
   });
 
