@@ -795,7 +795,7 @@ function SessionCloseConfirmModalContent(props: {
     } catch {
       // Best-effort — teardown below still ends the session locally.
     }
-    state.tabs.removeTab(tabId);
+    state.app.closeTab(tabId);
     onClose();
   };
 
@@ -807,7 +807,7 @@ function SessionCloseConfirmModalContent(props: {
     }
     // Leave without setting `endedAt`; the new co-host keeps the session
     // alive (see wrapSessionLifecycle's last-host rule).
-    state.tabs.removeTab(tabId);
+    state.app.closeTab(tabId);
     onClose();
   };
 
@@ -912,7 +912,7 @@ export function openSessionSettingsModal(
           const tab = state.tabs.tabs.value.find(
             (t) => t.sharedSession === session
           );
-          if (tab) state.tabs.removeTab(tab.id);
+          if (tab) state.app.closeTab(tab.id);
         }}
         onClose={() => {
           state.modals.closeModal(modalId);
@@ -1007,7 +1007,7 @@ function requestCloseTab(state: SeedBibleState, tab: ReaderTab) {
       return;
     }
   }
-  state.tabs.removeTab(tab.id);
+  state.app.closeTab(tab.id);
 }
 
 export function TabsHeader(props: TabsHeaderProps) {

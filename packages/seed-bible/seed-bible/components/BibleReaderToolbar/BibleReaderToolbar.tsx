@@ -2546,12 +2546,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       return;
     }
     isMoreMenuOpen.value = false;
-    sidebar.closeSearchPanel();
-    sidebar.closeChatPanel();
-    sidebar.closeSettings();
-    sidebar.closeSidebar();
-    panes.closeAll();
-    props.state.today.open();
+    props.state.app.openTodayScreen();
   };
 
   // The "You" tab. Tapping it again while the Profile screen is up closes it,
