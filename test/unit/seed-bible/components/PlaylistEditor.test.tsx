@@ -2,7 +2,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import type { Editor } from "@tiptap/core";
 import { PlaylistEditorPanel } from "@packages/seed-bible/seed-bible/components/PlaylistEditor/PlaylistEditorPanel";
-import { loadPlaylistEditor } from "@packages/seed-bible/seed-bible/components/PlaylistEditor/lazyPlaylistEditor";
+import { playlistEditorUi } from "@packages/seed-bible/seed-bible/components/PlaylistEditor/lazyPlaylistEditor";
 import { DiscoverPane } from "@packages/seed-bible/seed-bible/components/Discover/DiscoverPane";
 import { PlaylistEditorWorkspace } from "@packages/seed-bible/seed-bible/components/PlaylistEditor/PlaylistEditorWorkspace";
 import { PlaylistStepNoteSheet } from "@packages/seed-bible/seed-bible/components/PlaylistEditor/PlaylistStepNoteSheet";
@@ -77,7 +77,7 @@ const byText = (root: ParentNode, selector: string, text: string) =>
   );
 
 describe("the playlist editor", () => {
-  beforeAll(() => loadPlaylistEditor());
+  beforeAll(() => playlistEditorUi.load());
 
   let container: HTMLDivElement;
   let state: SeedBibleState;

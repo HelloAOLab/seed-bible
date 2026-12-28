@@ -91,9 +91,9 @@ import {
   YourContentPaneTitle,
 } from "../components/YourContentPane/YourContentPane";
 import {
-  buildCustomizationTutorialSteps,
   customizationEditorPaneOptions,
-} from "../components/CustomizationEditPane/CustomizationEditPane";
+  customizationEditorUi,
+} from "../components/CustomizationEditPane/customizationEditorPane";
 import { CUSTOMIZATION_EDIT_PANE_ID } from "../components/CustomizationEditPane/CustomizationCard";
 import {
   parseCustomizationEditorSection,
@@ -5577,11 +5577,16 @@ export function createSeedBibleState(
     }
     openCustomizationEditor(created.id, { onBack: openYourContent });
     // First-time-only overview: the customization name and logo, then a
-    // deep-linked tour of the new theme's editor sections.
-    tutorial.startContextual(
-      "customization-created",
-      buildCustomizationTutorialSteps(state, created.defaultVariantId)
-    );
+    // deep-linked tour of the new theme's editor sections. It points at parts
+    // of the editor, so it waits for that to download, and doesn't start if
+    // the user has left by then.
+    const editor = await customizationEditorUi.load();
+    if (editor && customizationEditorIdSignal.peek() === created.id) {
+      tutorial.startContextual(
+        "customization-created",
+        editor.buildCustomizationTutorialSteps(state, created.defaultVariantId)
+      );
+    }
   };
   // All three land in the plans pane, opened the way the Profile card opens
   // it, and then go straight to what the user picked (a plan, or the editor

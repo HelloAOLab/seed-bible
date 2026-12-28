@@ -1,0 +1,16 @@
+/* A lazily loaded screen's loading or failed notice, centered in the pane. */
+.sb-lazy-screen-notice {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+}
+
+.sb-lazy-screen-notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+}
