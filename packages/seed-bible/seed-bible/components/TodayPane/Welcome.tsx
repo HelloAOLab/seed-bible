@@ -16,8 +16,8 @@ import type { SeedBibleCustomization } from "../../managers/CustomizationsManage
 
 /** On the page's root element: `waiting`, then `arriving`. */
 const BAR_ATTRIBUTE = "data-sb-welcome-bar";
-/** Lets the verse fade in and be read first. */
-const BAR_WAIT_MS = 1_500;
+/** Lets the verse be seen first. */
+const BAR_WAIT_MS = 750;
 /** Matches `--sb-duration-base`, which the message fades out over. */
 const LEAVE_MS = 200;
 
