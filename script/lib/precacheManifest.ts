@@ -46,6 +46,7 @@ export const IMAGE_OR_FONT_RE =
  */
 export const OFFLINE_LAZY_MODULES = [
   "packages/seed-bible/seed-bible/components/PlaylistEditor/playlistEditorUi.ts",
+  "packages/seed-bible/seed-bible/components/TipTapEditor/TipTapEditor.tsx",
 ];
 
 /** Where the globbed entries live, and so what a warning can be raised about. */
