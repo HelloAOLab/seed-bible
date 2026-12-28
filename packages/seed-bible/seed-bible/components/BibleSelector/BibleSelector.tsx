@@ -43,7 +43,10 @@ import {
   type OfflineTranslationsManager,
 } from "../../managers/OfflineTranslationsManager";
 import { downloadTranslationWithToast } from "../OfflineDownloadPrompt/downloadTranslationWithToast";
-import type { TutorialManager } from "../../managers/TutorialManager";
+import {
+  INTRODUCTION_TUTORIAL_ID,
+  type TutorialManager,
+} from "../../managers/TutorialManager";
 import {
   useEffect,
   useLayoutEffect,
@@ -314,6 +317,26 @@ export function BibleSelector(props: BibleSelectorProps) {
   // Records the opener and gives focus back to it on close, keeps Tab inside
   // the panel, and closes on Escape.
   useModalLayer(panelRef, { enabled: isOpen, onEscape: onClose });
+
+  // A tip that points into the picker (the download tip over the translation
+  // list) has nothing left to point at once the picker closes, and would sit
+  // over the toolbar holding the keyboard. End it then. Not the introduction
+  // tour: it opens the picker again by itself.
+  const wasOpenRef = useRef(isOpen);
+  useEffect(() => {
+    if (
+      wasOpenRef.current &&
+      !isOpen &&
+      tourStep &&
+      tutorial &&
+      tutorial.activeTutorialId.value !== INTRODUCTION_TUTORIAL_ID
+    ) {
+      // A tip's last step finishes it; the bound keeps a multi-step one from
+      // looping forever.
+      for (let i = 0; i < 10 && tutorial.running.value; i++) tutorial.next();
+    }
+    wasOpenRef.current = isOpen;
+  }, [isOpen]);
 
   const popoverRef = useRef<HTMLDivElement | null>(null);
   // The tip is drawn outside the panel, so it's its own layer on top of it:

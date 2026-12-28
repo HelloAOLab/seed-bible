@@ -2951,6 +2951,82 @@ describe("BibleSelector translation selector", () => {
       expect(popover.contains(document.activeElement)).toBe(true);
     });
 
+    it("ends a contextual tip when the picker closes, so it does not keep holding the keyboard", async () => {
+      const { selectorState, bibleDataManager, state } =
+        await createSelectorFixture();
+      const show = (isOpen: boolean) =>
+        act(() => {
+          render(
+            <BibleSelector
+              isOpen={isOpen}
+              onClose={vi.fn()}
+              selectorState={selectorState}
+              bibleDataManager={bibleDataManager}
+              app={state.app}
+              tutorial={state.tutorial}
+            />,
+            container
+          );
+        });
+      show(true);
+      act(() =>
+        state.tutorial.startContextual("selector-tip", [
+          {
+            id: "selector-books",
+            target: ".sidebar-results",
+            titleKey: "tutorial.selectorBooksTitle",
+            titleDefault: "Select books and chapters",
+            bodyKey: "tutorial.selectorBooksBody",
+            bodyDefault: "Choose a chapter from here to begin reading.",
+            placement: "top",
+            group: "selector",
+          },
+        ])
+      );
+      await waitFor(() => Boolean(container.querySelector(".sb-tour-popover")));
+
+      show(false);
+
+      await waitFor(() => !container.querySelector(".sb-tour-popover"));
+      expect(state.tutorial.running.value).toBe(false);
+    });
+
+    it("leaves the introduction tour running when the picker closes, since it reopens the picker itself", async () => {
+      const { selectorState, bibleDataManager, state } =
+        await createSelectorFixture();
+      const show = (isOpen: boolean) =>
+        act(() => {
+          render(
+            <BibleSelector
+              isOpen={isOpen}
+              onClose={vi.fn()}
+              selectorState={selectorState}
+              bibleDataManager={bibleDataManager}
+              app={state.app}
+              tutorial={state.tutorial}
+            />,
+            container
+          );
+        });
+      show(true);
+      act(() => state.tutorial.start());
+      await waitFor(() => state.tutorial.running.value);
+      // Steps outside the selector group render elsewhere; only a selector
+      // step could be affected, so step to one if the tour starts elsewhere.
+      for (
+        let i = 0;
+        i < 20 && state.tutorial.currentStep.value?.group !== "selector";
+        i++
+      ) {
+        act(() => state.tutorial.next());
+      }
+      expect(state.tutorial.currentStep.value?.group).toBe("selector");
+
+      show(false);
+
+      expect(state.tutorial.running.value).toBe(true);
+    });
+
     it("jumps from the skip button to the custom translations header and opens it", async () => {
       const { selectorState } = await openList();
       const skip = container.querySelector<HTMLElement>(
