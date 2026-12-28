@@ -177,7 +177,7 @@ function fakeCasualOS(clock: { now: number }) {
       const userId = userFor(call.headers);
       if (!userId) return failure("invalid_key");
       const allowed =
-        call.input.address === "friend-requests"
+        call.input.address === "friends"
           ? pushSetUps.get(String(call.input.recordName))
           : undefined;
       if (!allowed) return failure("data_not_found");
@@ -467,7 +467,7 @@ describe("notifications relay", () => {
       await expect(getConfig(relay())).resolves.toEqual({
         status: 200,
         body: {
-          push: { notifierUserId: NOTIFIER, addresses: ["friend-requests"] },
+          push: { notifierUserId: NOTIFIER, addresses: ["friends"] },
         },
       });
     });
@@ -507,7 +507,7 @@ describe("notifications relay", () => {
         expect(casualos.pushes).toEqual([
           {
             recordName: BEN,
-            address: "friend-requests",
+            address: "friends",
             payload: {
               title: "New friend request",
               body: "Ada wants to be your friend on Seed Bible.",
@@ -1404,7 +1404,7 @@ describe("serveNotificationsApi", () => {
     expect(response.headers.get("content-type")).toContain("application/json");
     expect(response.headers.get("cache-control")).toBe("no-store");
     await expect(response.json()).resolves.toEqual({
-      push: { notifierUserId: NOTIFIER, addresses: ["friend-requests"] },
+      push: { notifierUserId: NOTIFIER, addresses: ["friends"] },
     });
   });
 

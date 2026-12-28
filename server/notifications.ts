@@ -92,12 +92,13 @@ export type PushKind = (typeof PUSH_KINDS)[number];
 
 /**
  * Where each kind of push goes: a notification in the recipient's own record
- * that the notifier may send to. One per kind, so a person can leave one and
- * keep the rest. The app makes one for a new kind by itself, the next time
- * someone with push on opens it.
+ * that the notifier may send to. Each covers what a person might mute on its
+ * own, so kinds that belong together (an accepted request, say) share one.
+ * The app makes a new one by itself, the next time someone with push on opens
+ * it.
  */
 export const PUSH_ADDRESSES: Readonly<Record<PushKind, string>> = {
-  "friend-request": "friend-requests",
+  "friend-request": "friends",
 };
 
 /**
@@ -1052,7 +1053,7 @@ export function createNotificationsRelay(
         push: notifier
           ? {
               notifierUserId: notifier.userId,
-              addresses: Object.values(PUSH_ADDRESSES),
+              addresses: [...new Set(Object.values(PUSH_ADDRESSES))],
             }
           : null,
       });

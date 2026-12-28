@@ -300,12 +300,13 @@ itself grants nothing until it's accepted. So a friend request push goes
 through a small relay on our own server, which checks the request is real
 before anything is sent.
 
-Each kind of push goes to its own private notification in the recipient's own
-record (`PUSH_ADDRESSES`). For now there's one, `friend-requests`. Only its
-owner is subscribed, so a personal push can't reach anyone else. Keeping the
-kinds apart means a person could leave one and keep the rest; the app has no
-setting for that yet. News for everyone would use one public record instead
-(7.5).
+Pushes go to private notifications in the recipient's own record, one for each
+category a person might want to mute on its own (`PUSH_ADDRESSES`). For now
+there's one, `friends`, for friend requests and later accepted ones; `messages`
+and `replies` are planned. Only its owner is subscribed to each, so a personal
+push can't reach anyone else. Keeping them apart means a person could leave one
+and keep the rest; the app has no setting for that yet. News for everyone would
+use one public record instead (7.5).
 
 ```
  Ada's app                 Seed Bible server              CasualOS                 Ben's phone
@@ -361,7 +362,7 @@ repeats steps 3 to 5 for what's missing.
 4. It writes the text itself from Ada's public profile name. Ada's app can't
    choose what Ben's phone shows or where tapping it goes.
 5. It answers Ada's app straight away, then sends as the notifier to Ben's
-   `friend-requests` in the background. If Ben never turned push on, CasualOS
+   `friends` in the background. If Ben never turned push on, CasualOS
    says the notification doesn't exist and nothing is sent. Answering before sending
    means Ada's app gets the same answer, just as fast, whether or not Ben has
    push on, so it can't find out.
@@ -380,7 +381,7 @@ can't be sent is only logged.
 **The relay's API.** Both routes answer JSON with `Cache-Control: no-store`.
 
 `GET /api/notifications/config` → `{ "push": { "notifierUserId": "…",
-"addresses": ["friend-requests"] } }`, or `{ "push": null }` when the relay is off.
+"addresses": ["friends"] } }`, or `{ "push": null }` when the relay is off.
 
 `POST /api/notifications/friend-request` with `{ "requestId": "…" }` and
 `Authorization: Bearer <the sender's session key>` (bodies over 4 KB are

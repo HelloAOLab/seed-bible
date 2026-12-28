@@ -19,7 +19,7 @@ import { stubPageVisibility } from "../testUtils/pageVisibility";
 const OTHER_USER = "bbbbbbbb-0000-4000-8000-00000000000b";
 const NOTIFIER = "nnnnnnnn-0000-4000-8000-00000000000n";
 /** One for each kind of push; the second stands for a later one. */
-const ADDRESSES = ["friend-requests", "session-invites"];
+const ADDRESSES = ["friends", "session-invites"];
 const SESSION_KEY = "vSK1.session-key-of-the-signed-in-user";
 const CASUALOS = "https://auth.seedbible.org/api/v3/callProcedure";
 /** The website, as the iOS and Android apps know it (`publicOrigin`). */
@@ -155,7 +155,7 @@ function fakeNetwork() {
     recordNotification: () => ({
       success: true,
       recordName: ME,
-      address: "friend-requests",
+      address: "friends",
     }),
     subscribeToNotification: () => ({ success: true, subscriptionId: "s-1" }),
     grantPermission: () => ({ success: true }),
@@ -1201,7 +1201,7 @@ describe("PushNotificationsManager", () => {
     });
 
     it("sets up a kind of push added since it was turned on, and only that", async () => {
-      const { endpoint } = pushWasOnFor(ME, { addresses: ["friend-requests"] });
+      const { endpoint } = pushWasOnFor(ME, { addresses: ["friends"] });
       const push = start();
 
       await expect(settled(push)).resolves.toBe("on");
@@ -1225,13 +1225,13 @@ describe("PushNotificationsManager", () => {
 
     it("tries a kind it couldn't set up again at the next check", async () => {
       vi.spyOn(console, "warn").mockImplementation(() => {});
-      pushWasOnFor(ME, { addresses: ["friend-requests"] });
+      pushWasOnFor(ME, { addresses: ["friends"] });
       network.answers.grantPermission = () => ({
         success: false,
         errorCode: "server_error",
       });
       await expect(settled(start())).resolves.toBe("on");
-      expect(storedDevice()).toMatchObject({ addresses: ["friend-requests"] });
+      expect(storedDevice()).toMatchObject({ addresses: ["friends"] });
 
       network.answers.grantPermission = () => ({ success: true });
       start();
