@@ -162,7 +162,7 @@ describe("TodayPane", () => {
     it("renders Welcome, safe-centered, when history is empty", () => {
       setup({ status: "empty" });
       expect(q("[data-testid='welcome']")).not.toBeNull();
-      expect(q(".sb-today-content")).toBeNull();
+      expect(q("[data-testid='header']")).toBeNull();
       expect(todayContainer()!.style.alignItems).toBe("safe center");
     });
 
@@ -254,15 +254,23 @@ describe("TodayPane", () => {
       }
     );
 
+    // "loading" draws the personalized layout, "empty" the Welcome screen.
     it.each(["loading", "empty"] as const)(
-      "leaves it off a Custom Branding's Today while history is %s",
+      "shows it on a Custom Branding's Today unless the branding hides it, while history is %s",
       async (status) => {
-        await showFeatured({
-          status,
-          customization: signal({
-            id: "c1",
-            name: "Grace Church",
-          } as SeedBibleCustomization),
+        const customization = signal({
+          id: "c1",
+          name: "Grace Church",
+        } as SeedBibleCustomization);
+        await showFeatured({ status, customization });
+        expect(container.textContent).toContain("Featured by Seed Bible");
+        expect(container.textContent).toContain("The Gospels");
+
+        await act(async () => {
+          customization.value = {
+            ...customization.value,
+            todayLayout: [{ type: "seedBibleFeatured", hidden: true }],
+          };
         });
         expect(container.textContent).not.toContain("The Gospels");
       }

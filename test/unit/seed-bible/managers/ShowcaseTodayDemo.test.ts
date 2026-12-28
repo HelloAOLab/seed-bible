@@ -51,6 +51,7 @@ function createDemo() {
     passage: PASSAGE,
     copy: COPY,
     onOpenPassage,
+    onOpenFeatured: vi.fn(),
     church: { onOpenFeatured, onOpenReadingPlan },
     now: NOW,
   });
@@ -132,6 +133,7 @@ describe("createShowcaseTodayDemo", () => {
       passage: PASSAGE,
       copy: COPY,
       onOpenPassage: vi.fn(),
+      onOpenFeatured: vi.fn(),
       church: { onOpenFeatured: vi.fn(), onOpenReadingPlan: vi.fn() },
       now: NOW,
     });
@@ -165,6 +167,7 @@ describe("createShowcaseTodayDemo", () => {
       passage: PASSAGE,
       copy: COPY,
       onOpenPassage: vi.fn(),
+      onOpenFeatured: vi.fn(),
       church: { onOpenFeatured: vi.fn(), onOpenReadingPlan: vi.fn() },
       now: NOW,
     });
@@ -184,6 +187,45 @@ describe("createShowcaseTodayDemo", () => {
     demo.dispose();
   });
 
+  it("waits for what Seed Bible features, reading it once", async () => {
+    let finish!: () => void;
+    const load = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        })
+    );
+    const demo = createShowcaseTodayDemo({
+      screen: todayScreenPropsStub({
+        customization: signal({
+          todayLayout: [{ type: "verseOfTheDay", hidden: true }],
+        } as never),
+        today: todayStub({
+          getTranslationBooks: async () => ({ books: [] }) as never,
+        }),
+        featured: { entries: signal([]), load },
+      }),
+      passage: PASSAGE,
+      copy: COPY,
+      onOpenPassage: vi.fn(),
+      onOpenFeatured: vi.fn(),
+      church: { onOpenFeatured: vi.fn(), onOpenReadingPlan: vi.fn() },
+      now: NOW,
+    });
+    void demo.props.featured.load();
+    let loaded = false;
+    const whenLoaded = demo.whenLoaded().then(() => {
+      loaded = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(loaded).toBe(false);
+
+    finish();
+    await whenLoaded;
+    expect(load).toHaveBeenCalledTimes(1);
+    demo.dispose();
+  });
+
   it("doesn't wait for a verse the branding hides", async () => {
     const demo = createShowcaseTodayDemo({
       screen: todayScreenPropsStub({
@@ -197,6 +239,7 @@ describe("createShowcaseTodayDemo", () => {
       passage: PASSAGE,
       copy: COPY,
       onOpenPassage: vi.fn(),
+      onOpenFeatured: vi.fn(),
       church: { onOpenFeatured: vi.fn(), onOpenReadingPlan: vi.fn() },
       now: NOW,
     });
@@ -215,6 +258,7 @@ describe("createShowcaseTodayDemo", () => {
       passage: PASSAGE,
       copy: COPY,
       onOpenPassage: vi.fn(),
+      onOpenFeatured: vi.fn(),
       church: { onOpenFeatured: vi.fn(), onOpenReadingPlan: vi.fn() },
       now: NOW,
     });

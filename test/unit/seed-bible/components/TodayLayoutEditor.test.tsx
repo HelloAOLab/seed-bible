@@ -235,6 +235,7 @@ describe("Today screen editor", () => {
       "Keep reading",
       "Church group: From Cedar Hill",
       "Verse of the day",
+      "Featured by Seed Bible",
       "Bookmarks",
       "Search",
       "Friends",
@@ -245,7 +246,7 @@ describe("Today screen editor", () => {
     press(canvas().querySelector('[data-testid="section-search"]')!);
 
     expect(section("Search").getAttribute("aria-pressed")).toBe("true");
-    expect(barText()).toBe("Search | Seed Bible · 4 of 5");
+    expect(barText()).toBe("Search | Seed Bible · 5 of 6");
     // Nobody has bookmarks in the editor, so a placeholder holds its place.
     expect(canvas().textContent).toContain(
       "Each person's bookmarks show here, once they have some."
@@ -281,10 +282,10 @@ describe("Today screen editor", () => {
     press(galleryItem("Announcement"));
 
     expect(order()).toBe(
-      "resume [ announcement ] verseOfTheDay bookmarks search friends"
+      "resume [ announcement ] verseOfTheDay seedBibleFeatured bookmarks search friends"
     );
     // The new section is picked, and its settings open to fill it in.
-    expect(barText()).toBe("Announcement | Yours · 2 of 6");
+    expect(barText()).toBe("Announcement | Yours · 2 of 7");
     expect(sheetTitle()).toBe("Announcement");
 
     act(() => {
@@ -294,7 +295,7 @@ describe("Today screen editor", () => {
     press(addButtons()[0]!);
     press(galleryItem("Recent content"));
     expect(order()).toBe(
-      "resume [ announcement recentContent ] verseOfTheDay bookmarks search friends"
+      "resume [ announcement recentContent ] verseOfTheDay seedBibleFeatured bookmarks search friends"
     );
   });
 
@@ -316,7 +317,7 @@ describe("Today screen editor", () => {
     expect(canvas().textContent).toContain("Baptism Sunday");
     expect(canvas().textContent).toContain("Sign up by Friday.");
     // The bar names an announcement by its title.
-    expect(barText()).toBe("Baptism Sunday | Yours · 2 of 6");
+    expect(barText()).toBe("Baptism Sunday | Yours · 2 of 7");
     const saved = draftLayout().find((entry) => entry.type === "churchGroup");
     expect(saved).toMatchObject({
       sections: [
@@ -393,8 +394,10 @@ describe("Today screen editor", () => {
     expect(button(bar()!, "Edit")).toBeUndefined();
     // Built-in sections can't go in the church group, so they jump over it.
     press(button(bar()!, "Move up"));
-    expect(order()).toBe("resume verseOfTheDay [ ] bookmarks search friends");
-    expect(barText()).toBe("Verse of the day | Seed Bible · 2 of 5");
+    expect(order()).toBe(
+      "resume verseOfTheDay [ ] seedBibleFeatured bookmarks search friends"
+    );
+    expect(barText()).toBe("Verse of the day | Seed Bible · 2 of 6");
 
     press(button(bar()!, "Hide"));
     expect(
@@ -411,6 +414,24 @@ describe("Today screen editor", () => {
     ).not.toHaveProperty("hidden");
   });
 
+  it("lets a branding see what Seed Bible features and hide it", () => {
+    renderEditor();
+    const placeholder =
+      "Playlists and reading plans featured by Seed Bible show here";
+    expect(canvas().textContent).toContain(placeholder);
+
+    press(section("Featured by Seed Bible"));
+    expect(button(bar()!, "Remove")).toBeUndefined();
+    press(button(bar()!, "Hide"));
+
+    expect(draftLayout()).toContainEqual({
+      type: "seedBibleFeatured",
+      hidden: true,
+    });
+    expect(canvas().textContent).toContain("Featured by Seed Bible (hidden)");
+    expect(canvas().textContent).not.toContain(placeholder);
+  });
+
   it("can remove church sections but not built-in ones", () => {
     renderEditor([
       {
@@ -425,7 +446,9 @@ describe("Today screen editor", () => {
 
     press(section("Recent content"));
     press(button(bar()!, "Remove"));
-    expect(order()).toBe("[ ] resume verseOfTheDay bookmarks search friends");
+    expect(order()).toBe(
+      "[ ] resume verseOfTheDay seedBibleFeatured bookmarks search friends"
+    );
     expect(bar()).toBe(null);
   });
 
@@ -471,18 +494,18 @@ describe("Today screen editor", () => {
     expect(barText()).toBe("From Cedar Hill | Church group · 1 sections");
     // A section inside the group picks only itself.
     press(section("Announcement"));
-    expect(barText()).toBe("Picnic | Yours · 1 of 6");
+    expect(barText()).toBe("Picnic | Yours · 1 of 7");
 
     press(section("Church group: From Cedar Hill"));
     // It moves whole, past the sections around it.
     expect(button(bar()!, "Move up")!.disabled).toBe(true);
     press(button(bar()!, "Move down"));
     expect(order()).toBe(
-      "resume [ announcement ] verseOfTheDay bookmarks search friends"
+      "resume [ announcement ] verseOfTheDay seedBibleFeatured bookmarks search friends"
     );
     press(button(bar()!, "Move up"));
     expect(order()).toBe(
-      "[ announcement ] resume verseOfTheDay bookmarks search friends"
+      "[ announcement ] resume verseOfTheDay seedBibleFeatured bookmarks search friends"
     );
 
     press(button(bar()!, "Edit"));
@@ -657,6 +680,7 @@ describe("Today screen editor", () => {
         "churchGroup:start",
         "churchGroup:end",
         "verseOfTheDay",
+        "seedBibleFeatured",
         "bookmarks",
         "search",
         "friends",
@@ -670,6 +694,7 @@ describe("Today screen editor", () => {
         "churchGroup:start",
         "churchGroup:end",
         "verseOfTheDay",
+        "seedBibleFeatured",
         "bookmarks",
         "friends",
       ]);
@@ -679,14 +704,18 @@ describe("Today screen editor", () => {
           ".sb-today-editor-floating [data-testid='section-search']"
         )
       ).not.toBe(null);
-      expect(order()).toBe("resume [ ] verseOfTheDay bookmarks search friends");
+      expect(order()).toBe(
+        "resume [ ] verseOfTheDay seedBibleFeatured bookmarks search friends"
+      );
 
       pointer("pointerup", window, 30);
 
-      expect(order()).toBe("search resume [ ] verseOfTheDay bookmarks friends");
+      expect(order()).toBe(
+        "search resume [ ] verseOfTheDay seedBibleFeatured bookmarks friends"
+      );
       expect(canvas().querySelector(".sb-today-editor-floating")).toBe(null);
       // What was dropped is picked.
-      expect(barText()).toBe("Search | Seed Bible · 1 of 5");
+      expect(barText()).toBe("Search | Seed Bible · 1 of 6");
     });
 
     // A wide screen draws the canvas zoomed out, so its own pixels are bigger
@@ -721,12 +750,13 @@ describe("Today screen editor", () => {
         },
       ]);
       expect(order()).toBe(
-        "resume [ announcement ] verseOfTheDay bookmarks search friends"
+        "resume [ announcement ] verseOfTheDay seedBibleFeatured bookmarks search friends"
       );
 
       // The group spans 100–380. Grabbed 40px down its heading and held at
-      // 200, its middle is at 300: past Verse of the day's and Bookmarks'
-      // (140 and 240 once the group is taken out), short of Search's (340).
+      // 200, its middle is at 300: past Verse of the day's and
+      // Featured's (140 and 240 once the group is taken out), short of
+      // Bookmarks' (340).
       const group = section("Church group: From Cedar Hill");
       pointer("pointerdown", group, 140);
       pointer("pointermove", window, 200);
@@ -734,6 +764,7 @@ describe("Today screen editor", () => {
       expect(shownOrder()).toEqual([
         "resume",
         "verseOfTheDay",
+        "seedBibleFeatured",
         "bookmarks",
         "search",
         "friends",
@@ -744,7 +775,7 @@ describe("Today screen editor", () => {
 
       pointer("pointerup", window, 200);
       expect(order()).toBe(
-        "resume verseOfTheDay bookmarks [ announcement ] search friends"
+        "resume verseOfTheDay seedBibleFeatured [ announcement ] bookmarks search friends"
       );
       expect(barText()).toBe("From Cedar Hill | Church group · 1 sections");
     });
@@ -762,7 +793,7 @@ describe("Today screen editor", () => {
       grab("Announcement", 30);
       pointer("pointerup", window, 30);
       expect(order()).toBe(
-        "announcement resume [ ] verseOfTheDay bookmarks search friends"
+        "announcement resume [ ] verseOfTheDay seedBibleFeatured bookmarks search friends"
       );
     });
 
@@ -786,7 +817,9 @@ describe("Today screen editor", () => {
         "churchGroup:end",
       ]);
       pointer("pointerup", window, 170);
-      expect(order()).toBe("resume friends [ ] verseOfTheDay bookmarks search");
+      expect(order()).toBe(
+        "resume friends [ ] verseOfTheDay seedBibleFeatured bookmarks search"
+      );
     });
 
     it("moves a church section into and out of the group", () => {
@@ -796,21 +829,21 @@ describe("Today screen editor", () => {
         { type: "churchGroup", collapsible: true, sections: [] },
       ]);
       expect(order()).toBe(
-        "resume announcement [ ] verseOfTheDay bookmarks search friends"
+        "resume announcement [ ] verseOfTheDay seedBibleFeatured bookmarks search friends"
       );
 
       // Between the group's heading and its add button.
       grab("Announcement", 240);
       pointer("pointerup", window, 240);
       expect(order()).toBe(
-        "resume [ announcement ] verseOfTheDay bookmarks search friends"
+        "resume [ announcement ] verseOfTheDay seedBibleFeatured bookmarks search friends"
       );
 
       // And out again, below the last section.
       grab("Announcement", 900);
       pointer("pointerup", window, 900);
       expect(order()).toBe(
-        "resume [ ] verseOfTheDay bookmarks search friends announcement"
+        "resume [ ] verseOfTheDay seedBibleFeatured bookmarks search friends announcement"
       );
     });
 
@@ -824,8 +857,10 @@ describe("Today screen editor", () => {
       pointer("pointerup", window, 542);
       press(search);
 
-      expect(order()).toBe("resume [ ] verseOfTheDay bookmarks search friends");
-      expect(barText()).toBe("Search | Seed Bible · 4 of 5");
+      expect(order()).toBe(
+        "resume [ ] verseOfTheDay seedBibleFeatured bookmarks search friends"
+      );
+      expect(barText()).toBe("Search | Seed Bible · 5 of 6");
     });
 
     it("doesn't let the click that ends a drag pick what it landed on", () => {
@@ -836,7 +871,7 @@ describe("Today screen editor", () => {
       // The browser's click lands on whatever is under the pointer.
       press(section("Keep reading"));
 
-      expect(barText()).toBe("Search | Seed Bible · 1 of 5");
+      expect(barText()).toBe("Search | Seed Bible · 1 of 6");
     });
 
     describe("near the top or bottom of the screen", () => {
@@ -956,7 +991,9 @@ describe("Today screen editor", () => {
       expect(shownOrder()).not.toContain("_");
       pointer("pointerup", window, 30);
 
-      expect(order()).toBe("resume [ ] verseOfTheDay bookmarks search friends");
+      expect(order()).toBe(
+        "resume [ ] verseOfTheDay seedBibleFeatured bookmarks search friends"
+      );
     });
   });
 });

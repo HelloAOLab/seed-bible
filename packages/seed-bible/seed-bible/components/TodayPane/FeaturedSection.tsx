@@ -4,20 +4,20 @@ import type {
   TodayFeaturedManager,
 } from "../../managers/TodayFeaturedManager";
 import { useI18n } from "../../i18n";
-import { ContentEntryBody } from "./ChurchSections";
+import { ContentEntryBody, type ChurchSectionMode } from "./ChurchSections";
 import { TitledSection } from "./TitledSection";
 
 /**
  * The playlists and reading plans the Seed Bible team features, from the Admin
- * page. Draws nothing until they've loaded, or when nothing is featured.
+ * page. Draws nothing until they've loaded, or when nothing is featured, except
+ * a note in the Today editor, so the section can be seen and hidden there.
  */
 export function FeaturedSection(props: {
   featured: Pick<TodayFeaturedManager, "entries" | "load">;
   onOpen: (entry: TodayFeaturedEntry) => void;
-  /** Wraps the section, when there is one, for a place outside Today's own column. */
-  wrapperClassName?: string;
+  mode: ChurchSectionMode;
 }) {
-  const { featured, onOpen, wrapperClassName } = props;
+  const { featured, onOpen, mode } = props;
   const { t } = useI18n();
 
   useEffect(() => {
@@ -26,11 +26,20 @@ export function FeaturedSection(props: {
 
   const entries = featured.entries.value;
   if (!entries?.length) {
-    return null;
+    return mode === "edit" ? (
+      <p className="sb-today-church-editor-note">
+        {t("today-editor-seed-bible-featured-placeholder", {
+          defaultValue:
+            "Playlists and reading plans featured by Seed Bible show here, when there are any.",
+        })}
+      </p>
+    ) : null;
   }
-  const section = (
+  return (
     <TitledSection
-      title={t("today-featured-content", { defaultValue: "Featured" })}
+      title={t("today-section-seed-bible-featured", {
+        defaultValue: "Featured by Seed Bible",
+      })}
     >
       <ul className="sb-today-recent-content-list">
         {entries.map((entry) => {
@@ -72,10 +81,5 @@ export function FeaturedSection(props: {
         })}
       </ul>
     </TitledSection>
-  );
-  return wrapperClassName ? (
-    <div className={wrapperClassName}>{section}</div>
-  ) : (
-    section
   );
 }

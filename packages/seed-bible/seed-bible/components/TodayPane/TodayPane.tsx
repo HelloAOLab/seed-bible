@@ -39,7 +39,6 @@ import {
 } from "../../managers/todayLayout";
 import "./TodayPane.css";
 
-import { Fragment } from "preact";
 import { memo } from "preact/compat";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { useTodayScrollMemory } from "./useTodayScrollMemory";
@@ -88,10 +87,7 @@ export interface TodayScreenProps {
   onClaimSample?: () => void;
   /** What the active branding's own sections read and open. */
   church: TodayChurchSources;
-  /**
-   * What the Seed Bible team features. Not shown with a Custom Branding on:
-   * what its Today features is the ministry's to choose.
-   */
+  /** What the Seed Bible team features. A Custom Branding can hide it. */
   featured: Pick<TodayFeaturedManager, "entries" | "load">;
   /** Opens a featured playlist's or reading plan's page. */
   onOpenFeatured: (entry: TodayFeaturedEntry) => void;
@@ -172,16 +168,7 @@ function TodayContainer(props: TodayScreenProps) {
             />
             {/* After mounting: what a visitor dismissed or folded away is in
                 this browser's storage, which the server render can't see. */}
-            {mounted.value && <WelcomeChurchSections {...props} />}
-            {mounted.value &&
-              !props.customizationPending.value &&
-              !props.customization.value && (
-                <FeaturedSection
-                  featured={props.featured}
-                  onOpen={props.onOpenFeatured}
-                  wrapperClassName="sb-today-content"
-                />
-              )}
+            {mounted.value && <WelcomeSections {...props} />}
           </div>
         ) : (
           <TodayContent {...props} />
@@ -248,19 +235,12 @@ export function TodayLayoutSections(props: { props: TodayScreenProps }) {
       {layout.map((entry) => {
         if (isPersonalTodaySection(entry)) {
           return entry.hidden ? null : (
-            <Fragment key={entry.type}>
-              <PersonalTodaySectionView
-                type={entry.type}
-                props={screen}
-                mode="view"
-              />
-              {entry.type === "verseOfTheDay" && !customization && (
-                <FeaturedSection
-                  featured={screen.featured}
-                  onOpen={screen.onOpenFeatured}
-                />
-              )}
-            </Fragment>
+            <PersonalTodaySectionView
+              key={entry.type}
+              type={entry.type}
+              props={screen}
+              mode="view"
+            />
           );
         }
         if (!context || !customization) {
@@ -285,20 +265,32 @@ export function TodayLayoutSections(props: { props: TodayScreenProps }) {
 }
 
 /**
- * The church's sections on the Welcome screen, so a first-time visitor
- * arriving through the church's link sees them too. Built-in sections stay
- * on the layout they're part of.
+ * What a first-time visitor sees under the Welcome screen: the church's
+ * sections, when they arrive through its link, and what Seed Bible features.
+ * The other built-in sections stay on the layout they're part of.
  */
-function WelcomeChurchSections(props: TodayScreenProps) {
-  const customization = props.customization.value;
-  if (!customization?.todayLayout) {
+function WelcomeSections(props: TodayScreenProps) {
+  if (props.customizationPending.value) {
     return null;
   }
-  const context = churchSectionContext(props, customization, "view");
+  const customization = props.customization.value;
+  const context = customization
+    ? churchSectionContext(props, customization, "view")
+    : null;
   return (
     <div className="sb-today-content sb-today-welcome-church">
-      {resolveTodayLayout(customization.todayLayout).map((entry) => {
+      {resolveTodayLayout(customization?.todayLayout).map((entry) => {
         if (isPersonalTodaySection(entry)) {
+          return entry.type === "seedBibleFeatured" && !entry.hidden ? (
+            <PersonalTodaySectionView
+              key={entry.type}
+              type={entry.type}
+              props={props}
+              mode="view"
+            />
+          ) : null;
+        }
+        if (!context || !customization) {
           return null;
         }
         if (isChurchTodayGroup(entry)) {
@@ -364,6 +356,14 @@ export function PersonalTodaySectionView(props: {
           onOpenPassage={screen.onOpenPassage}
         />
       ) : null;
+    case "seedBibleFeatured":
+      return (
+        <FeaturedSection
+          featured={screen.featured}
+          onOpen={screen.onOpenFeatured}
+          mode={props.mode}
+        />
+      );
     case "bookmarks":
       if (screen.bookmarks.value.length > 0) {
         return (

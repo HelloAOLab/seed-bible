@@ -120,7 +120,7 @@ export function TodayFeaturedSection(props: { state: SeedBibleState }) {
       <p className="sb-admin-page-intro">
         {t("admin-today-intro", {
           defaultValue:
-            "Playlists and reading plans added here show under Featured on everyone's Today screen, in this order. Custom Brandings don't show them.",
+            "Playlists and reading plans added here show under Featured by Seed Bible on everyone's Today screen, in this order. Custom Brandings show them too, unless they hide that section.",
         })}
       </p>
 
