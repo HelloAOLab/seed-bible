@@ -158,6 +158,14 @@ describe("Dialog", () => {
       expect(onClose).not.toHaveBeenCalled();
     });
 
+    it("can ignore clicks outside while Escape still closes it", () => {
+      const { onClose } = renderDialog({ closeOnOutsideClick: false });
+      act(() => pressAndRelease(backdrop(), backdrop()));
+      expect(onClose).not.toHaveBeenCalled();
+      pressKey(dialog()!, "Escape");
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
     it("closes on Escape", () => {
       const { onClose } = renderDialog();
       const event = pressKey(action(), "Escape");

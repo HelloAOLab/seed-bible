@@ -19,6 +19,11 @@ export interface DialogProps {
    * Defaults to true.
    */
   dismissible?: boolean;
+  /**
+   * Whether clicking outside closes it. False when a stray click would lose
+   * something, such as typed text. Defaults to true.
+   */
+  closeOnOutsideClick?: boolean;
   /** Show the ✕ button. Defaults to true. */
   showClose?: boolean;
   closeLabel?: string;
@@ -53,6 +58,7 @@ export function Dialog(props: DialogProps) {
     title,
     label,
     dismissible = true,
+    closeOnOutsideClick = true,
     showClose = true,
     footer,
     initialFocusRef,
@@ -75,7 +81,9 @@ export function Dialog(props: DialogProps) {
   const close = () => {
     if (dismissible) onClose();
   };
-  const overlayDismiss = useOverlayDismiss(close);
+  const overlayDismiss = useOverlayDismiss(() => {
+    if (closeOnOutsideClick) close();
+  });
 
   // Escape is taken even when the dialog can't be closed, so it doesn't fall
   // through to whatever is behind.

@@ -1,6 +1,6 @@
-import "../Onboarding/Onboarding.css";
 import "./DisplayNamePrompt.css";
 import { useSignal } from "@preact/signals";
+import { useRef } from "preact/hooks";
 import { useI18n } from "../../i18n/I18nManager";
 import type { LoginManager } from "../../managers/LoginManager";
 import type { OnboardingManager } from "../../managers/OnboardingManager";
@@ -8,6 +8,8 @@ import { getUserAnimalVisual } from "../../managers/SessionsManager";
 import { visualAnonymousLabel } from "../../managers/Utils";
 import { Avatar } from "../Avatar/Avatar";
 import { Button } from "../Button/Button";
+import { Dialog } from "../Dialog/Dialog";
+import { TextField } from "../TextField/TextField";
 
 /**
  * First-login name prompt: shown once when a brand-new account gets a blank
@@ -32,6 +34,7 @@ export function DisplayNamePrompt({
 }) {
   const { t } = useI18n();
   const draftName = useSignal("");
+  const inputRef = useRef<HTMLInputElement>(null);
 
   const userId = login.userId.value;
   if (
@@ -62,23 +65,26 @@ export function DisplayNamePrompt({
   };
 
   return (
-    <div className={`sb-onboarding-overlay ${className}`}>
-      <div
-        className="sb-onboarding-card"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="sb-display-name-prompt-title"
-        onClick={(event: MouseEvent) => event.stopPropagation()}
-        onKeyDown={(event: KeyboardEvent) => {
-          if (event.key === "Escape") keepDefault();
+    <Dialog
+      className={`sb-display-name-prompt ${className}`}
+      title={t("display-name-prompt-title", {
+        defaultValue: "Choose a display name",
+      })}
+      showClose={false}
+      // Closing answers for good, so a tap outside to put the keyboard away
+      // mustn't count as an answer.
+      closeOnOutsideClick={false}
+      initialFocusRef={inputRef}
+      onClose={keepDefault}
+    >
+      <form
+        className="sb-display-name-prompt-form"
+        onSubmit={(event: Event) => {
+          event.preventDefault();
+          saveName();
         }}
       >
-        <h2 className="sb-onboarding-title" id="sb-display-name-prompt-title">
-          {t("display-name-prompt-title", {
-            defaultValue: "Choose a display name",
-          })}
-        </h2>
-        <p className="sb-onboarding-body">
+        <p className="sb-display-name-prompt-body">
           {t("display-name-prompt-body", {
             defaultValue:
               "Others will see this name in sessions. You can keep the default from your avatar, or pick your own.",
@@ -90,47 +96,32 @@ export function DisplayNamePrompt({
           <span className="sb-display-name-prompt-default">{defaultName}</span>
         </div>
 
-        <form
-          onSubmit={(event: Event) => {
-            event.preventDefault();
-            saveName();
+        <TextField
+          label={t("display-name-prompt-input-label", {
+            defaultValue: "Your name",
+          })}
+          inputRef={inputRef}
+          maxLength={100}
+          value={draftName.value}
+          placeholder={defaultName}
+          onValueInput={(value) => {
+            draftName.value = value;
           }}
-        >
-          <label
-            className="sb-display-name-prompt-label"
-            htmlFor="sb-display-name-input"
-          >
-            {t("display-name-prompt-input-label", {
-              defaultValue: "Your name",
-            })}
-          </label>
-          <input
-            id="sb-display-name-input"
-            className="sb-display-name-prompt-input"
-            type="text"
-            maxLength={100}
-            value={draftName.value}
-            placeholder={defaultName}
-            autoFocus
-            onInput={(event: Event) => {
-              draftName.value = (event.currentTarget as HTMLInputElement).value;
-            }}
-          />
+        />
 
-          <div className="sb-onboarding-actions">
-            <Button variant="ghost" type="button" onClick={keepDefault}>
-              {t("display-name-prompt-keep-default", {
-                defaultValue: "Keep default",
-              })}
-            </Button>
-            <Button variant="primary" type="submit">
-              {t("display-name-prompt-save", {
-                defaultValue: "Save name",
-              })}
-            </Button>
-          </div>
-        </form>
-      </div>
-    </div>
+        <div className="sb-display-name-prompt-actions">
+          <Button variant="ghost" type="button" onClick={keepDefault}>
+            {t("display-name-prompt-keep-default", {
+              defaultValue: "Keep default",
+            })}
+          </Button>
+          <Button variant="primary" type="submit">
+            {t("display-name-prompt-save", {
+              defaultValue: "Save name",
+            })}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
   );
 }
