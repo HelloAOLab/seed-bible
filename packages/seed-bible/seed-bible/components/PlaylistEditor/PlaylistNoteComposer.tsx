@@ -66,6 +66,7 @@ export function PlaylistNoteComposer(props: {
   const [linkUrl, setLinkUrl] = useState("");
   const onChangeRef = useRef(props.onChange);
   onChangeRef.current = props.onChange;
+  const [saveFailed, setSaveFailed] = useState(false);
   // Sanitizing is async; only the latest edit's result is kept.
   const changeCount = useRef(0);
 
@@ -73,11 +74,20 @@ export function PlaylistNoteComposer(props: {
     setText(editor.getText());
     const change = ++changeCount.current;
     const html = editor.isEmpty ? "" : editor.getHTML();
-    void sanitize(html).then((clean) => {
-      if (change === changeCount.current) {
-        onChangeRef.current(clean);
+    sanitize(html).then(
+      (clean) => {
+        if (change === changeCount.current) {
+          setSaveFailed(false);
+          onChangeRef.current(clean);
+        }
+      },
+      (error: unknown) => {
+        console.error("Failed to sanitize a playlist note:", error);
+        if (change === changeCount.current) {
+          setSaveFailed(true);
+        }
       }
-    });
+    );
   };
 
   useEffect(() => () => void (changeCount.current += 1), []);
@@ -139,6 +149,13 @@ export function PlaylistNoteComposer(props: {
       ) : (
         field
       )}
+      {saveFailed ? (
+        <p className="sb-pe-error" role="alert">
+          {t("save-failed", {
+            defaultValue: "Couldn't save. Please try again.",
+          })}
+        </p>
+      ) : null}
       {footerText !== null ? (
         <span className="sb-pe-count">{footerText}</span>
       ) : null}

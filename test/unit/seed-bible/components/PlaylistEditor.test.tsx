@@ -1779,6 +1779,60 @@ describe("a scripture step's note sheet (phone)", () => {
     expect(container.querySelector(".sb-pe-insert")).toBeNull();
   });
 
+  it("says when a change to the note couldn't be kept, until one is", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    // Stands in for the browser's HTML cleaner, or the library that replaces
+    // it, being unavailable.
+    let broken = true;
+    // Redraws only happen as an `act()` ends, so each check needs its own.
+    const waitForRedraw = async (condition: () => boolean) => {
+      const deadline = Date.now() + 3000;
+      while (!condition() && Date.now() < deadline) {
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        });
+      }
+      expect(condition()).toBe(true);
+    };
+    Object.defineProperty(Element.prototype, "setHTML", {
+      configurable: true,
+      value(this: Element, html: string) {
+        if (broken) {
+          throw new TypeError("Failed to fetch dynamically imported module");
+        }
+        this.innerHTML = html;
+      },
+    });
+    try {
+      openSheet({ type: "bible-verse", ref: { bookId: "GEN", chapter: 1 } });
+      click(header());
+      await waitForRedraw(() => !!container.querySelector(".ProseMirror"));
+      const { editor } = container.querySelector(".ProseMirror") as unknown as {
+        editor: Editor;
+      };
+
+      act(() => {
+        editor.commands.setContent("<p>First</p>", { emitUpdate: true });
+      });
+      await waitForRedraw(() => !!container.querySelector('[role="alert"]'));
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+        "Couldn't save"
+      );
+      expect(item()).not.toHaveProperty("note");
+
+      broken = false;
+      act(() => {
+        editor.commands.setContent("<p>Second</p>", { emitUpdate: true });
+      });
+      await waitForRedraw(() => "note" in item());
+      expect(item()).toMatchObject({ note: "<p>Second</p>" });
+      await waitForRedraw(() => !container.querySelector('[role="alert"]'));
+    } finally {
+      delete (Element.prototype as { setHTML?: unknown }).setHTML;
+      vi.restoreAllMocks();
+    }
+  });
+
   it("shows a note the way playback does, and Remove note clears it", () => {
     openSheet({
       type: "bible-verse",

@@ -88,8 +88,13 @@ export function LazyScreenNotice(props: {
   /** What couldn't be opened, as a sentence. */
   failedTitle: string;
   onClose: () => void;
+  /**
+   * Offers Close while downloading too, for a screen with no other way out
+   * until it arrives: a slow download can go on for minutes without failing.
+   */
+  closeWhileLoading?: boolean;
 }) {
-  const { ui, failedTitle, onClose } = props;
+  const { ui, failedTitle, onClose, closeWhileLoading } = props;
   const { t } = useI18n();
   return (
     <div className="sb-lazy-screen-notice">
@@ -114,9 +119,16 @@ export function LazyScreenNotice(props: {
           })}
         </EmptyState>
       ) : (
-        <LoadingStatus size="panel">
-          {t("loading", { defaultValue: "Loading…" })}
-        </LoadingStatus>
+        <>
+          <LoadingStatus size="panel">
+            {t("loading", { defaultValue: "Loading…" })}
+          </LoadingStatus>
+          {closeWhileLoading ? (
+            <Button variant="secondary" onClick={onClose}>
+              {t("close", { defaultValue: "Close" })}
+            </Button>
+          ) : null}
+        </>
       )}
     </div>
   );

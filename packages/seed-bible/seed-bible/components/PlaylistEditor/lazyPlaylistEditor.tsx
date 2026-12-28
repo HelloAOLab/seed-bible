@@ -21,6 +21,7 @@ function PlaylistEditorNotice(props: { playlists: PlaylistManager }) {
         defaultValue: "Couldn't open the playlist editor",
       })}
       onClose={() => props.playlists.leaveEditorKeepingDraft()}
+      closeWhileLoading
     />
   );
 }

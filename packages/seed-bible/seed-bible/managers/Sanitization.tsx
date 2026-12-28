@@ -98,7 +98,7 @@ export async function sanitize(html: string): Promise<string> {
     return el.innerHTML;
   }
 
-  const { default: DOMPurify } = await import("dompurify");
+  const { default: DOMPurify } = await import("./domPurify");
   return DOMPurify.sanitize(html, {
     ALLOWED_TAGS: ALLOWED_TAGS,
     ALLOWED_ATTR: ALLOWED_ATTRIBUTES,
@@ -126,7 +126,7 @@ export async function setSafeHtml(
     return;
   }
 
-  const { default: DOMPurify } = await import("dompurify");
+  const { default: DOMPurify } = await import("./domPurify");
   element.innerHTML = DOMPurify.sanitize(html, {
     ALLOWED_TAGS: ALLOWED_TAGS,
     ALLOWED_ATTR: ALLOWED_ATTRIBUTES,

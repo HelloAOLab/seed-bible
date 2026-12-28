@@ -166,6 +166,26 @@ describe("loading the playlist editor on demand", () => {
     expect(container.querySelector(".sb-playlist-editor-waiting")).toBeNull();
   });
 
+  it.each([
+    { where: "in the side pane on desktop", compact: false },
+    { where: "on a phone", compact: true },
+  ])("can be closed while still downloading, $where", async ({ compact }) => {
+    const editing = await openApp({ compact });
+    leaveEditorKeepingDraft.mockImplementationOnce(() => {
+      editing.value = false;
+    });
+    await act(async () => {
+      editing.value = true;
+    });
+
+    expect(container.querySelector('[role="status"]')).not.toBeNull();
+    await act(async () => button("Close").click());
+
+    expect(container.querySelector('[role="status"]')).toBeNull();
+    expect(container.querySelector(".sb-pane-reader")).not.toBeNull();
+    chunk.arrive();
+  });
+
   it("offers a way out that keeps the draft, and a retry, when it can't be downloaded", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const capture = vi.fn();
