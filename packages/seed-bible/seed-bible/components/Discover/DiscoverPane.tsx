@@ -5,8 +5,7 @@ import type { PlaylistManager } from "../../managers/PlaylistManager";
 import type { ModalManager } from "../../managers/ModalManager";
 import type { AnnotationsManager } from "../../managers/AnnotationsManager";
 import type { ChatsManager } from "../../managers/ChatsManager";
-import { PlaylistEditorPanel } from "../PlaylistEditor/PlaylistEditorPanel";
-import { PublishButton } from "../PlaylistEditor/PlaylistEditorWorkspace";
+import { LazyPlaylistEditorPanel } from "../PlaylistEditor/lazyPlaylistEditor";
 import { CreateAnnotationForm } from "../CreateAnnotationForm/CreateAnnotationForm";
 import { PlayPlaylistView } from "../PlayPlaylistView/PlayPlaylistView";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
@@ -48,7 +47,8 @@ export function DiscoverPane(props: DiscoverPaneProps) {
 
   if (view === "create_playlist") {
     return (
-      <PlaylistEditorPanel
+      <LazyPlaylistEditorPanel
+        state={state}
         playlists={playlists}
         tabs={tabs}
         modals={modals}
@@ -58,7 +58,6 @@ export function DiscoverPane(props: DiscoverPaneProps) {
             openChatPanel={state.sidebar.openChatPanel}
           />
         }
-        footerActions={<PublishButton state={state} />}
       />
     );
   }

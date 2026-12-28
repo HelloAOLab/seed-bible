@@ -10,6 +10,7 @@ import { patternPlugin } from "./script/lib/vite-plugin-patterns";
 import {
   selectAndRelocateCoreAssets,
   selectCoreAssetFiles,
+  OFFLINE_LAZY_MODULES,
   type PrecacheManifestEntry,
   type ViteManifestChunk,
 } from "./script/lib/precacheManifest";
@@ -101,7 +102,7 @@ function readCoreAssetFiles(): Set<string> {
     string,
     ViteManifestChunk
   >;
-  return selectCoreAssetFiles(manifest);
+  return selectCoreAssetFiles(manifest, OFFLINE_LAZY_MODULES);
 }
 
 /**

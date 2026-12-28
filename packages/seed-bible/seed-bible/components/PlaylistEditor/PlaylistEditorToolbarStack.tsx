@@ -1,10 +1,9 @@
 import { useLayoutEffect, useRef } from "preact/hooks";
-import type { PlaylistItemData } from "../../managers/PlaylistManager";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import { ChapterChangeBar, VersePickBar } from "./PlaylistEditorWorkspace";
 import { PlaylistStepNoteSheet } from "./PlaylistStepNoteSheet";
 
-type ScriptureItem = Extract<PlaylistItemData, { type: "bible-verse" }>;
+import type { ScriptureItem } from "./playlistEditorTab";
 
 /** Keeps the stack, and the toolbar under it, this far inside the reader. */
 const READER_INSET_PX = 16;

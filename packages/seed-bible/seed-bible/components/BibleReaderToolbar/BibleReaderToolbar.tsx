@@ -15,9 +15,11 @@ import { flingSafeTapHandlers } from "../../app/flingSafeTap";
 import {
   isPlaylistEditorTab,
   playlistEditorScriptureStep,
-} from "../PlaylistEditor/PlaylistEditorWorkspace";
-import { PlaylistEditorToolbarStack } from "../PlaylistEditor/PlaylistEditorToolbarStack";
-import { PlaylistStepNoteSheet } from "../PlaylistEditor/PlaylistStepNoteSheet";
+} from "../PlaylistEditor/playlistEditorTab";
+import {
+  LazyPlaylistEditorToolbarStack,
+  LazyPlaylistStepNoteSheet,
+} from "../PlaylistEditor/lazyPlaylistEditor";
 import { QuestionAnswersSheet } from "../QuestionAnswers/QuestionAnswersSheet";
 import {
   MAX_CUSTOM_HIGHLIGHT_COLORS,
@@ -3071,7 +3073,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
                         selectedTab.value
                       );
                       return step ? (
-                        <PlaylistStepNoteSheet
+                        <LazyPlaylistStepNoteSheet
                           key={step.index}
                           state={props.state}
                           index={step.index}
@@ -3257,7 +3259,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
                     selectedTab.value
                   );
                   return step ? (
-                    <PlaylistEditorToolbarStack
+                    <LazyPlaylistEditorToolbarStack
                       state={props.state}
                       index={step.index}
                       item={step.item}

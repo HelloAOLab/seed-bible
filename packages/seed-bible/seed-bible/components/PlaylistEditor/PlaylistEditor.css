@@ -195,17 +195,6 @@
 
 /* ---------- Step list (side pane on desktop, sheet on a phone) ---------- */
 
-.sb-pane-side-shell.sb-pe-pane-shell {
-  margin: 11px 10px 10px 0;
-  border: none;
-  border-radius: 10px;
-  overflow: hidden;
-  /* Outside `.sb-pe`, so it can't use the editor's shadow variable. */
-  box-shadow: 0 0 14px
-    color-mix(in srgb, var(--sb-shadow-color) 70%, transparent);
-  height: calc(100% - 21px);
-}
-
 .sb-pe-panel {
   display: flex;
   flex-direction: column;
@@ -1342,20 +1331,8 @@
   max-height: 70vh;
 }
 
-/* Desktop: the scripture step's banners and note, stacked above the reader's
-   toolbar (8px above it: PE_TOOLBAR_STACK_GAP_PX in BibleReaderToolbar).
-   PlaylistEditorToolbarStack narrows it to fit the reader. */
+/* The stack itself is in lazyPlaylistEditor.css. */
 .sb-pe-toolbar-stack {
-  position: absolute;
-  bottom: calc(100% + 8px);
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  width: min(480px, calc(100vw - 32px));
-
   & .sb-pe-note-sheet {
     position: static;
     align-self: stretch;

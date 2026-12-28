@@ -129,10 +129,8 @@ import {
   measureVisibleReaderBounds,
   type ReaderViewport,
 } from "./readerViewport";
-import {
-  isPlaylistEditorTab,
-  PlaylistReaderHint,
-} from "../PlaylistEditor/PlaylistEditorWorkspace";
+import { isPlaylistEditorTab } from "../PlaylistEditor/playlistEditorTab";
+import { LazyPlaylistReaderHint } from "../PlaylistEditor/lazyPlaylistEditor";
 import { Dialog } from "../Dialog/Dialog";
 import { BottomSheet } from "../BottomSheet/BottomSheet";
 import { Button } from "../Button/Button";
@@ -5119,7 +5117,7 @@ export function BibleReader(props: BibleReaderProps) {
               )}
             </div>
             {editingPlaylistHere ? (
-              <PlaylistReaderHint />
+              <LazyPlaylistReaderHint />
             ) : (
               state && (
                 <div className="sb-bible-reader-actions">

@@ -1,6 +1,8 @@
+import { existsSync } from "node:fs";
 import {
   selectAndRelocateCoreAssets,
   selectCoreAssetFiles,
+  OFFLINE_LAZY_MODULES,
   type PrecacheManifestEntry,
   type ViteManifestChunk,
 } from "../../../../script/lib/precacheManifest";
@@ -48,6 +50,38 @@ describe("selectCoreAssetFiles()", () => {
       "assets/shared-FFF.js",
       "assets/vendor-BBB.js",
     ]);
+  });
+
+  it("includes a lazily imported chunk that has to work offline, with what it needs", () => {
+    const manifest = {
+      ...createViteManifest(),
+      "packages/app/editor.ts": {
+        file: "assets/editor-LLL.js",
+        imports: ["_editorShared-MMM.js"],
+        css: ["assets/editor-NNN.css"],
+      },
+      "_editorShared-MMM.js": { file: "assets/editorShared-MMM.js" },
+    };
+
+    expect(selectCoreAssetFiles(manifest).has("assets/editor-LLL.js")).toBe(
+      false
+    );
+    const core = selectCoreAssetFiles(manifest, ["packages/app/editor.ts"]);
+    expect(core).toContain("assets/editor-LLL.js");
+    expect(core).toContain("assets/editor-NNN.css");
+    expect(core).toContain("assets/editorShared-MMM.js");
+  });
+
+  it("fails the build when an offline chunk is missing, e.g. after a rename", () => {
+    expect(() =>
+      selectCoreAssetFiles(createViteManifest(), ["packages/app/gone.ts"])
+    ).toThrow("packages/app/gone.ts");
+  });
+
+  it("names offline modules that exist", () => {
+    for (const file of OFFLINE_LAZY_MODULES) {
+      expect(existsSync(file), file).toBe(true);
+    }
   });
 
   it("leaves out chunks nothing statically imports", () => {

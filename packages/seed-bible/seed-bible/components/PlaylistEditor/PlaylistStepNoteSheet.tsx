@@ -2,10 +2,7 @@ import "../ScriptureNote/ScriptureNote.css";
 import "./PlaylistEditor.css";
 import { useState } from "preact/hooks";
 import { useI18n } from "../../i18n/I18nManager";
-import {
-  hasScriptureNote,
-  type PlaylistItemData,
-} from "../../managers/PlaylistManager";
+import { hasScriptureNote } from "../../managers/PlaylistManager";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import { MaterialIcon } from "../icons";
 import { compareLabel } from "../playlistItemLabel";
@@ -14,7 +11,7 @@ import { PlaylistNoteComposer } from "./PlaylistNoteComposer";
 import { Button } from "../Button/Button";
 import { TextInput } from "../TextField/TextField";
 
-type ScriptureItem = Extract<PlaylistItemData, { type: "bible-verse" }>;
+import type { ScriptureItem } from "./playlistEditorTab";
 
 /**
  * Phone: the open scripture step's note, in a sheet riding on the chapter

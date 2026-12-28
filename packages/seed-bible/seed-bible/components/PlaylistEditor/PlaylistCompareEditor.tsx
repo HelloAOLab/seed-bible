@@ -9,7 +9,6 @@ import {
   comparePassages,
   passageVerses,
   withComparePassages,
-  type PlaylistItemData,
   type VerseRef,
 } from "../../managers/PlaylistManager";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
@@ -20,8 +19,7 @@ import { PlaylistStepNoteSheet } from "./PlaylistStepNoteSheet";
 import { Button } from "../Button/Button";
 import { IconButton } from "../IconButton/IconButton";
 import { compareColumnsClass } from "../PlaylistCompareStep/PlaylistCompareStep";
-
-type ScriptureItem = Extract<PlaylistItemData, { type: "bible-verse" }>;
+import type { ScriptureItem } from "./playlistEditorTab";
 
 /**
  * A key for each passage that stays with it as others are added or taken

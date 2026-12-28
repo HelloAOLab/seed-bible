@@ -1,0 +1,54 @@
+/*
+ * The parts of the playlist editor's styling that can't wait for the editor
+ * to load (see lazyPlaylistEditor.tsx).
+ */
+
+/* On the side pane from the moment it opens. */
+.sb-pane-side-shell.sb-pe-pane-shell {
+  margin: 11px 10px 10px 0;
+  border: none;
+  border-radius: 10px;
+  overflow: hidden;
+  /* Outside `.sb-pe`, so it can't use the editor's shadow variable. */
+  box-shadow: 0 0 14px
+    color-mix(in srgb, var(--sb-shadow-color) 70%, transparent);
+  height: calc(100% - 21px);
+}
+
+/* Desktop: the scripture step's banners and note, stacked above the reader's
+   toolbar (8px above it: PE_TOOLBAR_STACK_GAP_PX in BibleReaderToolbar).
+   PlaylistEditorToolbarStack narrows it to fit the reader. A shared session's
+   answers stack there too, without the editor. */
+.sb-pe-toolbar-stack {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: min(480px, calc(100vw - 32px));
+}
+
+/* Phone: the loading or failed notice stands where the editor's page will, so
+   the reader (still mounted) isn't mistaken for the editor. */
+.sb-playlist-editor-waiting .sb-pane-reader {
+  display: none;
+}
+
+.sb-playlist-editor-notice {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+}
+
+.sb-playlist-editor-notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+}
