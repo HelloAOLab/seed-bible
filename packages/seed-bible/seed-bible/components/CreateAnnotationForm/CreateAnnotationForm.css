@@ -134,11 +134,14 @@
   border-radius: var(--sb-radius-md);
 }
 
+/* Wraps so the verse reference drops to its own line when space is tight,
+   rather than squeezing the name until it breaks mid-word. */
 .sb-reply-parent-preview-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
+  gap: 0.125rem 0.5rem;
 }
 
 .sb-reply-parent-preview-header .sb-annotation-comment-author {
