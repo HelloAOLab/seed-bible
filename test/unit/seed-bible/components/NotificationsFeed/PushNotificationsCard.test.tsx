@@ -74,7 +74,7 @@ describe("PushNotificationsCard", () => {
 
       expect(text()).toContain("Get notifications on this device");
       expect(text()).toContain(
-        "Hear about friend requests straight away, even when Seed Bible is closed."
+        "Find out straight away when something new comes in, even when Seed Bible is closed."
       );
       act(() => button("Turn on")!.click());
 
