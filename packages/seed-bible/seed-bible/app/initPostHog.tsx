@@ -4,6 +4,8 @@
 /* eslint-disable @typescript-eslint/no-unused-expressions */
 /* eslint-disable no-var */
 
+import { dropErrorNoise } from "./errorNoise";
+
 if (
   import.meta.env.SSR ||
   (import.meta.env.DEV && !import.meta.env.VITE_ENABLE_POSTHOG)
@@ -90,6 +92,7 @@ if (
     api_host: "https://i.seedbible.org",
     ui_host: "https://us.posthog.com",
     defaults: "2026-05-30",
+    before_send: dropErrorNoise,
   });
 
   posthog.register({});

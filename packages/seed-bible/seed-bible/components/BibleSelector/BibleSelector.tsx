@@ -1728,7 +1728,10 @@ const TranslationModal = (props: {
               </span>
             </div>
             {showCustomTranslation.value && (
-              <CustomTranslation bibleSelectorState={bibleSelectorState} />
+              <CustomTranslation
+                app={app}
+                bibleSelectorState={bibleSelectorState}
+              />
             )}
           </div>
         </div>
@@ -1833,11 +1836,26 @@ const TranslationRowActions = (props: {
 };
 
 const CustomTranslation = (props: {
+  app: AppState;
   bibleSelectorState: BibleSelectorState;
 }) => {
-  const { bibleSelectorState } = props;
+  const { app, bibleSelectorState } = props;
   const { inputValue, handleTranslationAddition } = bibleSelectorState;
   const { t } = useI18n();
+
+  const importTranslation = async () => {
+    try {
+      await handleTranslationAddition();
+    } catch (error) {
+      console.warn("Failed to import a custom translation:", error);
+      app.toast(
+        t("custom-translation-import-failed", {
+          defaultValue: "Couldn't load translations from that URL.",
+        })
+      );
+    }
+  };
+
   return (
     <div class="custom-translation-container flex-col-gap-md">
       <div class="custom-tr-api flex-col-gap-md">
@@ -1851,10 +1869,7 @@ const CustomTranslation = (props: {
             aria-label={t("enter-url", { defaultValue: "Enter URL" })}
             placeholder={t("enter-url", { defaultValue: "Enter URL" })}
           />
-          <button
-            onClick={() => handleTranslationAddition()}
-            class="import-btn"
-          >
+          <button onClick={() => void importTranslation()} class="import-btn">
             {t("import", { defaultValue: "Import" })}
           </button>
         </div>

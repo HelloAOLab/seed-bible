@@ -1,6 +1,7 @@
 import type { ReadonlySignal } from "@preact/signals";
 import type { SeedBibleCustomization } from "../../managers/CustomizationsManager";
 import type { LoginManager } from "../../managers/LoginManager";
+import type { NotificationsManager } from "../../managers/NotificationsManager";
 import type { BibleTheme } from "../../managers/ThemeManager";
 import type { DiscoverManager } from "../../managers/DiscoverManager";
 import type {
@@ -32,6 +33,7 @@ import {
   resolveTodayLayout,
   type PersonalTodaySectionType,
 } from "../../managers/todayLayout";
+import { NotificationsButton } from "./NotificationsButton";
 import "./TodayPane.css";
 
 import { memo } from "preact/compat";
@@ -52,6 +54,11 @@ export interface TodayScreenProps {
   discover: Pick<DiscoverManager, "providers" | "contentTypes">;
   /** The reader Today greets and whose community it shows. */
   login: TodayLogin;
+  /**
+   * Behind the bell, which opens the notifications list. Without it there's no
+   * bell.
+   */
+  notifications?: Pick<NotificationsManager, "unreadCount" | "openFeed">;
   theme: ReadonlySignal<BibleTheme>;
   isMobile: ReadonlySignal<boolean>;
   /** The user's bookmarks, most recently moved first. */
@@ -140,6 +147,16 @@ function TodayContainer(props: TodayScreenProps) {
         className="sb-today-container"
         style={{ alignItems: showWelcome ? "safe center" : "flex-start" }}
       >
+        {/* Only while something is unread, so a new visitor's first screen
+            stays clear of it. */}
+        {showWelcome &&
+          mounted.value &&
+          props.notifications &&
+          props.notifications.unreadCount.value > 0 && (
+            <div className="sb-today-welcome-bell">
+              <NotificationsButton notifications={props.notifications} />
+            </div>
+          )}
         {showWelcome ? (
           <div className="sb-today-welcome-stack">
             {/* After mounting, like the church sections below: the server
@@ -184,7 +201,12 @@ function TodayContent(props: TodayScreenProps) {
     ) : undefined;
   return (
     <div className="sb-today-content">
-      <Header login={props.login} onClose={props.onClose} logo={logo} />
+      <Header
+        login={props.login}
+        notifications={props.notifications}
+        onClose={props.onClose}
+        logo={logo}
+      />
       <TodaySampleNotice props={props} variant="full" />
       <TodayLayoutSections props={props} />
     </div>

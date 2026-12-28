@@ -36,6 +36,10 @@ import {
   TodayPaneTitle,
   type TodayScreenProps,
 } from "../components/TodayPane/TodayPane";
+import {
+  NOTIFICATIONS_MODAL_ID,
+  NotificationsFeed,
+} from "../components/NotificationsFeed/NotificationsFeed";
 import { openExtensionConsentModal } from "../components/ExtensionConsentModal/ExtensionConsentModal";
 import { AboutPage, AboutPaneTitle } from "../components/AboutPage/AboutPage";
 import {
@@ -274,6 +278,15 @@ import {
   type FriendsManager,
 } from "../managers/FriendsManager";
 import { createFriendReadLimiter } from "./friendContentFreshness";
+import {
+  createNotificationsManager,
+  NEW_NOTIFICATIONS_TOAST_KEY,
+  type NotificationsManager,
+} from "./NotificationsManager";
+import {
+  createPushNotificationsManager,
+  type PushNotificationsManager,
+} from "./PushNotificationsManager";
 import {
   createFriendContentManager,
   type FriendContentManager,
@@ -686,6 +699,15 @@ export interface AppState {
    */
   toggleDiscoverSearch: () => void;
 
+  /** Shows the Today screen, dismissing whatever would cover it. */
+  openTodayScreen: () => void;
+
+  /**
+   * Closes a tab because the user asked to. When it was the last one, opens
+   * the Today screen rather than leaving an empty reader.
+   */
+  closeTab: (tabId: string) => void;
+
   /**
    * Whether crawlers should be told not to index this page: when it previews
    * as a friend link (see `canonicalUrl`), or shows a sample branding.
@@ -792,6 +814,16 @@ export interface SeedBibleState {
   customContent: CustomContentManager;
   /** The Today screen: its open state and the data its cards read. */
   today: TodayManager;
+  /**
+   * Friend requests, update notices and the like: what's unread, what's been
+   * dismissed, and whether the list is open. See docs/notifications.md.
+   */
+  notifications: NotificationsManager;
+  /**
+   * Push notifications on this device: whether they can work here, and
+   * turning them on or off. See docs/notifications.md §7.
+   */
+  pushNotifications: PushNotificationsManager;
   /**
    * What the Today screen is drawn with, so the Custom Branding editor can
    * draw the same sections the screen shows.
@@ -1228,7 +1260,27 @@ export function createSeedBibleState(
       bookmarks.isPanelOpen.value = false;
     }
   });
-  const friends = createFriendsManager(os, login);
+  // Before friends, which tells it about each request sent. A push arriving
+  // while the app is open re-reads the notifications, and tapping one opens
+  // the list in this window (both created further down).
+  const pushNotifications = createPushNotificationsManager({
+    os,
+    login,
+    publicOrigin: options.config?.publicOrigin,
+    onPushReceived: () => void notifications.refresh(),
+    onOpenRequested: () => {
+      // A showcase page takes the whole app's place and draws no modals.
+      if (showcase.peek() !== null) {
+        return false;
+      }
+      notifications.openFeed();
+      return true;
+    },
+  });
+  const friends = createFriendsManager(os, login, {
+    onRequestSent: (requestId) =>
+      void pushNotifications.notifyFriendRequestSent(requestId),
+  });
   const admin = createAdminManager(os, login);
   const friendLinkPreview = createFriendLinkPreviewLoader({
     login,
@@ -2738,6 +2790,12 @@ export function createSeedBibleState(
         selector.hydrateStoredViewMode();
         tutorial.hydrateStoredFlags();
         onboarding.hydrateStoredFlags();
+        // Never started in an embed, which is a frame on someone else's site
+        // (or in a showcase page) and saves nothing of the visitor's.
+        if (!isMinimalEmbed.peek()) {
+          notifications.hydrateStoredState();
+          pushNotifications.hydrate();
+        }
         // Unblocks the persistence effect above, which now sees the restored tab
         // list rather than the URL-only seed.
         tabsRestored.value = true;
@@ -3734,6 +3792,51 @@ export function createSeedBibleState(
     }, remaining);
   });
 
+  const notifications = createNotificationsManager({
+    os,
+    login,
+    friends,
+    toast,
+    // A showcase page takes the whole app's place and draws no toasts.
+    canShowToasts: computed(() => showcase.value === null),
+    i18n,
+  });
+  // A toast saying there's something new has nothing left to say once the
+  // list is open, even if it was opened from the bell rather than the toast.
+  effect(() => {
+    if (notifications.isFeedOpen.value) {
+      toastQueue.value = toastQueue
+        .peek()
+        .filter((queued) => queued.key !== NEW_NOTIFICATIONS_TOAST_KEY);
+    }
+  });
+  // Bound to `?notifications=open`, so a tapped push notification can open the
+  // list (its link is `/?notifications=open`, which lands on Today).
+  //
+  // Opened from the URL first, the way the other screens' flags are seeded:
+  // `syncSignalsToUrl` writes the current value to the URL before it reads the
+  // URL, so a list still closed at that point would wipe the param.
+  if (
+    !import.meta.env.SSR &&
+    navigation.currentUrl.peek().searchParams.get("notifications") === "open"
+  ) {
+    notifications.openFeed();
+  }
+  navigation.syncSignalsToUrl({
+    notifications: {
+      get value() {
+        return notifications.isFeedOpen.value ? "open" : null;
+      },
+      set value(newValue) {
+        if (newValue === "open") {
+          notifications.openFeed();
+        } else {
+          notifications.closeFeed();
+        }
+      },
+    },
+  });
+
   // Wraps a session so that when it's disposed (via tabs.removeTab), its
   // entry is removed from the global shared-sessions registry too. The
   // registry is opened by every client, so other users see the session
@@ -4529,6 +4632,20 @@ export function createSeedBibleState(
       });
     });
   };
+  const openTodayScreen = () => {
+    sidebar.closeSearchPanel();
+    sidebar.closeChatPanel();
+    sidebar.closeSettings();
+    sidebar.closeSidebar();
+    panes.closeAll();
+    today.open();
+  };
+  const closeTab = (tabId: string) => {
+    tabs.removeTab(tabId);
+    if (tabs.tabs.peek().length === 0) {
+      openTodayScreen();
+    }
+  };
   const toggleDiscoverSearch = () => {
     if (isMobile.peek()) {
       if (playlists.view.peek() === "discover") {
@@ -4990,6 +5107,8 @@ export function createSeedBibleState(
     discover,
     customContent,
     today,
+    notifications,
+    pushNotifications,
     getTodayScreenProps,
     readingExtensions,
     extensions,
@@ -5116,6 +5235,8 @@ export function createSeedBibleState(
       closeDiscover: handleCloseDiscover,
       openDiscoverSearch,
       toggleDiscoverSearch,
+      openTodayScreen,
+      closeTab,
       noIndex,
       isSamplePage,
     },
@@ -5303,6 +5424,7 @@ export function createSeedBibleState(
     today,
     discover,
     login,
+    notifications,
     theme: themeManager.currentTheme,
     isMobile,
     bookmarks: bookmarks.bookmarks,
@@ -5341,6 +5463,35 @@ export function createSeedBibleState(
       });
     } else {
       panes.closePane(TODAY_PANE_ID); // no-op when already closed
+    }
+  });
+
+  // The notifications list, opened from Today's bell, is a modal over whatever
+  // is showing, mirrored from `notifications.isFeedOpen` (and so from
+  // `?notifications=open`). It waits for the first render (`tabsRestored`):
+  // the server never shows the list, so a client whose first render did would
+  // no longer match the server's HTML.
+  effect(() => {
+    const open =
+      tabsRestored.value &&
+      !isMinimalEmbed.value &&
+      notifications.isFeedOpen.value;
+    const shown = modals.modals
+      .peek()
+      .some((modal) => modal.id === NOTIFICATIONS_MODAL_ID);
+    if (open && !shown) {
+      modals.openModal({
+        id: NOTIFICATIONS_MODAL_ID,
+        title: { key: "notifications", defaultValue: "Notifications" },
+        content: () => <NotificationsFeed state={state} />,
+        mobileSheet: true,
+        useCasualOSApp: false,
+        // The X, the backdrop and Escape. Back reaches `closeFeed` by
+        // dropping the URL param.
+        onDismiss: () => notifications.closeFeed(),
+      });
+    } else if (!open && shown) {
+      modals.closeModal(NOTIFICATIONS_MODAL_ID);
     }
   });
 

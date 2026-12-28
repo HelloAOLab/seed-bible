@@ -158,6 +158,15 @@ export const Welcome = (props: {
           if (isActive) {
             welcomeVerse.value = `"${rawVerseText ?? ""}"`;
           }
+        },
+        (error: unknown) => {
+          console.warn("[Welcome] Could not load the welcome verse.", error);
+          if (isActive) {
+            // Not the last translation's verse, which may be another book's.
+            welcomeVerse.value = "";
+            // The guests' logo waits for the verse, which isn't coming.
+            verseRevealed.value = true;
+          }
         }
       );
     }
