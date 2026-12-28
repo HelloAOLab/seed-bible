@@ -4,7 +4,7 @@
 
 ### ✨ Added
 
-- Let the MCP server create, edit, publish and delete reading plans, in your account or a Custom Branding's content library.
+- Let the MCP server create, edit, publish and delete reading plans, in your account or a Custom Branding's content library. ([#2509](https://github.com/HelloAOLab/seed-bible/pull/2509))
 
 ### 🔧 Changed
 

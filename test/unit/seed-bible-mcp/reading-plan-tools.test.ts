@@ -6,6 +6,10 @@ import {
   PUBLIC_READING_PLAN_MARKER,
   PUBLIC_READING_PLAN_METADATA_MARKER,
 } from "../../../packages/seed-bible/seed-bible/managers/customContent/schema";
+import {
+  createReadingPlanProgress,
+  planCompletion,
+} from "../../../packages/seed-bible/seed-bible/managers/ReadingPlansManager";
 import { createBibleMcpServer } from "../../../workers/seed-bible-mcp/src/mcp";
 import { FakeImportService, FakeRecordsServer } from "./harness";
 
@@ -20,11 +24,14 @@ let records: FakeRecordsServer;
 let client: Client;
 /** Runs while the cover image downloads, as something else could happen then. */
 let duringCoverDownload: (() => void) | null;
+/** How many of the next writes to a plan's metadata answer with a 503. */
+let failMetadataWrites: number;
 
 beforeEach(async () => {
   records = new FakeRecordsServer();
   const importer = new FakeImportService(records);
   duringCoverDownload = null;
+  failMetadataWrites = 0;
   records.linkPreviews.set(VIDEO_URL, { title: "Mark overview" });
   const server = createBibleMcpServer(
     {
@@ -36,6 +43,16 @@ beforeEach(async () => {
           return new Response(PNG, {
             headers: { "Content-Type": "image/png" },
           });
+        }
+        if (failMetadataWrites > 0 && typeof init?.body === "string") {
+          const { procedure, input: args } = JSON.parse(init.body);
+          if (
+            procedure === "recordData" &&
+            args.address.endsWith("_metadata")
+          ) {
+            failMetadataWrites--;
+            return new Response("Unavailable", { status: 503 });
+          }
         }
         return importer.fetch(input, init);
       },
@@ -242,6 +259,12 @@ describe("a reading plan in the user's own account", () => {
     });
     expect(bad.error).toMatch(/Session 2, reading 2: .*isn’t one passage/);
 
+    const blank = await call("createReadingPlan", {
+      title: "Mark",
+      sessions: [{ readings: [{ type: "note", text: "  \n " }] }],
+    });
+    expect(blank.error).toMatch(/text/);
+
     const links = await call("createReadingPlan", {
       title: "Videos",
       sessions: Array.from({ length: 51 }, () => ({
@@ -305,24 +328,57 @@ describe("changing a reading plan in one call", () => {
     });
   });
 
-  it("keeps the ids readers' progress is recorded against", async () => {
+  it("keeps readers' progress on readings that stay in their session", async () => {
     const plan = await threeSessions();
-    const before = structuredClone(stored(plan.readingPlan)!.data.sessions);
+    const saved = () => stored(plan.readingPlan)!.data;
+    const progress = {
+      ...createReadingPlanProgress(saved(), "user_reader", "progress", 1),
+      sessions: saved().sessions.map((session: any) => ({
+        sessionId: session.id,
+        completedReadingIds: session.readings.map((r: any) => r.id),
+        partialChapters: [],
+      })),
+    };
 
     await call("updateReadingPlan", {
       readingPlan: plan.readingPlan,
       changes: [
         { action: "updateReading", session: 2, reading: 1, passage: "Mark 5" },
-        { action: "moveReading", session: 1, reading: 1, toSession: 2 },
+        { action: "moveReading", session: 1, reading: 2, before: 1 },
+        { action: "moveSession", session: 3, before: 1 },
       ],
     });
 
-    const after = stored(plan.readingPlan)!.data.sessions;
-    expect(after.map((s: any) => s.id)).toEqual(before.map((s: any) => s.id));
-    expect(after[1].readings.map((r: any) => r.id)).toEqual([
-      before[1].readings[0].id,
-      before[0].readings[0].id,
-    ]);
+    expect(planCompletion(saved(), progress)).toMatchObject({
+      doneReadings: 4,
+      totalReadings: 4,
+      doneSessions: 3,
+    });
+  });
+
+  it("refuses a plan that would grow past its limits", async () => {
+    const plan = await threeSessions();
+    const session = stored(plan.readingPlan)!.data.sessions[1];
+    const add = {
+      readingPlan: plan.readingPlan,
+      changes: [
+        {
+          action: "addSessions",
+          sessions: [{ readings: [passage("Mark 4")] }],
+        },
+      ],
+    };
+
+    stored(plan.readingPlan)!.data.sessions = Array(1000).fill(session);
+    expect((await call("updateReadingPlan", add)).error).toMatch(
+      /at most 1000 sessions; this would make 1001/
+    );
+    stored(plan.readingPlan)!.data.sessions = [
+      { ...session, readings: Array(2000).fill(session.readings[0]) },
+    ];
+    expect((await call("updateReadingPlan", add)).error).toMatch(
+      /at most 2000 readings; this would make 2001/
+    );
   });
 
   it("drops sessions left empty, but won't leave a published plan with nothing", async () => {
@@ -440,6 +496,71 @@ describe("changing a reading plan in one call", () => {
       (await call("getReadingPlan", { readingPlan: "user_craig.plan_theirs" }))
         .title
     ).toBe("Mark");
+  });
+});
+
+describe("a save that stops between the plan and its list entry", () => {
+  const listed = async (args = {}) =>
+    (await call("listReadingPlans", args)).readingPlans.map((p: any) => [
+      p.title,
+      p.published,
+    ]);
+
+  it("tries the list entry again before giving up", async () => {
+    failMetadataWrites = 1;
+    const plan = await threeSessions();
+    expect(plan.error).toBeUndefined();
+    expect(await listed()).toEqual([["Mark", true]]);
+  });
+
+  it("says a new plan was saved, with the id to finish it by", async () => {
+    failMetadataWrites = 2;
+    const { error } = await threeSessions();
+    expect(error).toMatch(/was saved/);
+    const id = /its id is (\S+)\)/.exec(error)![1]!;
+    expect(await listed()).toEqual([]);
+
+    await call("updateReadingPlan", { readingPlan: id, title: "Mark" });
+    expect(await listed()).toEqual([["Mark", true]]);
+  });
+
+  it("says an update was saved, rather than inviting a second one", async () => {
+    const plan = await threeSessions();
+    failMetadataWrites = 2;
+    const { error } = await call("updateReadingPlan", {
+      readingPlan: plan.readingPlan,
+      changes: [
+        {
+          action: "addSessions",
+          sessions: [{ readings: [passage("Mark 4")] }],
+        },
+      ],
+    });
+    expect(error).toMatch(/was saved .*Don’t .*send the same changes again/);
+    expect(stored(plan.readingPlan)!.data.sessions).toHaveLength(4);
+  });
+
+  it("is repaired by publishing or unpublishing again", async () => {
+    const branding = await brandingWithLibrary();
+    const plan = await threeSessions({ brandingId: branding.id });
+    const library = { brandingId: branding.id };
+
+    for (const unpublish of [false, true]) {
+      const args = { readingPlan: plan.readingPlan, unpublish };
+      failMetadataWrites = 2;
+      expect((await call("publishReadingPlan", args)).error).toMatch(
+        /was saved/
+      );
+      expect(await listed(library)).toEqual([["Mark", unpublish]]);
+
+      const retried = await call("publishReadingPlan", args);
+      expect(retried.published).toBe(!unpublish);
+      expect(await listed(library)).toEqual([["Mark", !unpublish]]);
+
+      // Nothing left to repair, so asking once more changes nothing.
+      const again = await call("publishReadingPlan", args);
+      expect(again.updatedAt).toBe(retried.updatedAt);
+    }
   });
 });
 

@@ -121,6 +121,7 @@ export const stepInput = z.discriminatedUnion("type", [
     title: z.string().max(MAX_TITLE_LENGTH).optional(),
     text: z
       .string()
+      .trim()
       .min(1)
       .max(MAX_NOTE_LENGTH)
       .describe(
@@ -197,6 +198,7 @@ export const stepFields = {
     .describe("Link steps: whether the video’s transcript shows."),
   text: z
     .string()
+    .trim()
     .min(1)
     .max(MAX_NOTE_LENGTH)
     .optional()

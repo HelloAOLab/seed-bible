@@ -337,17 +337,6 @@ export function draftReadingCount(draft: ReadingPlanDraft): number {
   );
 }
 
-/**
- * The sessions a draft would actually save: empty ones are dropped, because a
- * session the author added but never filled is nothing to read. Returns them in
- * authoring order.
- */
-export function sessionsFromDraft(
-  draft: ReadingPlanDraft
-): ReadingPlanSession[] {
-  return draft.plan.sessions.filter((session) => session.readings.length > 0);
-}
-
 // ---------------------------------------------------------------------------
 // Scheduling / progress helpers (pure)
 //

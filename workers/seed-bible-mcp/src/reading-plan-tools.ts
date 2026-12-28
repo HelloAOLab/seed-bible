@@ -76,6 +76,11 @@ function locatorOf(
   return `${plan.recordName}.${plan.address}`;
 }
 
+/** Where the copy of a plan that lists and Discover read is stored. */
+function metadataAddress(plan: Pick<ReadingPlanMetadata, "address">): string {
+  return `${plan.address}_metadata`;
+}
+
 /** The link the app's Share button gives, opening in the branding whose library holds it. */
 function readingPlanShareLink(plan: ReadingPlanMetadata): string {
   const page = new URL(
@@ -239,7 +244,7 @@ const planChange = z.discriminatedUnion("action", [
       toSession: sessionNumber
         .optional()
         .describe(
-          "The session to move it to; before and after then name readings there, and without them it goes at the end. Leave it out to move it within its session."
+          "The session to move it to; before and after then name readings there, and without them it goes at the end. Readers who had finished it will see it unread there. Leave it out to move it within its session, which keeps their progress."
         ),
       ...readingPlacement,
     })
@@ -476,7 +481,11 @@ export function registerReadingPlanTools(
     }
   };
 
-  /** Saves `plan` and the metadata lists read, the way the app does. */
+  /**
+   * Saves `plan` and the metadata lists read, the way the app does. Those are
+   * two writes: when only the second fails, even tried again, the error says
+   * the plan was saved, so the same changes aren't sent twice.
+   */
   const save = async (plan: ReadingPlan): Promise<ReadingPlan> => {
     const checked = ReadingPlanSchema.safeParse(plan);
     if (!checked.success) {
@@ -486,14 +495,36 @@ export function registerReadingPlanTools(
           .join("; ")}`
       );
     }
-    await storing("save the reading plan", () =>
-      writeReadingPlan(
-        service.store,
-        plan.recordName,
-        checked.data,
-        "save the reading plan"
-      )
-    );
+    let planSaved = false;
+    const { store } = service;
+    const tracked: typeof store = {
+      ...store,
+      recordData: async (recordName, address, data, marker) => {
+        const write = () => store.recordData(recordName, address, data, marker);
+        let result = await write();
+        if (address === plan.address) {
+          planSaved = result.success;
+        } else if (!result.success && address === metadataAddress(plan)) {
+          result = await write();
+        }
+        return result;
+      },
+    };
+    await storing("save the reading plan", async () => {
+      try {
+        await writeReadingPlan(
+          tracked,
+          plan.recordName,
+          checked.data,
+          "update the list of reading plans"
+        );
+      } catch (error) {
+        if (!planSaved || !(error instanceof ContentLibraryError)) throw error;
+        throw new BrandingEditError(
+          `The reading plan was saved (its id is ${locatorOf(plan)}), but Seed Bible’s lists don’t show the change yet. ${error.message}. Don’t create it or send the same changes again: to finish, call updateReadingPlan with this id and only its title.`
+        );
+      }
+    });
     return checked.data;
   };
 
@@ -573,8 +604,8 @@ export function registerReadingPlanTools(
   /**
    * The sessions after `changes`, applied in order, with every number
    * meaning what had it before any change. Sessions and readings that stay
-   * keep their ids, which readers' progress is recorded against. Throws,
-   * naming the change, if any can't be made.
+   * keep their ids: readers' progress is recorded against the two together.
+   * Throws, naming the change, if any can't be made.
    */
   const applyChanges = async (
     before: readonly ReadingPlanSession[],
@@ -708,7 +739,7 @@ export function registerReadingPlanTools(
       description:
         "Change a reading plan in one go: its title, description, cover and paces, and a list of changes to its sessions and their readings, all applied together and saved once. " +
         "Every session and reading number in the changes means the one that had it before this call, as getReadingPlan listed them, so the changes don’t renumber each other. " +
-        "If any change can’t be made, nothing is saved. People reading the plan keep their progress on the readings that stay; prefer updating or moving a reading to deleting it and adding it again. " +
+        "If any change can’t be made, nothing is saved. People reading the plan keep their progress on readings that stay in their session, even when they’re updated or reordered or the whole session moves, so prefer that to deleting and adding again. Moving a reading to another session (toSession) clears readers’ check marks for it, so tell the user before doing that to a plan people may have started. " +
         "Sessions left with nothing to read are dropped from a published plan. " +
         "Pass ifUnchangedSince (the updatedAt you last saw) so the call is refused if the plan was saved since you read it; it’s also refused if a save lands while the call is working.",
       inputSchema: {
@@ -824,6 +855,26 @@ export function registerReadingPlanTools(
       })
   );
 
+  /**
+   * Whether `plan` and the metadata lists read both have `status`. They
+   * differ when an earlier save stopped between the two, which saving again
+   * repairs.
+   */
+  const isSavedAs = async (
+    plan: ReadingPlan,
+    status: ReadingPlan["status"]
+  ): Promise<boolean> => {
+    if (plan.status !== status) return false;
+    const metadata = await client.getData(
+      plan.recordName,
+      metadataAddress(plan)
+    );
+    return (
+      metadata.success &&
+      (metadata.data as { status?: unknown } | null)?.status === status
+    );
+  };
+
   server.registerTool(
     "publishReadingPlan",
     {
@@ -852,12 +903,14 @@ export function registerReadingPlanTools(
             );
           }
           return describeMetadata(
-            current.status === "draft"
+            (await isSavedAs(current, "draft"))
               ? current
               : await save({ ...current, status: "draft", updatedAtMs: now })
           );
         }
-        if (current.status === "complete") return describeMetadata(current);
+        if (await isSavedAs(current, "complete")) {
+          return describeMetadata(current);
+        }
         const finished = finishedReadingPlan(current, now);
         if (!finished.title || finished.sessions.length === 0) {
           throw new BrandingEditError(
