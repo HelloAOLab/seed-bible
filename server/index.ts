@@ -79,6 +79,7 @@ import {
   type SiteResolution,
 } from "./customDomains";
 import { loadedEnvFiles } from "./envFiles";
+import { decodePathSegment, parseRequestUrl } from "./requestUrl";
 import {
   CUSTOMIZATION_ANALYTICS_PATH,
   createCustomizationAnalyticsService,
@@ -554,14 +555,14 @@ function resolveRoute(rawUrl: string): Route {
     const branchSeg = segments[1]!;
     const versionSeg = segments[2];
     const patternVersion = versionSeg
-      ? decodeURIComponent(versionSeg)
+      ? decodePathSegment(versionSeg)
       : undefined;
     const basePath = versionSeg
       ? `/b/${branchSeg}/${versionSeg}`
       : `/b/${branchSeg}`;
 
     return {
-      branch: decodeURIComponent(branchSeg),
+      branch: decodePathSegment(branchSeg),
       basePath,
       appUrl: `${parsed.pathname}${parsed.search}`,
       patternVersion,
@@ -874,7 +875,8 @@ async function handle(
     return;
   }
 
-  const parsedUrl = new URL(url, "http://localhost");
+  const parsedUrl = parseRequestUrl(url, res);
+  if (!parsedUrl) return;
 
   // Asked by the reverse proxy, under its own host name rather than the
   // domain in question, so it comes before anything that depends on the host.
@@ -1253,7 +1255,17 @@ export function startProdServer(port: number = PORT): Server {
   store = instrumentStore(createStore(), storeBackend);
 
   const server = createServer((req, res) => {
-    void handle(req, res);
+    // An uncaught rejection would exit the process, so a request that hits a
+    // bug must only fail itself.
+    handle(req, res).catch((err: unknown) => {
+      console.error(`Request failed for ${req.url}:`, err);
+      if (res.headersSent) {
+        res.destroy();
+        return;
+      }
+      res.writeHead(500, { "content-type": "text/plain" });
+      res.end("Internal server error");
+    });
   }).listen(port, () => {
     console.log(
       `Seed Bible host server listening on :${port} (root branch: ${ROOT_BRANCH}, store: ${storeBackend}, SSR branches: ${[...ALLOWED_SSR_BRANCHES].join(", ") || "(none)"}, default SSR branch: ${DEFAULT_SSR_BRANCH || "(none)"}, telemetry: ${telemetry.enabled ? "on" : "off"})`
@@ -1284,6 +1296,11 @@ async function startDevServer(): Promise<void> {
   const telemetry = initTelemetry({
     allowedBranches: ALLOWED_SSR_BRANCHES,
     rootBranch: ROOT_BRANCH,
+  });
+
+  // Ahead of everything else that parses the address, as in production.
+  app.use((req, res, next) => {
+    if (parseRequestUrl(req.originalUrl, res)) next();
   });
 
   // Registered ahead of Vite's middleware so it wraps the whole chain. No-op

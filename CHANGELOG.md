@@ -8,6 +8,8 @@
 
 ### 🐛 Fixed
 
+- Open Seed Bible normally from a link with extra slashes at the start of its path, like `seedbible.org//`, instead of the site going down.
+
 ### 🗑️ Removed
 
 ## v1.25.0 — 2026-12-24
