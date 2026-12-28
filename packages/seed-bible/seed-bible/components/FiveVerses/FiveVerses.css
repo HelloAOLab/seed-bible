@@ -924,14 +924,7 @@
   color: var(--sb-five-verses-muted);
 }
 
-.sb-five-verses-end-days {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 0.25rem 0.5rem;
-}
-
-/* A bar for each verse, filled by how close the guess came */
+/* A bar for each verse, filled by its points */
 
 .sb-five-verses-marks {
   display: inline-flex;

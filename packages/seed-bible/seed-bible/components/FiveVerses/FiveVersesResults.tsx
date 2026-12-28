@@ -9,7 +9,6 @@ import {
   formatChallenger,
 } from "../../managers/fiveVerses/FiveVersesManager";
 import {
-  FIRST_GAME_DATE,
   gameDateToday,
   emojiFor,
   EXACT_BONUS,
@@ -21,7 +20,6 @@ import {
   newPracticeGame,
   playedOnTheDay,
   scoreOf,
-  shiftGameDate,
   VERSE_POINTS,
   type GameResult,
 } from "../../managers/fiveVerses/game";
@@ -182,7 +180,6 @@ export function FiveVersesResults(props: {
   const today = gameDateToday();
   const isPractice = isPracticeGame(date);
   const streak = fiveVerses.streak(today);
-  const previousDate = shiftGameDate(date, -1);
   // Only on a branch's preview build, while the new scoring is tried out.
   const original =
     state.navigation.basePath && props.guesses.length === props.puzzle.length
@@ -365,31 +362,16 @@ export function FiveVersesResults(props: {
         <Button variant="primary" size="lg" shape="pill" onClick={props.onDone}>
           {t("done", { defaultValue: "Done" })}
         </Button>
-        {!isPractice && (
-          <div className="sb-five-verses-end-days">
-            {date < today && (
-              <Button
-                variant="ghost"
-                shape="pill"
-                onClick={() => props.onOpenDate(today)}
-              >
-                {t("five-verses-play-today", {
-                  defaultValue: "Play today's verses",
-                })}
-              </Button>
-            )}
-            {previousDate >= FIRST_GAME_DATE && (
-              <Button
-                variant="ghost"
-                shape="pill"
-                onClick={() => props.onOpenDate(previousDate)}
-              >
-                {t("five-verses-previous-day", {
-                  defaultValue: "Play the day before",
-                })}
-              </Button>
-            )}
-          </div>
+        {!isPractice && date < today && (
+          <Button
+            variant="ghost"
+            shape="pill"
+            onClick={() => props.onOpenDate(today)}
+          >
+            {t("five-verses-play-today", {
+              defaultValue: "Play today's verses",
+            })}
+          </Button>
         )}
       </div>
     </div>

@@ -772,6 +772,7 @@ describe("Chapter and Verse Guessing Game", () => {
       await open({ query: `five-verses=${LONG_AGO}`, signedIn: true });
       await seeText("so your score isn't ranked");
       await seeText("None of your friends have played this one yet.");
+      expect(button("Play today's verses")).toBeDefined();
       expect(
         container.querySelectorAll(".sb-five-verses-board li")
       ).toHaveLength(1);
