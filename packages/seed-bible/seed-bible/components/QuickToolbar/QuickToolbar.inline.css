@@ -1,3 +1,101 @@
+/* Quick toolbar: compact row of extension-registered chapter actions
+   shown at the top of the reader, beside the save and bookmark buttons. */
 .sb-quick-toolbar {
-  opacity: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  opacity: 1;
+  transition: opacity var(--sb-duration-slow) ease;
+}
+
+/* Desktop: sits in the header's action cluster, just after the save and
+   bookmark buttons, matching the mobile order below. Flow layout (not
+   absolute) so it pushes the title instead of overlapping it. */
+.sb-quick-toolbar-reader {
+  flex-shrink: 0;
+}
+
+/* Mobile: sits in the header's right cluster, just after the save and bookmark
+   buttons, so Share (and any other quick tools) stay next to chapter
+   actions instead of floating beside the translation pill. */
+.sb-quick-toolbar-mobile-header {
+  flex-shrink: 0;
+}
+
+/* Mobile, during playlist playback: the playing playlist, right after the
+   back arrow. It may shrink, truncating its text, so the tools on the far
+   side keep their room. */
+.sb-quick-toolbar-mobile-header-leading {
+  flex: 0 1 auto;
+  min-width: 0;
+
+  .sb-quick-toolbar-item,
+  .sb-quick-toolbar-card {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .sb-now-playing-icon {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .sb-now-playing-icon > * {
+    max-width: 100%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}
+
+.sb-quick-toolbar-item {
+  position: relative;
+  display: inline-flex;
+}
+
+/* A tool drawn as a card (`display: "card"`, like "Now playing") rather than an
+   IconButton: a plain button sized to fit its icon. */
+.sb-quick-toolbar-card {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: var(--sb-radius-md);
+  background: transparent;
+  color: color-mix(in srgb, var(--sb-font-color), transparent 45%);
+  cursor: pointer;
+  transition:
+    color var(--sb-duration-fast) ease,
+    background-color var(--sb-duration-fast) ease;
+}
+
+.sb-quick-toolbar-card:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--sb-font-color), transparent 90%);
+  color: var(--sb-font-color);
+}
+
+.sb-quick-toolbar-card:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.sb-now-playing-icon {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: start;
+  gap: 0.25rem;
+  font-size: 0.75rem;
+  padding: 0.35rem;
+}
+
+.sb-now-playing-icon-title {
+  margin: 0;
+}
+
+/* Visual on/off cue for toggle-style quick tools (e.g. the discover content
+   panel toggle) — the framework's tool predicates don't carry a "pressed"
+   signal, so the tool's own icon function applies this class conditionally. */
+.sb-quick-tool-icon-active {
+  color: var(--sb-primary-color);
 }

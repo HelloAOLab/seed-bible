@@ -10,12 +10,12 @@ const indexHtml = readFileSync(
 );
 
 /** The retry script from the real `index.html`, so this runs what ships. */
-function readRetryScript(): string {
+function readScript(marker: string): string {
   const script = Array.from(
     indexHtml.matchAll(/<script>([\s\S]*?)<\/script>/g),
     (match) => match[1]!
-  ).find((body) => body.includes("__sbStylesheetFailed ="));
-  if (!script) throw new Error("index.html has no stylesheet retry script");
+  ).find((body) => body.includes(marker));
+  if (!script) throw new Error(`index.html has no script with ${marker}`);
   return script;
 }
 
@@ -35,7 +35,7 @@ describe("retrying a stylesheet that failed to load", () => {
   // The script listens on the window for the life of the page, so it is
   // installed once, as it is in the app.
   beforeAll(() => {
-    new Function(readRetryScript())();
+    new Function(readScript("__sbStylesheetFailed ="))();
   });
 
   beforeEach(() => {
@@ -156,23 +156,78 @@ describe("retrying a stylesheet that failed to load", () => {
     expect(appLink()).not.toBe(failed);
   });
 
-  it("retries the icon stylesheet, showing icon names meanwhile", () => {
-    const tag = indexHtml.match(
-      /<link\s+rel="preload"\s+as="style"[^>]*Material\+Symbols[^>]*>/
-    )![0];
-    document.head.innerHTML = tag;
-    document.documentElement.classList.add("sb-icons-pending");
-    const failed = document.head.querySelector("link")!;
-    fail(failed);
-    expect(
-      document.documentElement.classList.contains("sb-icons-pending")
-    ).toBe(false);
+  describe("the icon font", () => {
+    const iconLink = () => document.head.querySelector("link")!;
+    const usesEarlyIcons = () =>
+      document.documentElement.classList.contains("sb-icons-pending");
 
-    vi.advanceTimersByTime(0);
+    function openPage(loadFont: () => Promise<unknown[]>): void {
+      Object.defineProperty(document, "fonts", {
+        value: { load: loadFont },
+        configurable: true,
+      });
+      document.head.innerHTML = indexHtml.match(
+        /<link\s+rel="preload"\s+as="style"[^>]*Material\+Symbols[^>]*>/
+      )![0];
+      new Function(readScript("__sbIconsStylesheetReady ="))();
+    }
 
-    const retried = document.head.querySelector("link")!;
-    expect(retried).not.toBe(failed);
-    expect(retried.rel).toBe("stylesheet");
-    expect(retried.href).toBe(failed.href);
+    afterEach(() => {
+      delete (document as unknown as { fonts?: unknown }).fonts;
+      document.documentElement.classList.remove("sb-icons-pending");
+    });
+
+    it("retries a stylesheet that failed, never spelling out icon names meanwhile", async () => {
+      openPage(async () => [{}]);
+      const failed = iconLink();
+      fail(failed);
+      expect(usesEarlyIcons()).toBe(true);
+
+      await vi.advanceTimersByTimeAsync(0);
+
+      const retried = iconLink();
+      expect(retried).not.toBe(failed);
+      expect(retried.rel).toBe("stylesheet");
+      expect(retried.href).toBe(failed.href);
+      expect(usesEarlyIcons()).toBe(true);
+
+      retried.dispatchEvent(new Event("load"));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(usesEarlyIcons()).toBe(false);
+    });
+
+    it("retries when the stylesheet loads but the font file fails", async () => {
+      let online = false;
+      openPage(async () => {
+        if (!online) throw new Error("offline");
+        return [{}];
+      });
+      const first = iconLink();
+      first.dispatchEvent(new Event("load"));
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(iconLink()).not.toBe(first);
+      expect(usesEarlyIcons()).toBe(true);
+
+      online = true;
+      iconLink().dispatchEvent(new Event("load"));
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(usesEarlyIcons()).toBe(false);
+    });
+
+    it("stops asking on a timer for a font file that never loads", async () => {
+      openPage(() => Promise.reject(new Error("offline")));
+      for (let i = 0; i < 8; i++) {
+        iconLink().dispatchEvent(new Event("load"));
+        await vi.advanceTimersByTimeAsync(30_000);
+      }
+      const last = iconLink();
+      last.dispatchEvent(new Event("load"));
+
+      await vi.advanceTimersByTimeAsync(600_000);
+
+      expect(iconLink()).toBe(last);
+      expect(usesEarlyIcons()).toBe(true);
+    });
   });
 });

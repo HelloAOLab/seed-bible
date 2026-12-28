@@ -238,7 +238,9 @@ export default defineConfig(({ isSsrBuild, mode }) => ({
       ? [
           VitePWA({
             registerType: "autoUpdate",
-            injectRegister: isAlphaBuild ? false : "auto",
+            // Deferred because the default, a plain script in the head, holds up
+            // the first paint for a whole round trip just to register the worker.
+            injectRegister: isAlphaBuild ? false : "script-defer",
             ...(isAlphaBuild
               ? { manifestFilename: BRANCH_MANIFEST_PATH.slice(1) }
               : {}),

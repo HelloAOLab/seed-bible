@@ -3,7 +3,10 @@ import { hydrate, render, type ComponentChildren } from "preact";
 import { renderToString } from "preact-render-to-string";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
-import { TodayPane } from "@packages/seed-bible/seed-bible/components/TodayPane/TodayPane";
+import {
+  EARLY_TODAY_ATTR,
+  TodayPane,
+} from "@packages/seed-bible/seed-bible/components/TodayPane/TodayPane";
 import type { ReadingHistoryState } from "@packages/seed-bible/seed-bible/managers/TodayReadingHistory";
 import type { SeedBibleCustomization } from "@packages/seed-bible/seed-bible/managers/CustomizationsManager";
 import {
@@ -192,6 +195,12 @@ describe("TodayPane", () => {
       expect(q("[data-testid='welcome']")).toBeNull();
       expect(todayContainer()!.style.alignItems).toBe("flex-start");
     });
+  });
+
+  it("takes over from index.html's early placeholders once it has drawn", () => {
+    document.documentElement.setAttribute(EARLY_TODAY_ATTR, "ready");
+    setup({ status: "ready" });
+    expect(document.documentElement.hasAttribute(EARLY_TODAY_ATTR)).toBe(false);
   });
 
   // The server can't see a session (it lives in `localStorage`), so it always

@@ -61,6 +61,7 @@ import {
   parseSharedPagePath,
   type SharedPageKind,
 } from "../managers/SharedPagePath";
+import { firstFontFamily } from "../app/fontStylesheets";
 import type { TodayChurchSources } from "../components/TodayPane/ChurchSections";
 import type {
   FinishedPlaylist,
@@ -2094,7 +2095,12 @@ export function createSeedBibleState(
   // plus the built-in themes' own defaults never need a dynamic <link> —
   // only a manually-typed custom font name does.
   const ALWAYS_LOADED_FONT_NAMES = new Set([
-    ...CUSTOMIZATION_FONT_PRESETS.map((preset) => preset.name),
+    // The family in the CSS value, not the preset's display name: "System UI"
+    // is `system-ui`, which Google Fonts doesn't have, and asking for it held
+    // up the first paint.
+    ...CUSTOMIZATION_FONT_PRESETS.map((preset) =>
+      firstFontFamily(preset.value)
+    ),
     "Plus Jakarta Sans", // default bookTitle/chapterHeading/verse font in the built-in themes
   ]);
   const FONT_FAMILY_KEYS: ThemeFontFamilyKey[] = CUSTOMIZATION_FONT_FIELDS.map(
@@ -2104,8 +2110,7 @@ export function createSeedBibleState(
     const vars = theme.value.variables;
     const names = new Set<string>();
     for (const key of FONT_FAMILY_KEYS) {
-      const value = vars[key];
-      const name = value?.split(",")[0]?.trim();
+      const name = firstFontFamily(vars[key]);
       if (name && !ALWAYS_LOADED_FONT_NAMES.has(name)) {
         names.add(name);
       }
