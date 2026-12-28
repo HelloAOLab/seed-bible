@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 
 /** Drives the real production host over HTTP, set up the way alpha is. */
-describe("production host: the root branch's own service worker", () => {
+describe("production host: the root branch's own app files", () => {
   let dir: string;
   let host: Server;
   let assets: Server;
@@ -22,6 +22,10 @@ describe("production host: the root branch's own service worker", () => {
 
   async function deploy(buildId: string) {
     files.set(`/branches/develop/${buildId}/sw.js`, `worker of ${buildId}`);
+    files.set(
+      `/branches/develop/${buildId}/branch-manifest.webmanifest`,
+      `manifest of ${buildId}`
+    );
     const branchDir = path.join(dir, "branches", "develop");
     await mkdir(branchDir, { recursive: true });
     await writeFile(
@@ -35,6 +39,7 @@ describe("production host: the root branch's own service worker", () => {
     dir = await mkdtemp(path.join(os.tmpdir(), "branch-sw-"));
     files.clear();
     files.set("/sw.js", "worker of production");
+    files.set("/manifest.webmanifest", "manifest of production");
     assets = createServer((req, res) => {
       const body = files.get(req.url ?? "");
       res.writeHead(body === undefined ? 404 : 200, {
@@ -75,6 +80,14 @@ describe("production host: the root branch's own service worker", () => {
     await deploy("b2");
     const second = await fetch(`${baseUrl}/branch-sw.js`);
     expect(await second.text()).toBe("worker of b2");
+  });
+
+  it("serves the live build's manifest", async () => {
+    await deploy("b1");
+
+    const res = await fetch(`${baseUrl}/branch-manifest.webmanifest`);
+
+    expect(await res.text()).toBe("manifest of b1");
   });
 
   it("answers 404 rather than production's worker when the build has none", async () => {

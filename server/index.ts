@@ -62,9 +62,10 @@ import Bowser from "bowser";
 import escapeHtml from "escape-html";
 import { PointerCache } from "./pointerCache";
 import {
-  BRANCH_SERVICE_WORKER_PATH,
-  branchServiceWorkerAssetPath,
-} from "./branchServiceWorker";
+  BRANCH_MANIFEST_PATH,
+  branchAppFileAssetPath,
+  isBranchAppFile,
+} from "./branchAppFiles";
 import { parseAcceptLanguages } from "./lang.js";
 import { appLinksConfigFromEnv, appLinksFileFor } from "./appLinks";
 import { BRANDING_ICONS_API_PATH } from "../packages/seed-bible/seed-bible/app/brandingIcons";
@@ -825,31 +826,16 @@ async function proxyAsset(
 }
 
 /**
- * The service worker of the root branch's live build, found through the same
- * pointer as its pages. Each build's copy has its own URL on the asset host,
- * so the CDN can't hand out an older build's worker.
+ * Where a root-scoped file is on the asset host. Usually the same path, but a
+ * branch's own app files (see `branchAppFiles.ts`) are found through the same
+ * pointer as its pages. Each build's copy has its own URL there, so the CDN
+ * can't hand out an older build's. Null when the root branch has no live build.
  */
-async function serveBranchServiceWorker(
-  req: IncomingMessage,
-  res: ServerResponse
-): Promise<void> {
-  const pointer = await resolvePointer(ROOT_BRANCH).catch((err: unknown) => {
-    console.error("Finding the branch service worker failed:", err);
-    return undefined;
-  });
-  if (!pointer) {
-    const status = pointer === null ? 404 : 502;
-    res.writeHead(status, {
-      "content-type": "text/plain",
-      "cache-control": "no-store",
-    });
-    res.end(status === 404 ? "Not found" : "Bad gateway");
-    return;
-  }
-  await proxyAsset(
-    req,
-    res,
-    branchServiceWorkerAssetPath(ROOT_BRANCH, pointer.buildId)
+async function assetPathFor(pathname: string): Promise<string | null> {
+  if (!isBranchAppFile(pathname)) return pathname;
+  const pointer = await resolvePointer(ROOT_BRANCH);
+  return (
+    pointer && branchAppFileAssetPath(pathname, ROOT_BRANCH, pointer.buildId)
   );
 }
 
@@ -863,10 +849,11 @@ async function serveBrandedManifest(
   req: IncomingMessage,
   res: ServerResponse,
   domains: CustomDomains,
-  domain: BrandedDomain
+  domain: BrandedDomain,
+  manifestPath: string
 ): Promise<void> {
   try {
-    const upstream = await fetch(`${ASSET_HOST}${WEB_MANIFEST_PATH}`, {
+    const upstream = await fetch(`${ASSET_HOST}${manifestPath}`, {
       signal: AbortSignal.timeout(5_000),
     });
     const base: unknown = upstream.ok ? await upstream.json() : null;
@@ -885,7 +872,7 @@ async function serveBrandedManifest(
   } catch (err) {
     console.error(`Branded manifest failed for ${domain.hostname}:`, err);
   }
-  await proxyAsset(req, res, WEB_MANIFEST_PATH);
+  await proxyAsset(req, res, manifestPath);
 }
 
 /**
@@ -1074,19 +1061,36 @@ async function dispatch(
   // nowhere to forward them, so let them fall through to the app router (and 404).
 
   if (isAssetRequest) {
+    let assetPath: string | null;
+    try {
+      assetPath = await assetPathFor(parsedUrl.pathname);
+    } catch (err) {
+      console.error(`Finding ${parsedUrl.pathname} failed:`, err);
+      res.writeHead(502, { "content-type": "text/plain" });
+      res.end("Bad gateway");
+      return;
+    }
+    if (assetPath === null) {
+      res.writeHead(404, { "content-type": "text/plain" });
+      res.end("Not found");
+      return;
+    }
     if (
       site.kind === "branded" &&
-      parsedUrl.pathname === WEB_MANIFEST_PATH &&
+      (parsedUrl.pathname === WEB_MANIFEST_PATH ||
+        parsedUrl.pathname === BRANCH_MANIFEST_PATH) &&
       customDomains
     ) {
-      await serveBrandedManifest(req, res, customDomains, site.domain);
+      await serveBrandedManifest(
+        req,
+        res,
+        customDomains,
+        site.domain,
+        assetPath
+      );
       return;
     }
-    if (parsedUrl.pathname === BRANCH_SERVICE_WORKER_PATH) {
-      await serveBranchServiceWorker(req, res);
-      return;
-    }
-    await proxyAsset(req, res, `${parsedUrl.pathname}${parsedUrl.search}`);
+    await proxyAsset(req, res, `${assetPath}${parsedUrl.search}`);
     return;
   }
 

@@ -20,7 +20,11 @@ import {
 import { htmlMetaAssetsPlugin } from "./script/lib/vite-plugin-html-meta-assets";
 import { inlineCriticalCssPlugin } from "./script/lib/vite-plugin-inline-critical-css";
 import { nativeShellPlugin } from "./script/lib/vite-plugin-native-shell";
-import { branchServiceWorkerPlugin } from "./script/lib/vite-plugin-branch-service-worker";
+import {
+  alphaBuildPlugin,
+  alphaManifest,
+} from "./script/lib/vite-plugin-alpha-build";
+import { BRANCH_MANIFEST_PATH } from "./server/branchAppFiles";
 
 // Directories outside `packages/` that hold an out-of-tree extension under
 // active development (see `seed-bible-extension-scripts dev`). Empty by
@@ -54,8 +58,8 @@ const assetBaseUrl =
 // worker for builds served at a site's root, and pin its files/scope to the
 // site root regardless of where the versioned chunks live. Those are the
 // `main` build (or local dev, where no deploy branch is set) and `develop`,
-// the root of alpha.seedbible.org. Alpha's worker has its own address; see
-// `server/branchServiceWorker.ts`.
+// the root of alpha.seedbible.org. Alpha's worker and manifest have their own
+// addresses; see `server/branchAppFiles.ts`.
 const isRootBuild = !deployBranch || deployBranch === "main";
 const isAlphaBuild = deployBranch === "develop";
 
@@ -228,14 +232,15 @@ export default defineConfig(({ isSsrBuild, mode }) => ({
     ...inlineCriticalCssPlugin(),
     ...(mode === NATIVE_MODE ? nativeShellPlugin() : []),
     // Only root builds ship a service worker (see `isRootBuild` above).
-    ...(isAlphaBuild && mode !== NATIVE_MODE
-      ? [branchServiceWorkerPlugin()]
-      : []),
+    ...(isAlphaBuild && mode !== NATIVE_MODE ? [alphaBuildPlugin()] : []),
     ...((isRootBuild || isAlphaBuild) && mode !== NATIVE_MODE
       ? [
           VitePWA({
             registerType: "autoUpdate",
             injectRegister: isAlphaBuild ? false : "auto",
+            ...(isAlphaBuild
+              ? { manifestFilename: BRANCH_MANIFEST_PATH.slice(1) }
+              : {}),
             // A hand-written worker (`standalone/sw.ts`) rather than a
             // generated one: the offline behaviour this deployment needs —
             // per-URL HTML pages (a saved copy, or a content-free shell for
@@ -369,6 +374,7 @@ export default defineConfig(({ isSsrBuild, mode }) => ({
                     "Search results for 'for God so loved' showing a result for John 3:16",
                 },
               ],
+              ...(isAlphaBuild ? alphaManifest(assetBaseUrl) : {}),
             },
           }),
         ]
