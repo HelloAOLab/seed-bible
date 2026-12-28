@@ -11,16 +11,15 @@ import {
 } from "@packages/seed-bible/seed-bible/managers/fiveVerses/FiveVersesManager";
 import { FRIENDS_PERMISSION } from "@packages/seed-bible/seed-bible/managers/FriendsManager";
 import {
-  gameDateToday,
   puzzleFor,
   SCORING_VERSION,
   shiftGameDate,
   type GameResults,
 } from "@packages/seed-bible/seed-bible/managers/fiveVerses/game";
 
-const TODAY = gameDateToday();
+const TODAY = "2027-01-15";
 const YESTERDAY = shiftGameDate(TODAY, -1);
-const PERFECT = [300, 300, 300, 300, 300];
+const PERFECT = [200, 200, 200, 200, 200];
 
 interface SavedRecord {
   data: unknown;
@@ -128,12 +127,14 @@ function finish(game: FiveVersesManager, date: string) {
 }
 
 beforeEach(() => {
+  vi.setSystemTime(`${TODAY}T15:00:00Z`);
   localStorage.clear();
   vi.spyOn(console, "warn").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   managers.splice(0).forEach((manager) => manager.dispose());
   vi.restoreAllMocks();
 });
@@ -162,6 +163,22 @@ describe("playing", () => {
     expect(game.results.value[TODAY]?.points).toEqual(PERFECT);
     await vi.waitFor(() =>
       expect(records.of("me")?.[TODAY]?.points).toEqual(PERFECT)
+    );
+  });
+
+  it("scores a day again when an older build scored it by its own rules", async () => {
+    const first = setUp({ userId: "me" });
+    finish(first.game, TODAY);
+    const key = "sb-five-verses:me";
+    const saved = JSON.parse(localStorage.getItem(key)!);
+    const old = { points: [300, 300, 300, 300, 300], completedAtMs: 1 };
+    localStorage.setItem(
+      key,
+      JSON.stringify({ ...saved, results: { [TODAY]: old } })
+    );
+
+    expect(setUp({ userId: "me" }).game.results.value[TODAY]?.points).toEqual(
+      PERFECT
     );
   });
 
@@ -195,7 +212,9 @@ describe("playing", () => {
   });
 
   it("doesn't let a day finished on another device be played again", async () => {
-    const results = { [TODAY]: { points: PERFECT, completedAtMs: 1 } };
+    const results = {
+      [TODAY]: { points: PERFECT, completedAtMs: 1, scoring: 3 },
+    };
     const { game } = setUp({
       userId: "me",
       records: fakeRecords({ me: shared(results) }),
@@ -224,7 +243,9 @@ describe("playing", () => {
 
   it("adds to the days saved from another device rather than replacing them", async () => {
     const records = fakeRecords({
-      me: shared({ [YESTERDAY]: { points: PERFECT, completedAtMs: 1 } }),
+      me: shared({
+        [YESTERDAY]: { points: PERFECT, completedAtMs: 1, scoring: 3 },
+      }),
     });
     const { game } = setUp({ userId: "me", records });
     finish(game, TODAY);
@@ -264,9 +285,9 @@ describe("signing in", () => {
   it("carries on the streak built up as a guest", async () => {
     const { game, records, userId } = setUp();
     // A day only counts towards the streak when it's played on that day.
-    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() - 24 * 3600 * 1000 });
+    vi.setSystemTime(`${YESTERDAY}T15:00:00Z`);
     finish(game, YESTERDAY);
-    vi.useRealTimers();
+    vi.setSystemTime(`${TODAY}T15:00:00Z`);
     finish(game, TODAY);
     userId.value = "me";
 
@@ -296,7 +317,9 @@ describe("sharing", () => {
     const { game, records } = setUp({
       userId: "me",
       records: fakeRecords({
-        me: shared({ [YESTERDAY]: { points: PERFECT, completedAtMs: 1 } }),
+        me: shared({
+          [YESTERDAY]: { points: PERFECT, completedAtMs: 1, scoring: 3 },
+        }),
       }),
     });
 
@@ -343,7 +366,7 @@ describe("sharing", () => {
 });
 
 describe("friends' results", () => {
-  const ada = { [TODAY]: { points: PERFECT, completedAtMs: 1 } };
+  const ada = { [TODAY]: { points: PERFECT, completedAtMs: 1, scoring: 3 } };
 
   it("are read from their own record", async () => {
     const { game } = setUp({
@@ -379,11 +402,11 @@ describe("the score to beat in a link", () => {
   it.each([
     [formatChallenger(742, null), { score: 742, userId: null }],
     [formatChallenger(742, "a.b-1"), { score: 742, userId: "a.b-1" }],
-    ["1501", null],
+    ["1001", null],
     ["ada", null],
     ["-5", null],
   ])("from %s", (text, challenger) => {
-    expect(parseChallenger(text)).toEqual(challenger);
+    expect(parseChallenger(text, TODAY)).toEqual(challenger);
   });
 });
 

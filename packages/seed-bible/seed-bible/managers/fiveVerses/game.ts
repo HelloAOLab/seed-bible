@@ -8,26 +8,36 @@ import {
   type PuzzleVerse,
 } from "./puzzle";
 
-/** The most a guess gets for being close, the same for all five verses. */
-export const CLOSENESS_POINTS = 200;
-
-/** What the exact verse gets on top, shown apart from the 200. */
+/** What the exact verse gets on top, shown apart from the rest. */
 export const EXACT_BONUS = 100;
 
-export const VERSE_POINTS = CLOSENESS_POINTS + EXACT_BONUS;
+/**
+ * One set of rules for the points. A day keeps the rules it was played by, so
+ * that everyone's scores for it match.
+ */
+export interface Scoring {
+  /** Saved with each result, except by the first rules, from before it was. */
+  version: 2 | 3;
+  /** The most a verse gets for being close, and what its points read out of. */
+  closeness: number;
+  pointsFor: (answer: PuzzleVerse, guess: PuzzleVerse) => number;
+  /** The fewest points for a guess in the right chapter, right book and so on. */
+  emoji: readonly (readonly [number, string])[];
+}
+
+/** An exact verse's points, with its bonus. */
+export const exactPoints = (scoring: Scoring) =>
+  scoring.closeness + EXACT_BONUS;
 
 /** What a day's score is shown out of. Bonuses can take it past this. */
-export const FULL_SCORE = CLOSENESS_POINTS * VERSES_PER_DAY;
+export const fullScore = (scoring: Scoring) =>
+  scoring.closeness * VERSES_PER_DAY;
 
 /** The best a day can go, with the bonus for every verse. */
-export const MAX_SCORE = VERSE_POINTS * VERSES_PER_DAY;
+export const maxScore = (scoring: Scoring) =>
+  exactPoints(scoring) * VERSES_PER_DAY;
 
-/**
- * Saved beside results. Raise it with any change to the scoring or to verses
- * already played: results from other rules can't be compared, so they're
- * left out. The bonus came without raising it, since `parseGameResults` can
- * add it to results saved before.
- */
+/** The version of the whole saved record, whichever rules its days used. */
 export const SCORING_VERSION = 2;
 
 /** One day's game as far as it has been played: a guess for each verse. */
@@ -42,9 +52,11 @@ export interface GameProgress {
  * shown to someone who hasn't played yet.
  */
 export interface GameResult {
-  /** One per verse, `VERSE_POINTS` for the exact one. See {@link pointsFor}. */
+  /** One per verse, by the rules of {@link scoringOf} the day. */
   points: number[];
   completedAtMs: number;
+  /** The rules' version, left out for the first ones. */
+  scoring?: number;
 }
 
 /** Finished days by `YYYY-MM-DD`. */
@@ -170,17 +182,18 @@ export function versesBefore({ bookId, chapter, verse }: PuzzleVerse): number {
 export type Miss =
   | { by: "nothing" }
   | { by: "verses" | "chapters"; count: number }
-  | { by: "book"; section: SectionId }
-  | { by: "section" }
-  | { by: "testament" };
+  | { by: "books"; count: number; sameTestament: boolean };
 
 export function missOf(answer: PuzzleVerse, guess: PuzzleVerse): Miss {
   if (guess.bookId !== answer.bookId) {
-    const section = sectionOf(answer.bookId);
-    if (sectionOf(guess.bookId) === section) return { by: "book", section };
-    return isNewTestament(guess.bookId) === isNewTestament(answer.bookId)
-      ? { by: "section" }
-      : { by: "testament" };
+    return {
+      by: "books",
+      count: Math.abs(
+        CANON.indexOf(guess.bookId) - CANON.indexOf(answer.bookId)
+      ),
+      sameTestament:
+        isNewTestament(guess.bookId) === isNewTestament(answer.bookId),
+    };
   }
   if (guess.chapter !== answer.chapter) {
     return {
@@ -193,32 +206,106 @@ export function missOf(answer: PuzzleVerse, guess: PuzzleVerse): Miss {
     : { by: "verses", count: Math.abs(guess.verse - answer.verse) };
 }
 
-/** The least a guess in the right book gets. */
-const BOOK_POINTS = 140;
-/** The least a guess in the right chapter gets. */
-const CHAPTER_POINTS = 180;
+/** The rules up to December 28, 2026, out of 200, by the Bible's sections. */
+const FIRST_SCORING: Scoring = {
+  version: 2,
+  closeness: 200,
+  pointsFor: (answer, guess) => {
+    const miss = missOf(answer, guess);
+    switch (miss.by) {
+      case "nothing":
+        return 200 + EXACT_BONUS;
+      case "verses":
+        return Math.max(180, 191 - miss.count);
+      case "chapters":
+        return Math.max(140, 180 - 4 * miss.count);
+      case "books":
+        if (sectionOf(guess.bookId) === sectionOf(answer.bookId)) return 80;
+        return miss.sameTestament ? 30 : 0;
+    }
+  },
+  emoji: [
+    [300, "🌟"],
+    [180, "🎯"],
+    [140, "🔥"],
+    [80, "🤔"],
+    [30, "😬"],
+    [0, "🙈"],
+  ],
+};
+
+/** What each part of a guess is worth when it's right. */
+export const PART_POINTS = {
+  testament: 10,
+  book: 50,
+  chapter: 30,
+  verse: 10,
+} as const;
+
+/** How many books, chapters or verses away a part is worth nothing. */
+const REACH = 10;
+
+/** What each step away from the right book, chapter or verse costs. */
+export const stepCost = (part: "book" | "chapter" | "verse") =>
+  PART_POINTS[part] / REACH;
+
+const partPoints = (part: "book" | "chapter" | "verse", stepsAway: number) =>
+  Math.max(0, PART_POINTS[part] - stepCost(part) * stepsAway);
 
 /**
- * Points for a guess, by the smallest part of the Bible it got right. The
- * ranges don't overlap, so a guess in the right chapter always beats one that
- * isn't, and points alone tell what was right.
+ * Points for each part of a guess, by how near it is. A chapter only counts in
+ * the right book, and a verse only in the right chapter, so a guess that got
+ * more right always beats one that got less.
  */
-export function pointsFor(answer: PuzzleVerse, guess: PuzzleVerse): number {
-  const miss = missOf(answer, guess);
-  switch (miss.by) {
-    case "nothing":
-      return VERSE_POINTS;
-    case "verses":
-      return Math.max(CHAPTER_POINTS, 191 - miss.count);
-    case "chapters":
-      return Math.max(BOOK_POINTS, CHAPTER_POINTS - 4 * miss.count);
-    case "book":
-      return 80;
-    case "section":
-      return 30;
-    case "testament":
-      return 0;
-  }
+const CURRENT_SCORING: Scoring = {
+  version: 3,
+  closeness: 100,
+  pointsFor: (answer, guess) => {
+    const miss = missOf(answer, guess);
+    const { testament, book, chapter, verse } = PART_POINTS;
+    switch (miss.by) {
+      case "nothing":
+        return testament + book + chapter + verse + EXACT_BONUS;
+      case "verses":
+        return testament + book + chapter + partPoints("verse", miss.count);
+      case "chapters":
+        return testament + book + partPoints("chapter", miss.count);
+      case "books":
+        return (
+          (miss.sameTestament ? testament : 0) + partPoints("book", miss.count)
+        );
+    }
+  },
+  emoji: [
+    [200, "🌟"],
+    [90, "🎯"],
+    [60, "🔥"],
+    [30, "🤔"],
+    [1, "😬"],
+    [0, "🙈"],
+  ],
+};
+
+const CURRENT_SCORING_FROM = "2026-12-29";
+
+/** The rules for a day, or for a round of practice. */
+export function scoringOf(date: string): Scoring {
+  return isPracticeGame(date) || date >= CURRENT_SCORING_FROM
+    ? CURRENT_SCORING
+    : FIRST_SCORING;
+}
+
+/** A finished day, marked with the rules it was scored by. */
+export function resultOf(
+  date: string,
+  progress: GameProgress & { completedAtMs: number }
+): GameResult {
+  const { version } = scoringOf(date);
+  return {
+    points: pointsOf(progress, date),
+    completedAtMs: progress.completedAtMs,
+    ...(version === 2 ? {} : { scoring: version }),
+  };
 }
 
 /** Whether the verse exists, going by the usual chapters and verses. */
@@ -248,10 +335,9 @@ export function applyGuess(
 }
 
 /** The points of every verse guessed so far. */
-export function pointsOf(
-  progress: GameProgress,
-  puzzle: readonly PuzzleVerse[]
-): number[] {
+export function pointsOf(progress: GameProgress, date: string): number[] {
+  const puzzle = puzzleFor(date);
+  const { pointsFor } = scoringOf(date);
   return progress.guesses.map((guess, index) =>
     pointsFor(puzzle[index]!, guess)
   );
@@ -262,8 +348,9 @@ export function scoreOf(points: readonly number[]): number {
 }
 
 /** The part of a score, or of one verse's points, that is bonuses. */
-export function bonusIn(points: readonly number[]): number {
-  return points.filter((each) => each === VERSE_POINTS).length * EXACT_BONUS;
+export function bonusIn(points: readonly number[], scoring: Scoring): number {
+  const exact = exactPoints(scoring);
+  return points.filter((each) => each === exact).length * EXACT_BONUS;
 }
 
 /** "December 26", in the reader's language. */
@@ -335,25 +422,32 @@ export function parseGameResults(data: unknown): GameResults {
   }
   const results: GameResults = {};
   for (const [date, value] of Object.entries(saved)) {
-    const { points, completedAtMs } = (value ?? {}) as Partial<GameResult>;
+    const {
+      points,
+      completedAtMs,
+      scoring: version = 2,
+    } = (value ?? {}) as Partial<GameResult>;
+    const rules = scoringOf(date);
+    const exact = exactPoints(rules);
     if (
       parseGameDate(date) &&
+      // An older build scores every day by its own rules.
+      version === rules.version &&
       Array.isArray(points) &&
       points.length === VERSES_PER_DAY &&
       points.every(
         (each) =>
-          each === VERSE_POINTS ||
-          (Number.isInteger(each) && each >= 0 && each <= CLOSENESS_POINTS)
+          each === exact ||
+          (Number.isInteger(each) && each >= 0 && each <= rules.closeness)
       ) &&
       typeof completedAtMs === "number" &&
       Number.isFinite(completedAtMs)
     ) {
       results[date] = {
-        // Saved before exact verses got their bonus. Nothing else gets 200.
-        points: points.map((each) =>
-          each === CLOSENESS_POINTS ? VERSE_POINTS : each
-        ),
+        // Saved before exact verses got their bonus. Nothing else gets full marks.
+        points: points.map((each) => (each === rules.closeness ? exact : each)),
         completedAtMs,
+        ...(version === 2 ? {} : { scoring: version }),
       };
     }
   }
@@ -375,27 +469,21 @@ export function mergeGameResults(
   return merged;
 }
 
-/** One for each thing a guess can get right, by the fewest points it gets. */
-const EMOJI: readonly [number, string][] = [
-  [VERSE_POINTS, "🌟"],
-  [CHAPTER_POINTS, "🎯"],
-  [BOOK_POINTS, "🔥"],
-  [80, "🤔"],
-  [30, "😬"],
-  [0, "🙈"],
-];
-
-export function emojiFor(points: number): string {
-  return EMOJI.find(([fewest]) => points >= fewest)![1];
+export function emojiFor(points: number, scoring: Scoring): string {
+  return scoring.emoji.find(([fewest]) => points >= fewest)![1];
 }
 
 /** The result as a line of text, for pasting into a message. */
-export function pointsToEmoji(points: readonly number[]): string {
+export function pointsToEmoji(
+  points: readonly number[],
+  scoring: Scoring
+): string {
   return points
-    .map((each) =>
-      each === VERSE_POINTS
-        ? `${emojiFor(each)}${CLOSENESS_POINTS}+${EXACT_BONUS}`
-        : `${emojiFor(each)}${each}`
-    )
+    .map((each) => {
+      const emoji = emojiFor(each, scoring);
+      return each === exactPoints(scoring)
+        ? `${emoji}${scoring.closeness}+${EXACT_BONUS}`
+        : `${emoji}${each}`;
+    })
     .join(" ");
 }

@@ -142,7 +142,7 @@ export function Bookshelf(props: {
   );
 }
 
-export function sectionNames(
+function sectionNames(
   t: ReturnType<typeof useI18n>["t"]
 ): Record<SectionId, string> {
   return {
@@ -184,7 +184,7 @@ export function SectionKey(props: { order: BookOrientation }) {
         <p>
           {t("five-verses-key-tanakh", {
             defaultValue:
-              "Books of the same color score as one section, whichever shelf they're on.",
+              "Scores go by the Contemporary order, so they match your friends'.",
           })}
         </p>
       )}

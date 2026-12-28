@@ -50,8 +50,9 @@ import type {
 import {
   formatGameDate,
   bonusIn,
-  FULL_SCORE,
+  fullScore,
   scoreOf,
+  scoringOf,
 } from "../../managers/fiveVerses/game";
 import { displayNameOf, trimmedOrNull } from "../../managers/Utils";
 import { htmlToPlainText } from "../CreateAnnotationForm/PlainTextAnnotationEditor";
@@ -689,8 +690,9 @@ function GameRow(props: {
   const [best] = item.scores;
   if (!best) return null;
 
+  const scoring = scoringOf(item.date);
   const score = scoreOf(best.points);
-  const bonus = bonusIn(best.points);
+  const bonus = bonusIn(best.points, scoring);
   // Everyone level at the top shares it.
   const leaders = item.scores
     .filter(({ points }) => scoreOf(points) === score)
@@ -707,7 +709,7 @@ function GameRow(props: {
           name: NAME_PLACEHOLDER,
           game: REFERENCE_PLACEHOLDER,
           score,
-          max: FULL_SCORE,
+          max: fullScore(scoring),
           bonus,
           defaultValue:
             "{{name}} scored {{score}} of {{max}} in the {{game}}, with {{bonus}} in bonuses",
@@ -716,7 +718,7 @@ function GameRow(props: {
           name: NAME_PLACEHOLDER,
           game: REFERENCE_PLACEHOLDER,
           score,
-          max: FULL_SCORE,
+          max: fullScore(scoring),
           defaultValue: "{{name}} scored {{score}} of {{max}} in the {{game}}",
         })
     : item.isOver
@@ -754,7 +756,7 @@ function GameRow(props: {
           onOpenReference={() => onOpenFiveVerses?.(item.date)}
         />
         {isAlone ? (
-          <ResultMarks points={best.points} />
+          <ResultMarks points={best.points} scoring={scoring} />
         ) : (
           <button
             type="button"
@@ -779,6 +781,7 @@ function GameRow(props: {
           hidden={!isOpen.value}
         >
           <ScoreList
+            scoring={scoring}
             selfUserId={selfUserId}
             scores={item.scores.map(({ userId, points }) => {
               const profile = userProfileMap.get(userId);

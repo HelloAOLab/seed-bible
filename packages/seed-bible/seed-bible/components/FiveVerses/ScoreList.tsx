@@ -1,6 +1,6 @@
 import "./FiveVerses.css";
 import { Avatar } from "../Avatar/Avatar";
-import { scoreOf } from "../../managers/fiveVerses/game";
+import { scoreOf, type Scoring } from "../../managers/fiveVerses/game";
 import { getUserAnimalVisual } from "../../managers/SessionsManager";
 import { ResultMarks } from "./ResultMarks";
 
@@ -13,6 +13,7 @@ export function ScoreList(props: {
     points: readonly number[];
   }[];
   selfUserId: string | null;
+  scoring: Scoring;
 }) {
   return (
     <ol className="sb-five-verses-scores">
@@ -26,7 +27,7 @@ export function ScoreList(props: {
           <span className="sb-five-verses-scores-name" dir="auto">
             {name}
           </span>
-          <ResultMarks points={points} />
+          <ResultMarks points={points} scoring={props.scoring} />
           <strong>{scoreOf(points)}</strong>
         </li>
       ))}

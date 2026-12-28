@@ -15,12 +15,12 @@ import {
   formatGameDate,
   isPracticeGame,
   pointsToEmoji,
-  FULL_SCORE,
-  MAX_SCORE,
+  exactPoints,
+  fullScore,
   newPracticeGame,
   playedOnTheDay,
   scoreOf,
-  VERSE_POINTS,
+  scoringOf,
   type GameResult,
 } from "../../managers/fiveVerses/game";
 import type { PuzzleVerse } from "../../managers/fiveVerses/puzzle";
@@ -38,6 +38,8 @@ import { ScoreList } from "./ScoreList";
 export function ChallengeBanner(props: {
   state: SeedBibleState;
   challenger: { score: number; userId: string | null };
+  /** Nobody can beat the score, only match it. */
+  isPerfect: boolean;
   /** The player's own score, once they've finished. */
   ownScore: number | null;
 }) {
@@ -70,6 +72,7 @@ export function ChallengeBanner(props: {
     <ChallengeMessage
       name={userId && name ? displayNameOf({ userId, name }, t) : null}
       score={score}
+      isPerfect={props.isPerfect}
       ownScore={ownScore}
     />
   );
@@ -79,18 +82,19 @@ function ChallengeMessage(props: {
   /** Null when there's only a score to go by. */
   name: string | null;
   score: number;
+  isPerfect: boolean;
   ownScore: number | null;
 }) {
-  const { name, score, ownScore } = props;
+  const { name, score, isPerfect, ownScore } = props;
   const { t } = useI18n();
   return (
     <div className="sb-five-verses-challenge" role="status">
       <MaterialIcon aria-hidden="true">emoji_events</MaterialIcon>
       <span>
         {name === null
-          ? unnamedChallenge(t, score, ownScore)
+          ? unnamedChallenge(t, score, isPerfect, ownScore)
           : ownScore === null
-            ? score === MAX_SCORE
+            ? isPerfect
               ? t("five-verses-challenge-perfect", {
                   name,
                   score,
@@ -126,10 +130,11 @@ function ChallengeMessage(props: {
 function unnamedChallenge(
   t: ReturnType<typeof useI18n>["t"],
   score: number,
+  isPerfect: boolean,
   ownScore: number | null
 ): string {
   if (ownScore === null) {
-    return score === MAX_SCORE
+    return isPerfect
       ? t("five-verses-unnamed-challenge-perfect", {
           score,
           defaultValue: "Your friend scored {{score}}. Can you match it?",
@@ -173,6 +178,7 @@ export function FiveVersesResults(props: {
   const { fiveVerses, login } = state;
   const { t, language } = useI18n();
   const userId = login.userId.value;
+  const scoring = scoringOf(date);
   const score = scoreOf(result.points);
   const today = gameDateToday();
   const isPractice = isPracticeGame(date);
@@ -204,10 +210,10 @@ export function FiveVersesResults(props: {
       text: `${t("five-verses-share-text", {
         date: formatGameDate(date, language),
         score,
-        max: FULL_SCORE,
+        max: fullScore(scoring),
         defaultValue:
           "Seed Bible Chapter and Verse Guessing Game, {{date}}: {{score}}/{{max}}",
-      })}\n${pointsToEmoji(result.points)}`,
+      })}\n${pointsToEmoji(result.points, scoring)}`,
       kind: "game",
       copyTitle: t("five-verses-copy", { defaultValue: "Copy result" }),
       note: t("five-verses-share-note", {
@@ -229,11 +235,11 @@ export function FiveVersesResults(props: {
         <strong>{score}</strong>
         <span>
           {t("five-verses-out-of", {
-            max: FULL_SCORE,
+            max: fullScore(scoring),
             defaultValue: "out of {{max}}",
           })}
         </span>
-        <BonusNote points={result.points} />
+        <BonusNote points={result.points} scoring={scoring} />
         {!isPractice && streak > 1 && (
           <span className="sb-five-verses-streak">
             <MaterialIcon aria-hidden="true">
@@ -277,13 +283,13 @@ export function FiveVersesResults(props: {
           <li key={index}>
             <button type="button" onClick={() => props.onOpenVerse(verse)}>
               <span className="sb-five-verses-answers-emoji" aria-hidden="true">
-                {emojiFor(result.points[index]!)}
+                {emojiFor(result.points[index]!, scoring)}
               </span>
               <span className="sb-five-verses-answers-reference">
                 <span dir="auto">{referenceOf(verse)}</span>
                 {props.guesses[index] && (
                   <small>
-                    {result.points[index] === VERSE_POINTS
+                    {result.points[index] === exactPoints(scoring)
                       ? t("five-verses-exact-match", {
                           defaultValue: "Exact match",
                         })
@@ -297,10 +303,11 @@ export function FiveVersesResults(props: {
               <span className="sb-five-verses-answers-score">
                 {t("five-verses-points", {
                   count:
-                    result.points[index]! - bonusIn([result.points[index]!]),
+                    result.points[index]! -
+                    bonusIn([result.points[index]!], scoring),
                   defaultValue: "{{count}} points",
                 })}
-                {result.points[index] === VERSE_POINTS && (
+                {result.points[index] === exactPoints(scoring) && (
                   <small>
                     {t("five-verses-bonus", {
                       bonus: EXACT_BONUS,
@@ -424,7 +431,7 @@ function Leaderboard(props: {
   return (
     <section className="sb-five-verses-board">
       <h3>{t("friends", { defaultValue: "Friends" })}</h3>
-      <ScoreList scores={rows} selfUserId={userId} />
+      <ScoreList scores={rows} selfUserId={userId} scoring={scoringOf(date)} />
       {isLate && (
         <p className="sb-five-verses-read-on">
           {t("five-verses-late", {

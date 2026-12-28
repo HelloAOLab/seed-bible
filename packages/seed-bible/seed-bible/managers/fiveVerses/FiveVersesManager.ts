@@ -23,13 +23,13 @@ import {
   gameDateToday,
   isPracticeGame,
   isRealVerse,
-  MAX_SCORE,
+  maxScore,
   mergeGameResults,
   parseGameDate,
   parseGameResults,
-  pointsOf,
-  puzzleFor,
+  resultOf,
   SCORING_VERSION,
+  scoringOf,
   type GameProgress,
   type GameResults,
 } from "./game";
@@ -49,13 +49,14 @@ export function formatChallenger(score: number, userId: string | null): string {
   return userId ? `${score}.${userId}` : String(score);
 }
 
-/** Null for anything that isn't a score someone could have. */
+/** Null for anything that isn't a score someone could have on `date`. */
 export function parseChallenger(
-  text: string
+  text: string,
+  date: string
 ): { score: number; userId: string | null } | null {
   const match = /^(\d{1,4})(?:\.(.+))?$/.exec(text);
   const score = Number(match?.[1]);
-  return match && score <= MAX_SCORE
+  return match && score <= maxScore(scoringOf(date))
     ? { score, userId: match[2] ?? null }
     : null;
 }
@@ -174,8 +175,8 @@ function readSaved(userId: string | null): SavedGames {
 }
 
 /**
- * The finished days among `games`. A preview build from before exact verses got
- * their bonus drops the days that have one when it saves, but not their guesses.
+ * The finished days among `games`. An older preview build drops or misreads the
+ * days it can't score when it saves, but keeps their guesses.
  */
 function resultsOf(games: Games): GameResults {
   return Object.fromEntries(
@@ -185,10 +186,7 @@ function resultsOf(games: Games): GameResults {
         ? [
             [
               date,
-              {
-                points: pointsOf(game, puzzleFor(date)),
-                completedAtMs: game.completedAtMs!,
-              },
+              resultOf(date, { ...game, completedAtMs: game.completedAtMs! }),
             ],
           ]
         : []
@@ -414,10 +412,7 @@ export function createFiveVersesManager(options: {
       games,
       results: {
         ...current.results,
-        [date]: {
-          points: pointsOf(next, puzzleFor(date)),
-          completedAtMs: next.completedAtMs,
-        },
+        [date]: resultOf(date, { ...next, completedAtMs: next.completedAtMs }),
       },
     });
     const userId = login.userId.peek();

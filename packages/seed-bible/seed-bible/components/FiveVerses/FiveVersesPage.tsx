@@ -6,17 +6,21 @@ import type { TranslationBook } from "../../managers/FreeUseBibleAPI";
 import {
   bonusIn,
   chapterLengths,
-  CLOSENESS_POINTS,
   EXACT_BONUS,
   formatGameDate,
   gameDateToday,
   isPracticeGame,
+  maxScore,
   missOf,
   newPracticeGame,
   pointsOf,
   puzzleFor,
   resolveGameDate,
+  PART_POINTS,
   scoreOf,
+  scoringOf,
+  stepCost,
+  type Scoring,
 } from "../../managers/fiveVerses/game";
 import {
   VERSES_PER_DAY,
@@ -41,7 +45,6 @@ import {
   Bookshelf,
   NumberTiles,
   SectionKey,
-  sectionNames,
   shelfBooks,
 } from "./ChoicePicker";
 import { ChallengeBanner, FiveVersesResults } from "./FiveVersesResults";
@@ -85,13 +88,13 @@ export function FiveVersesPage(props: {
   const day = isPractice ? (props.dayBeforePractice ?? gameDateToday()) : date;
   const userId = state.login.userId.value;
   const challenger = props.challenger
-    ? parseChallenger(props.challenger)
+    ? parseChallenger(props.challenger, date)
     : null;
   const result = isPractice
     ? game.completedAtMs === undefined
       ? undefined
       : {
-          points: pointsOf(game, puzzle),
+          points: pointsOf(game, date),
           completedAtMs: game.completedAtMs,
         }
     : fiveVerses.results.value[date];
@@ -163,6 +166,7 @@ export function FiveVersesPage(props: {
             <ChallengeBanner
               state={state}
               challenger={challenger}
+              isPerfect={challenger.score === maxScore(scoringOf(date))}
               ownScore={result ? scoreOf(result.points) : null}
             />
           )}
@@ -184,7 +188,7 @@ export function FiveVersesPage(props: {
           <>
             {!isPractice && <SharingNotice state={state} />}
             <Progress
-              points={pointsOf(game, puzzle)}
+              points={pointsOf(game, date)}
               current={Math.min(shown, VERSES_PER_DAY - 1)}
             />
             <VerseRound
@@ -194,7 +198,7 @@ export function FiveVersesPage(props: {
               date={date}
               answer={puzzle[Math.min(shown, VERSES_PER_DAY - 1)]!}
               guess={game.guesses[shown]}
-              points={pointsOf(game, puzzle)[shown] ?? 0}
+              points={pointsOf(game, date)[shown] ?? 0}
               books={books.value}
               attempt={retry.value}
               onRetry={() => retry.value++}
@@ -295,6 +299,7 @@ function VerseRound(props: {
   const keyboard = useRef(false);
   const returnChapter = useRef<number | null>(null);
   const returnBook = useRef<string | null>(null);
+  const scoring = scoringOf(props.date);
   const draft = fiveVerses.getDraft(props.date);
   const setDraft = (next: GuessDraft) => fiveVerses.setDraft(props.date, next);
   const order = props.state.settings.settings.value.bookOrientation;
@@ -453,7 +458,7 @@ function VerseRound(props: {
     }
   };
   const step = chapter === null ? "chapter" : "verse";
-  const bonus = bonusIn([props.points]);
+  const bonus = bonusIn([props.points], scoring);
 
   return (
     <div
@@ -493,7 +498,7 @@ function VerseRound(props: {
                 defaultValue: "Which book is this verse from?",
               })}
         </h3>
-        <ScoringHelp />
+        <ScoringHelp scoring={scoring} />
       </div>
       {!guess && fiveVerses.getGame(props.date).guesses.length === 0 && (
         <p className="sb-five-verses-hint">
@@ -609,7 +614,7 @@ function VerseRound(props: {
           <p className="sb-five-verses-outcome-points">
             <strong>{props.points - bonus}</strong>{" "}
             {t("five-verses-of", {
-              max: CLOSENESS_POINTS,
+              max: scoring.closeness,
               defaultValue: "of {{max}}",
             })}
           </p>
@@ -651,20 +656,71 @@ function VerseRound(props: {
   );
 }
 
-/** Opens over the shelves, so neither it nor they move. */
-function ScoringHelp() {
-  const { t, isRtl } = useI18n();
-  const open = useSignal(false);
-  const button = useRef<HTMLButtonElement>(null);
-  const label = t("five-verses-scoring", { defaultValue: "How scoring works" });
-  const steps = [
+interface ScoringStep {
+  name: string;
+  detail?: string;
+  points: string;
+}
+
+function scoringSteps(t: Translate): ScoringStep[] {
+  const { testament, book, chapter, verse } = PART_POINTS;
+  const upTo = (points: number) =>
+    t("five-verses-score-up-to", { points, defaultValue: "up to {{points}}" });
+  return [
+    {
+      name: t("five-verses-score-testament", {
+        defaultValue: "The right testament",
+      }),
+      points: String(testament),
+    },
+    {
+      name: t("five-verses-score-book-part", { defaultValue: "The book" }),
+      detail: t("five-verses-score-book-step", {
+        points: stepCost("book"),
+        defaultValue: "{{points}} less for each book away",
+      }),
+      points: upTo(book),
+    },
+    {
+      name: t("five-verses-score-chapter-part", {
+        defaultValue: "The chapter",
+      }),
+      detail: t("five-verses-score-chapter-step", {
+        points: stepCost("chapter"),
+        defaultValue:
+          "In the right book, {{points}} less for each chapter away",
+      }),
+      points: upTo(chapter),
+    },
+    {
+      name: t("five-verses-score-verse-part", { defaultValue: "The verse" }),
+      detail: t("five-verses-score-verse-step", {
+        points: stepCost("verse"),
+        defaultValue:
+          "In the right chapter, {{points}} less for each verse away",
+      }),
+      points: upTo(verse),
+    },
+    {
+      name: t("five-verses-score-exact", { defaultValue: "The exact verse" }),
+      detail: t("five-verses-score-exact-on-top", {
+        defaultValue: "A bonus on top",
+      }),
+      points: `+${EXACT_BONUS}`,
+    },
+  ];
+}
+
+/** For the days before the rules changed. */
+function firstScoringSteps(t: Translate): ScoringStep[] {
+  return [
     {
       name: t("five-verses-score-exact", { defaultValue: "The exact verse" }),
       detail: t("five-verses-score-exact-detail", {
         bonus: EXACT_BONUS,
         defaultValue: "With a {{bonus}}-point bonus",
       }),
-      points: `${CLOSENESS_POINTS} + ${EXACT_BONUS}`,
+      points: `200 + ${EXACT_BONUS}`,
     },
     {
       name: t("five-verses-score-chapter", {
@@ -704,6 +760,17 @@ function ScoringHelp() {
       points: "0",
     },
   ];
+}
+
+/** Opens over the shelves, so neither it nor they move. */
+function ScoringHelp(props: { scoring: Scoring }) {
+  const { t, isRtl } = useI18n();
+  const open = useSignal(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const label = t("five-verses-scoring", { defaultValue: "How scoring works" });
+  const { closeness } = props.scoring;
+  const steps =
+    props.scoring.version === 2 ? firstScoringSteps(t) : scoringSteps(t);
   return (
     <>
       <button
@@ -729,7 +796,7 @@ function ScoringHelp() {
       >
         <p>
           {t("five-verses-score-closer", {
-            max: CLOSENESS_POINTS,
+            max: closeness,
             defaultValue:
               "The closer your guess, the more you score, up to {{max}} points a verse.",
           })}
@@ -790,29 +857,18 @@ function Distance(props: { answer: PuzzleVerse; guess: PuzzleVerse }) {
           })}
         </>
       );
-    case "book":
+    case "books":
       return (
         <>
-          {t("five-verses-off-book", {
-            section: sectionNames(t)[miss.section],
-            defaultValue: "Right section ({{section}}), wrong book.",
-          })}
-        </>
-      );
-    case "section":
-      return (
-        <>
-          {t("five-verses-off-section", {
-            defaultValue: "Right testament, wrong section.",
-          })}
-        </>
-      );
-    case "testament":
-      return (
-        <>
-          {t("five-verses-off-testament", {
-            defaultValue: "Wrong testament.",
-          })}
+          {miss.sameTestament
+            ? t("five-verses-off-books", {
+                count: miss.count,
+                defaultValue: "Right testament, {{count}} books off.",
+              })
+            : t("five-verses-off-testament", {
+                count: miss.count,
+                defaultValue: "Wrong testament, {{count}} books off.",
+              })}
         </>
       );
   }

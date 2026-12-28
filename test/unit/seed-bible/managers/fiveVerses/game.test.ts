@@ -4,20 +4,19 @@ import {
   currentStreak,
   dayClosesAt,
   isRealVerse,
-  MAX_SCORE,
+  maxScore,
   mergeGameResults,
   missOf,
   parseGameResults,
   playedOnTheDay,
-  pointsFor,
   pointsOf,
   pointsToEmoji,
   puzzleFor,
   resolveGameDate,
   SCORING_VERSION,
   scoreOf,
+  scoringOf,
   shiftGameDate,
-  VERSE_POINTS,
   type GameProgress,
   type GameResult,
 } from "@packages/seed-bible/seed-bible/managers/fiveVerses/game";
@@ -30,9 +29,11 @@ import {
 import { BOOK_CHAPTER_VERSE_COUNTS } from "@packages/seed-bible/seed-bible/managers/bookChapterVerseCounts";
 
 const DAY = "2026-12-26";
+/** The first day scored out of 100 a verse. */
+const NEW_DAY = "2026-12-29";
 const PUZZLE = puzzleFor(DAY);
 const NOW = 1_000;
-const PERFECT = Array<number>(VERSES_PER_DAY).fill(VERSE_POINTS);
+const PERFECT = Array<number>(VERSES_PER_DAY).fill(300);
 const CANON = Object.keys(BOOK_CHAPTER_VERSE_COUNTS);
 
 function play(...guesses: PuzzleVerse[]): GameProgress {
@@ -120,9 +121,14 @@ describe("guessing", () => {
     expect(applyGuess(done, wrong, NOW + 1)).toBe(done);
   });
 
-  it("gives 1,500 points for five exact verses", () => {
-    expect(scoreOf(pointsOf(play(...PUZZLE), PUZZLE))).toBe(1500);
-    expect(MAX_SCORE).toBe(1500);
+  it.each([
+    [DAY, 1500],
+    ["2026-12-28", 1500],
+    [NEW_DAY, 1000],
+    ["practice-42", 1000],
+  ])("gives five exact verses on %s %i points", (date, best) => {
+    expect(scoreOf(pointsOf(play(...puzzleFor(date)), date))).toBe(best);
+    expect(maxScore(scoringOf(date))).toBe(best);
   });
 
   it.each(["GEN.51:1", "GEN.1:32", "GEN.1:0", "TOB.1:1"])(
@@ -136,7 +142,34 @@ describe("guessing", () => {
 
 describe("points", () => {
   const points = (answer: string, guess: string) =>
-    pointsFor(verse(answer), verse(guess));
+    scoringOf(NEW_DAY).pointsFor(verse(answer), verse(guess));
+
+  it.each([
+    ["the exact verse", "JHN.3:16", "JHN.3:16", 200],
+    ["the verse beside it", "JHN.3:16", "JHN.3:17", 99],
+    ["the right chapter, far off", "JHN.3:36", "JHN.3:1", 90],
+    ["the next chapter, same verse", "JHN.3:16", "JHN.4:16", 87],
+    ["the right book, far off", "JHN.3:16", "JHN.20:31", 60],
+    ["the next book, whichever chapter", "JHN.3:16", "LUK.3:16", 55],
+    ["two books away", "JHN.3:16", "MRK.1:1", 50],
+    ["the right testament, far off", "JHN.3:16", "REV.1:1", 10],
+    ["the wrong testament, a page away", "MAT.1:1", "MAL.4:6", 45],
+    ["the wrong testament, far off", "JHN.3:16", "GEN.1:1", 0],
+  ])("for %s", (_, answer, guess, expected) => {
+    expect(points(answer, guess)).toBe(expected);
+    // The same two verses are as far apart either way round.
+    expect(points(guess, answer)).toBe(expected);
+  });
+
+  it("tell how much of a score was bonuses", () => {
+    expect(bonusIn([200, 99, 55, 200, 0], scoringOf(NEW_DAY))).toBe(200);
+    expect(bonusIn([99, 90, 60, 10, 0], scoringOf(NEW_DAY))).toBe(0);
+  });
+});
+
+describe("points up to December 28, 2026", () => {
+  const points = (answer: string, guess: string) =>
+    scoringOf("2026-12-28").pointsFor(verse(answer), verse(guess));
 
   it.each([
     ["the exact verse", "PSA.149:4", "PSA.149:4", 300],
@@ -156,8 +189,8 @@ describe("points", () => {
   });
 
   it("tell how much of a score was bonuses", () => {
-    expect(bonusIn([300, 190, 176, 300, 80])).toBe(200);
-    expect(bonusIn([190, 180, 176, 140, 80])).toBe(0);
+    expect(bonusIn([300, 190, 176, 300, 80], scoringOf(DAY))).toBe(200);
+    expect(bonusIn([190, 180, 176, 140, 80], scoringOf(DAY))).toBe(0);
   });
 });
 
@@ -166,9 +199,9 @@ describe("how far off a guess was", () => {
     ["MIC.6:8", { by: "nothing" }],
     ["MIC.6:5", { by: "verses", count: 3 }],
     ["MIC.4:8", { by: "chapters", count: 2 }],
-    ["JON.2:9", { by: "book", section: "minor-prophets" }],
-    ["PSA.40:10", { by: "section" }],
-    ["MAT.1:1", { by: "testament" }],
+    ["JON.2:9", { by: "books", count: 1, sameTestament: true }],
+    ["PSA.40:10", { by: "books", count: 14, sameTestament: true }],
+    ["MAT.1:1", { by: "books", count: 7, sameTestament: false }],
   ])("is told by the largest part missed: %s", (guess, miss) => {
     expect(missOf(verse("MIC.6:8"), verse(guess))).toEqual(miss);
   });
@@ -247,6 +280,24 @@ describe("saved results", () => {
     ).toEqual([300, 190, 80, 0, 300]);
   });
 
+  it("only count when scored by the day's own rules", () => {
+    const by = (scoring: number | undefined, points: number[]) => ({
+      points,
+      completedAtMs: 1,
+      ...(scoring && { scoring }),
+    });
+    const read = (date: string, result: object) =>
+      parseGameResults({
+        scoring: SCORING_VERSION,
+        results: { [date]: result },
+      })[date];
+    const today = by(3, [200, 99, 55, 10, 0]);
+    expect(read(NEW_DAY, today)).toEqual(today);
+    expect(read(NEW_DAY, by(undefined, [80, 30, 0, 0, 0]))).toBeUndefined();
+    expect(read(NEW_DAY, by(3, [101, 0, 0, 0, 0]))).toBeUndefined();
+    expect(read(DAY, by(3, [80, 30, 0, 0, 0]))).toBeUndefined();
+  });
+
   it("keep the first finish when a day was played on two devices", () => {
     const first = { points: [1, 1, 1, 1, 1], completedAtMs: 1 };
     const second = { points: [2, 2, 2, 2, 2], completedAtMs: 2 };
@@ -264,9 +315,11 @@ describe("saved results", () => {
   });
 
   it("turn into faces that each say what the guess got right", () => {
-    expect(pointsToEmoji([300, 190, 180, 176, 140])).toBe(
-      "🌟200+100 🎯190 🎯180 🔥176 🔥140"
+    expect(
+      pointsToEmoji([200, 90, 87, 60, 55, 10, 0], scoringOf(NEW_DAY))
+    ).toBe("🌟100+100 🎯90 🔥87 🔥60 🤔55 😬10 🙈0");
+    expect(pointsToEmoji([300, 180, 140, 80, 0], scoringOf(DAY))).toBe(
+      "🌟200+100 🎯180 🔥140 🤔80 🙈0"
     );
-    expect(pointsToEmoji([80, 30, 0])).toBe("🤔80 😬30 🙈0");
   });
 });

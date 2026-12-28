@@ -2,8 +2,9 @@ import { useI18n } from "../../i18n";
 import type { FiveVersesManager } from "../../managers/fiveVerses/FiveVersesManager";
 import {
   gameDateToday,
-  FULL_SCORE,
+  fullScore,
   scoreOf,
+  scoringOf,
 } from "../../managers/fiveVerses/game";
 import { VERSES_PER_DAY } from "../../managers/fiveVerses/puzzle";
 import { Button } from "../Button/Button";
@@ -23,6 +24,7 @@ export function FiveVersesSection(props: {
   // Re-renders with the shared tick, so the card turns over at midnight.
   useTimeContext();
   const date = gameDateToday();
+  const scoring = scoringOf(date);
   const result = fiveVerses.results.value[date];
   const game = fiveVerses.getGame(date);
   const finished = game.guesses.length;
@@ -42,12 +44,12 @@ export function FiveVersesSection(props: {
               <strong className="sb-five-verses-card-title">
                 {t("five-verses-score", {
                   score: scoreOf(result.points),
-                  max: FULL_SCORE,
+                  max: fullScore(scoring),
                   defaultValue: "{{score}} of {{max}}",
                 })}
               </strong>
-              <ResultMarks points={result.points} />
-              <BonusNote points={result.points} />
+              <ResultMarks points={result.points} scoring={scoring} />
+              <BonusNote points={result.points} scoring={scoring} />
             </>
           ) : (
             <>
