@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import { createInMemoryTranslationStore } from "@packages/seed-bible/seed-bible/managers/OfflineTranslationStore";
-import { SUGGESTION_DELAY_MS } from "@packages/seed-bible/seed-bible/managers/PromptsManager";
+import {
+  LAST_SUGGESTION_DAY_KEY,
+  SUGGESTION_DELAY_MS,
+} from "@packages/seed-bible/seed-bible/managers/PromptsManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import {
   createTestSeedBibleState,
@@ -15,10 +18,10 @@ import {
 } from "./testUtils/mockBibleApiData";
 
 /**
- * Each visit (each new state here) suggests one thing at most. Whatever comes
- * of the first-run tour, it doesn't lead to the install dialog, and answering
- * that doesn't lead to the offline download dialog: each waits for a visit of
- * its own.
+ * One suggestion a day at most (each new state here is a visit). The exception
+ * is finishing the first-run tour, which may lead to one setup offer:
+ * installing the app or saving a translation. Declining or skipping the tour
+ * leads to nothing.
  */
 
 const PRIVATE_API_ENDPOINT = "https://vmfnri.helloao.org";
@@ -87,6 +90,11 @@ function holdClock() {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 }
 
+/** Moves on to the day after the last suggestion. */
+function nextDay() {
+  window.localStorage.setItem(LAST_SUGGESTION_DAY_KEY, "2020-01-01");
+}
+
 describe("suggestions from one visit to the next", () => {
   beforeEach(() => {
     window.localStorage.clear();
@@ -96,7 +104,7 @@ describe("suggestions from one visit to the next", () => {
     vi.useRealTimers();
   });
 
-  it("suggests the tour, installing, and downloading on a visit each", async () => {
+  it("suggests the tour, installing, and downloading on a day each", async () => {
     const first = await createState();
     await offerCard(first);
     // Only one is up, and the others aren't recorded as having been shown.
@@ -108,8 +116,11 @@ describe("suggestions from one visit to the next", () => {
     expect(window.localStorage.getItem(TUTORIAL_SEEN_KEY)).toBe("true");
     expect(window.localStorage.getItem(INSTALL_DISMISSED_KEY)).toBeNull();
     expect(window.localStorage.getItem(PROMPT_SHOWN_KEY)).toBeNull();
+    // Opening the app again the same day brings nothing.
+    await expectNothingFollows(await createState());
     vi.useRealTimers();
 
+    nextDay();
     const second = await createState();
     await waitFor(
       () => second.onboarding.step.value === "install",
@@ -122,6 +133,7 @@ describe("suggestions from one visit to the next", () => {
     expect(window.localStorage.getItem(PROMPT_SHOWN_KEY)).toBeNull();
     vi.useRealTimers();
 
+    nextDay();
     const third = await createState();
     await waitFor(
       () => third.bibleData.offline.downloadPrompt.value !== null,
@@ -130,32 +142,53 @@ describe("suggestions from one visit to the next", () => {
     expect(third.onboarding.step.value).toBe("done");
   }, 20_000);
 
-  it("suggests nothing more after the tour, finished or skipped", async () => {
-    for (const leave of [
-      finishTour,
-      (state: SeedBibleState) => {
-        state.tutorial.skip();
-        expect(state.tutorial.skipPromptVisible.value).toBe(true);
-        state.tutorial.keepTutorials();
-      },
-    ]) {
-      window.localStorage.clear();
-      const state = await createState();
-      await offerCard(state);
-      holdClock();
-      state.tutorial.acceptPrompt();
-      expect(state.tutorial.running.value).toBe(true);
+  it("offers to install after the tour is finished, then nothing more", async () => {
+    const state = await createState();
+    await offerCard(state);
+    holdClock();
+    state.tutorial.acceptPrompt();
+    finishTour(state);
+    expectNoSuggestion(state);
 
-      leave(state);
+    await vi.advanceTimersByTimeAsync(SUGGESTION_DELAY_MS);
+    expect(state.onboarding.step.value).toBe("install");
+    expect(state.bibleData.offline.downloadPrompt.value).toBeNull();
 
-      await expectNothingFollows(state);
-      expect(window.localStorage.getItem(INSTALL_DISMISSED_KEY)).toBeNull();
-      expect(window.localStorage.getItem(PROMPT_SHOWN_KEY)).toBeNull();
-      vi.useRealTimers();
-    }
+    state.onboarding.dismissInstall();
+    await expectNothingFollows(state);
+    expect(window.localStorage.getItem(PROMPT_SHOWN_KEY)).toBeNull();
   }, 20_000);
 
-  it("takes the offer down for a tip, and makes it again another visit", async () => {
+  it("offers the download after the tour when there is nothing to install", async () => {
+    window.localStorage.setItem(INSTALL_DISMISSED_KEY, "true");
+    const state = await createState();
+    await offerCard(state);
+    holdClock();
+    state.tutorial.acceptPrompt();
+    finishTour(state);
+
+    await vi.advanceTimersByTimeAsync(SUGGESTION_DELAY_MS);
+    expect(state.bibleData.offline.downloadPrompt.value).not.toBeNull();
+  }, 20_000);
+
+  it("offers nothing after the tour is skipped, or taken again", async () => {
+    const state = await createState();
+    await offerCard(state);
+    holdClock();
+    state.tutorial.acceptPrompt();
+    state.tutorial.skip();
+    expect(state.tutorial.skipPromptVisible.value).toBe(true);
+    state.tutorial.keepTutorials();
+    await expectNothingFollows(state);
+
+    state.tutorial.start();
+    finishTour(state);
+    await expectNothingFollows(state);
+    expect(window.localStorage.getItem(INSTALL_DISMISSED_KEY)).toBeNull();
+    expect(window.localStorage.getItem(PROMPT_SHOWN_KEY)).toBeNull();
+  }, 20_000);
+
+  it("takes the offer down for a tip, and makes it again another day", async () => {
     const state = await createState();
     await offerCard(state);
     holdClock();
@@ -168,6 +201,7 @@ describe("suggestions from one visit to the next", () => {
     await expectNothingFollows(state);
     vi.useRealTimers();
 
+    nextDay();
     await offerCard(await createState());
   }, 20_000);
 

@@ -28,6 +28,7 @@ const KEYS = [
   "sb-session-close-confirm-dismissed",
   "sb-reader-settings-early",
   "sb-install-dismissed",
+  "sb-last-suggestion-day",
   "sb-christmas-theme-prompt",
   "sb-tutorial-seen",
   "sb-tutorial-opted-out",

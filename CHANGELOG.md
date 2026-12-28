@@ -12,7 +12,8 @@
 
 ### 🔧 Changed
 
-- Show one suggestion at most each time you open Seed Bible, such as taking the tour, installing the app, saving a translation or trying the Christmas theme, instead of one after another.
+- Show one suggestion a day at most, such as taking the tour, installing the app, saving a translation or trying the Christmas theme, instead of one after another.
+  - Finishing the tour can still lead to one offer to install the app or save a translation.
   - Signing in, too, asks you one thing at most.
   - The References extension waits for a quiet moment before offering to save its data, instead of asking as soon as it starts.
 

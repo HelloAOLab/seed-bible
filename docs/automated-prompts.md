@@ -3,15 +3,17 @@
 An automated pop-up is one Seed Bible shows without being asked to: "Would you like a quick tour?", "Install the app", "Try the Christmas theme?". They all go through one place, [`PromptsManager`](../packages/seed-bible/seed-bible/managers/PromptsManager.ts), which keeps two promises:
 
 1. **There is never more than one on screen.**
-2. **One trigger never leads to more than one.** Closing a pop-up isn't a trigger, so answering one never brings up the next.
+2. **One trigger never leads to more than one.** Closing a pop-up isn't a trigger, so answering one never brings up the next. (Finishing the introduction tour can lead to one setup offer; see below.)
 
 ## The two kinds
 
-**Suggestions** are the app's own idea. At most **one per visit** (a visit is one page load), and only once the reader has been in view with nothing over it for `SUGGESTION_DELAY_MS`. If several apply, the one with the lowest `order` shows, and the others wait for another visit.
+**Suggestions** are the app's own idea. At most **one a day** on each device (counted by the local date), and only once the reader has been in view with nothing over it for `SUGGESTION_DELAY_MS`. If several apply, the one with the lowest `order` shows, and the others wait for another day.
 
-A visit's suggestion is given up when something else has already interrupted: another automated pop-up, a tour, an extension asking for permission, or a friend or claim link's dialog. No suggestion is made in a compact partner-site embed, or on a visit that started from a shared link.
+The one exception is **setting up after the tour**. When someone takes the introduction tour to its end for the first time, one more suggestion may follow, if its rule says `setup: true` (installing the app, or else saving a translation). Declining, skipping or replaying the tour brings up nothing.
 
-**Follow-ups** respond to something the user just did, such as signing in. At most **one per action**. If a suggestion card is up, the follow-up takes its place, and the suggestion comes back another visit. If a dialog is up, a follow-up with `waits: true` holds on until it closes; one without is dropped.
+A visit (one page load) gives up its suggestion when something else has already interrupted: another automated pop-up, a tour, an extension asking for permission, or a friend or claim link's dialog. No suggestion is made in a compact partner-site embed, or on a visit that started from a shared link.
+
+**Follow-ups** respond to something the user just did, such as signing in. At most **one per action**. If a suggestion card is up, the follow-up takes its place, and the suggestion comes back another day. If a dialog is up, a follow-up with `waits: true` holds on until it closes; one without is dropped.
 
 Corner cards are hidden while a dialog or a tour is up.
 
@@ -43,7 +45,7 @@ Corner cards are hidden while a dialog or a tour is up.
 
 ## Adding one
 
-1. Add an id to `PROMPT_RULES`, as a `suggestion` or a `follow-up`, and pick its `order`.
+1. Add an id to `PROMPT_RULES`, as a `suggestion` or a `follow-up`, and pick its `order`. Give a suggestion `setup: true` only if it helps a new user get set up, so that it can follow the tour.
 2. In the manager that owns it, write an `open()` that shows it and returns `true`, or returns `false` when there's nothing to ask. **Record "already asked" inside `open()`**, so a pop-up that never got its turn isn't counted as seen.
 3. Hand it over, usually in `SeedBibleStateManager`:
 

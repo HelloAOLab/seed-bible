@@ -10,7 +10,10 @@ import {
   makeUrl,
   translations,
 } from "./testUtils/mockBibleApiData";
-import { SUGGESTION_DELAY_MS } from "@packages/seed-bible/seed-bible/managers/PromptsManager";
+import {
+  LAST_SUGGESTION_DAY_KEY,
+  SUGGESTION_DELAY_MS,
+} from "@packages/seed-bible/seed-bible/managers/PromptsManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import {
   MOBILE_BREAKPOINT,
@@ -373,6 +376,11 @@ describe.each(PAGES)(
     });
   }
 );
+
+// Each test is a day of its own: a day only has one suggestion.
+beforeEach(() => {
+  window.localStorage.removeItem(LAST_SUGGESTION_DAY_KEY);
+});
 
 /**
  * What a reading plan link offers depends on whether the visitor has already

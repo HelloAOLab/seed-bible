@@ -2427,13 +2427,20 @@ export function createSeedBibleState(
     });
   });
 
-  // Finishing a tour, however it started, isn't a cue for the next pop-up.
+  // A tour uses up the visit's suggestion, however it started.
   effect(() => {
     if (tutorial.running.value) {
       prompts.endSuggestions();
     }
   });
-  // Nor is answering the dialog a friend link or a claim link opens.
+  // Except the introduction, for someone who takes it to the end: installing
+  // the app or saving a translation is a natural next step in getting set up.
+  effect(() => {
+    if (tutorial.introductionFinished.value) {
+      prompts.suggestSetup();
+    }
+  });
+  // So does the dialog a friend link or a claim link opens.
   const { searchParams: initialParams } = navigation.initialUrl;
   if (
     initialParams.has(ADD_FRIEND_PARAM) ||

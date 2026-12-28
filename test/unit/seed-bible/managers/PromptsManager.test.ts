@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { signal } from "@preact/signals";
 import {
   createPromptsManager,
@@ -65,7 +66,8 @@ function setUp() {
 
 describe("PromptsManager", () => {
   beforeEach(() => {
-    vi.useFakeTimers();
+    window.localStorage.clear();
+    vi.useFakeTimers({ now: new Date(2026, 5, 1, 9) });
   });
 
   afterEach(() => {
@@ -171,6 +173,75 @@ describe("PromptsManager", () => {
       vi.advanceTimersByTime(SUGGESTION_DELAY_MS * 2);
 
       expect(before.opened + after.opened).toBe(0);
+    });
+
+    it("shows one a day, and doesn't count a day that had nothing to ask", () => {
+      const visit = (hasSomethingToAsk = true) => {
+        const { prompts, suggest } = setUp();
+        prompts.start();
+        const christmas = suggest("christmas-theme", hasSomethingToAsk);
+        vi.advanceTimersByTime(SUGGESTION_DELAY_MS * 2);
+        return christmas.visible;
+      };
+
+      expect(visit(false)).toBe(false);
+      expect(visit()).toBe(true);
+      expect(visit()).toBe(false);
+
+      vi.setSystemTime(new Date(2026, 5, 1, 23, 50));
+      expect(visit()).toBe(false);
+      // The next day, though not yet 24 hours later.
+      vi.setSystemTime(new Date(2026, 5, 2, 7));
+      expect(visit()).toBe(true);
+    });
+
+    it("still answers what the user does on a day that had its suggestion", () => {
+      const first = setUp();
+      first.prompts.start();
+      first.suggest("install-app");
+      vi.advanceTimersByTime(SUGGESTION_DELAY_MS);
+
+      const second = setUp();
+      second.prompts.start();
+
+      expect(second.followUp("offline-recovery").visible).toBe(true);
+    });
+
+    it("allows one setup suggestion after the tour, and only a setup one", () => {
+      const { prompts, suggest } = setUp();
+      prompts.start();
+      const tutorial = suggest("tutorial-offer");
+      const christmas = suggest("christmas-theme");
+      const download = suggest("offline-download");
+      const install = suggest("install-app", false);
+      vi.advanceTimersByTime(SUGGESTION_DELAY_MS);
+      tutorial.answer();
+
+      prompts.suggestSetup();
+      vi.advanceTimersByTime(SUGGESTION_DELAY_MS);
+      expect(prompts.active.value).toBe("offline-download");
+
+      download.answer();
+      vi.advanceTimersByTime(SUGGESTION_DELAY_MS * 10);
+      expect(prompts.active.value).toBeNull();
+      expect(christmas.opened + install.opened).toBe(0);
+    });
+
+    it("offers setup after a tour begun on a day that had its suggestion", () => {
+      const first = setUp();
+      first.prompts.start();
+      first.suggest("tutorial-offer");
+      vi.advanceTimersByTime(SUGGESTION_DELAY_MS);
+
+      const { prompts, suggest } = setUp();
+      prompts.start();
+      const install = suggest("install-app");
+      vi.advanceTimersByTime(SUGGESTION_DELAY_MS);
+      expect(install.visible).toBe(false);
+
+      prompts.suggestSetup();
+      vi.advanceTimersByTime(SUGGESTION_DELAY_MS);
+      expect(install.visible).toBe(true);
     });
 
     it("can be withdrawn, before or after it is shown", () => {

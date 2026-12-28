@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
-import { SUGGESTION_DELAY_MS } from "@packages/seed-bible/seed-bible/managers/PromptsManager";
+import {
+  LAST_SUGGESTION_DAY_KEY,
+  SUGGESTION_DELAY_MS,
+} from "@packages/seed-bible/seed-bible/managers/PromptsManager";
 import {
   createTestSeedBibleState,
   waitFor,
@@ -42,6 +45,11 @@ async function createStateWithLoadedChapter(todayOpen: boolean) {
   );
   return state;
 }
+
+// Each test is a day of its own: a day only has one suggestion.
+beforeEach(() => {
+  window.localStorage.removeItem(LAST_SUGGESTION_DAY_KEY);
+});
 
 /**
  * The tutorial offers its tour once the reader is visible. Today covers the

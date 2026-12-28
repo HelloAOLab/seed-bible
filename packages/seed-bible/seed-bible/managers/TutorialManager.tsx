@@ -416,6 +416,11 @@ export interface TutorialManager {
   activeTutorialId: ReadonlySignal<string | null>;
   /** Whether the user has already completed/skipped the onboarding tour. */
   completed: ReadonlySignal<boolean>;
+  /**
+   * Whether the user has just taken the introduction to its end for the first
+   * time. Stays false for a tour that was skipped, declined, or taken again.
+   */
+  introductionFinished: ReadonlySignal<boolean>;
   /** Whether the user has opted out of all future tutorial prompts. */
   optedOut: ReadonlySignal<boolean>;
   /**
@@ -550,6 +555,7 @@ export function createTutorialManager(
   // "Turn off all tutorials?" follow-up dialog visibility (see
   // `skipPromptVisible` in the interface).
   const skipPromptVisible = signal<boolean>(false);
+  const introductionFinished = signal<boolean>(false);
 
   // The active step set is chosen at `start()` / `startContextual()` time
   // (snapshotted so a resize mid-tour doesn't swap the steps out from under us).
@@ -936,7 +942,11 @@ export function createTutorialManager(
 
   const next = () => {
     if (index.value >= activeSteps.value.length - 1) {
+      const firstTime = mode.value !== "contextual" && !completed.value;
       finish();
+      if (firstTime) {
+        introductionFinished.value = true;
+      }
       return;
     }
     index.value += 1;
@@ -974,6 +984,7 @@ export function createTutorialManager(
     isLast,
     canGoBack,
     completed,
+    introductionFinished,
     optedOut,
     promptVisible,
     skipPromptVisible,

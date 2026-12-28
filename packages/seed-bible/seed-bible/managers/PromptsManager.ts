@@ -6,6 +6,11 @@ import {
   untracked,
   type ReadonlySignal,
 } from "@preact/signals";
+import { safeLocalStorage } from "../app/localStorage";
+import { localDateKey } from "./todayLayout";
+
+/** The local date a suggestion was last shown on this device. */
+export const LAST_SUGGESTION_DAY_KEY = "sb-last-suggestion-day";
 
 /**
  * How long the reader has to stay in view, with nothing over it, before a
@@ -26,7 +31,8 @@ export const FOLLOW_UP_DELAY_MS = 250;
  * Every pop-up the app shows without being asked to, and the rules each one
  * follows. `docs/automated-prompts.md` describes them for people.
  *
- * - `suggestion`: the app's own idea. One per visit, at a quiet moment.
+ * - `suggestion`: the app's own idea. One a day, at a quiet moment. One with
+ *   `setup` may also follow the introduction tour, whatever the day has had.
  * - `follow-up`: a response to something the user just did. One per action.
  *
  * When several are possible, the lowest `order` is shown and the rest don't
@@ -35,9 +41,9 @@ export const FOLLOW_UP_DELAY_MS = 250;
  */
 export const PROMPT_RULES = {
   "tutorial-offer": { kind: "suggestion", order: 10 },
-  "install-app": { kind: "suggestion", order: 20 },
+  "install-app": { kind: "suggestion", order: 20, setup: true },
   "offline-update": { kind: "suggestion", order: 30 },
-  "offline-download": { kind: "suggestion", order: 40 },
+  "offline-download": { kind: "suggestion", order: 40, setup: true },
   "christmas-theme": { kind: "suggestion", order: 50 },
 
   "adopt-device-content": { kind: "follow-up", order: 10, waits: true },
@@ -48,7 +54,7 @@ export const PROMPT_RULES = {
 } as const satisfies Record<string, PromptRule>;
 
 type PromptRule =
-  | { kind: "suggestion"; order: number }
+  | { kind: "suggestion"; order: number; setup?: boolean }
   | { kind: "follow-up"; order: number; waits: boolean };
 
 type PromptIdOfKind<Kind extends PromptRule["kind"]> = {
@@ -100,9 +106,9 @@ export interface PromptsManager {
   screenBusy: ReadonlySignal<boolean>;
   /**
    * Puts a suggestion forward for this visit. It's shown at the next quiet
-   * moment if it comes first among those put forward and nothing else has
-   * popped up this visit; otherwise it has to be put forward again on another
-   * one. Returns a function that withdraws it.
+   * moment if it comes first among those put forward, no suggestion has been
+   * shown today, and nothing else has popped up this visit; otherwise it has
+   * to be put forward again on another one. Returns a function that withdraws it.
    */
   suggest: (suggestion: Suggestion) => () => void;
   /** Asks something that follows from what the user just did. */
@@ -112,6 +118,12 @@ export interface PromptsManager {
    * interrupted the user, or is about to.
    */
   endSuggestions: () => void;
+  /**
+   * Lets one `setup` suggestion show at the next quiet moment, even though the
+   * day or the visit has had its suggestion. Called when the user finishes the
+   * introduction tour: they are getting set up, so it isn't an interruption.
+   */
+  suggestSetup: () => void;
   /**
    * Lets waiting pop-ups appear. Called once, after the first render, so that
    * none is part of what the browser matches against the server's HTML.
@@ -127,6 +139,12 @@ function orderOf(id: SuggestionId | FollowUpId): number {
     : EXTENSION_ORDER;
 }
 
+function isSetup(id: SuggestionId): boolean {
+  const rule: PromptRule | undefined =
+    PROMPT_RULES[id as keyof typeof PROMPT_RULES];
+  return rule?.kind === "suggestion" && rule.setup === true;
+}
+
 const byOrder = (
   a: { id: SuggestionId | FollowUpId },
   b: { id: SuggestionId | FollowUpId }
@@ -137,7 +155,8 @@ const byOrder = (
  *
  * 1. there is never more than one at a time, and
  * 2. one trigger never leads to more than one. Closing a pop-up isn't a
- *    trigger, so it never brings up the next.
+ *    trigger, so it never brings up the next. Finishing the introduction tour
+ *    is one, for a single `setup` suggestion.
  *
  * Each pop-up's owner keeps its own rules about whether it has anything to ask
  * (once per device, once per season, and so on) and draws it.
@@ -152,8 +171,11 @@ export function createPromptsManager(options: {
   canSuggest: () => boolean;
 }): PromptsManager {
   const started = signal(false);
-  const suggestionsEnded = signal(false);
+  /** Which suggestions this visit still has room for. */
+  const allowed = signal<"any" | "setup" | "none">("any");
   const suggestions = signal<Suggestion[]>([]);
+  /** Had their turn this visit, and had nothing to ask or came too late today. */
+  const passed = new Set<Suggestion>();
   const waitingFollowUps = signal<FollowUp[]>([]);
   const usedTriggers = new Set<string>();
 
@@ -165,10 +187,7 @@ export function createPromptsManager(options: {
   const canSuggest = computed(options.canSuggest);
 
   const endSuggestions = () => {
-    batch(() => {
-      suggestionsEnded.value = true;
-      suggestions.value = [];
-    });
+    allowed.value = "none";
   };
 
   const show = (prompt: Suggestion | FollowUp): boolean =>
@@ -197,7 +216,7 @@ export function createPromptsManager(options: {
   const readyToSuggest = computed(
     () =>
       started.value &&
-      !suggestionsEnded.value &&
+      allowed.value !== "none" &&
       active.value === null &&
       waitingFollowUps.value.length === 0 &&
       !screenBusy.value &&
@@ -205,15 +224,29 @@ export function createPromptsManager(options: {
   );
 
   effect(() => {
+    const forSetup = allowed.value === "setup";
     if (!readyToSuggest.value || suggestions.value.length === 0) {
       return;
     }
     const timer = setTimeout(() => {
-      const candidates = [...suggestions.peek()].sort(byOrder);
-      // The ones that had nothing to ask don't stay to ask later: only a
-      // suggestion put forward after this gets another look.
-      suggestions.value = [];
-      candidates.some(show);
+      const today = localDateKey(new Date());
+      const candidates = suggestions
+        .peek()
+        .filter(({ id }) => !forSetup || isSetup(id))
+        // Only the tour gives one that had its turn another look.
+        .filter((suggestion) => forSetup || !passed.has(suggestion))
+        .sort(byOrder);
+      const hadTodays =
+        !forSetup &&
+        safeLocalStorage.getItem(LAST_SUGGESTION_DAY_KEY) === today;
+      if (!hadTodays && candidates.some(show)) {
+        safeLocalStorage.setItem(LAST_SUGGESTION_DAY_KEY, today);
+        return;
+      }
+      if (forSetup) {
+        endSuggestions();
+      }
+      candidates.forEach((suggestion) => passed.add(suggestion));
     }, SUGGESTION_DELAY_MS);
     return () => clearTimeout(timer);
   });
@@ -284,12 +317,10 @@ export function createPromptsManager(options: {
 
   const suggest = (suggestion: Suggestion) =>
     untracked(() => {
-      if (!suggestionsEnded.value) {
-        suggestions.value = [
-          ...suggestions.value.filter((other) => other.id !== suggestion.id),
-          suggestion,
-        ];
-      }
+      suggestions.value = [
+        ...suggestions.value.filter((other) => other.id !== suggestion.id),
+        suggestion,
+      ];
       return () =>
         untracked(() => {
           suggestions.value = suggestions.value.filter(
@@ -307,6 +338,9 @@ export function createPromptsManager(options: {
     suggest,
     followUp,
     endSuggestions,
+    suggestSetup: () => {
+      allowed.value = "setup";
+    },
     start: () => {
       started.value = true;
     },
