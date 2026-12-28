@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { PlaylistSchema } from "./PlaylistManager";
+import { PlaylistSchema, type Playlist } from "./PlaylistManager";
 import { safeLocalStorage } from "../app/localStorage";
 
 /**
@@ -42,6 +42,35 @@ export function readPlaylistDraft(locator: string): StoredPlaylistDraft | null {
   }
 }
 
+type PlaylistItem = Playlist["items"][number];
+
+const hasUnfinishedVideoLink = (item: PlaylistItem) =>
+  item.type === "bible-verse" &&
+  !!item.video &&
+  !z.url().safeParse(item.video.url).success;
+
+/**
+ * `playlist` without the step video links the playlist format would refuse,
+ * such as one still being typed without its https://. One of those would make
+ * the whole kept draft unreadable, losing every edit in it rather than just
+ * the half-typed link.
+ */
+function withoutUnfinishedVideoLinks(playlist: Playlist): Playlist {
+  if (!playlist.items.some(hasUnfinishedVideoLink)) {
+    return playlist;
+  }
+  return {
+    ...playlist,
+    items: playlist.items.map((item) => {
+      if (item.type !== "bible-verse" || !hasUnfinishedVideoLink(item)) {
+        return item;
+      }
+      const { video: _video, ...rest } = item;
+      return rest;
+    }),
+  };
+}
+
 /** Keeps `draft` for `locator`. Best-effort: storage can be full or blocked. */
 export function writePlaylistDraft(
   locator: string,
@@ -49,7 +78,10 @@ export function writePlaylistDraft(
 ): void {
   safeLocalStorage.setItem(
     `${DRAFT_KEY_PREFIX}${locator}`,
-    JSON.stringify(draft)
+    JSON.stringify({
+      ...draft,
+      draft: withoutUnfinishedVideoLinks(draft.draft),
+    })
   );
 }
 

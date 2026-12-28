@@ -6922,6 +6922,34 @@ describe("createPlaylistManager", () => {
       expect(reloaded.editorStepIndex.value).toBe(1);
     });
 
+    it("keeps the other edits through a reload while a step's video link is half typed", async () => {
+      const scripture = {
+        type: "bible-verse" as const,
+        ref: { bookId: "GEN", chapter: 1 },
+      };
+      const items = [scripture, ...STEPS];
+      getDataMock.mockResolvedValue({
+        success: true,
+        data: makePlaylist({ items }),
+      });
+      const manager = makeManager("user-1");
+      await flush();
+      manager.editPlaylist(makePlaylist({ items }));
+      manager.updateEditingPlaylistMetadata({ title: "Not saved yet" });
+      manager.updateEditingPlaylistItem(0, {
+        ...scripture,
+        video: { url: "youtube.com/watch?v=abc" },
+      });
+
+      const reloaded = reloadAt(window.location.pathname);
+
+      await vi.waitFor(() =>
+        expect(reloaded.editingPlaylist.value?.title).toBe("Not saved yet")
+      );
+      // Only the half-typed link is lost.
+      expect(reloaded.editingPlaylist.value?.items).toEqual(items);
+    });
+
     it("keeps a playlist that was never saved through a reload", async () => {
       getDataMock.mockResolvedValue({
         success: false,
