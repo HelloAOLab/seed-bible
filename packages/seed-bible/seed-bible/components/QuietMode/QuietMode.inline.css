@@ -116,7 +116,8 @@ html[data-sb-quiet="hidden"] .sb-reader-toolbar-wrap {
   pointer-events: none;
 }
 
-/* A reader can keep the translation in view. On phones it's then all that's left
+/* A reader can keep the translation when the rest fades. Scrolling down still
+   slides it away with the header, as it does without quiet mode. On phones it's then all that's left
    of the header, so it needs a background of its own over the text. */
 html[data-sb-quiet="hidden"]:not([data-sb-quiet-translation]) {
   .sb-bible-reader-mobile-header {
@@ -178,16 +179,28 @@ html:not([data-sb-app-layout="mobile"], [data-sb-started])
   }
 }
 
+/* Until the app starts, index.html's mark is what makes the sidebar a rail. */
+html[data-sb-early-sidebar="collapsed"]:not(
+    [data-sb-app-layout="mobile"],
+    [data-sb-started]
+  )
+  .sb-app-root:has(.sb-today-welcome-screen)
+  .sb-tabs-sidebar {
+  margin-inline-start: -4.1rem;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html[data-sb-quiet] {
-    .sb-tabs-sidebar,
+    .sb-tabs-sidebar:not(.sb-tabs-sidebar-resizing),
     .sb-reader-toolbar,
     .sb-reader-floating-nav,
     .sb-reader-toolbar > *,
     .sb-reader-floating-nav > *,
     .sb-bible-reader-mobile-header,
     .sb-bible-reader-mobile-header > *,
-    .sb-bible-reader-mobile-header-actions > *,
+    .sb-bible-reader-mobile-header-actions
+      > :not(.sb-bible-reader-mobile-header-translation),
+    .sb-bible-reader-mobile-header-translation,
     .sb-bible-reader-translation,
     .sb-bible-reader-actions,
     .sb-bible-reader-discover-panel {

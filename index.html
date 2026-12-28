@@ -53,10 +53,15 @@
           // whatever was saved. A signed-in reader may have history, and so no
           // welcome page.
           var path = win.location.pathname;
+          var signedIn = !!storage.getItem("sessionKey");
+          // The server draws the welcome page for everyone. Someone signed in
+          // most likely gets their own Today instead, so keep their sidebar and
+          // toolbar on screen meanwhile (see `useStart` in QuietMode).
+          if (signedIn) root.setAttribute("data-sb-started", "");
           if (
             (/\/today\/?$/.test(path) ||
               (path === "/" && !win.location.search)) &&
-            !storage.getItem("sessionKey")
+            !signedIn
           ) {
             collapsed = true;
           } else if (stored === "true" || stored === "false") {

@@ -87,6 +87,7 @@ describe("index.html early sidebar script", () => {
     restoreViewport();
     document.documentElement.removeAttribute(EARLY_SIDEBAR_COLLAPSED_ATTR);
     document.documentElement.removeAttribute(LAYOUT_ATTRIBUTE);
+    document.documentElement.removeAttribute("data-sb-started");
     window.history.replaceState(null, "", "/");
   });
 
@@ -152,5 +153,15 @@ describe("index.html early sidebar script", () => {
     expect(
       document.documentElement.hasAttribute(EARLY_SIDEBAR_COLLAPSED_ATTR)
     ).toBe(false);
+  });
+
+  it("keeps the sidebar on screen while a signed-in reader's own Today loads", () => {
+    const html = document.documentElement;
+    runEarlySidebar();
+    expect(html.hasAttribute("data-sb-started")).toBe(false);
+
+    localStorage.setItem("sessionKey", "key");
+    runEarlySidebar();
+    expect(html.hasAttribute("data-sb-started")).toBe(true);
   });
 });

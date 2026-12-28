@@ -8,12 +8,17 @@
   flex-direction: column;
   align-items: center;
   box-sizing: border-box;
-  padding: 4.5rem 1.5rem 1rem;
+  padding: 6rem 1.5rem 0;
   text-align: center;
   --sb-welcome-quiet: color-mix(in srgb, var(--sb-font-color), transparent 32%);
 }
 
-.sb-today-pane:has(.sb-today-welcome-screen) .sb-today-container {
+/* A church's own sections can follow, and keep the page's usual room for the
+   bar after them. */
+.sb-today-pane:has(.sb-today-welcome-screen):not(
+    :has(.sb-today-welcome-church:not(:empty))
+  )
+  .sb-today-container {
   padding-bottom: 0;
 }
 
@@ -22,6 +27,24 @@
   width: 100%;
   display: flex;
   flex-direction: column;
+}
+
+.sb-today-welcome-screen-logo {
+  display: flex;
+  height: 3.25rem;
+  margin-bottom: 1.5rem;
+  padding: 0;
+  border: none;
+  border-radius: var(--sb-radius-md);
+  background: none;
+}
+
+/* Height-led, so every logo keeps its own proportions. */
+.sb-today-welcome-screen-logo > img {
+  height: 100%;
+  width: auto;
+  max-width: 12rem;
+  object-fit: contain;
 }
 
 .sb-today-welcome-screen-message {
@@ -128,14 +151,10 @@
   transition-duration: var(--sb-duration-fast);
 }
 
-/* Always as tall as the bottom bar, so nothing moves when the bar arrives. */
+/* Keeps the link above where the bottom bar arrives. The bar comes in on hover,
+   so over the link it would take the click meant for the link. */
 .sb-today-welcome-screen-footer {
-  display: flex;
-  align-items: flex-end;
-}
-
-:where([data-sb-today-layout="desktop"]) .sb-today-welcome-screen-footer {
-  min-height: 5rem;
+  padding-bottom: 5.5rem;
 }
 
 /* Phones stop Today where the bottom bar starts, leaving a strip of the reader
@@ -148,8 +167,9 @@ html[data-sb-app-layout="mobile"]
   bottom: 0;
 }
 
-:where([data-sb-today-layout="mobile"]) .sb-today-welcome-screen-footer {
-  min-height: 4.375rem;
+:where([data-sb-today-layout="mobile"])
+  .sb-today-container:has(.sb-today-welcome-church:not(:empty)) {
+  padding-bottom: 6rem;
 }
 
 /* The link fades out as the bar rises over it. */
@@ -183,7 +203,9 @@ html[data-sb-welcome-bar-hidden] .sb-reader-toolbar-wrap {
 }
 
 /* The server's page has no script yet to set the attribute. */
-.sb-app-root:has(.sb-today-welcome-screen-starting) .sb-reader-toolbar {
+html:not([data-sb-started])
+  .sb-app-root:has(.sb-today-welcome-screen-starting)
+  .sb-reader-toolbar {
   visibility: hidden;
 }
 

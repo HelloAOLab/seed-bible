@@ -1,6 +1,7 @@
 import "./QuietMode.inline.css";
 import { useEffect, useLayoutEffect } from "preact/hooks";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
+import { BOTTOM_REVEAL_MARGIN, isReaderCovered } from "../TabsLayout";
 import {
   createApproachDetector,
   msSinceUsed,
@@ -62,7 +63,10 @@ function createSidebarApproachDetector() {
  */
 function useStart(state: SeedBibleState) {
   const hasLeftWelcome =
-    !state.today.isOpen.value || state.tutorial.running.value;
+    !state.today.isOpen.value ||
+    state.tutorial.running.value ||
+    // A link can open Settings, which lives in the sidebar.
+    state.sidebar.isSettingsOpen.value;
   useLayoutEffect(() => {
     const root = document.documentElement;
     if (hasLeftWelcome) {
@@ -79,8 +83,16 @@ function useStart(state: SeedBibleState) {
   }, [hasLeftWelcome]);
 }
 
+/** The last is an open note or list of answers, which rides on the chapter bar. */
+const BUSY =
+  '[role="menu"], [aria-modal="true"], .sb-verse-selected, .sb-verse-toolbar, .sb-scripture-note-sheet-bar + *';
+
 /** Whether the reader is part-way through something the interface is needed for. */
 function isBusy(state: SeedBibleState) {
+  const tab = state.tabs.tabs.value.find(
+    (item) => item.id === state.tabs.selectedTabId.value
+  );
+  const session = tab?.sharedSession;
   return (
     state.tutorial.running.value ||
     state.tutorial.promptVisible.value ||
@@ -91,9 +103,16 @@ function isBusy(state: SeedBibleState) {
     state.app.effectivePanes.value.some(
       (pane) => pane.placement === "fullscreen" && !state.today.isOpen.value
     ) ||
-    !!document.querySelector(
-      '[role="menu"], [aria-modal="true"], .sb-verse-selected, .sb-verse-toolbar'
-    )
+    // On a phone these stop where the bottom bar starts, so without the bar a
+    // strip of the reader would show under them.
+    (state.app.isMobile.value &&
+      !state.today.isOpen.value &&
+      !!tab &&
+      isReaderCovered(state, tab)) ||
+    // The host is waiting for an answer, and the question is in the bars.
+    !!session?.incomingComeBackRequest.value ||
+    !!session?.audioOffer.value ||
+    !!document.querySelector(BUSY)
   );
 }
 
@@ -139,26 +158,52 @@ export function QuietMode({ state }: { state: SeedBibleState }) {
     const onPointerLeave = () => {
       mouse = null;
     };
-    // Touch has no hover, so a tap anywhere brings everything back.
+    // Not every browser says on the click itself what made it.
+    let pointerType = "";
+    const onPointerDown = (event: PointerEvent) => {
+      pointerType = event.pointerType;
+    };
+    // Touch has no hover, so a tap anywhere brings everything back. On the
+    // Bible text that's all it does: the verse under the finger would otherwise
+    // be selected, and its sheet would cover the bars that were asked for.
     const onClick = (event: MouseEvent) => {
-      if ((event as PointerEvent).pointerType !== "mouse") {
-        wakeQuiet();
+      if (pointerType === "mouse") {
+        return;
       }
+      if (
+        pointerType === "touch" &&
+        quietStage.peek() === "hidden" &&
+        event.target instanceof Element &&
+        event.target.closest(".sb-chapter-content")
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      wakeQuiet();
     };
     const onFocus = (event: FocusEvent) => {
       if (isWithinInterface(state, event.target)) {
         wakeQuiet();
       }
     };
-    // Scrolling back up is how phone readers ask for the controls.
+    // Scrolling back up is how phone readers ask for the controls, and the end
+    // of a chapter is where they need the way to the next one.
     const onScroll = (event: Event) => {
       const scroller = event.target;
+      // A finger scrolling the sidebar or Discover makes no mouse movement.
+      if (isWithinInterface(state, scroller)) {
+        wakeQuiet();
+        return;
+      }
       if (!(scroller instanceof Element) || !state.app.isMobile.value) {
         return;
       }
       const before = scrollTops.get(scroller) ?? scroller.scrollTop;
       scrollTops.set(scroller, scroller.scrollTop);
-      if (scroller.scrollTop < before - 4) {
+      const { scrollTop, scrollHeight, clientHeight } = scroller;
+      const isAtEnd =
+        scrollHeight - scrollTop - clientHeight <= BOTTOM_REVEAL_MARGIN;
+      if (scrollTop < before - 4 || (isAtEnd && scrollTop > before)) {
         wakeQuiet();
       }
     };
@@ -192,6 +237,7 @@ export function QuietMode({ state }: { state: SeedBibleState }) {
 
     document.addEventListener("pointermove", onPointerMove);
     document.documentElement.addEventListener("pointerleave", onPointerLeave);
+    document.addEventListener("pointerdown", onPointerDown, true);
     document.addEventListener("click", onClick, true);
     document.addEventListener("focusin", onFocus);
     document.addEventListener("scroll", onScroll, true);
@@ -202,6 +248,7 @@ export function QuietMode({ state }: { state: SeedBibleState }) {
         "pointerleave",
         onPointerLeave
       );
+      document.removeEventListener("pointerdown", onPointerDown, true);
       document.removeEventListener("click", onClick, true);
       document.removeEventListener("focusin", onFocus);
       document.removeEventListener("scroll", onScroll, true);

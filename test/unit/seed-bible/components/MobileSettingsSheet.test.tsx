@@ -58,6 +58,8 @@ describe("MobileSettingsSheet — compact embed", () => {
     expect(
       document.querySelector(".sb-mobile-settings-sheet-all-settings")
     ).toBeNull();
+    // Quiet mode doesn't run in an embed.
+    expect(document.body.textContent).not.toContain("Quiet mode");
   });
 
   it("keeps Go to all settings on the phone reader", () => {
@@ -77,6 +79,7 @@ describe("MobileSettingsSheet — compact embed", () => {
     );
     expect(button).not.toBeNull();
     expect(button?.textContent).toContain("Go to all settings");
+    expect(document.body.textContent).toContain("Quiet mode");
   });
 });
 

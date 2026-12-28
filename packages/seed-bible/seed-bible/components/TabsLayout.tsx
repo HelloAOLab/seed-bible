@@ -13,6 +13,7 @@ import type { TabSlot, TabsLayoutManager } from "../managers/TabsLayoutManager";
 import type { SeedBibleState } from "../managers/SeedBibleStateManager";
 import { type ToolsManager } from "../managers/BibleToolsManager";
 import { batch, effect } from "@preact/signals";
+import { quietStage } from "./QuietMode/quietModeState";
 import { useI18n } from "../i18n/I18nManager";
 import { translateTitle } from "../app/utils";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
@@ -38,7 +39,7 @@ interface TabSlotReaderProps {
 // the toolbar auto-expands back into view. A few pixels of slack absorbs
 // sub-pixel rounding and elastic overscroll so the reveal fires reliably at
 // the true bottom.
-const BOTTOM_REVEAL_MARGIN = 4;
+export const BOTTOM_REVEAL_MARGIN = 4;
 
 // The swipe track is three panels wide — previous preview | current | next
 // preview — so one panel is a third of it. Keep in sync with
@@ -90,7 +91,10 @@ function setSwipeTrackDragging(track: HTMLDivElement, dragging: boolean) {
  * hides the reader: a pane, the chat panel, or the playlist editor showing
  * its list of steps or a step's card instead of the text.
  */
-function isReaderCovered(state: SeedBibleState, tab: ReaderTab): boolean {
+export function isReaderCovered(
+  state: SeedBibleState,
+  tab: ReaderTab
+): boolean {
   const hasPane = (state.panes?.panes?.value?.length ?? 0) > 0;
   const isChatOpen = state.sidebar?.isChatPanelOpen?.value ?? false;
   const editorCoversReader =
@@ -165,6 +169,19 @@ export function TabSlotReader(props: TabSlotReaderProps) {
       }
     });
   }, [isCompactReader, state, tab]);
+
+  // Scrolling down hides the bars as well as quiet mode does. When quiet mode
+  // brings the interface back, undo both, or a tap would leave them away.
+  useEffect(() => {
+    let wasHidden = false;
+    return effect(() => {
+      const isHidden = quietStage.value === "hidden";
+      if (wasHidden && !isHidden) {
+        setIsScrolled(false);
+      }
+      wasHidden = isHidden;
+    });
+  }, []);
 
   // The element the reader actually scrolls in: the slot itself on desktop, the
   // centre swipe panel on mobile. Held as state rather than a ref so the
