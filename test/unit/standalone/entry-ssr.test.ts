@@ -38,7 +38,7 @@ describe("blockOnAppStylesheets", () => {
 
     expect(html).toContain(`${font}${fontFile}`);
     expect(html.slice(font.length + fontFile.length)).toMatch(
-      /^<link rel="stylesheet" crossorigin href="https:\/\/assets\.test\/assets\/index-abc\.css">/
+      /^<link rel="stylesheet" crossorigin href="https:\/\/assets\.test\/assets\/index-abc\.css" onerror="[^"]*">/
     );
   });
 });

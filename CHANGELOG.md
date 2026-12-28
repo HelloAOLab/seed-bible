@@ -14,6 +14,7 @@
 
 ### 🐛 Fixed
 
+- Fix the book selector and other menus staying unstyled until you restart the app, when the connection dropped while it was loading. ([#2527](https://github.com/HelloAOLab/seed-bible/pull/2527))
 - Open Seed Bible normally from a link with extra slashes at the start of its path, like `seedbible.org//`, instead of the site going down.
 
 ### 🗑️ Removed

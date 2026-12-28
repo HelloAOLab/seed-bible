@@ -379,6 +379,84 @@
         }
       })();
     </script>
+    <script>
+      // The app's stylesheets load without blocking the page (see
+      // script/lib/inlineCriticalCss.ts), so when one fails the app still
+      // starts, but everything outside the inlined critical CSS stays unstyled
+      // until a restart. A dropped mobile connection is enough to cause that,
+      // so a failed stylesheet is asked for again: after a growing delay, and
+      // as soon as the device is back online or the app is back on screen.
+      // The new link takes the failed one's place, since the order of
+      // stylesheets decides which rules win. Called by the
+      // stylesheets' `onerror`, and by the icon script below for its font.
+      (function (win, doc) {
+        // The first try is immediate because Chrome answers it with the failed
+        // preload it remembers, without asking the network; the next one is
+        // a real request.
+        var delays = [0, 1000, 2000, 4000, 8000, 15000, 30000];
+        var waiting = [];
+        function retryNow(entry) {
+          var index = waiting.indexOf(entry);
+          if (index === -1) return;
+          waiting.splice(index, 1);
+          win.clearTimeout(entry.timer);
+          if (!entry.link.isConnected) return;
+          // A link that failed once is never fetched again; a new one is.
+          var link = doc.createElement("link");
+          link.rel = "stylesheet";
+          if (entry.link.hasAttribute("crossorigin")) {
+            link.crossOrigin = entry.link.crossOrigin;
+          }
+          link.href = entry.link.href;
+          link.onerror = function () {
+            waitToRetry(link, entry.attempt + 1, entry.onLoaded);
+          };
+          if (entry.onLoaded) {
+            link.onload = function () {
+              link.onload = null;
+              entry.onLoaded(link, entry.attempt);
+            };
+          }
+          entry.link.replaceWith(link);
+        }
+        function waitToRetry(link, attempt, onLoaded) {
+          var entry = {
+            link: link,
+            attempt: attempt,
+            onLoaded: onLoaded,
+            timer: 0,
+          };
+          // Tells the note editor's own retry (retryChunkImport.ts) to leave
+          // this link alone; its copy wouldn't be retried from here.
+          link.setAttribute("data-sb-retry", "");
+          waiting.push(entry);
+          // Out of timed tries (a file that is really gone, say): only coming
+          // back online or on screen tries again.
+          if (attempt < delays.length) {
+            entry.timer = win.setTimeout(function () {
+              retryNow(entry);
+            }, delays[attempt]);
+          }
+        }
+        function retryAll() {
+          waiting.slice().forEach(function (entry) {
+            // Start the delays over: a phone often says it's online a moment
+            // before requests really work.
+            entry.attempt = 0;
+            retryNow(entry);
+          });
+        }
+        win.addEventListener("online", retryAll);
+        doc.addEventListener("visibilitychange", function () {
+          if (doc.visibilityState === "visible") retryAll();
+        });
+        // `onLoaded` gets the new link once it is in, and how many tries it took.
+        win.__sbStylesheetFailed = function (link, onLoaded, attempt) {
+          link.onload = link.onerror = null;
+          waitToRetry(link, attempt || 0, onLoaded);
+        };
+      })(window, document);
+    </script>
     <!-- The reading font's latin file (27 KB; Google serves it from a
          versioned, immutable URL), fetched alongside the stylesheet that names
          it instead of after it, so on a decent connection it is in before the
@@ -418,70 +496,48 @@
           root.classList.remove("sb-icons-pending");
         };
         root.classList.add("sb-icons-pending");
-        // A stylesheet or font that failed once is never fetched again by
-        // itself, so a fresh link takes the failed one's place: after a growing
-        // delay, and as soon as the device is back online. The first try is
-        // immediate because Chrome answers it with the failed preload it
-        // remembers, without asking the network.
-        var delays = [0, 1000, 4000, 15000, 30000];
-        var attempt = 0;
-        var timer = 0;
-        var waiting = false;
-        function retryNow() {
-          if (!waiting) return;
-          waiting = false;
-          window.clearTimeout(timer);
-          var failed = document.getElementById("sb-icon-font-stylesheet");
-          if (!failed) return;
-          var link = document.createElement("link");
-          link.id = failed.id;
-          link.rel = "stylesheet";
-          link.onload = window.__sbIconsStylesheetReady;
-          link.onerror = window.__sbIconsFailed;
-          link.href = failed.href;
-          failed.replaceWith(link);
-        }
-        window.addEventListener("online", retryNow);
-        window.__sbIconsFailed = function () {
-          if (waiting) return;
-          waiting = true;
-          // Out of timed tries: only coming back online tries again.
-          if (attempt < delays.length) {
-            timer = window.setTimeout(retryNow, delays[attempt++]);
-          }
-        };
         // Called once the icon stylesheet is in; the icons keep to the small
         // inlined font (see `sb-icons-pending` in base.inline.css) until the
         // full one has arrived, however long that takes. Until then the icons
         // a page opens on still show, and the rest are blank squares instead
-        // of their names spelled out over the page.
-        window.__sbIconsStylesheetReady = function () {
+        // of their names spelled out over the page. A font file that fails is
+        // only fetched again by a new stylesheet, so that counts as the
+        // stylesheet's failed try number `attempt`.
+        window.__sbIconsStylesheetReady = function (link, attempt) {
           if (!document.fonts || !document.fonts.load) return clear();
           var tries = 0;
           (function check() {
             // Resolves with no faces until the stylesheet's @font-face is
             // registered, so an empty answer means "not yet", not "done".
-            document.fonts
-              .load("24px 'Material Symbols Outlined'", "a")
-              .then(function (faces) {
+            document.fonts.load("24px 'Material Symbols Outlined'", "a").then(
+              function (faces) {
                 if (faces.length || ++tries > 20) clear();
                 else window.setTimeout(check, 100);
-              }, window.__sbIconsFailed);
+              },
+              function () {
+                window.__sbStylesheetFailed(
+                  link,
+                  window.__sbIconsStylesheetReady,
+                  attempt + 1
+                );
+              }
+            );
           })();
         };
       })();
     </script>
     <link
-      id="sb-icon-font-stylesheet"
       rel="preload"
       as="style"
       href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0"
       onload="
         this.onload = null;
         this.rel = 'stylesheet';
-        window.__sbIconsStylesheetReady();
+        window.__sbIconsStylesheetReady(this, 0);
       "
-      onerror="window.__sbIconsFailed()"
+      onerror="
+        window.__sbStylesheetFailed(this, window.__sbIconsStylesheetReady)
+      "
     />
     <noscript>
       <link
