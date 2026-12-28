@@ -22,8 +22,8 @@ export interface InlineVideoAutoPauseOptions {
   onScreenTabIds: ReadonlySignal<readonly string[]>;
   /** Every open tab. */
   openTabIds: ReadonlySignal<readonly string[]>;
-  /** Whether a playlist is playing. */
-  isPlaylistPlaying: ReadonlySignal<boolean>;
+  /** The tabs a playlist is playing in, selected or not. */
+  playlistTabIds: ReadonlySignal<readonly string[]>;
   /**
    * Whether to pause when the app goes to the background. On a phone that's
    * leaving the app; on desktop it's switching tabs or windows, where letting
@@ -67,6 +67,8 @@ export function startInlineVideoAutoPause(
     () => !!discover.inlineVideo.value && !discover.inlineVideoPaused.value
   );
 
+  let playlistTabs: readonly string[] = [];
+
   const disposers = [
     effect(() => {
       if (options.readerCovered.value) pause();
@@ -81,8 +83,13 @@ export function startInlineVideoAutoPause(
     effect(() => {
       if (audioPlayback.isAnyPlaying.value) pause();
     }),
+    // Selecting a playlist's tab, such as its side of a split view, isn't a
+    // playlist starting.
     effect(() => {
-      if (options.isPlaylistPlaying.value) pause();
+      const tabs = options.playlistTabIds.value;
+      const started = tabs.some((id) => !playlistTabs.includes(id));
+      playlistTabs = tabs;
+      if (started) pause();
     }),
     effect(() => {
       if (videoPlaying.value) audioPlayback.pauseAll();

@@ -2517,7 +2517,7 @@ export function createSeedBibleState(
     ),
     onScreenTabIds: screenTabIds,
     openTabIds: computed(() => tabs.tabs.value.map((tab) => tab.id)),
-    isPlaylistPlaying: computed(() => !!playlists.playing.value),
+    playlistTabIds: playlists.playingTabIds,
     pauseInBackground: isCompactReader,
     document: typeof document === "undefined" ? undefined : document,
   });

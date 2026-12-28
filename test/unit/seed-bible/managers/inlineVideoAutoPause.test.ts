@@ -47,7 +47,7 @@ function setup() {
   const readerCovered = signal(false);
   const onScreenTabIds = signal<string[]>(["tab-1"]);
   const openTabIds = signal<string[]>(["tab-1", "tab-2"]);
-  const isPlaylistPlaying = signal(false);
+  const playlistTabIds = signal<string[]>([]);
   const pauseInBackground = signal(true);
   let visibility: DocumentVisibilityState = "visible";
   const doc = Object.defineProperty(new EventTarget(), "visibilityState", {
@@ -60,7 +60,7 @@ function setup() {
     readerCovered,
     onScreenTabIds,
     openTabIds,
-    isPlaylistPlaying,
+    playlistTabIds,
     pauseInBackground,
     document: doc,
   });
@@ -71,7 +71,7 @@ function setup() {
     readerCovered,
     onScreenTabIds,
     openTabIds,
-    isPlaylistPlaying,
+    playlistTabIds,
     pauseInBackground,
     stop,
     goToBackground() {
@@ -167,8 +167,28 @@ describe("startInlineVideoAutoPause", () => {
     const s = track(setup());
     s.discover.playInline(video);
 
-    s.isPlaylistPlaying.value = true;
+    s.playlistTabIds.value = ["tab-1"];
 
+    expect(s.discover.inlineVideoPaused.value).toBe(true);
+  });
+
+  it("pauses the video again only when a playlist starts in a tab that had none", () => {
+    const s = track(setup());
+    s.discover.playInline(video);
+    s.playlistTabIds.value = ["tab-1"];
+    s.discover.markInlineVideoPlaying();
+
+    s.playlistTabIds.value = ["tab-1"];
+    expect(s.discover.inlineVideoPaused.value).toBe(false);
+
+    s.playlistTabIds.value = ["tab-1", "tab-2"];
+    expect(s.discover.inlineVideoPaused.value).toBe(true);
+
+    s.discover.markInlineVideoPlaying();
+    s.playlistTabIds.value = ["tab-2"];
+    expect(s.discover.inlineVideoPaused.value).toBe(false);
+
+    s.playlistTabIds.value = ["tab-2", "tab-1"];
     expect(s.discover.inlineVideoPaused.value).toBe(true);
   });
 

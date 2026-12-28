@@ -5821,6 +5821,57 @@ describe("pausing the inline video when the reader is covered", () => {
   });
 });
 
+describe("pausing the inline video when a playlist starts", () => {
+  const video = {
+    id: "video-1",
+    title: "Genesis Overview",
+    url: "https://www.youtube.com/watch?v=abc123",
+  };
+
+  beforeEach(() => {
+    localStorage.clear();
+    jsdom.reconfigure({ url: "https://example.com" });
+  });
+
+  async function splitView() {
+    const state = await createStateWithTwoTabs();
+    state.tabsLayout.setLayout("split-2v");
+    state.tabsLayout.openTabInSlot(
+      state.tabsLayout.slots.value[1]!.id,
+      "tab-2"
+    );
+    return state;
+  }
+
+  it("keeps a video playing on one side of a split view when the reader clicks back into the playlist's side", async () => {
+    const state = await splitView();
+    state.app.selectTab("tab-2");
+    state.playlists.startPlaying(htmlPlaylist());
+    await waitFor(() => state.playlists.playing.value !== null);
+    state.app.selectTab("tab-1");
+    state.discover.playInline(video);
+
+    state.app.selectTab("tab-2");
+
+    expect(state.discover.inlineVideoTabId.value).toBe("tab-1");
+    expect(state.discover.inlineVideoPaused.value).toBe(false);
+    state.dispose();
+  });
+
+  it("pauses it when a playlist starts on the other side", async () => {
+    const state = await splitView();
+    state.discover.playInline(video);
+    state.app.selectTab("tab-2");
+    expect(state.discover.inlineVideoPaused.value).toBe(false);
+
+    state.playlists.startPlaying(htmlPlaylist());
+    await waitFor(() => state.playlists.playing.value !== null);
+
+    expect(state.discover.inlineVideoPaused.value).toBe(true);
+    state.dispose();
+  });
+});
+
 describe("a friend's full profile", () => {
   const ADA = "ada0ada0-0000-4000-8000-000000000ada";
   let container: HTMLDivElement;

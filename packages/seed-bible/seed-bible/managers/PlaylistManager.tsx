@@ -1918,6 +1918,17 @@ export function createPlaylistManager(
       : null;
   });
 
+  /** The tabs a playlist is playing in, selected or not. */
+  const playingTabIds = computed(() =>
+    tabs.tabs.value
+      .filter((tab) =>
+        tab.readingState.enabledExtensions.value.some(
+          (r) => r.id === PLAYLIST_READING_EXTENSION_ID
+        )
+      )
+      .map((tab) => tab.id)
+  );
+
   const actualView = computed(() =>
     discover.resolveActualView(!!playing.value)
   );
@@ -5091,6 +5102,7 @@ export function createPlaylistManager(
       (() => void) | null
     >,
     playing,
+    playingTabIds,
     holdsReadingState,
     openingPlayback,
     openQueueItem,
