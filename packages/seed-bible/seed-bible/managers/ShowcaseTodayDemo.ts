@@ -351,6 +351,8 @@ export function createShowcaseTodayDemo(options: {
       // The demo's people have no profiles to open, and Today can't be left.
       onOpenProfile: undefined,
       onClose: undefined,
+      // The bell would show, and open, the visitor's own notifications.
+      notifications: undefined,
       onOpenBookSelector: () =>
         options.onOpenPassage({
           bookId: passage.book,
