@@ -22,6 +22,8 @@ export function openLinkShareModal(options: {
   /** Names what Copy puts on the clipboard, such as "Copy playlist link". */
   copyTitle: string;
   copiedMessage: string;
+  /** Shown over the ways to share, such as what the link gives away. */
+  note?: string;
   copyFailedMessage: string;
   /** Runs once a session started from the sheet exists and is selected. */
   onSessionStarted?: (session: BibleReadingSession) => void;
@@ -60,6 +62,7 @@ export function openLinkShareModal(options: {
         onSessionStarted={options.onSessionStarted}
         hideSession={options.hideSession}
         copyTitle={options.copyTitle}
+        note={options.note}
         onClose={close}
         onShareLink={() => {
           close();

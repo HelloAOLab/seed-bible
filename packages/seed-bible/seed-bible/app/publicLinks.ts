@@ -28,6 +28,17 @@ export function toShareableUrl(
 }
 
 /**
+ * `url` without the build that a branch's preview address names
+ * (`/b/<branch>/<build>`), so that whoever opens it gets the branch's newest.
+ * Only for a link to the root of the app.
+ */
+export function toNewestPreview(url: URL): URL {
+  const newest = new URL(url);
+  newest.pathname = url.pathname.replace(/^(\/b\/[^/]+)\/[^/]+\/?$/, "$1");
+  return newest;
+}
+
+/**
  * The reverse of {@link toShareableUrl}: the same page in the app (`appUrl` is
  * any address on it, e.g. `location.href`) for a link to the public site, or
  * `null` when `url` points anywhere else.

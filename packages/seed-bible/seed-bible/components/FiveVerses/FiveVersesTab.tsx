@@ -14,8 +14,10 @@ import {
   ContextMenuItem,
   ContextMenuWithButton,
 } from "../ContextMenu/ContextMenu";
+import { CloseButton } from "../CloseButton/CloseButton";
 import { MaterialIcon } from "../icons";
 import { TooltipTrigger } from "../TooltipTrigger/TooltipTrigger";
+import { Button } from "../Button/Button";
 import { FiveVersesIcon } from "./FiveVersesIcon";
 
 /**
@@ -110,6 +112,37 @@ export function FiveVersesTab(props: {
           <span>{t("close", { defaultValue: "Close" })}</span>
         </ContextMenuItem>
       </ContextMenuWithButton>
+    </div>
+  );
+}
+
+/**
+ * The way back to the game after leaving it for a passage, on a phone, where
+ * the tabs are out of sight.
+ */
+export function FiveVersesReturn(props: { state: SeedBibleState }) {
+  const { state } = props;
+  const { t } = useI18n();
+  const { tab, isSelected } = useFiveVersesTab(state);
+  const isHidden = useSignal(false);
+  useEffect(() => {
+    if (isSelected) isHidden.value = false;
+  }, [isSelected]);
+  if (!tab || isSelected || isHidden.value) return null;
+  return (
+    <div className="sb-five-verses-return">
+      <Button
+        variant="primary"
+        shape="pill"
+        icon={<FiveVersesIcon size={18} />}
+        onClick={state.fiveVersesTab.open}
+      >
+        {t("five-verses-return", { defaultValue: "Back to the game" })}
+      </Button>
+      <CloseButton
+        label={t("dismiss", { defaultValue: "Dismiss" })}
+        onClose={() => (isHidden.value = true)}
+      />
     </div>
   );
 }

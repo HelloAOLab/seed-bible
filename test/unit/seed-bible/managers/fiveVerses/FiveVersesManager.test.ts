@@ -151,6 +151,20 @@ describe("playing", () => {
     expect(setUp().game.getGame(TODAY).guesses).toEqual([]);
   });
 
+  it("brings back a day that an older build dropped for its exact verses", async () => {
+    const first = setUp({ userId: "me" });
+    finish(first.game, TODAY);
+    const key = "sb-five-verses:me";
+    const saved = JSON.parse(localStorage.getItem(key)!);
+    localStorage.setItem(key, JSON.stringify({ ...saved, results: {} }));
+
+    const { game, records } = setUp({ userId: "me" });
+    expect(game.results.value[TODAY]?.points).toEqual(PERFECT);
+    await vi.waitFor(() =>
+      expect(records.of("me")?.[TODAY]?.points).toEqual(PERFECT)
+    );
+  });
+
   it("saves a finished day to the account, where friends can read it", async () => {
     const { game, records } = setUp({ userId: "me" });
     finish(game, TODAY);

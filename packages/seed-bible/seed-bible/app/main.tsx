@@ -49,6 +49,7 @@ import { OfflineDownloadPrompt } from "../components/OfflineDownloadPrompt/Offli
 import { OfflineUpdatePrompt } from "../components/OfflineDownloadPrompt/OfflineUpdatePrompt";
 import { OfflineRecoveryToast } from "../components/OfflineDownloadPrompt/OfflineRecoveryToast";
 import { SampleClaim } from "../components/SampleClaim/SampleClaim";
+import { FiveVersesReturn } from "../components/FiveVerses/FiveVersesTab";
 import { ShowcasePage } from "../components/ShowcasePage/ShowcasePage";
 import { customFontStylesheet } from "./fontStylesheets";
 import { JoiningSessionModal } from "../components/JoinSessionModal/JoinSessionModal";
@@ -362,6 +363,10 @@ function MainContent(props: {
         <Suspense fallback={null}>
           <BibleReaderToolbar state={state} />
         </Suspense>
+
+        {state.app.isMobile.value && !fullscreenPane && (
+          <FiveVersesReturn state={state} />
+        )}
 
         <SharedSessionsToasts state={state} />
 

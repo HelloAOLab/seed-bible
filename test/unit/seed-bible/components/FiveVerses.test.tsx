@@ -4,6 +4,7 @@ import { formatV1SessionKey } from "@casual-simulation/aux-common/records/AuthUt
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import type { Translation } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
 import { FIVE_VERSES_PANE_ID } from "@packages/seed-bible/seed-bible/components/FiveVerses/FiveVersesPage";
+import { toNewestPreview } from "@packages/seed-bible/seed-bible/app/publicLinks";
 import { SHARED_RESULTS_MARKER } from "@packages/seed-bible/seed-bible/managers/fiveVerses/FiveVersesManager";
 import {
   gameDateToday,
@@ -336,7 +337,7 @@ describe("Chapter and Verse Guessing Game", () => {
     expect(container.querySelectorAll(".sb-five-verses-number")).toHaveLength(
       150
     );
-    expect(container.querySelector(".sb-five-verses-confirm")).toBeNull();
+    expect(text()).not.toContain("Lock in");
     press("119");
     expect(container.querySelectorAll(".sb-five-verses-number")).toHaveLength(
       176
@@ -503,7 +504,9 @@ describe("Chapter and Verse Guessing Game", () => {
     expect(text()).toMatch(/4 correct books · 4 correct chapters · 4 exact/);
     // The comparison is for trying the scoring out, not for the real site.
     expect(text()).not.toContain("original");
-    expect(text()).toContain("Includes 100 bonus");
+    expect(text()).toContain("Includes 100 bonus points");
+    expect(text()).toContain("Exact match");
+    expect(text()).not.toContain(`You said Book ${PUZZLE[1]!.bookId}`);
   });
 
   it("changes the translation from the settings, keeping the guess so far", async () => {
@@ -547,7 +550,7 @@ describe("Chapter and Verse Guessing Game", () => {
       );
       const shown = settingsDialog()!.textContent!;
       expect(shown).toContain("Book order");
-      expect(shown.includes("Share my results")).toBe(signedIn);
+      expect(shown.includes("Show my scores to friends")).toBe(signedIn);
     }
   );
 
@@ -588,7 +591,7 @@ describe("Chapter and Verse Guessing Game", () => {
     await copyResult();
 
     expect(copied[0]).toContain("1500/1500");
-    expect(copied[0]).toContain("🌟100 🌟100 🌟100 🌟100 🌟100");
+    expect(copied[0]).toContain("🌟300 🌟300 🌟300 🌟300 🌟300");
     // Which verses they were stays secret.
     expect(copied[0]).not.toContain("Book ");
     const link = new URL(copied[0]!.split("\n").at(-1)!);
@@ -606,7 +609,7 @@ describe("Chapter and Verse Guessing Game", () => {
     act(() => render(null, container));
     localStorage.clear();
     await open({ query: link.search.slice(1) });
-    await seeText("Your friend scored 1500. Can you beat it?");
+    await seeText("Your friend scored 1500. Can you match it?");
 
     await playThrough();
     await seeText("You and your friend both scored 1500.");
@@ -618,11 +621,72 @@ describe("Chapter and Verse Guessing Game", () => {
     expect(text()).not.toContain("Can you beat it?");
   });
 
+  it("shares the newest version of a branch's preview, not the one played", () => {
+    const newest = (path: string) =>
+      toNewestPreview(new URL(`https://alpha.test${path}?five-verses=x`)).href;
+    expect(newest("/b/my-branch/0a1b2c")).toBe(
+      "https://alpha.test/b/my-branch?five-verses=x"
+    );
+    expect(newest("/b/my-branch")).toBe(
+      "https://alpha.test/b/my-branch?five-verses=x"
+    );
+    expect(newest("/")).toBe("https://alpha.test/?five-verses=x");
+  });
+
+  it("goes to practice and back without losing the day or the score to beat", async () => {
+    await open({ query: `five-verses=${LONG_AGO}&challenger=976` });
+    await seeText("976");
+
+    press("Practice");
+    await draw();
+    expect(text()).not.toContain("976");
+    act(() => container.querySelector<HTMLElement>('[role="tab"]')!.click());
+    await draw();
+
+    await seeText("Your friend scored 976. Can you beat it?");
+    expect(window.location.search).toContain(`five-verses=${LONG_AGO}`);
+  });
+
+  it("tells a signed-in player once who sees their scores", async () => {
+    const notice = "Friends see your scores on Today and in the game.";
+    await open({ query: `five-verses=${TODAY}`, signedIn: true });
+    await seeText(notice);
+    press("Got it");
+    expect(text()).not.toContain(notice);
+
+    act(() => render(null, container));
+    act(() => void (state.os.sessionKey.value = null));
+    await open({ query: `five-verses=${TODAY}`, signedIn: true });
+    await seeText(verseText("AAB", 0));
+    expect(text()).not.toContain(notice);
+  });
+
+  it("doesn't mention friends' sharing to a guest", async () => {
+    await open({ query: `five-verses=${TODAY}` });
+    await seeText(verseText("AAB", 0));
+    expect(text()).not.toContain("Friends see your scores");
+  });
+
+  it("leaves the player's name out of a link when friends can't see their scores", async () => {
+    await open({ query: `five-verses=${TODAY}`, signedIn: true });
+    await act(async () => void (await state.fiveVerses.setSharing(false)));
+    await playThrough();
+    await seeText("out of 1500");
+    await copyResult();
+    expect(
+      new URL(copied[0]!.split("\n").at(-1)!).searchParams.get("challenger")
+    ).toBe("1500");
+  });
+
   it("switches to practice and back to where the day had got to", async () => {
     await open({ query: `five-verses=${TODAY}` });
     await seeText(verseText("AAB", 0));
     guess(PUZZLE[0]!);
     press("Next verse");
+    await seeText(verseText("AAB", 1));
+    press("Book GEN");
+    press("1");
+    press("5");
 
     press("Practice");
     await draw();
@@ -634,6 +698,9 @@ describe("Chapter and Verse Guessing Game", () => {
     act(() => daily.click());
     await draw();
     await seeText("Verse 2 of 5");
+    await vi.waitFor(() =>
+      expect(button("Lock in Book GEN 1:5")).toBeDefined()
+    );
   });
 
   describe("with a friend who has played", () => {
@@ -770,6 +837,52 @@ describe("Chapter and Verse Guessing Game", () => {
       expect(selected()).toEqual([gameTile()]);
       expect(window.location.search).toContain(`five-verses=${TODAY}`);
       expect(window.location.search).toContain("challenger=976");
+    });
+
+    it("keeps the guess being made while a passage is open", async () => {
+      await open({ query: `five-verses=${TODAY}&challenger=976` });
+      await seeText(verseText("AAB", 0));
+      press("Book GEN");
+      press("1");
+      press("5");
+      await drawSidebar();
+      act(() => tiles()[0]!.click());
+      act(() => gameTile()!.click());
+      await draw();
+      await vi.waitFor(() =>
+        expect(button("Lock in Book GEN 1:5")).toBeDefined()
+      );
+    });
+
+    it("offers a way back from a passage, until it's dismissed or taken", async () => {
+      const { I18nProvider } =
+        await import("@packages/seed-bible/seed-bible/i18n/I18nManager");
+      const { FiveVersesReturn } =
+        await import("@packages/seed-bible/seed-bible/components/FiveVerses/FiveVersesTab");
+      await open({ query: `five-verses=${TODAY}` });
+      act(() =>
+        render(
+          <I18nProvider i18n={state.i18n}>
+            <FiveVersesReturn state={state} />
+          </I18nProvider>,
+          container
+        )
+      );
+      expect(text()).toBe("");
+      const leave = () => act(() => state.panes.closeFullscreenPanes());
+
+      leave();
+      press("Back to the game");
+      expect(pane()).toBeDefined();
+      expect(text()).toBe("");
+
+      leave();
+      act(() =>
+        container
+          .querySelector<HTMLButtonElement>('[aria-label="Dismiss"]')!
+          .click()
+      );
+      expect(text()).toBe("");
     });
 
     it("goes when the player closes the game", async () => {

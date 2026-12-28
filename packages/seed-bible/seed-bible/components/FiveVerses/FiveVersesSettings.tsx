@@ -3,6 +3,7 @@ import { useSignal } from "@preact/signals";
 import { useEffect, useMemo } from "preact/hooks";
 import { useI18n } from "../../i18n";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
+import { Button } from "../Button/Button";
 import { Dialog } from "../Dialog/Dialog";
 import { IconButton } from "../IconButton/IconButton";
 import { SearchableSelect } from "../SearchableSelect/SearchableSelect";
@@ -123,10 +124,12 @@ export function SharingSetting(props: { state: SeedBibleState }) {
   };
   return (
     <SettingRow
-      label={t("five-verses-sharing", { defaultValue: "Share my results" })}
+      label={t("five-verses-sharing", {
+        defaultValue: "Show my scores to friends",
+      })}
       description={t("five-verses-sharing-description", {
         defaultValue:
-          "Friends see your scores here and on their Today page. Never which verses they were.",
+          "Friends see your scores on Today and in the game. Never which verses they were.",
       })}
     >
       <Switch
@@ -134,5 +137,20 @@ export function SharingSetting(props: { state: SeedBibleState }) {
         onToggled={(sharing) => void change(sharing)}
       />
     </SettingRow>
+  );
+}
+
+/** Says once, before any score is shared, who sees it, with a way to say no. */
+export function SharingNotice(props: { state: SeedBibleState }) {
+  const { fiveVerses } = props.state;
+  const { t } = useI18n();
+  if (!fiveVerses.sharingIsNews.value) return null;
+  return (
+    <div className="sb-five-verses-sharing-notice">
+      <SharingSetting state={props.state} />
+      <Button shape="pill" size="sm" onClick={fiveVerses.acknowledgeSharing}>
+        {t("onboarding.gotIt", { defaultValue: "Got it" })}
+      </Button>
+    </div>
   );
 }

@@ -282,8 +282,8 @@ describe("saved results", () => {
 
   it("turn into faces that each say what the guess got right", () => {
     expect(pointsToEmoji([300, 190, 180, 176, 140])).toBe(
-      "🌟100 🎯95 🎯90 🔥88 🔥70"
+      "🌟300 🎯190 🎯180 🔥176 🔥140"
     );
-    expect(pointsToEmoji([80, 30, 0])).toBe("🤔40 😬15 🙈0");
+    expect(pointsToEmoji([80, 30, 0])).toBe("🤔80 😬30 🙈0");
   });
 });

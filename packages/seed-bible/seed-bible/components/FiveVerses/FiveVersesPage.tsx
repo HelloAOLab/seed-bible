@@ -22,7 +22,11 @@ import {
   VERSES_PER_DAY,
   type PuzzleVerse,
 } from "../../managers/fiveVerses/puzzle";
-import { parseChallenger } from "../../managers/fiveVerses/FiveVersesManager";
+import {
+  NOTHING_PICKED,
+  parseChallenger,
+  type GuessDraft,
+} from "../../managers/fiveVerses/FiveVersesManager";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import type { TodayPassageTarget } from "../../managers/TodayManager";
 import { prefersReducedMotion } from "../prefersReducedMotion";
@@ -40,7 +44,7 @@ import {
   shelfBooks,
 } from "./ChoicePicker";
 import { ChallengeBanner, FiveVersesResults } from "./FiveVersesResults";
-import { gameTranslationId } from "./FiveVersesSettings";
+import { gameTranslationId, SharingNotice } from "./FiveVersesSettings";
 
 export const FIVE_VERSES_PANE_ID = "five-verses-pane";
 
@@ -49,7 +53,8 @@ type Translate = ReturnType<typeof useI18n>["t"];
 export function FiveVersesPaneTitle() {
   const { t } = useI18n();
   return (
-    <>{t("five-verses", { defaultValue: "Chapter and Verse Guessing Game" })}</>
+    // The whole name doesn't fit a phone.
+    <>{t("five-verses-tab", { defaultValue: "Chapter and Verse" })}</>
   );
 }
 
@@ -59,6 +64,8 @@ export function FiveVersesPage(props: {
   requestedDate: string;
   /** The score to beat, straight from the address, when opened from a link. */
   challenger: string | null;
+  /** The day to go back to from a round of practice. */
+  dayBeforePractice: string | null;
   onOpenPassage: (target: TodayPassageTarget) => void;
   onOpenDate: (date: string) => void;
   /** Closes the game as its close button does. */
@@ -74,6 +81,7 @@ export function FiveVersesPage(props: {
   const game = fiveVerses.getGame(date);
   const finished = game.guesses.length;
   const isPractice = isPracticeGame(date);
+  const day = isPractice ? (props.dayBeforePractice ?? gameDateToday()) : date;
   const userId = state.login.userId.value;
   const challenger = props.challenger
     ? parseChallenger(props.challenger)
@@ -135,10 +143,7 @@ export function FiveVersesPage(props: {
             options={[
               {
                 value: "daily",
-                label: formatGameDate(
-                  isPractice ? gameDateToday() : date,
-                  language
-                ),
+                label: formatGameDate(day, language),
               },
               {
                 value: "practice",
@@ -147,9 +152,7 @@ export function FiveVersesPage(props: {
             ]}
             onChange={(mode) => {
               if ((mode === "practice") === isPractice) return;
-              props.onOpenDate(
-                isPractice ? gameDateToday() : newPracticeGame()
-              );
+              props.onOpenDate(isPractice ? day : newPracticeGame());
             }}
           />
         </header>
@@ -178,6 +181,7 @@ export function FiveVersesPage(props: {
           />
         ) : (
           <>
+            {!isPractice && <SharingNotice state={state} />}
             <Progress
               points={pointsOf(game, puzzle)}
               current={Math.min(shown, VERSES_PER_DAY - 1)}
@@ -255,17 +259,8 @@ type VerseText =
   | { status: "missing" }
   | { status: "failed" };
 
-/** What has been picked so far, a part at a time. */
-interface Draft {
-  bookId: string | null;
-  chapter: number | null;
-  verse: number | null;
-}
-
-const NOTHING_PICKED: Draft = { bookId: null, chapter: null, verse: null };
-
 /** A chapter opens on its middle verse, the safest guess at one. */
-function withChapter(bookId: string, chapter: number): Draft {
+function withChapter(bookId: string, chapter: number): GuessDraft {
   const verses = chapterLengths(bookId)[chapter - 1]!;
   return { bookId, chapter, verse: Math.ceil(verses / 2) };
 }
@@ -299,7 +294,8 @@ function VerseRound(props: {
   const keyboard = useRef(false);
   const returnChapter = useRef<number | null>(null);
   const returnBook = useRef<string | null>(null);
-  const draft = useSignal<Draft>(NOTHING_PICKED);
+  const draft = fiveVerses.getDraft(props.date);
+  const setDraft = (next: GuessDraft) => fiveVerses.setDraft(props.date, next);
   const order = props.state.settings.settings.value.bookOrientation;
   const top = useRef<HTMLDivElement>(null);
   const clue = useRef<HTMLDivElement>(null);
@@ -324,7 +320,7 @@ function VerseRound(props: {
     };
   }, [translationId, answer, props.attempt]);
 
-  const { bookId, chapter, verse } = draft.value;
+  const { bookId, chapter, verse } = draft;
   const current = loaded.value;
   const ready = !!books && current.status !== "loading";
   useEffect(() => {
@@ -341,7 +337,7 @@ function VerseRound(props: {
     if (pane) pane.style.scrollPaddingTop = `${pinned}px`;
     if (bookId && !books?.some((book) => book.id === bookId)) {
       // A partial translation may no longer offer the old selection.
-      draft.value = NOTHING_PICKED;
+      setDraft(NOTHING_PICKED);
       return;
     }
     if (bookId) {
@@ -352,7 +348,7 @@ function VerseRound(props: {
       const tiles = panel.querySelectorAll<HTMLButtonElement>(
         ".sb-five-verses-number"
       );
-      const target = draft.peek().verse ?? returnChapter.current ?? 1;
+      const target = verse ?? returnChapter.current ?? 1;
       returnChapter.current = null;
       const tile = tiles[target - 1];
       if (keyboard.current) tile?.focus({ preventScroll: true });
@@ -425,28 +421,29 @@ function VerseRound(props: {
 
   const pickBook = (picked: string) => {
     if (guess) return;
-    if (picked === draft.value.bookId) {
+    if (picked === bookId) {
       returnBook.current = picked;
-      draft.value = NOTHING_PICKED;
+      setDraft(NOTHING_PICKED);
       return;
     }
-    draft.value =
+    setDraft(
       chapterLengths(picked).length === 1
         ? withChapter(picked, 1)
-        : { ...NOTHING_PICKED, bookId: picked };
+        : { ...NOTHING_PICKED, bookId: picked }
+    );
   };
   const verseCount =
     bookId && chapter !== null ? chapterLengths(bookId)[chapter - 1]! : 0;
   const pickVerse = (picked: number) => {
-    draft.value = { bookId, chapter, verse: picked };
+    setDraft({ bookId, chapter, verse: picked });
   };
   const goBack = () => {
     if (chapter !== null && chapterLengths(bookId!).length > 1) {
       returnChapter.current = chapter;
-      draft.value = { ...NOTHING_PICKED, bookId };
+      setDraft({ ...NOTHING_PICKED, bookId });
     } else {
       returnBook.current = bookId;
-      draft.value = NOTHING_PICKED;
+      setDraft(NOTHING_PICKED);
     }
   };
   const lockIn = () => {
@@ -516,9 +513,6 @@ function VerseRound(props: {
         {bookId && !guess && (
           <div className="sb-five-verses-picker" ref={picker}>
             <div className="sb-five-verses-trail">
-              <Button shape="pill" size="sm" onClick={goBack}>
-                {t("back", { defaultValue: "Back" })}
-              </Button>
               <strong dir="auto">
                 {bookName(bookId)}
                 {chapter !== null && ` ${chapter}:${verse}`}
@@ -533,7 +527,7 @@ function VerseRound(props: {
                 bookId={bookId}
                 picked={null}
                 onPick={(picked) => {
-                  draft.value = withChapter(bookId, picked);
+                  setDraft(withChapter(bookId, picked));
                 }}
               />
             ) : (
@@ -580,8 +574,11 @@ function VerseRound(props: {
                 </div>
               </>
             )}
-            {step === "verse" && (
-              <div className="sb-five-verses-confirm">
+            <div className="sb-five-verses-confirm">
+              <Button size="lg" shape="pill" onClick={goBack}>
+                {t("back", { defaultValue: "Back" })}
+              </Button>
+              {step === "verse" && (
                 <Button
                   variant="primary"
                   size="lg"
@@ -593,8 +590,8 @@ function VerseRound(props: {
                     defaultValue: "Lock in {{guess}}",
                   })}
                 </Button>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         )}
       </Bookshelf>
@@ -624,7 +621,13 @@ function VerseRound(props: {
               })}
             </p>
           )}
-          <p>
+          <p
+            className={
+              props.points === VERSE_POINTS
+                ? "sb-five-verses-outcome-bonus"
+                : undefined
+            }
+          >
             <Distance answer={answer} guess={guess} />
           </p>
           <BibleBar answer={answer} guess={guess} order={order} />
@@ -769,7 +772,7 @@ function Distance(props: { answer: PuzzleVerse; guess: PuzzleVerse }) {
         <>
           {t("five-verses-exact", {
             bonus: EXACT_BONUS,
-            defaultValue: "Exactly right! That's {{bonus}} bonus points.",
+            defaultValue: "Exact match! +{{bonus}} bonus points",
           })}
         </>
       );

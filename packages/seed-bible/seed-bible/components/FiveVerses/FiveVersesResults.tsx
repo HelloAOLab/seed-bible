@@ -1,6 +1,7 @@
 import { Fragment } from "preact";
 import { useSignal } from "@preact/signals";
 import { useEffect, useMemo } from "preact/hooks";
+import { toNewestPreview } from "../../app/publicLinks";
 import { useI18n } from "../../i18n";
 import {
   FIVE_VERSES_CHALLENGER_PARAM,
@@ -18,7 +19,6 @@ import {
   pointsToEmoji,
   MAX_SCORE,
   newPracticeGame,
-  percentOf,
   playedOnTheDay,
   scoreOf,
   shiftGameDate,
@@ -95,11 +95,17 @@ function ChallengeMessage(props: {
         {name === null
           ? unnamedChallenge(t, score, ownScore)
           : ownScore === null
-            ? t("five-verses-challenge", {
-                name,
-                score,
-                defaultValue: "{{name}} scored {{score}}. Can you beat it?",
-              })
+            ? score === MAX_SCORE
+              ? t("five-verses-challenge-perfect", {
+                  name,
+                  score,
+                  defaultValue: "{{name}} scored {{score}}. Can you match it?",
+                })
+              : t("five-verses-challenge", {
+                  name,
+                  score,
+                  defaultValue: "{{name}} scored {{score}}. Can you beat it?",
+                })
             : ownScore > score
               ? t("five-verses-challenge-won", {
                   name,
@@ -128,10 +134,15 @@ function unnamedChallenge(
   ownScore: number | null
 ): string {
   if (ownScore === null) {
-    return t("five-verses-unnamed-challenge", {
-      score,
-      defaultValue: "Your friend scored {{score}}. Can you beat it?",
-    });
+    return score === MAX_SCORE
+      ? t("five-verses-unnamed-challenge-perfect", {
+          score,
+          defaultValue: "Your friend scored {{score}}. Can you match it?",
+        })
+      : t("five-verses-unnamed-challenge", {
+          score,
+          defaultValue: "Your friend scored {{score}}. Can you beat it?",
+        });
   }
   if (ownScore > score) {
     return t("five-verses-unnamed-challenge-won", {
@@ -181,11 +192,17 @@ export function FiveVersesResults(props: {
     `${props.bookName(verse.bookId)} ${verse.chapter}:${verse.verse}`;
 
   const share = () => {
-    const url = state.navigation.toShareableUrl(
-      state.navigation.linkToBareRoot({
-        [FIVE_VERSES_PARAM]: date,
-        [FIVE_VERSES_CHALLENGER_PARAM]: formatChallenger(score, userId),
-      })
+    const url = toNewestPreview(
+      state.navigation.toShareableUrl(
+        state.navigation.linkToBareRoot({
+          [FIVE_VERSES_PARAM]: date,
+          [FIVE_VERSES_CHALLENGER_PARAM]: formatChallenger(
+            score,
+            // Someone who keeps their scores from friends isn't named either.
+            fiveVerses.sharing.peek() ? userId : null
+          ),
+        })
+      )
     );
     openLinkShareModal({
       id: "share-five-verses",
@@ -204,6 +221,9 @@ export function FiveVersesResults(props: {
       })}\n${pointsToEmoji(result.points)}`,
       kind: "game",
       copyTitle: t("five-verses-copy", { defaultValue: "Copy result" }),
+      note: t("five-verses-share-note", {
+        defaultValue: "Anyone with this link can see your score.",
+      }),
       copiedMessage: t("five-verses-copied", {
         defaultValue: "Result copied. Paste it anywhere to share.",
       }),
@@ -279,16 +299,20 @@ export function FiveVersesResults(props: {
           <li key={index}>
             <button type="button" onClick={() => props.onOpenVerse(verse)}>
               <span className="sb-five-verses-answers-emoji" aria-hidden="true">
-                {emojiFor(percentOf(result.points[index]!))}
+                {emojiFor(result.points[index]!)}
               </span>
               <span className="sb-five-verses-answers-reference">
                 <span dir="auto">{referenceOf(verse)}</span>
                 {props.guesses[index] && (
                   <small>
-                    {t("five-verses-you-said", {
-                      guess: referenceOf(props.guesses[index]),
-                      defaultValue: "You said {{guess}}",
-                    })}
+                    {result.points[index] === VERSE_POINTS
+                      ? t("five-verses-exact-match", {
+                          defaultValue: "Exact match",
+                        })
+                      : t("five-verses-you-said", {
+                          guess: referenceOf(props.guesses[index]),
+                          defaultValue: "You said {{guess}}",
+                        })}
                   </small>
                 )}
               </span>
@@ -301,7 +325,7 @@ export function FiveVersesResults(props: {
                   <small>
                     {t("five-verses-bonus", {
                       bonus: EXACT_BONUS,
-                      defaultValue: "Includes {{bonus}} bonus",
+                      defaultValue: "Includes {{bonus}} bonus points",
                     })}
                   </small>
                 )}

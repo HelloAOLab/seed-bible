@@ -135,6 +135,11 @@ import {
   type FiveVersesManager,
 } from "./fiveVerses/FiveVersesManager";
 import {
+  gameDateToday,
+  isPracticeGame,
+  resolveGameDate,
+} from "./fiveVerses/game";
+import {
   ADMIN_PANE_ID,
   AdminPage,
   AdminPaneTitle,
@@ -443,6 +448,14 @@ export interface ToastOptions {
 export interface AppToast extends ToastOptions {
   id: number;
   message: string;
+}
+
+/** The game that the Chapter and Verse Guessing Game's tab holds. */
+export interface FiveVersesTabState {
+  /** The day or practice round, as the address has it. */
+  date: string;
+  /** The day last played, to go back to from practice, and its score to beat. */
+  day: { date: string; challenger: string | null } | null;
 }
 
 export interface AppState {
@@ -871,7 +884,7 @@ export interface SeedBibleState {
   /** The Chapter and Verse Guessing Game's tab, beside the reader's own. */
   fiveVersesTab: {
     /** The day or practice round it holds. Null when there's no game open. */
-    tab: ReadonlySignal<{ date: string } | null>;
+    tab: ReadonlySignal<FiveVersesTabState | null>;
     /** Whether the game is what's on screen. */
     isOpen: ReadonlySignal<boolean>;
     open: () => void;
@@ -1747,7 +1760,11 @@ export function createSeedBibleState(
       }
       batch(() => {
         fiveVersesDate.value = date;
-        fiveVersesChallenger.value = null;
+        const day = fiveVersesTab.peek()?.day;
+        fiveVersesChallenger.value =
+          day?.date === resolveGameDate(date, gameDateToday())
+            ? day.challenger
+            : null;
       });
     });
   };
@@ -1759,14 +1776,17 @@ export function createSeedBibleState(
   };
   // The game's place among the tabs. It stays while something else is on
   // screen, to go back to, until the player closes the game.
-  const fiveVersesTab = signal<{
-    date: string;
-    challenger: string | null;
-  } | null>(null);
+  const fiveVersesTab = signal<FiveVersesTabState | null>(null);
   effect(() => {
     const date = fiveVersesDate.value;
     const challenger = fiveVersesChallenger.value;
-    if (date !== null) fiveVersesTab.value = { date, challenger };
+    if (date === null) return;
+    fiveVersesTab.value = {
+      date,
+      day: isPracticeGame(date)
+        ? (fiveVersesTab.peek()?.day ?? null)
+        : { date: resolveGameDate(date, gameDateToday()), challenger },
+    };
   });
   const isFiveVersesOpen = computed(() => fiveVersesDate.value !== null);
 
@@ -3698,7 +3718,6 @@ export function createSeedBibleState(
     navigateFromSidebar(() => {
       if (isFiveVersesOpen.peek()) return;
       openFiveVerses(tab.date);
-      fiveVersesChallenger.value = tab.challenger;
     });
   };
   const closeFiveVersesTab = () => {
@@ -5959,6 +5978,7 @@ export function createSeedBibleState(
         state={state}
         requestedDate={date}
         challenger={fiveVersesChallenger.value}
+        dayBeforePractice={fiveVersesTab.value?.day?.date ?? null}
         onOpenPassage={openPassageFromFiveVerses}
         onOpenDate={openFiveVerses}
         onDone={() => panes.closePane(FIVE_VERSES_PANE_ID, "user")}
@@ -5977,8 +5997,7 @@ export function createSeedBibleState(
         id: FIVE_VERSES_PANE_ID,
         placement: "fullscreen",
         hidesToolbar: true,
-        // A phone needs the room for the name.
-        icon: isMobile.peek() ? undefined : renderFiveVersesPaneIcon,
+        icon: renderFiveVersesPaneIcon,
         title: renderFiveVersesPaneTitle,
         header: renderFiveVersesPaneHeader,
         component: renderFiveVersesPane,

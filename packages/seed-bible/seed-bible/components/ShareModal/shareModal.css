@@ -6,6 +6,12 @@
   color: var(--sb-font-color);
 }
 
+.sb-share-note {
+  margin: 0;
+  font-size: var(--sb-font-size-14);
+  color: color-mix(in srgb, var(--sb-font-color), transparent 35%);
+}
+
 .sb-share-actions {
   display: flex;
   flex-direction: column;

@@ -80,6 +80,19 @@ const MAX_SAVED_GAMES = 60;
 
 const EMPTY_GAME: GameProgress = { guesses: [] };
 
+/** What has been picked of the next guess so far, a part at a time. */
+export interface GuessDraft {
+  bookId: string | null;
+  chapter: number | null;
+  verse: number | null;
+}
+
+export const NOTHING_PICKED: GuessDraft = {
+  bookId: null,
+  chapter: null,
+  verse: null,
+};
+
 /** By date, in the order they were last played. */
 type Games = Record<string, GameProgress>;
 
@@ -94,6 +107,12 @@ export interface FiveVersesManager {
   getGame: (date: string) => GameProgress;
   /** Guesses at the day's next verse. There's one guess at each. */
   guess: (date: string, guess: PuzzleVerse) => void;
+  /**
+   * The guess being put together at the day's next verse. Kept only while the
+   * app is open, so that leaving the game for a passage doesn't lose it.
+   */
+  getDraft: (date: string) => GuessDraft;
+  setDraft: (date: string, draft: GuessDraft) => void;
   /** The player's finished days, from this device and their account. */
   results: ReadonlySignal<GameResults>;
   /** Days in a row, as of `today`. */
@@ -102,6 +121,9 @@ export interface FiveVersesManager {
   sharing: ReadonlySignal<boolean>;
   /** Resolves to false, with the setting put back, when it couldn't be saved. */
   setSharing: (sharing: boolean) => Promise<boolean>;
+  /** Whether the player has yet to be told that friends see their scores. */
+  sharingIsNews: ReadonlySignal<boolean>;
+  acknowledgeSharing: () => void;
   /** Someone's finished days, or the player's own. Never rejects. */
   getResults: (userId: string) => Promise<GameResults>;
   /** The translation the player picked for the game, if they have. */
@@ -117,6 +139,8 @@ export interface FiveVersesManager {
 }
 
 const GUEST = "guest";
+const sharingSeenKey = (userId: string) =>
+  `sb-five-verses:sharing-seen:${userId}` as const;
 const storageKey = (userId: string | null) =>
   `sb-five-verses:${userId ?? GUEST}` as const;
 
@@ -140,10 +164,36 @@ function readSaved(userId: string | null): SavedGames {
         games[date] = game;
       }
     }
-    return { games, results: parseGameResults(saved) };
+    return {
+      games,
+      results: { ...resultsOf(games), ...parseGameResults(saved) },
+    };
   } catch {
     return empty;
   }
+}
+
+/**
+ * The finished days among `games`. A preview build from before exact verses got
+ * their bonus drops the days that have one when it saves, but not their guesses.
+ */
+function resultsOf(games: Games): GameResults {
+  return Object.fromEntries(
+    Object.entries(games).flatMap(([date, game]) =>
+      game.guesses.length === VERSES_PER_DAY &&
+      Number.isFinite(game.completedAtMs)
+        ? [
+            [
+              date,
+              {
+                points: pointsOf(game, puzzleFor(date)),
+                completedAtMs: game.completedAtMs!,
+              },
+            ],
+          ]
+        : []
+    )
+  );
 }
 
 function lastPlayed(games: Games): Games {
@@ -187,6 +237,8 @@ export function createFiveVersesManager(options: {
   const results = computed(() => saved.value.results);
   // Kept only while the app is open.
   const practice = signal<Games>({});
+  const drafts = signal<Record<string, GuessDraft>>({});
+  const sharingIsNews = signal(false);
 
   const store = (next: SavedGames) => {
     const kept: SavedGames = {
@@ -318,6 +370,9 @@ export function createFiveVersesManager(options: {
     untracked(() => {
       memberResults.clear();
       sharing.value = true;
+      drafts.value = {};
+      sharingIsNews.value =
+        !!userId && !safeLocalStorage.getItem(sharingSeenKey(userId));
       translationId.value = safeLocalStorage.getItem(
         "sb-five-verses-translation"
       );
@@ -331,7 +386,12 @@ export function createFiveVersesManager(options: {
     });
   });
 
+  const setDraft = (date: string, draft: GuessDraft) => {
+    drafts.value = { ...drafts.peek(), [date]: draft };
+  };
+
   const guess = (date: string, value: PuzzleVerse) => {
+    setDraft(date, NOTHING_PICKED);
     if (isPracticeGame(date)) {
       const round = practice.peek()[date] ?? EMPTY_GAME;
       practice.value = { [date]: applyGuess(round, value, Date.now()) };
@@ -451,10 +511,18 @@ export function createFiveVersesManager(options: {
       (isPracticeGame(date) ? practice.value : saved.value.games)[date] ??
       EMPTY_GAME,
     guess,
+    getDraft: (date) => drafts.value[date] ?? NOTHING_PICKED,
+    setDraft,
     results,
     streak: (today = gameDateToday()) => currentStreak(results.value, today),
     sharing,
     setSharing,
+    sharingIsNews,
+    acknowledgeSharing: () => {
+      const userId = login.userId.peek();
+      if (userId) safeLocalStorage.setItem(sharingSeenKey(userId), "true");
+      sharingIsNews.value = false;
+    },
     getResults,
     translationId,
     setTranslation: (id) => {

@@ -228,11 +228,6 @@ export function hitsIn(points: readonly number[]) {
   };
 }
 
-/** How close a guess came, out of 100. The bonus adds nothing to this. */
-export function percentOf(points: number): number {
-  return Math.round(Math.min(points / CLOSENESS_POINTS, 1) * 100);
-}
-
 /** Whether the verse exists, going by the usual chapters and verses. */
 export function isRealVerse(guess: PuzzleVerse): boolean {
   const verses = chapterLengths(guess.bookId)[guess.chapter - 1] ?? 0;
@@ -382,26 +377,21 @@ export function mergeGameResults(
   return merged;
 }
 
-/** One for each thing a guess can get right, by the least percentage it gets. */
+/** One for each thing a guess can get right, by the fewest points it gets. */
 const EMOJI: readonly [number, string][] = [
-  [100, "🌟"],
-  [90, "🎯"],
-  [70, "🔥"],
-  [40, "🤔"],
-  [15, "😬"],
+  [VERSE_POINTS, "🌟"],
+  [CHAPTER_POINTS, "🎯"],
+  [BOOK_POINTS, "🔥"],
+  [80, "🤔"],
+  [30, "😬"],
   [0, "🙈"],
 ];
 
-export function emojiFor(percent: number): string {
-  return EMOJI.find(([lowest]) => percent >= lowest)![1];
+export function emojiFor(points: number): string {
+  return EMOJI.find(([fewest]) => points >= fewest)![1];
 }
 
 /** The result as a line of text, for pasting into a message. */
 export function pointsToEmoji(points: readonly number[]): string {
-  return points
-    .map((each) => {
-      const percent = percentOf(each);
-      return `${emojiFor(percent)}${percent}`;
-    })
-    .join(" ");
+  return points.map((each) => `${emojiFor(each)}${each}`).join(" ");
 }
