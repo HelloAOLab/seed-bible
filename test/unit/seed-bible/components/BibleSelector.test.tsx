@@ -787,6 +787,93 @@ describe("BibleSelector", () => {
       expect(scrollTo).toHaveBeenCalledWith({ top: 50, behavior: "auto" });
     });
 
+    it("does not scroll the list when a chapter takes focus from a mouse press", async () => {
+      await openExodus();
+      const scroller = container.querySelector<HTMLElement>(".books-item")!;
+      const scrollTo = vi.fn();
+      scroller.style.overflowY = "auto";
+      Object.defineProperty(scroller, "scrollTo", { value: scrollTo });
+      Object.defineProperty(scroller, "scrollHeight", { value: 1000 });
+      Object.defineProperty(scroller, "clientHeight", { value: 200 });
+      vi.spyOn(
+        HTMLElement.prototype,
+        "getBoundingClientRect"
+      ).mockImplementation(function (this: HTMLElement) {
+        const box = (top: number, bottom: number) =>
+          ({
+            top,
+            bottom,
+            left: 0,
+            right: 100,
+            width: 100,
+            height: bottom - top,
+          }) as DOMRect;
+        if (this === scroller) return box(0, 200);
+        if (this.id === "chapter-btn-5") return box(190, 220);
+        return box(500, 530);
+      });
+      const realMatches = Element.prototype.matches;
+      vi.spyOn(Element.prototype, "matches").mockImplementation(function (
+        this: Element,
+        selector: string
+      ) {
+        return selector === ":focus-visible"
+          ? false
+          : realMatches.call(this, selector);
+      });
+
+      act(() =>
+        container.querySelector<HTMLElement>("#chapter-btn-5")!.focus()
+      );
+
+      expect(scrollTo).not.toHaveBeenCalled();
+    });
+
+    it("runs the chapters right to left in an RTL translation: Left goes to the next chapter, and past the last one on to the next book", async () => {
+      const exodus = await openExodus();
+      const realComputedStyle = window.getComputedStyle.bind(window);
+      vi.spyOn(window, "getComputedStyle").mockImplementation((el, pseudo) =>
+        el.classList?.contains("show-sidebar-chapter")
+          ? ({ direction: "rtl" } as CSSStyleDeclaration)
+          : realComputedStyle(el, pseudo)
+      );
+      vi.spyOn(
+        HTMLElement.prototype,
+        "getBoundingClientRect"
+      ).mockImplementation(function (this: HTMLElement) {
+        const box = (top: number, left: number, w = 30) =>
+          ({
+            top,
+            bottom: top + 30,
+            left,
+            right: left + w,
+            width: w,
+            height: 30,
+          }) as DOMRect;
+        if (this.id === "booktab-EXO") return box(0, 0, 210);
+        const chapter = /^chapter-btn-(\d+)$/.exec(this.id);
+        if (chapter) {
+          const index = Number(chapter[1]) - 1;
+          return box(60 + Math.floor(index / 7) * 30, (6 - (index % 7)) * 30);
+        }
+        return box(500, 0, 100);
+      });
+      const tiles = Array.from(
+        container.querySelectorAll<HTMLElement>("button.sidebar-itm")
+      );
+      const nextBook = tiles[tiles.indexOf(exodus) + 1]!;
+      const chapter = (n: number) =>
+        container.querySelector<HTMLElement>(`#chapter-btn-${n}`)!;
+
+      act(() => chapter(1).focus());
+      press("ArrowLeft");
+      expect(document.activeElement).toBe(chapter(2));
+
+      act(() => chapter(40).focus());
+      press("ArrowLeft");
+      expect(document.activeElement).toBe(nextBook);
+    });
+
     it("moves on to the next book from the end of the chapters, but not from the middle", async () => {
       const exodus = await openExodus();
       const tiles = Array.from(
@@ -2694,6 +2781,58 @@ describe("BibleSelector translation selector", () => {
       }
     });
 
+    it("leaves focus on the tip's buttons when the list closes under a tour step", async () => {
+      const { selectorState, bibleDataManager, state } =
+        await createSelectorFixture();
+      act(() => {
+        render(
+          <BibleSelector
+            isOpen={true}
+            onClose={vi.fn()}
+            selectorState={selectorState}
+            bibleDataManager={bibleDataManager}
+            app={state.app}
+            tutorial={state.tutorial}
+          />,
+          container
+        );
+      });
+      act(() => {
+        setAvailableTranslations(
+          [makeTranslation("AAB", "English")],
+          bibleDataManager
+        );
+        selectorState.selectingTranslation.value = true;
+      });
+      await waitFor(() =>
+        Boolean(container.querySelector(".sb-translation-list"))
+      );
+      act(() =>
+        state.tutorial.startContextual("selector-tip", [
+          {
+            id: "selector-books",
+            target: ".sidebar-results",
+            titleKey: "tutorial.selectorBooksTitle",
+            titleDefault: "Select books and chapters",
+            bodyKey: "tutorial.selectorBooksBody",
+            bodyDefault: "Choose a chapter from here to begin reading.",
+            placement: "top",
+            group: "selector",
+          },
+        ])
+      );
+      await waitFor(() => Boolean(container.querySelector(".sb-tour-popover")));
+      const popover = container.querySelector<HTMLElement>(".sb-tour-popover")!;
+
+      act(() => {
+        selectorState.selectingTranslation.value = false;
+      });
+      await waitFor(() => !container.querySelector(".sb-translation-list"));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      expect(popover.contains(document.activeElement)).toBe(true);
+    });
+
     it("jumps from the skip button to the custom translations header and opens it", async () => {
       const { selectorState } = await openList();
       const skip = container.querySelector<HTMLElement>(
@@ -4039,7 +4178,7 @@ describe("BibleSelector offline downloads", () => {
 
       act(() => importButton().click());
 
-      expect(importButton().disabled).toBe(true);
+      expect(importButton().getAttribute("aria-disabled")).toBe("true");
       expect(importButton().getAttribute("aria-busy")).toBe("true");
       expect(importButton().querySelector(".sb-spinner")).not.toBeNull();
 
@@ -4055,7 +4194,7 @@ describe("BibleSelector offline downloads", () => {
         type("https://example.test/");
 
         act(() => importButton().click());
-        expect(importButton().disabled).toBe(true);
+        expect(importButton().getAttribute("aria-disabled")).toBe("true");
 
         await act(async () => {
           await vi.advanceTimersByTimeAsync(15_000);
@@ -4064,10 +4203,25 @@ describe("BibleSelector offline downloads", () => {
         expect(
           container.querySelector(".custom-tr-error")?.textContent
         ).toContain("Couldn't load translations");
-        expect(importButton().disabled).toBe(false);
+        expect(importButton().getAttribute("aria-disabled")).toBe("false");
       } finally {
         vi.useRealTimers();
       }
+    });
+
+    it("keeps focus on Import while it reads the address, and ignores a second press", async () => {
+      const getTranslations = vi.fn(() => new Promise<Translation[]>(() => {}));
+      const { type, importButton } = await openImport(getTranslations);
+      type("https://example.test/");
+      act(() => importButton().focus());
+
+      act(() => importButton().click());
+      act(() => importButton().click());
+
+      // A disabled button loses focus in a real browser (jsdom keeps it).
+      expect(importButton().disabled).toBe(false);
+      expect(document.activeElement).toBe(importButton());
+      expect(getTranslations).toHaveBeenCalledTimes(1);
     });
 
     it("asks for a fresh request on every try, so a stuck one is not handed back", async () => {

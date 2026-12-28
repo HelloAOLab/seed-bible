@@ -560,7 +560,8 @@
   text-align: start;
 }
 
-.import-btn:disabled {
+.import-btn:disabled,
+.import-btn[aria-disabled="true"] {
   opacity: 0.5;
   cursor: not-allowed;
 }

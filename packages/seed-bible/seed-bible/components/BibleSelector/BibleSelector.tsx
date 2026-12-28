@@ -259,6 +259,19 @@ function focusOnOpen(target: HTMLElement): void {
   }
 }
 
+/**
+ * Whether `target`'s focus came from the keyboard. A mouse press also focuses
+ * a chapter, and scrolling the list then moves it from under the pointer, so
+ * the release lands elsewhere and the click is lost.
+ */
+function focusIsFromKeyboard(target: HTMLElement): boolean {
+  try {
+    return target.matches(":focus-visible");
+  } catch {
+    return true;
+  }
+}
+
 /** Focuses `target` and scrolls it into view with a row of room around it. */
 function focusWithMargin(target: HTMLElement | null | undefined): void {
   if (!target) return;
@@ -1046,7 +1059,8 @@ const SideBarBooks = (props: {
                   if (
                     !focusingOnOpen &&
                     target instanceof HTMLElement &&
-                    target.matches("button.chapter-btn, button.psalms-btn")
+                    target.matches("button.chapter-btn, button.psalms-btn") &&
+                    focusIsFromKeyboard(target)
                   ) {
                     scrollIntoViewWithMargin(target);
                   }
@@ -1094,10 +1108,15 @@ const SideBarBooks = (props: {
                     // The nearest-item search would send Right from a last row
                     // that isn't full back up to a chapter in the row above;
                     // the ends always go on to the neighbouring book instead.
+                    // Chapters run right to left in an RTL translation.
+                    const rtl =
+                      window.getComputedStyle(panel).direction === "rtl";
+                    const nextKey = rtl ? "ArrowLeft" : "ArrowRight";
+                    const previousKey = rtl ? "ArrowRight" : "ArrowLeft";
                     const pastEnd =
-                      (event.key === "ArrowRight" &&
+                      (event.key === nextKey &&
                         active === items[items.length - 1]) ||
-                      (event.key === "ArrowLeft" && active === items[0]);
+                      (event.key === previousKey && active === items[0]);
                     const moved =
                       sidewaysOnGroup || pastEnd
                         ? false
@@ -1112,11 +1131,11 @@ const SideBarBooks = (props: {
                       // the first chapter, goes back to this book.
                       const forward =
                         event.key === "ArrowDown" ||
-                        (event.key === "ArrowRight" &&
+                        (event.key === nextKey &&
                           active === items[items.length - 1]);
                       const backward =
                         event.key === "ArrowUp" ||
-                        (event.key === "ArrowLeft" && active === items[0]);
+                        (event.key === previousKey && active === items[0]);
                       if (forward) {
                         focusWithMargin(bookTileFrom(panel, bd.id, 1));
                       } else if (backward) {
@@ -2084,12 +2103,17 @@ const TranslationModal = (props: {
   // which would otherwise win and send focus to wherever it was at open.
   const onClosedRef = useRef(props.onEscape);
   onClosedRef.current = props.onEscape;
+  const tourStepRef = useRef(tourStepId);
+  tourStepRef.current = tourStepId;
   useEffect(
     () => () => {
       // Not when the whole picker is closing with it: focus is on its way
       // back to the button that opened the picker, and the chip is about to
       // be hidden.
-      if (bibleSelectorState.isOpen.value) onClosedRef.current?.();
+      // Nor while a tip is showing: focus belongs to the tip's buttons.
+      if (bibleSelectorState.isOpen.value && !tourStepRef.current) {
+        onClosedRef.current?.();
+      }
     },
     []
   );
@@ -2524,9 +2548,11 @@ const CustomTranslation = (props: {
             type="button"
             // With no address there is nothing to import: disabled, so it is
             // dimmed and Tab skips it instead of stopping on a dead button.
-            // While it reads the address it is disabled too, so a second press
-            // can't start a second import.
-            disabled={inputValue.value.trim() === "" || loading}
+            // While it reads the address it is only aria-disabled: a disabled
+            // button can't hold focus, so the keyboard would lose its place.
+            // A second press is ignored by handleTranslationAddition.
+            disabled={inputValue.value.trim() === ""}
+            aria-disabled={loading}
             aria-busy={loading}
             onClick={() => void handleTranslationAddition()}
             class="import-btn flex-center"
