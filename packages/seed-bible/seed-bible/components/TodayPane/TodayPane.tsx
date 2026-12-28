@@ -33,6 +33,7 @@ import {
   resolveTodayLayout,
   type PersonalTodaySectionType,
 } from "../../managers/todayLayout";
+import { NotificationsButton } from "./NotificationsButton";
 import "./TodayPane.css";
 
 import { memo } from "preact/compat";
@@ -146,6 +147,16 @@ function TodayContainer(props: TodayScreenProps) {
         className="sb-today-container"
         style={{ alignItems: showWelcome ? "safe center" : "flex-start" }}
       >
+        {/* Only while something is unread, so a new visitor's first screen
+            stays clear of it. */}
+        {showWelcome &&
+          mounted.value &&
+          props.notifications &&
+          props.notifications.unreadCount.value > 0 && (
+            <div className="sb-today-welcome-bell">
+              <NotificationsButton notifications={props.notifications} />
+            </div>
+          )}
         {showWelcome ? (
           <div className="sb-today-welcome-stack">
             {/* After mounting, like the church sections below: the server

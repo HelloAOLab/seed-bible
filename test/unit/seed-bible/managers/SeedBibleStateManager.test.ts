@@ -5732,7 +5732,8 @@ describe("translation suggestions", () => {
 });
 
 describe("tapping a push while the app is open", () => {
-  it("opens the notifications list in this window, and tells the service worker so it doesn't reload it", async () => {
+  /** Has the worker ask this window to open the list; returns its answers. */
+  async function askToOpen(createIt: () => Promise<SeedBibleState>) {
     // What `navigator.serviceWorker` is in the production build.
     const worker = Object.assign(new EventTarget(), {
       getRegistration: async () => undefined,
@@ -5743,23 +5744,47 @@ describe("tapping a push while the app is open", () => {
       value: worker,
       configurable: true,
     });
-    const state = await createState();
+    const state = await createIt();
     try {
       state.app.hydrateFromStorage();
       const answers: unknown[] = [];
-
       worker.dispatchEvent(
         Object.assign(new Event("message"), {
           data: { type: "sb-open-notifications" },
           ports: [{ postMessage: (answer: unknown) => answers.push(answer) }],
         })
       );
-
-      expect(state.notifications.isFeedOpen.value).toBe(true);
-      expect(answers).toEqual([{ opened: true }]);
+      return { answers, isFeedOpen: state.notifications.isFeedOpen.value };
     } finally {
       state.dispose();
       delete (navigator as { serviceWorker?: unknown }).serviceWorker;
+    }
+  }
+
+  it("opens the notifications list in this window, and tells the service worker so it doesn't reload it", async () => {
+    expect(await askToOpen(createState)).toEqual({
+      answers: [{ opened: true }],
+      isFeedOpen: true,
+    });
+  });
+
+  it("has the service worker take a showcase page to the list, since that page can't show it", async () => {
+    vi.stubEnv("VITE_CONTENT_IMPORT_URL", "https://import.example.com");
+    jsdom.reconfigure({ url: "https://example.com/en/showcase/abc" });
+    try {
+      const result = await askToOpen(async () => {
+        const state = await createTestSeedBibleState({ todayOpen: "fromUrl" });
+        expect(state.showcase.value).not.toBeNull();
+        return state;
+      });
+
+      expect(result).toEqual({
+        answers: [{ opened: false }],
+        isFeedOpen: false,
+      });
+    } finally {
+      vi.unstubAllEnvs();
+      jsdom.reconfigure({ url: "https://example.com" });
     }
   });
 });

@@ -283,6 +283,27 @@ describe("openNotificationUrl", () => {
     expect(clients.openWindow).toHaveBeenCalledWith(TARGET);
   });
 
+  it("passes over frames inside a page, such as a showcase's demo", async () => {
+    const frameNavigate = vi.fn(async () => ({}));
+    const frame = {
+      ...windowAt(`${ORIGIN}/en/john/3?embed=showcase`, frameNavigate, {
+        opened: true,
+      }),
+      frameType: "nested",
+    };
+    const navigate = vi.fn(async () => ({}));
+    const page = {
+      ...windowAt(`${ORIGIN}/en/showcase/abc`, navigate, { opened: false }),
+      frameType: "top-level",
+    };
+
+    await open(TARGET, clientsWith(frame, page));
+
+    expect(frame.postMessage).not.toHaveBeenCalled();
+    expect(frameNavigate).not.toHaveBeenCalled();
+    expect(navigate).toHaveBeenCalledWith(TARGET);
+  });
+
   it("opens a window when the open one can't be navigated", async () => {
     const noNavigate = windowAt(`${ORIGIN}/en/today`);
     const refuses = windowAt(

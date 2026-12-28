@@ -191,6 +191,53 @@ describe("NotificationsManager", () => {
     });
   });
 
+  describe("leaving the app", () => {
+    it("saves a dismissal to the account at once when the page is hidden", async () => {
+      const visibility = stubPageVisibility();
+      try {
+        const request = server.requestFrom("bob");
+        const id = `friend-request:${request.id}`;
+        // Longer than the test, so only leaving can save it.
+        const notifications = start({ saveDelayMs: 60_000 });
+        await vi.waitFor(() => expect(notifications.isReady.value).toBe(true));
+        await flush();
+
+        notifications.dismiss(id);
+        await flush();
+        expect(accounts.get(ME)?.dismissed).not.toHaveProperty([id]);
+
+        visibility.set("hidden");
+
+        await vi.waitFor(() =>
+          expect(accounts.get(ME)?.dismissed).toHaveProperty([id])
+        );
+      } finally {
+        visibility.restore();
+      }
+    });
+
+    it("clears the app icon's number once the list is open, not when it closes", async () => {
+      const setAppBadge = vi.fn(async () => {});
+      const clearAppBadge = vi.fn(async () => {});
+      Object.assign(navigator, { setAppBadge, clearAppBadge });
+      try {
+        server.requestFrom("bob");
+        const notifications = start();
+        await vi.waitFor(() => expect(setAppBadge).toHaveBeenLastCalledWith(1));
+        clearAppBadge.mockClear();
+
+        notifications.openFeed();
+
+        expect(clearAppBadge).toHaveBeenCalled();
+        // Still marked new in the list itself.
+        expect(notifications.unreadCount.value).toBe(1);
+      } finally {
+        Reflect.deleteProperty(navigator, "setAppBadge");
+        Reflect.deleteProperty(navigator, "clearAppBadge");
+      }
+    });
+  });
+
   describe("toasts", () => {
     it("says who sent a single new request, and opens the list when tapped", async () => {
       server.requestFrom("bob");

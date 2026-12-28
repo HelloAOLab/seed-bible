@@ -1271,7 +1271,10 @@ function installShutdownHandlers(server: Server, telemetry: Telemetry): void {
 
   const stop = (signal: NodeJS.Signals): void => {
     console.log(`Received ${signal}; shutting down.`);
-    server.close(() => void finish());
+    // The relay answers before it sends, so a push can outlast its request.
+    server.close(() => {
+      void (notificationsRelay?.idle() ?? Promise.resolve()).finally(finish);
+    });
     // A hung keep-alive connection must not block the flush indefinitely.
     setTimeout(() => void finish(), SHUTDOWN_GRACE_MS).unref();
   };

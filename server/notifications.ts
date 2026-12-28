@@ -931,11 +931,6 @@ function readBody(req: IncomingMessage, limit: number): Promise<string | null> {
 }
 
 /**
- * Answers a request for one of the relay's routes on a Node response, used by
- * both the production host and the dev server. Returns false, having done
- * nothing, for any other path.
- */
-/**
  * The iOS and Android apps (`mobile/`) run the page from their own origin,
  * Capacitor's defaults, so their calls to the relay are cross-origin. The
  * website calls it from its own origin and needs no CORS headers. Allowing
@@ -947,6 +942,11 @@ export const APP_ORIGINS: ReadonlySet<string> = new Set([
   "https://localhost", // Android
 ]);
 
+/**
+ * Answers a request for one of the relay's routes on a Node response, used by
+ * both the production host and the dev server. Returns false, having done
+ * nothing, for any other path.
+ */
 export async function serveNotificationsApi(
   relay: NotificationsRelay,
   req: IncomingMessage,

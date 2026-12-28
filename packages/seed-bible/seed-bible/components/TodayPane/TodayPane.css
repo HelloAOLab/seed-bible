@@ -421,6 +421,15 @@
   align-self: self-start;
 }
 
+/* The corner Today's header puts its buttons in; Welcome has no header. */
+.sb-today-welcome-bell {
+  position: absolute;
+  top: 1rem;
+  inset-inline-end: 5%;
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- only above Welcome's own content */
+  z-index: 1;
+}
+
 /* Looks like the reader toolbar's unread badge
    (`.sb-reader-toolbar-unread-indicator`), hanging off the bell's top corner. */
 .sb-today-notifications-badge {

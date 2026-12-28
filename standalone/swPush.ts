@@ -127,6 +127,8 @@ export function notificationClickUrl(data: unknown, origin: string): string {
 /** The parts of a `WindowClient` a tap uses. */
 export interface WindowClientLike {
   url: string;
+  /** `nested` for a frame inside a page, such as an embedded reader. */
+  frameType?: string;
   focus(): Promise<unknown>;
   navigate?(url: string): Promise<unknown>;
   postMessage(message: unknown, transfer: MessagePort[]): void;
@@ -181,7 +183,8 @@ export function askToOpenNotifications(
  * open the notifications list in place does, keeping whatever was in
  * progress there (a note being typed, a live shared session); any other is
  * taken to `url`, which reloads it. Branch previews (`/b/...`) are a
- * different build, so a tap never takes one over.
+ * different build, and frames inside a page (a showcase page's demo) aren't
+ * windows of their own, so a tap never takes either over.
  */
 export async function openNotificationUrl(
   url: string,
@@ -190,7 +193,9 @@ export async function openNotificationUrl(
 ): Promise<void> {
   const windows = await clients.matchAll();
   const existing = windows.find(
-    (client) => !new URL(client.url).pathname.startsWith("/b/")
+    (client) =>
+      client.frameType !== "nested" &&
+      !new URL(client.url).pathname.startsWith("/b/")
   );
   if (existing) {
     try {

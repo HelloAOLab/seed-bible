@@ -95,9 +95,10 @@ export interface CreatePushNotificationsManagerOptions {
   /**
    * Called when a push is tapped while this window is open, to open the
    * notifications list here rather than have the tap reload the window.
-   * Without it, the tap reloads the window at the push's link.
+   * Without it, or when it returns false because this window can't show the
+   * list, the tap reloads the window at the push's link.
    */
-  onOpenRequested?: () => void;
+  onOpenRequested?: () => boolean;
   now?: () => number;
   /**
    * How long to wait for a service worker that hasn't registered yet (it
@@ -778,9 +779,9 @@ export function createPushNotificationsManager(
           data?.type === OPEN_NOTIFICATIONS_MESSAGE &&
           onOpenRequested
         ) {
-          onOpenRequested();
-          // Without this answer, the worker reloads the window at the link.
-          message.ports[0]?.postMessage({ opened: true });
+          // Unless it's told the list opened, the worker reloads the window at
+          // the link.
+          message.ports[0]?.postMessage({ opened: onOpenRequested() });
         }
       });
       navigator.serviceWorker.startMessages?.();

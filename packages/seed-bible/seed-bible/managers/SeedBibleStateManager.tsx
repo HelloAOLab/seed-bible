@@ -1259,7 +1259,14 @@ export function createSeedBibleState(
     login,
     publicOrigin: options.config?.publicOrigin,
     onPushReceived: () => void notifications.refresh(),
-    onOpenRequested: () => notifications.openFeed(),
+    onOpenRequested: () => {
+      // A showcase page takes the whole app's place and draws no modals.
+      if (showcase.peek() !== null) {
+        return false;
+      }
+      notifications.openFeed();
+      return true;
+    },
   });
   const friends = createFriendsManager(os, login, {
     onRequestSent: (requestId) =>
@@ -2774,8 +2781,12 @@ export function createSeedBibleState(
         selector.hydrateStoredViewMode();
         tutorial.hydrateStoredFlags();
         onboarding.hydrateStoredFlags();
-        notifications.hydrateStoredState();
-        pushNotifications.hydrate();
+        // Never started in an embed, which is a frame on someone else's site
+        // (or in a showcase page) and saves nothing of the visitor's.
+        if (!isMinimalEmbed.peek()) {
+          notifications.hydrateStoredState();
+          pushNotifications.hydrate();
+        }
         // Unblocks the persistence effect above, which now sees the restored tab
         // list rather than the URL-only seed.
         tabsRestored.value = true;
@@ -5434,7 +5445,10 @@ export function createSeedBibleState(
   // the server never shows the list, so a client whose first render did would
   // no longer match the server's HTML.
   effect(() => {
-    const open = tabsRestored.value && notifications.isFeedOpen.value;
+    const open =
+      tabsRestored.value &&
+      !isMinimalEmbed.value &&
+      notifications.isFeedOpen.value;
     const shown = modals.modals
       .peek()
       .some((modal) => modal.id === NOTIFICATIONS_MODAL_ID);

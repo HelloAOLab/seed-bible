@@ -199,6 +199,17 @@ With two tabs open, a tab checks what the other has already announced before
 toasting, so the same notification isn't toasted twice. Two tabs deciding at
 the very same moment can still both toast.
 
+### Where notifications don't run
+
+- **The Welcome screen** (signed out, or no reading history yet) shows the bell
+  only while something is unread, so a missed toast still leaves a sign, and a
+  new visitor's first screen stays clear of it.
+- **Embeds** (`?embed=`), including a showcase page's reader frames, never start
+  notifications at all: no toasts, no list, no icon number, and nothing read or
+  saved. They're frames on someone else's site, or demos.
+- **Showcase pages** draw their own screen with no bell and no modals. A push
+  tapped there takes the window to the list instead of opening it in place.
+
 ## 7. Push notifications
 
 ### 7.1 What the person does
@@ -376,11 +387,11 @@ friend request doesn't use up what a later kind, such as a chat message or a
 shared playlist, may send between the same two people. A new kind adds its
 own row there, with numbers that suit it. For friend requests:
 
-| Limit                                     | Value      | Why                                                                                                                                                                  |
-| ----------------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Pushes from one person to the same person | 3 a day    | Cancelling and re-sending a request makes a new request; without this, one person could buzz someone's phone all day and spend their CasualOS push quota             |
-| Pushes to one recipient                   | 10 an hour | Caps the buzzing when many people friend someone at once, after an event say                                                                                         |
-| Checks per sender                         | 30 an hour | Counts every check of a sender's key that CasualOS accepts, found or not. High enough for a group leader friending a whole class, each of whom still gets their push |
+| Limit                                     | Value      | Why                                                                                                                                                                                                                                                                                |
+| ----------------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pushes from one person to the same person | 3 a day    | Cancelling and re-sending a request makes a new request; without this, one person could buzz someone's phone all day and spend their CasualOS push quota. Issue 2002 asks for a push only the first time a request is sent; 3 is deliberate, so a genuine second try still arrives |
+| Pushes to one recipient                   | 10 an hour | Caps the buzzing when many people friend someone at once, after an event say                                                                                                                                                                                                       |
+| Checks per sender                         | 30 an hour | Counts every check of a sender's key that CasualOS accepts, found or not. High enough for a group leader friending a whole class, each of whom still gets their push                                                                                                               |
 
 And for the relay as a whole, whatever it's pushing (`DEFAULT_RELAY_LIMITS`):
 

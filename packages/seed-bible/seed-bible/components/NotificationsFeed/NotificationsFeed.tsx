@@ -158,7 +158,16 @@ function FriendRequestBody(props: {
   return (
     <>
       <PersonButton
-        deps={state}
+        deps={{
+          ...state,
+          // The full profile is a page, which the list would otherwise cover.
+          // One step, so Back returns to the list.
+          openFriendProfile: (userId) =>
+            state.navigation.batchWrites(() => {
+              state.notifications.closeFeed();
+              state.openFriendProfile(userId);
+            }),
+        }}
         person={notification.request}
         subtitle={
           <>

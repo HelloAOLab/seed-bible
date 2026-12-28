@@ -1079,7 +1079,7 @@ describe("PushNotificationsManager", () => {
     };
 
     it("opens the list here and tells the worker, so it doesn't reload the window", async () => {
-      const onOpenRequested = vi.fn();
+      const onOpenRequested = vi.fn(() => true);
       const push = start({ onOpenRequested });
       await settled(push);
 
@@ -1096,8 +1096,15 @@ describe("PushNotificationsManager", () => {
       expect(askToOpen()).toEqual([]);
     });
 
+    it("says so when this window can't show the list", async () => {
+      const push = start({ onOpenRequested: () => false });
+      await settled(push);
+
+      expect(askToOpen()).toEqual([{ opened: false }]);
+    });
+
     it("doesn't answer once disposed", async () => {
-      const onOpenRequested = vi.fn();
+      const onOpenRequested = vi.fn(() => true);
       const push = start({ onOpenRequested });
       await settled(push);
 

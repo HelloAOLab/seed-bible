@@ -414,6 +414,15 @@ export function createNotificationsManager(
     }, saveDelayMs);
   };
 
+  /** Saves a waiting change now: a page that's hidden may never run its timer. */
+  const saveBeforeLeaving = () => {
+    if (saveTimer && document.visibilityState === "hidden") {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+      void syncWithAccount();
+    }
+  };
+
   /** Applies a change locally right away and saves it shortly after. */
   const update = (
     change: (current: NotificationState) => NotificationState
@@ -600,7 +609,10 @@ export function createNotificationsManager(
     if (!isReady.value || typeof navigator === "undefined") {
       return;
     }
-    const count = unreadCount.value;
+    // Not `unreadCount`, which still counts what's new in an open list: the
+    // icon would keep that number if the app is closed from there.
+    const { seen } = state.value;
+    const count = visible.value.filter((n) => !(n.id in seen)).length;
     const nav = navigator as Navigator & {
       setAppBadge?: (count?: number) => Promise<void>;
       clearAppBadge?: () => Promise<void>;
@@ -649,6 +661,7 @@ export function createNotificationsManager(
   if (typeof window !== "undefined") {
     window.addEventListener("focus", refreshOnReturn);
     document.addEventListener("visibilitychange", refreshOnReturn);
+    document.addEventListener("visibilitychange", saveBeforeLeaving);
     window.addEventListener("storage", followOtherTabs);
   }
 
@@ -664,6 +677,7 @@ export function createNotificationsManager(
     if (typeof window !== "undefined") {
       window.removeEventListener("focus", refreshOnReturn);
       document.removeEventListener("visibilitychange", refreshOnReturn);
+      document.removeEventListener("visibilitychange", saveBeforeLeaving);
       window.removeEventListener("storage", followOtherTabs);
     }
   };
