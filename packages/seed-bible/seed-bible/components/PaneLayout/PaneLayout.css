@@ -34,22 +34,6 @@
   position: relative;
 }
 
-.sb-attached-pane-resize-handle {
-  position: absolute;
-  z-index: 30;
-  touch-action: none;
-  user-select: none;
-  background: transparent;
-}
-
-.sb-attached-pane-resize-handle-vertical {
-  cursor: col-resize;
-}
-
-.sb-attached-pane-resize-handle-horizontal {
-  cursor: row-resize;
-}
-
 /* Side pane: a normal flex child of .sb-content-row (not position:fixed), so
    it pushes the tabs layout out of the way instead of overlaying it. */
 .sb-pane-side-shell {
@@ -281,8 +265,7 @@
 }
 
 .sb-pane-component,
-.sb-pane-reader,
-.sb-pane-empty {
+.sb-pane-reader {
   height: 100%;
   position: relative;
 }
@@ -337,12 +320,6 @@
 
 .sb-empty-pane-toolbar-label {
   font-weight: 500;
-}
-
-.sb-pane-empty {
-  display: flex;
-  align-items: center;
-  justify-content: center;
 }
 
 .sb-panes-layout[data-layout="split-left-two-right"] .sb-pane-slot-1 {

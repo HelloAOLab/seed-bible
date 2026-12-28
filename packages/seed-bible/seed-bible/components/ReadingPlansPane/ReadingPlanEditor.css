@@ -265,20 +265,6 @@
   color: var(--rp-muted);
 }
 
-.sb-rp-add-button {
-  flex: none;
-  width: 42px;
-  height: 42px;
-  border-radius: var(--sb-radius-md);
-  background: var(--rp-accent);
-  color: var(--rp-accent-contrast);
-}
-
-.sb-rp-add-button:hover {
-  opacity: 0.9;
-  background: color-mix(in srgb, var(--sb-font-color) 8%, transparent);
-}
-
 .sb-rp-empty-day {
   margin: 4px 0;
   font-size: var(--sb-font-size-13);
@@ -432,23 +418,4 @@
    Elsewhere (celebration, start CTA) it must size to its content instead. */
 .sb-rp-editor-actions .sb-button-primary {
   flex: 1;
-}
-
-/* Soft accent button — Figma's peach "Mark as complete" */
-.sb-rp-button-soft {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  border: 1px solid var(--rp-accent-border);
-  background: var(--rp-accent-soft);
-  color: var(--rp-accent);
-}
-
-.sb-rp-button-soft .material-symbols-outlined {
-  font-size: 20px;
-}
-
-.sb-rp-button-soft:not(:disabled):hover {
-  background: color-mix(in srgb, var(--sb-primary-color) 18%, transparent);
 }

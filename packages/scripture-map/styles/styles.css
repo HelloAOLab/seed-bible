@@ -82,9 +82,6 @@
   z-index: 1;
   box-shadow: 0 0 5px 0px var(--sb-divider-color);
 }
-.scripture-title {
-  color: var(--sb-reader-font-color);
-}
 .option-button {
   color: var(--sb-reader-font-color);
 }
@@ -617,12 +614,6 @@
   text-box: auto;
 }
 
-.book-header .book-name {
-  font-size: calc(16px * var(--scale-factor));
-  color: var(--sb-reader-font-color);
-  font-style: italic;
-}
-
 /* Rotating caret signals the book is expandable, and which way it's going. */
 .book-header .book-caret {
   flex: 0 0 auto;
@@ -862,10 +853,6 @@
 
 .pointable {
   cursor: pointer;
-}
-
-.invisible {
-  visibility: hidden;
 }
 
 .hidden {

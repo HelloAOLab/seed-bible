@@ -19,24 +19,6 @@
   align-self: center;
   margin: 5px auto 0;
 }
-.twitchPub-header {
-  display: flex;
-  height: fit-content;
-  width: 100%;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 20px;
-}
-
-.twitchPub-title {
-  margin: 0;
-  font-size: var(--sb-font-size-16);
-  font-weight: bold;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  flex: 1 1 auto;
-}
 
 .twitchPub-header-tools {
   display: flex;
@@ -232,10 +214,6 @@
 
 .twitch-select-box {
   width: 6.5rem;
-}
-
-.qr-drag-handle:hover {
-  opacity: 1;
 }
 
 /* The box leaves room for the "m" drawn over its right end. */

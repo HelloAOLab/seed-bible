@@ -43,21 +43,3 @@
   font-size: var(--sb-font-size-13);
   color: var(--sb-error-color, #d64545);
 }
-
-.sb-play-playlist-content {
-  flex: 0 0 auto;
-  max-height: 40%;
-  overflow-y: auto;
-  padding-top: 12px;
-  border-top: 1px solid var(--sb-divider-color);
-
-  padding: 12px;
-  border: 1px solid var(--sb-divider-color);
-  border-radius: var(--sb-radius-lg);
-  background: var(--sb-background);
-  box-shadow: var(--sb-shadow-raised);
-}
-
-.sb-play-playlist-content .sb-discover-section {
-  margin-bottom: 0;
-}

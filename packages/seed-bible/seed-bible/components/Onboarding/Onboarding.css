@@ -14,12 +14,6 @@
   font-family: var(--sb-font-family);
 }
 
-.sb-onboarding-logo {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
 .sb-onboarding-icon {
   display: flex;
   align-items: center;

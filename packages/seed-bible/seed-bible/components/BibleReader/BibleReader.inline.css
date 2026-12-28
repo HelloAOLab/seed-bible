@@ -223,11 +223,6 @@
   background: color-mix(in srgb, var(--sb-font-color), transparent 84%);
 }
 
-.sb-bible-reader-meta {
-  margin-top: 0;
-  opacity: 0.8;
-}
-
 .sb-inline-footnote {
   white-space: nowrap;
 }
@@ -390,33 +385,6 @@
   }
 }
 
-.sb-bible-reader-mobile-header-play {
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  width: 2rem;
-  height: 2rem;
-  border-radius: 50%;
-  border: none;
-  background: var(--sb-primary-color);
-  color: var(--sb-primary-font-color);
-  cursor: pointer;
-  padding: 0;
-  margin-inline-start: 0.5rem;
-  transition: filter var(--sb-duration-fast) ease;
-  display: none;
-}
-
-.sb-bible-reader-mobile-header-play:hover {
-  filter: brightness(0.95);
-}
-
-.sb-bible-reader-mobile-header-play .material-symbols-outlined {
-  font-size: 1.375rem;
-  font-variation-settings: "FILL" 1;
-  margin-inline-start: 0.125rem;
-}
-
 /* The chapter save and bookmark buttons join the header's right-hand icon
  * cluster on mobile. The cluster wrapper consumes the free space so they,
  * share, account, and settings stay together on the right even when the pair is
@@ -465,49 +433,6 @@
   font-size: var(--sb-font-size-12);
   font-weight: 700;
   line-height: 1;
-}
-
-/* Account ("You") avatar button — sits between the bookmark and settings
- * buttons in the mobile header, matching their 2rem circular footprint.
- * Replaced by the session participants stack when in a shared session. */
-.sb-bible-reader-mobile-header-account {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 2rem;
-  height: 2rem;
-  border-radius: 50%;
-  border: none;
-  background: transparent;
-  cursor: pointer;
-  padding: 0;
-  margin-inline-start: 0;
-}
-
-.sb-bible-reader-mobile-header-account:active {
-  background: color-mix(in srgb, var(--sb-font-color), transparent 90%);
-}
-
-.sb-bible-reader-mobile-header-account .sb-tab-user-icon {
-  width: 1.75rem;
-  height: 1.75rem;
-}
-
-.sb-bible-reader-mobile-header-account
-  .sb-tab-user-icon-animal
-  .material-symbols-outlined {
-  font-size: 1rem;
-}
-
-.sb-bible-reader-mobile-header-account .sb-tab-user-icon-generic {
-  border: none;
-}
-
-.sb-bible-reader-mobile-header-account
-  .sb-tab-user-icon-generic
-  .material-symbols-outlined {
-  font-size: 1.75rem;
 }
 
 /* Holds the swipe viewport and, while a discovered video plays inline, the
@@ -999,16 +924,6 @@
 
 .sb-verse-number .material-symbols-outlined {
   font-size: 1em;
-}
-
-.sb-poem-line-1 {
-  margin-left: 0;
-  display: inline;
-}
-
-.sb-poem-line-2 {
-  margin-left: 0;
-  display: inline;
 }
 
 .sb-words-of-jesus {

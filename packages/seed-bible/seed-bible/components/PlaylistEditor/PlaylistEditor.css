@@ -728,35 +728,6 @@
   text-overflow: ellipsis;
 }
 
-.sb-pe-toggle-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  width: 100%;
-  padding: 12px 14px;
-  border: 1px solid var(--pe-border);
-  border-radius: 10px;
-  text-align: start;
-}
-
-.sb-pe-toggle-row-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.sb-pe-toggle-row-name {
-  font-size: 13px;
-  line-height: 16px;
-}
-
-.sb-pe-toggle-row-desc {
-  font-size: 11px;
-  line-height: 14px;
-  color: var(--pe-muted);
-}
-
 /* Compare: the page a compare step plays as, made editable
    (PlaylistCompareEditor). It isn't inside `.sb-pe`, so it draws on the
    reader's colors; the bars and buttons that are carry that class. */
@@ -1202,10 +1173,6 @@
   line-height: 16px;
   color: var(--pe-text);
   white-space: nowrap;
-}
-
-.sb-pe-pickbar-ref {
-  color: var(--pe-accent-text);
 }
 
 /* ---------- Phone ---------- */

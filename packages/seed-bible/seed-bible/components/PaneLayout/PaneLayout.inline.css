@@ -30,8 +30,7 @@
 }
 
 .sb-pane-component,
-.sb-pane-reader,
-.sb-pane-empty {
+.sb-pane-reader {
   height: 100%;
   position: relative;
 }

@@ -318,25 +318,6 @@
   cursor: pointer;
 }
 
-img.sb-chat-view-message-avatar {
-  width: 1.875rem;
-  height: 1.875rem;
-  border-radius: var(--sb-radius-full);
-  object-fit: cover;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.sb-chat-view-message-avatar-fallback {
-  background: color-mix(in srgb, var(--sb-font-color), transparent 87%);
-  color: color-mix(in srgb, var(--sb-font-color), transparent 14%);
-  font-size: var(--sb-font-size-11);
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-}
-
 .sb-chat-view-message-content {
   min-width: 0;
   flex: 1;
@@ -464,17 +445,6 @@ img.sb-chat-view-message-avatar {
   background: color-mix(in srgb, var(--sb-background, #fff), transparent 1%);
   box-shadow: var(--sb-shadow-popover);
   overflow: hidden;
-}
-
-.sb-chat-view-mention-picker-title {
-  margin: 0;
-  padding: 0.625rem 0.75rem 0.5rem;
-  font-size: var(--sb-font-size-11);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  font-weight: 700;
-  color: color-mix(in srgb, var(--sb-font-color), transparent 36%);
-  border-bottom: 1px solid var(--sb-divider-color);
 }
 
 .sb-chat-view-mention-picker-list {
