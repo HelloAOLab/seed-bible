@@ -637,6 +637,67 @@ describe("index.html icon reveal", () => {
     ).toBe(true);
   });
 
+  describe("when the icon font fails", () => {
+    const iconLink = () =>
+      document.getElementById("sb-icon-font-stylesheet") as HTMLLinkElement;
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      const link = document.createElement("link");
+      link.id = "sb-icon-font-stylesheet";
+      link.href = "https://fonts.example/icons.css";
+      document.head.append(link);
+    });
+
+    afterEach(() => iconLink().remove());
+
+    it("asks for it again after a while, and shows the icons once it's in", async () => {
+      const load = vi
+        .fn()
+        .mockRejectedValueOnce(new Error("offline"))
+        .mockResolvedValue([{}]);
+      const ready = iconReadyHandler({ load });
+      const failed = iconLink();
+
+      ready();
+      await vi.advanceTimersByTimeAsync(1000);
+
+      expect(iconLink()).not.toBe(failed);
+      expect(iconLink().rel).toBe("stylesheet");
+      expect(iconLink().href).toBe(failed.href);
+      iconLink().dispatchEvent(new Event("load"));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(
+        document.documentElement.classList.contains("sb-icons-pending")
+      ).toBe(false);
+    });
+
+    it("asks for it again as soon as the device is back online", async () => {
+      iconReadyHandler({ load: () => Promise.reject(new Error("offline")) });
+      const failed = iconLink();
+      (window as unknown as { __sbIconsFailed: () => void }).__sbIconsFailed();
+
+      window.dispatchEvent(new Event("online"));
+
+      expect(iconLink()).not.toBe(failed);
+    });
+
+    it("stops asking on its own after a few tries", async () => {
+      iconReadyHandler({ load: () => Promise.reject(new Error("offline")) });
+      const failNow = () => iconLink().dispatchEvent(new Event("error"));
+      (window as unknown as { __sbIconsFailed: () => void }).__sbIconsFailed();
+      for (let i = 0; i < 5; i++) {
+        await vi.advanceTimersByTimeAsync(30_000);
+        failNow();
+      }
+      const last = iconLink();
+
+      await vi.advanceTimersByTimeAsync(600_000);
+
+      expect(iconLink()).toBe(last);
+    });
+  });
+
   it("reveals icons anyway when the font API is missing", () => {
     vi.useFakeTimers();
     const ready = iconReadyHandler(undefined);

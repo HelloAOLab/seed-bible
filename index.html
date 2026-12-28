@@ -418,29 +418,61 @@
           root.classList.remove("sb-icons-pending");
         };
         root.classList.add("sb-icons-pending");
+        // A stylesheet or font that failed once is never fetched again by
+        // itself, so a fresh link takes the failed one's place: after a growing
+        // delay, and as soon as the device is back online. The first try is
+        // immediate because Chrome answers it with the failed preload it
+        // remembers, without asking the network.
+        var delays = [0, 1000, 4000, 15000, 30000];
+        var attempt = 0;
+        var timer = 0;
+        var waiting = false;
+        function retryNow() {
+          if (!waiting) return;
+          waiting = false;
+          window.clearTimeout(timer);
+          var failed = document.getElementById("sb-icon-font-stylesheet");
+          if (!failed) return;
+          var link = document.createElement("link");
+          link.id = failed.id;
+          link.rel = "stylesheet";
+          link.onload = window.__sbIconsStylesheetReady;
+          link.onerror = window.__sbIconsFailed;
+          link.href = failed.href;
+          failed.replaceWith(link);
+        }
+        window.addEventListener("online", retryNow);
+        window.__sbIconsFailed = function () {
+          if (waiting) return;
+          waiting = true;
+          // Out of timed tries: only coming back online tries again.
+          if (attempt < delays.length) {
+            timer = window.setTimeout(retryNow, delays[attempt++]);
+          }
+        };
         // Called once the icon stylesheet is in; the icons keep to the small
         // inlined font (see `sb-icons-pending` in base.inline.css) until the
-        // full one has arrived, however long that takes. If it never does, the
-        // class stays: the icons a page opens on still show, and the rest are
-        // blank squares instead of their names spelled out over the page.
+        // full one has arrived, however long that takes. Until then the icons
+        // a page opens on still show, and the rest are blank squares instead
+        // of their names spelled out over the page.
         window.__sbIconsStylesheetReady = function () {
           if (!document.fonts || !document.fonts.load) return clear();
           var tries = 0;
           (function check() {
             // Resolves with no faces until the stylesheet's @font-face is
             // registered, so an empty answer means "not yet", not "done".
-            document.fonts.load("24px 'Material Symbols Outlined'", "a").then(
-              function (faces) {
+            document.fonts
+              .load("24px 'Material Symbols Outlined'", "a")
+              .then(function (faces) {
                 if (faces.length || ++tries > 20) clear();
                 else window.setTimeout(check, 100);
-              },
-              function () {}
-            );
+              }, window.__sbIconsFailed);
           })();
         };
       })();
     </script>
     <link
+      id="sb-icon-font-stylesheet"
       rel="preload"
       as="style"
       href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0"
@@ -449,6 +481,7 @@
         this.rel = 'stylesheet';
         window.__sbIconsStylesheetReady();
       "
+      onerror="window.__sbIconsFailed()"
     />
     <noscript>
       <link

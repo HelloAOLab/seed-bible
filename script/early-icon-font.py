@@ -10,7 +10,9 @@ server starts rendering a new one, then run:
     .venv/bin/python script/early-icon-font.py
 
 The letters, digits and underscore are kept but emptied: an icon that isn't in
-ICONS then draws nothing until the full font is in, rather than its name.
+ICONS then draws nothing until the full font is in, rather than its name. A
+name that only starts like one of ICONS ("search_off") is mapped to an empty
+glyph, or the font would draw the shorter icon ("search") for it.
 """
 
 import base64
@@ -28,6 +30,7 @@ ICONS = [
     "add",
     "arrow_back",
     "arrow_right_alt",
+    "chat_bubble_outline",
     "chevron_left",
     "chevron_right",
     "close",
@@ -36,7 +39,9 @@ ICONS = [
     "explore",
     "info",
     "left_panel_close",
+    "left_panel_open",
     "menu",
+    "menu_book",
     "more_vert",
     "pause",
     "play_arrow",
@@ -76,6 +81,7 @@ def build() -> bytes:
     font = TTFont(io.BytesIO(fetch(font_url.group(1))))
 
     character_of = {glyph: chr(code) for code, glyph in font.getBestCmap().items()}
+    blank = font.getBestCmap()[ord("_")]  # emptied below
     found = set()
     for table in ligature_tables(font):
         for first, ligatures in list(table.ligatures.items()):
@@ -87,6 +93,9 @@ def build() -> bytes:
                 )
                 if name in ICONS:
                     found.add(name)
+                    kept.append(ligature)
+                elif name.startswith(tuple(ICONS)):
+                    ligature.LigGlyph = blank
                     kept.append(ligature)
             if kept:
                 table.ligatures[first] = kept
