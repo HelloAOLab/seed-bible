@@ -8,7 +8,7 @@
 
 ### 🐛 Fixed
 
-- Fix the book selector and other menus staying unstyled until you restart the app, when the connection dropped while it was loading.
+- Fix the book selector and other menus staying unstyled until you restart the app, when the connection dropped while it was loading. ([#2527](https://github.com/HelloAOLab/seed-bible/pull/2527))
 
 ### 🗑️ Removed
 
