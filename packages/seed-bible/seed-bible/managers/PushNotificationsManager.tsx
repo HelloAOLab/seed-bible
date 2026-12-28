@@ -318,17 +318,21 @@ export function createPushNotificationsManager(
     return true;
   };
 
-  /** The last ended session that's been followed by a sign-in. */
-  let settledSessionEndId: number | undefined;
-  /** Whether the person is signed out because their session ended by itself. */
-  const wasSignedOutByServer = () => {
-    const ended = login.sessionEnded.peek();
-    return (
-      !!ended &&
-      ended.id !== settledSessionEndId &&
-      ended.reason !== "account_suspended"
-    );
-  };
+  // Saved the moment the session ends, not when `reconcile` drops the
+  // subscription: only the tab that noticed knows the person didn't sign out
+  // themselves, and another tab may drop it (and the record) first.
+  cleanups.push(
+    effect(() => {
+      const ended = login.sessionEnded.value;
+      if (!ended || ended.reason === "account_suspended") {
+        return;
+      }
+      const record = readDevice();
+      if (record) {
+        safeLocalStorage.setItem(PUSH_RESUME_STORAGE_KEY, record.userId);
+      }
+    })
+  );
 
   /** Runs `task` after any other push task, in this tab and others. */
   const serially = <T,>(task: () => Promise<T>): Promise<T> => {
@@ -423,7 +427,14 @@ export function createPushNotificationsManager(
     };
 
   const detectEnvironment = async (): Promise<Environment> => {
-    if (publicOrigin || !("serviceWorker" in navigator)) {
+    // Alpha's worker covers the branch previews under `/b/` too, but never
+    // opens a push in one. They also share alpha's saved push record, which a
+    // preview of older code could write in a form alpha can't read.
+    if (
+      publicOrigin ||
+      window.location.pathname.startsWith("/b/") ||
+      !("serviceWorker" in navigator)
+    ) {
       return { kind: "unsupported" };
     }
     const registration = await findRegistration();
@@ -526,9 +537,6 @@ export function createPushNotificationsManager(
       subscription = null;
     }
     if (!subscription || !record || record.userId !== userId) {
-      if (record && !userId && wasSignedOutByServer()) {
-        safeLocalStorage.setItem(PUSH_RESUME_STORAGE_KEY, record.userId);
-      }
       if (record) {
         writeDevice(null);
         record = null;
@@ -657,9 +665,6 @@ export function createPushNotificationsManager(
     const userId = login.userId.value;
     if (userId !== followedUserId) {
       followedUserId = userId;
-      if (userId) {
-        settledSessionEndId = login.sessionEnded.peek()?.id;
-      }
       scheduleReconcile();
     }
   });

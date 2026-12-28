@@ -511,6 +511,30 @@ describe("NotificationsManager", () => {
       expect(notifications.unreadCount.value).toBe(0);
     });
 
+    it("doesn't count what arrives in an open list as seen until the tab is looked at", async () => {
+      const visibility = stubPageVisibility();
+      try {
+        const notifications = start();
+        await vi.waitFor(() => expect(notifications.isReady.value).toBe(true));
+        notifications.openFeed();
+        visibility.set("hidden");
+
+        const request = server.requestFrom("bob");
+        const id = `friend-request:${request.id}`;
+        await notifications.refresh();
+        await flush();
+        expect(notifications.items.value).toHaveLength(1);
+        expect(accounts.get(ME)?.seen ?? {}).not.toHaveProperty(id);
+
+        visibility.set("visible");
+        await vi.waitFor(() =>
+          expect(accounts.get(ME)?.seen).toHaveProperty(id)
+        );
+      } finally {
+        visibility.restore();
+      }
+    });
+
     it("saves what was seen to the account, privately, so other devices agree", async () => {
       const request = server.requestFrom("bob");
       const notifications = start();

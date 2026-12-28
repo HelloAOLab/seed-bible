@@ -499,9 +499,11 @@ export function createNotificationsManager(
   // ─── The open list ─────────────────────────────────────────────────────────
 
   // Everything shown while the list is open counts as seen, including what
-  // arrives while it's open.
+  // arrives while it's open. In a tab nobody is looking at, that waits until
+  // someone is. `pageHidden` also stays set while a page that has come back
+  // checks what changed; a list opened meanwhile is on screen, so it counts.
   const stopMarkingSeen = effect(() => {
-    if (!feedOpen.value) {
+    if (!feedOpen.value || (pageHidden.value && isPageHidden())) {
       return;
     }
     const seen = state.peek().seen;

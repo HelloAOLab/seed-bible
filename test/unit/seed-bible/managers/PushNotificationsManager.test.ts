@@ -419,6 +419,20 @@ describe("PushNotificationsManager", () => {
       await expect(settled(push)).resolves.toBe("off");
     });
 
+    it("is unsupported on a branch preview, even where alpha's worker covers it", async () => {
+      const address = window.location.href;
+      window.history.replaceState(null, "", "/b/some-branch/abc123");
+      try {
+        pushWasOnFor(ME);
+        const push = start();
+
+        await expect(settled(push)).resolves.toBe("unsupported");
+        expect(storedDevice()).toMatchObject({ userId: ME });
+      } finally {
+        window.history.replaceState(null, "", address);
+      }
+    });
+
     it("is unsupported in a browser without the push APIs", async () => {
       browser.state.hasPushApis = false;
       const push = start();
@@ -1119,6 +1133,32 @@ describe("PushNotificationsManager", () => {
       await nothingMoreHappens();
 
       expect(push.status.value).toBe("off");
+    });
+
+    it("turns it on again when another tab, which didn't notice why, cleans up first", async () => {
+      const subscription = pushWasOnFor(ME);
+      const otherTab = start({
+        login: { ...login, sessionEnded: signal(null) } as LoginManager,
+      });
+      await settled(otherTab);
+      browser.state.installing = true;
+      let workerReady!: () => void;
+      Object.assign(browser.container, {
+        ready: new Promise((resolve) => {
+          workerReady = () => resolve(browser.registration);
+        }),
+      });
+      const loadingTab = start({ serviceWorkerTimeoutMs: 10_000 });
+
+      endSession();
+      await ended(subscription);
+      browser.state.installing = false;
+      workerReady();
+      await settled(loadingTab);
+      userId.value = ME;
+
+      await vi.waitFor(() => expect(loadingTab.status.value).toBe("on"));
+      expect(storedDevice()).toMatchObject({ userId: ME });
     });
 
     it("tries again at the next check when turning it on fails, without an error on the card", async () => {

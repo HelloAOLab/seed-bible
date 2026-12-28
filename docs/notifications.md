@@ -92,8 +92,9 @@ register it in `createNotificationsManager`, and draw it in the feed.
 ## 4. Read and dismissed
 
 **Unread** means the person hasn't opened the list since the notification
-appeared. Opening the list marks everything in it as seen. The bell's badge is
-the unread count.
+appeared. Opening the list marks everything in it as seen. What arrives
+while it's open is seen too, once the tab is one somebody can see. The bell's
+badge is the unread count.
 
 **Dismissed** means the person removed it from the list. Dismissing a friend
 request only hides the notification: the request is still waiting in the
@@ -241,16 +242,16 @@ otherwise the device would keep receiving the previous person's notifications
 **In the code** this is `state.pushNotifications`. Its `status` decides what
 the card shows:
 
-| `status`        | Meaning                                                                          | The card                                 |
-| --------------- | -------------------------------------------------------------------------------- | ---------------------------------------- |
-| `checking`      | Still finding out (and always, on the server and before the first render)        | Nothing                                  |
-| `unsupported`   | No push in this browser, or no service worker (`pnpm dev`, most branch previews) | Nothing                                  |
-| `unconfigured`  | The server's relay is off, or CasualOS answered that it can't send pushes        | Nothing (or "not available" after a tap) |
-| `signed-out`    | Nobody is signed in, so there's no account to send to                            | Nothing                                  |
-| `needs-install` | iPhone or iPad, in Safari rather than the Home Screen app                        | How to add it to the Home Screen         |
-| `denied`        | Notifications are blocked for the site                                           | Where to unblock them                    |
-| `off`           | Signed in, could be turned on                                                    | "Turn on"                                |
-| `on`            | This browser receives the signed-in account's pushes                             | "Turn off"                               |
+| `status`        | Meaning                                                                      | The card                                 |
+| --------------- | ---------------------------------------------------------------------------- | ---------------------------------------- |
+| `checking`      | Still finding out (and always, on the server and before the first render)    | Nothing                                  |
+| `unsupported`   | No push in this browser, no service worker (`pnpm dev`), or a branch preview | Nothing                                  |
+| `unconfigured`  | The server's relay is off, or CasualOS answered that it can't send pushes    | Nothing (or "not available" after a tap) |
+| `signed-out`    | Nobody is signed in, so there's no account to send to                        | Nothing                                  |
+| `needs-install` | iPhone or iPad, in Safari rather than the Home Screen app                    | How to add it to the Home Screen         |
+| `denied`        | Notifications are blocked for the site                                       | Where to unblock them                    |
+| `off`           | Signed in, could be turned on                                                | "Turn on"                                |
+| `on`            | This browser receives the signed-in account's pushes                         | "Turn off"                               |
 
 `isBusy` and `error` (`dismissed`, `unavailable`, `failed`) are for the card's
 button and message. `enable()` must be called straight from a tap.
@@ -281,8 +282,9 @@ halfway — is ended as soon as the app sees it (on start, on a sign-in change,
 when the app comes back into view, and when another tab changes the record).
 
 **When a session ends by itself** (it expired, say), push ends as it does on
-signing out, since the next person here may be someone else. The device
-remembers the account (`sb-push-resume-user`), and if that account is the next
+signing out, since the next person here may be someone else. The tab that
+notices remembers the account right away (`sb-push-resume-user`), because
+another open tab may end the subscription first, and if that account is the next
 to sign in, push is turned on again without asking. Signing out by choice, a
 suspended account, or someone else signing in first leaves it off.
 
@@ -500,8 +502,9 @@ without `www.` as the site is served — or every tap opens the home page.
 
 Only production (`main`) and alpha (`develop`, at the root of
 alpha.seedbible.org) have a service worker, so push can't be tried in
-`pnpm dev` or on a branch preview. Everything else — the bell, the list,
-toasts, update notices — works everywhere.
+`pnpm dev`. Alpha's worker also covers the branch previews under `/b/`, but it
+never opens a push in one, so previews don't offer push either. Everything
+else — the bell, the list, toasts, update notices — works everywhere.
 
 ### 7.4 Server configuration
 
