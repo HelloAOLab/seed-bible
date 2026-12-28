@@ -1043,8 +1043,13 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
   const isChatFirst = readChatFirstFlag(props.state.navigation.initialUrl);
 
   const tools = useComputed(() => {
+    // The effects below can still read this after the last tab closes, before
+    // the re-render that returns null above has cleaned them up.
+    if (!readingState.value) {
+      return [];
+    }
     const resolved = toolsManager.getToolbarTools({
-      readingState: readingState.value!,
+      readingState: readingState.value,
       sharedSession: sessionState.value,
       selectorState: selector,
       tabs: tabs,

@@ -150,7 +150,9 @@ export function createCustomizationVariantSelectionsManager(
     if (loadedUserId.value === userId) {
       return;
     }
-    void load(userId);
+    load(userId).catch((error: unknown) => {
+      console.warn("Failed to load customization variant selections:", error);
+    });
   });
 
   const localSelections = computed<Record<string, string>>(() =>

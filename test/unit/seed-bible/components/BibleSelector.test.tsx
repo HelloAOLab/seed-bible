@@ -2253,6 +2253,43 @@ describe("BibleSelector translation selector", () => {
     );
     expect(allTranslations.some((t) => t.id === "CST")).toBe(true);
   });
+
+  it("says so when a custom translation URL can't be imported", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const state = await createTestSeedBibleState();
+    const slot = state.tabsLayout.slots.value[0] as TabSlot;
+    await state.selector.setOpen(true, slot);
+    act(() => {
+      render(
+        <BibleSelector
+          isOpen={true}
+          onClose={vi.fn()}
+          selectorState={state.selector}
+          bibleDataManager={state.bibleData}
+          app={state.app}
+        />,
+        container
+      );
+    });
+    act(() => {
+      state.selector.selectingTranslation.value = true;
+      state.selector.showCustomTranslation.value = true;
+      state.selector.inputValue.value = "https://not-an-api.example/";
+    });
+    const importButton = () =>
+      Array.from(container.querySelectorAll("button")).find(
+        (button) => button.textContent?.trim() === "Import"
+      );
+    await waitFor(() => Boolean(importButton()));
+
+    act(() => importButton()!.click());
+
+    await waitFor(() => state.app.currentToast.value !== null);
+    expect(state.app.currentToast.value?.message).toBe(
+      "Couldn't load translations from that URL."
+    );
+    warn.mockRestore();
+  });
 });
 
 describe("BibleSelector sharing translations", () => {

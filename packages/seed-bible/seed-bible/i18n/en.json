@@ -1318,6 +1318,7 @@
   "translation-load-failed": "{{name}} couldn't be loaded.",
   "loading-translations": "Loading translations…",
   "translations-load-failed": "Couldn't load the full list of translations, so some may be missing.",
+  "custom-translation-import-failed": "Couldn't load translations from that URL.",
   "show-discovered-content-in-sessions": "Show in shared sessions",
   "show-discovered-content-in-sessions-description": "Only you see it. Others in the session won't.",
   "custom-content-add-category": "Add",

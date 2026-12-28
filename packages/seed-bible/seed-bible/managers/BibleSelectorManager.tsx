@@ -270,7 +270,8 @@ export interface BibleSelectorState {
    * long after paging can reveal anything.
    */
   matchingTranslationGroupCount: ReadonlySignal<number>;
-  handleTranslationAddition: () => void;
+  /** Rejects when the address can't be loaded. */
+  handleTranslationAddition: () => Promise<void>;
   openTabs: () => void;
   saves: SavesManager;
   /** Opens "About the Apocrypha"; it closes when the selector does. */

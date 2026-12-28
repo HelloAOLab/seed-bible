@@ -69,6 +69,7 @@ import { ShareModal } from "../components/ShareModal/shareModal";
 import type { SettingsManager } from "./SettingsManager";
 import type { ScriptureChapterLoader } from "../components/PlaylistItemInlinePreview/PlaylistItemInlinePreview";
 import { toShareableUrl } from "../app/publicLinks";
+import { shareViaDevice } from "../app/shareViaDevice";
 
 type BibleToolIcon<TContext> = (context: TContext) => JSX.Element | VNode;
 type ResolvedBibleToolIcon = () => JSX.Element | VNode;
@@ -1686,7 +1687,7 @@ export function openShareModal(
           modals.closeModal(modalId);
         }}
         onShareVia={() => {
-          void navigator.share?.({
+          void shareViaDevice({
             title: document.title,
             ...(shareText ? { text: shareText } : {}),
             url: shareUrl.toString(),

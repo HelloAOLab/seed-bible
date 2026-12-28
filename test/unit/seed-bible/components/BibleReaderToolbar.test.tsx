@@ -5948,6 +5948,47 @@ describe("BibleReaderToolbar chapter navigation links", () => {
     ).not.toBeNull();
   });
 
+  it("goes away without an error when the last tab closes", async () => {
+    const state = await createTestSeedBibleState({
+      responses: createPrivateEndpointResponses(),
+    });
+    await act(async () => {
+      window.dispatchEvent(new Event("resize"));
+    });
+    await act(async () => {
+      render(
+        <TestHost state={state}>
+          <BibleReaderToolbar state={state} />
+        </TestHost>,
+        container
+      );
+    });
+    const nextChapter = () =>
+      container.querySelector('a[aria-label="Next Chapter"]');
+    expect(nextChapter()).not.toBeNull();
+
+    const errors: string[] = [];
+    const onError = (event: ErrorEvent) => {
+      event.preventDefault();
+      errors.push(event.message);
+    };
+    window.addEventListener("error", onError);
+    try {
+      // Not in `act`, which would run the toolbar's effects in a different
+      // order from the browser and hide the error.
+      state.tabs.removeTab(state.tabs.selectedTabId.value);
+      await waitFor(() => nextChapter() === null);
+      // The effects run after the frame that follows the re-render.
+      await new Promise((resolve) =>
+        requestAnimationFrame(() => setTimeout(resolve))
+      );
+    } finally {
+      window.removeEventListener("error", onError);
+    }
+
+    expect(errors).toEqual([]);
+  });
+
   /**
    * Server-renders the toolbar against a state built here rather than by
    * `createTestSeedBibleState`, which awaits the initial load and would settle

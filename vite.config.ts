@@ -20,6 +20,7 @@ import {
 import { htmlMetaAssetsPlugin } from "./script/lib/vite-plugin-html-meta-assets";
 import { inlineCriticalCssPlugin } from "./script/lib/vite-plugin-inline-critical-css";
 import { nativeShellPlugin } from "./script/lib/vite-plugin-native-shell";
+import { registerSwErrorsPlugin } from "./script/lib/vite-plugin-register-sw-errors";
 
 // Directories outside `packages/` that hold an out-of-tree extension under
 // active development (see `seed-bible-extension-scripts dev`). Empty by
@@ -363,6 +364,7 @@ export default defineConfig(({ isSsrBuild, mode }) => ({
               ],
             },
           }),
+          registerSwErrorsPlugin(),
         ]
       : []),
     // The report would otherwise be written into the native output and

@@ -72,6 +72,19 @@ describe("CustomizationVariantSelectionsManager", () => {
     warnSpy.mockRestore();
   });
 
+  it("handles the server being unreachable while loading", async () => {
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    getDataMock.mockRejectedValue(new TypeError("Failed to fetch"));
+    const manager = createCustomizationVariantSelectionsManager(os, login);
+    // Node reports an unhandled rejection only after a full turn.
+    await new Promise((resolve) => setImmediate(resolve));
+    process.off("unhandledRejection", unhandled);
+
+    expect(unhandled).not.toHaveBeenCalled();
+    expect(manager.selections.value).toEqual({});
+  });
+
   it("signed out: starts with empty selections", async () => {
     userIdSignal.value = null;
     const manager = createCustomizationVariantSelectionsManager(os, login);

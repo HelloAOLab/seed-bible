@@ -54,6 +54,7 @@ import {
   getSessionUrl,
 } from "../../managers/SessionsManager";
 import { safeLocalStorage } from "../../app/localStorage";
+import { shareViaDevice } from "../../app/shareViaDevice";
 import { useI18n } from "../../i18n/I18nManager";
 import {
   handleGridKeyNav,
@@ -939,7 +940,7 @@ export function openShareSessionModal(
         hideShareLink
         onClose={() => state.modals.closeModal(modalId)}
         onShareVia={() => {
-          void navigator.share?.({
+          void shareViaDevice({
             title: document.title,
             url: shareUrl.href,
           });
