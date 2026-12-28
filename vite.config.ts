@@ -469,6 +469,19 @@ export default defineConfig(({ isSsrBuild, mode }) => ({
                   // else land in the lazy chunk that actually needs it.
                   tags: ["$initial"],
                 },
+                {
+                  // Everything of ours the first page needs, in one file (and
+                  // one stylesheet). Left alone, rolldown gives each set of
+                  // modules a lazy chunk also imports a file of its own, so
+                  // every screen moved behind `import()` split the startup
+                  // code further (46 files by the second one). Lazy chunks
+                  // import what they share from here instead, which is always
+                  // loaded by then. It costs no caching: each build's files
+                  // have their own URLs, so none outlive a deploy anyway.
+                  test: /[\\/]packages[\\/]/,
+                  name: "app",
+                  tags: ["$initial"],
+                },
               ],
             },
           },
