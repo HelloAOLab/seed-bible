@@ -34,10 +34,21 @@ NODE_ENV=production bun run server/dist/index.js
 | `GET /healthz`                                    | Liveness probe (returns `ok`).                    |
 | `POST /__invalidate?branch=<branch>`              | Drops the cached pointer + builds for one branch. |
 | `POST /__invalidate`                              | Drops every cached pointer.                       |
+| `GET /api/notifications/config`                   | Whether push is on, and the notifier account.     |
+| `POST /api/notifications/friend-request`          | Pushes a just-sent friend request to its target.  |
 | `POST /api/customization-analytics`               | A Custom Branding's visitor numbers (see below).  |
 | `GET /api/tls-allowed?domain=<host>`              | Certificate check for the HTTPS proxy (below).    |
 | `GET /branch-sw.js`                               | The root branch's own service worker (alpha).     |
 | `GET /branch-manifest.webmanifest`                | The root branch's own web app manifest (alpha).   |
+
+The two `/api/notifications/*` routes are the push relay
+([notifications.ts](notifications.ts)); the dev server answers them too. What
+they take and answer is in
+[docs/notifications.md §7.2](../docs/notifications.md#72-how-a-push-travels).
+They also answer the CORS preflight (`OPTIONS`) from the iOS and Android apps,
+whose pages run on `capacitor://localhost` and `https://localhost`, so whatever
+sits in front of the host must let `OPTIONS` through to them as well
+([§7.6](../docs/notifications.md#76-in-the-ios-and-android-apps)).
 
 Hashed assets are **not** served here. Each deployment's chunks are namespaced
 per branch/build (`branches/<name>/<buildId>/assets/...`) and referenced at the
@@ -78,6 +89,25 @@ takes its settings from the real environment only.
 | `NATIVE_APP_ID`             | `org.seedbible.app` | Bundle id / package name of the iOS and Android apps in `mobile/`, named in the two app-link files below.                                                                        |
 | `APPLE_TEAM_ID`             | `""`                | Apple Developer team id. When set, serves `/.well-known/apple-app-site-association` so iOS opens seedbible.org links in the app.                                                 |
 | `ANDROID_CERT_FINGERPRINTS` | `""`                | Comma-separated SHA-256 fingerprints of the Android app's signing certificates. When set, serves `/.well-known/assetlinks.json` so Android opens seedbible.org links in the app. |
+
+### Push notification relay
+
+Off until all three `NOTIFIER_` settings are set. Both modes read these.
+
+| Variable                       | Default                                | Description                                                                                                                                                        |
+| ------------------------------ | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `NOTIFIER_USER_ID`             | _(unset — relay off)_                  | User id of the CasualOS service account that sends pushes. Made once with `script/create-notifier-account.ts`.                                                     |
+| `NOTIFIER_SERVICE_KEY_ID`      | _(unset — relay off)_                  | `keyId` of the account's key in CasualOS's `serviceAccounts.keys`.                                                                                                 |
+| `NOTIFIER_SERVICE_PRIVATE_KEY` | _(unset — relay off)_                  | That key's private half: base64 of a 32-byte Ed25519 seed. A secret: keep it out of the repository.                                                                |
+| `CASUALOS_SERVICE_AUDIENCE`    | the origin of `CASUALOS_AUTH_ENDPOINT` | Must match CasualOS's `serviceAccounts.audience`.                                                                                                                  |
+| `CASUALOS_AUTH_ENDPOINT`       | `https://auth.seedbible.org`           | The CasualOS records server the relay calls.                                                                                                                       |
+| `NOTIFICATIONS_SITE_ORIGIN`    | `https://seedbible.org`                | Where tapping a push goes (`<origin>/?notifications=open`), and the `Origin` sent to CasualOS, which must allow it. Must be the origin the service worker runs on. |
+
+A value that can't be used turns the relay off with an error in the log; the
+startup line ends with `push relay: on` or `off`, and when it's on, another line
+says whether CasualOS gave the relay a session. What has to be set up on the
+CasualOS side first is in
+[docs/notifications.md §7.4](../docs/notifications.md#74-server-configuration).
 
 ### Custom Branding analytics
 
@@ -341,7 +371,8 @@ registered and no spans are allocated, so local development is unaffected.
 
 **Spans.** Each request produces a `SERVER` span named `<METHOD> <route>`, where
 the route is a bounded label (`/`, `/healthz`, `/__invalidate`, `/b/:branch`,
-`/b/:branch/:buildId`, `asset-proxy`). Nested under it, as applicable:
+`/b/:branch/:buildId`, `asset-proxy`, and the two `/api/notifications/*`
+paths). Nested under it, as applicable:
 `store.readPointer`, `store.fetchArtifacts`, `store.fetchHtml`, `build.import`
 (evaluating a branch's SSR bundle — the cold-start cost), `ssr.render`, and
 `asset.proxy`. Inside `ssr.render`, each thing the render waits on before it
