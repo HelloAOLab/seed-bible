@@ -110,6 +110,14 @@ const ARROW_DIRECTIONS = {
 type Direction = (typeof ARROW_DIRECTIONS)[keyof typeof ARROW_DIRECTIONS];
 
 /**
+ * Alt, Ctrl or Cmd held with an arrow key is a browser shortcut (Alt+Left and
+ * Cmd+Left go back a page), not a move through the list.
+ */
+export function hasShortcutModifier(event: KeyboardEvent): boolean {
+  return event.altKey || event.ctrlKey || event.metaKey;
+}
+
+/**
  * Two-dimensional grid: arrow keys move to the geometrically nearest item
  * in the requested direction (uses bounding-rect math so wrapped rows of
  * variable width still behave intuitively). Home/End jump to first/last.

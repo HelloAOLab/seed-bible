@@ -5,6 +5,7 @@ import { signal } from "@preact/signals";
 import type { ComponentChild } from "preact";
 import { useI18n } from "../../i18n/I18nContext";
 import { TickIcon } from "../icons";
+import { hasShortcutModifier } from "../../app/keyboardNav";
 import type { Translation } from "../../managers/FreeUseBibleAPI";
 import type {
   TranslationLanguageGroup,
@@ -198,7 +199,13 @@ function handleListArrowKeys(event: KeyboardEvent) {
     "ArrowLeft",
     "ArrowRight",
   ];
-  if (!keys.includes(event.key) || event.defaultPrevented) return;
+  if (
+    !keys.includes(event.key) ||
+    event.defaultPrevented ||
+    hasShortcutModifier(event)
+  ) {
+    return;
+  }
   const list = event.currentTarget as HTMLElement;
   const active = document.activeElement as HTMLElement | null;
   if (!active || !list.contains(active)) return;
@@ -350,6 +357,7 @@ function TranslationLanguageSection(props: {
         }}
         onKeyDown={(event: KeyboardEvent) => {
           if (event.target !== event.currentTarget) return;
+          if (hasShortcutModifier(event)) return;
           if (event.key === "Enter" || event.key === " ") {
             event.preventDefault();
             showSig.value = !showSig.value;

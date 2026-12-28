@@ -1,3 +1,4 @@
+import { signal } from "@preact/signals";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { BibleSelector } from "@packages/seed-bible/seed-bible/components/BibleSelector/BibleSelector";
@@ -616,6 +617,66 @@ describe("BibleSelector", () => {
     });
   });
 
+  describe("arrow keys between testaments when they are stacked on a phone", () => {
+    it("carries Down from the last Old Testament book to the first New Testament book, and Up back", async () => {
+      const { selectorState, bibleDataManager, state } =
+        await createSelectorFixture();
+      act(() => {
+        render(
+          <BibleSelector
+            isOpen={true}
+            onClose={vi.fn()}
+            selectorState={selectorState}
+            bibleDataManager={bibleDataManager}
+            app={{ ...state.app, isMobile: signal(true) }}
+          />,
+          container
+        );
+      });
+      await waitFor(() => Boolean(container.querySelector("#booktab-MAT")));
+      vi.spyOn(HTMLElement.prototype, "offsetParent", "get").mockReturnValue(
+        document.body
+      );
+      // One column: Genesis, Exodus, then the New Testament's Matthew below.
+      const rows = ["booktab-GEN", "booktab-EXO", "booktab-MAT"];
+      vi.spyOn(
+        HTMLElement.prototype,
+        "getBoundingClientRect"
+      ).mockImplementation(function (this: HTMLElement) {
+        const row = Math.max(0, rows.indexOf(this.id));
+        return {
+          top: row * 30,
+          bottom: row * 30 + 30,
+          left: 0,
+          right: 100,
+          width: 100,
+          height: 30,
+        } as DOMRect;
+      });
+      const press = (key: string) =>
+        act(() => {
+          document.activeElement!.dispatchEvent(
+            new KeyboardEvent("keydown", {
+              key,
+              bubbles: true,
+              cancelable: true,
+            })
+          );
+        });
+      const exodus = container.querySelector<HTMLElement>("#booktab-EXO")!;
+      const matthew = container.querySelector<HTMLElement>("#booktab-MAT")!;
+      act(() => exodus.focus());
+
+      press("ArrowDown");
+      expect(document.activeElement).toBe(matthew);
+
+      press("ArrowUp");
+      expect(document.activeElement).toBe(exodus);
+
+      vi.restoreAllMocks();
+    });
+  });
+
   describe("arrow keys between a book and its chapters", () => {
     async function openExodus(bookId = "EXO") {
       const { selectorState, bibleDataManager, state, slot } =
@@ -678,6 +739,28 @@ describe("BibleSelector", () => {
         );
       });
     afterEach(() => vi.restoreAllMocks());
+
+    it("leaves Alt+Left and Cmd+Left to the browser's Back, without moving the outline", async () => {
+      await openExodus();
+      act(() =>
+        container.querySelector<HTMLElement>("#chapter-btn-3")!.focus()
+      );
+      const chapterBtn = document.activeElement;
+
+      for (const modifier of ["altKey", "metaKey", "ctrlKey"] as const) {
+        const event = new KeyboardEvent("keydown", {
+          key: "ArrowLeft",
+          [modifier]: true,
+          bubbles: true,
+          cancelable: true,
+        });
+        act(() => {
+          document.activeElement!.dispatchEvent(event);
+        });
+        expect(event.defaultPrevented).toBe(false);
+        expect(document.activeElement).toBe(chapterBtn);
+      }
+    });
 
     it("goes from an open book into its current chapter on Down, not to the next book", async () => {
       await openExodus();
@@ -2396,6 +2479,41 @@ describe("BibleSelector translation selector", () => {
       });
       return event;
     };
+
+    it("closes only the information box on Escape, leaving the list open", async () => {
+      const { selectorState } = await openListWith([
+        {
+          ...makeTranslation("AAB", "English"),
+          licenseNotice: "Used by permission.",
+        } as Translation,
+      ]);
+      await waitFor(() =>
+        Boolean(container.querySelector(".sb-translation-info-button"))
+      );
+      const button = container.querySelector<HTMLElement>(
+        ".sb-translation-info-button"
+      )!;
+      act(() => button.focus());
+      act(() => {
+        button.dispatchEvent(
+          new MouseEvent("click", { bubbles: true, detail: 0 })
+        );
+      });
+      expect(selectorState.showTranslationInfo.value).not.toBeNull();
+
+      act(() => {
+        (document.activeElement ?? document.body).dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Escape",
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+      });
+
+      expect(selectorState.showTranslationInfo.value).toBeNull();
+      expect(selectorState.selectingTranslation.value).toBe(true);
+    });
 
     it("places the info box beside the button when it is opened with the keyboard", async () => {
       const { selectorState } = await openListWith([

@@ -51,7 +51,7 @@ import {
   useState,
   useCallback,
 } from "preact/hooks";
-import { handleGridKeyNav } from "../../app/keyboardNav";
+import { handleGridKeyNav, hasShortcutModifier } from "../../app/keyboardNav";
 import { FOCUSABLE_SELECTOR, useModalLayer } from "../useModalFocus";
 import type { AppState } from "../../managers/SeedBibleStateManager";
 import { toShareableUrl } from "../../app/publicLinks";
@@ -399,6 +399,7 @@ export function BibleSelector(props: BibleSelectorProps) {
             // (translation chip, filters icon, close X, etc.) — issue 2.
             if (
               !event.defaultPrevented &&
+              !hasShortcutModifier(event) &&
               (event.key === "ArrowLeft" ||
                 event.key === "ArrowRight" ||
                 event.key === "ArrowUp" ||
@@ -1079,12 +1080,13 @@ const SideBarBooks = (props: {
                 }}
                 onKeyDown={(event) => {
                   if (
-                    event.key === "ArrowUp" ||
-                    event.key === "ArrowDown" ||
-                    event.key === "ArrowLeft" ||
-                    event.key === "ArrowRight" ||
-                    event.key === "Home" ||
-                    event.key === "End"
+                    !hasShortcutModifier(event) &&
+                    (event.key === "ArrowUp" ||
+                      event.key === "ArrowDown" ||
+                      event.key === "ArrowLeft" ||
+                      event.key === "ArrowRight" ||
+                      event.key === "Home" ||
+                      event.key === "End")
                   ) {
                     // Prevent bubbling to the book-grid handler above, which
                     // would snap focus back to the first book tile because a
@@ -1220,12 +1222,13 @@ const SideBarBooks = (props: {
           style={getBooksGridStyle(columns, rows, chaptersOpen && columns > 1)}
           onKeyDown={(event) => {
             if (
-              event.key === "ArrowUp" ||
-              event.key === "ArrowDown" ||
-              event.key === "ArrowLeft" ||
-              event.key === "ArrowRight" ||
-              event.key === "Home" ||
-              event.key === "End"
+              !hasShortcutModifier(event) &&
+              (event.key === "ArrowUp" ||
+                event.key === "ArrowDown" ||
+                event.key === "ArrowLeft" ||
+                event.key === "ArrowRight" ||
+                event.key === "Home" ||
+                event.key === "End")
             ) {
               // Always consume arrow/home/end keys so they don't bubble to the
               // global TabsLayout handler (ArrowUp → open search, ArrowLeft/Right
@@ -1238,9 +1241,13 @@ const SideBarBooks = (props: {
               });
               // At the edge of one testament, Left/Right carry on into the
               // next one (All Books shows them as separate grids side by side).
+              // Stacked on a phone, Up/Down do too; side by side they would
+              // jump across from the last Old Testament row.
               if (
                 !moved &&
-                (event.key === "ArrowLeft" || event.key === "ArrowRight")
+                (mobile ||
+                  event.key === "ArrowLeft" ||
+                  event.key === "ArrowRight")
               ) {
                 const all = grid.closest<HTMLElement>(".books-container");
                 if (all && all !== grid) {
@@ -2091,6 +2098,11 @@ const TranslationModal = (props: {
     enabled: !tourStepId,
     initialFocusRef,
     onEscape: () => {
+      // The information box is the topmost layer: Escape closes only it.
+      if (showTranslationInfo.value) {
+        showTranslationInfo.value = null;
+        return;
+      }
       selectingTranslation.value = false;
       showTranslationSettings.value = false;
       showTranslationInfo.value = null;
