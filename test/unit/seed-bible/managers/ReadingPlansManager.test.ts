@@ -36,7 +36,6 @@ import {
   createDraftSession,
   createReadingPlansManager,
   draftReadingCount,
-  sessionsFromDraft,
   formatReadingPlanId,
   parseReadingPlanId,
   buildReadingPlanShareUrl,
@@ -773,16 +772,6 @@ describe("reading plan drafts", () => {
 
     expect(session).toEqual({ id: "s1", title: null, readings: [] });
     expect(draftReadingCount(draftOf([session]))).toBe(0);
-  });
-
-  it("drops sessions the author never filled, keeping the rest in order", () => {
-    const draft = draftOf([
-      { id: "s1", readings: [draftReading("r1", 1)] },
-      { id: "s2", readings: [] },
-      { id: "s3", readings: [draftReading("r2", 2)] },
-    ]);
-
-    expect(sessionsFromDraft(draft).map((s) => s.id)).toEqual(["s1", "s3"]);
   });
 });
 

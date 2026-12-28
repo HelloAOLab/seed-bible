@@ -20,6 +20,7 @@ import {
 import { htmlMetaAssetsPlugin } from "./script/lib/vite-plugin-html-meta-assets";
 import { inlineCriticalCssPlugin } from "./script/lib/vite-plugin-inline-critical-css";
 import { nativeShellPlugin } from "./script/lib/vite-plugin-native-shell";
+import { registerSwErrorsPlugin } from "./script/lib/vite-plugin-register-sw-errors";
 import {
   alphaBuildPlugin,
   alphaManifest,
@@ -379,6 +380,8 @@ export default defineConfig(({ isSsrBuild, mode }) => ({
               ...(isAlphaBuild ? alphaManifest(assetBaseUrl) : {}),
             },
           }),
+          // Only a root client build has the script this changes.
+          ...(isAlphaBuild || isSsrBuild ? [] : [registerSwErrorsPlugin()]),
         ]
       : []),
     // The report would otherwise be written into the native output and

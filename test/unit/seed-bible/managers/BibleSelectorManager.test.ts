@@ -917,6 +917,28 @@ describe("createBibleSelectorState", () => {
     expect(selector.forceNewTab.value).toBe(false);
   });
 
+  it("selectChapter() opens a new tab when the last tab was closed while the selector was open", async () => {
+    setWebResponses(createExampleManagerResponseMap());
+    const { dataManager, slot, tabsManager, tabsLayoutManager } =
+      await createManagersWithSelectedSlot();
+    const selector = createSelectorState(
+      dataManager,
+      tabsManager,
+      tabsLayoutManager
+    );
+    await selector.setOpen(true, slot);
+
+    tabsManager.removeTab(slot.tab!.id);
+    expect(tabsManager.tabs.value).toEqual([]);
+    await selector.selectChapter("EXO", 2);
+
+    expect(tabsManager.tabs.value).toHaveLength(1);
+    const newTab = tabsManager.tabs.value[0]!;
+    expect(newTab.readingState.bookId.value).toBe("EXO");
+    expect(newTab.readingState.chapterNumber.value).toBe(2);
+    expect(tabsLayoutManager.slots.value[0]?.tab?.id).toBe(newTab.id);
+  });
+
   it("setTargetSlot() switches the slot that the next chapter selection binds to", async () => {
     setWebResponses(createExampleManagerResponseMap());
     const { dataManager, slot, tabsManager, tabsLayoutManager } =
