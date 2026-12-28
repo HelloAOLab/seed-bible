@@ -687,6 +687,42 @@ describe("BibleSelector", () => {
       expect(document.activeElement?.id).toBe("chapter-btn-2");
     });
 
+    const clickTile = (id: string, detail: number) =>
+      act(() => {
+        container
+          .querySelector<HTMLElement>(`#booktab-${id}`)!
+          .dispatchEvent(
+            new MouseEvent("click", { bubbles: true, detail } as MouseEventInit)
+          );
+      });
+
+    it("keeps focus on a book opened with Enter, so Enter closes it and Down enters its chapters", async () => {
+      await openExodus();
+      const genesis = container.querySelector<HTMLElement>("#booktab-GEN")!;
+      act(() => genesis.focus());
+
+      clickTile("GEN", 0);
+      await waitFor(() => genesis.getAttribute("aria-expanded") === "true");
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      expect(document.activeElement).toBe(genesis);
+
+      clickTile("GEN", 0);
+      await waitFor(() => genesis.getAttribute("aria-expanded") === "false");
+      expect(document.activeElement).toBe(genesis);
+    });
+
+    it("still moves focus into the chapters when a book is opened with the mouse", async () => {
+      await openExodus();
+      const genesis = container.querySelector<HTMLElement>("#booktab-GEN")!;
+      act(() => genesis.focus());
+
+      clickTile("GEN", 1);
+
+      await waitFor(
+        () => document.activeElement?.classList.contains("chapter-btn") ?? false
+      );
+    });
+
     it("tabs from the chapters to the next book, and Shift+Tab back to the open book", async () => {
       const exodus = await openExodus();
       press("ArrowDown");

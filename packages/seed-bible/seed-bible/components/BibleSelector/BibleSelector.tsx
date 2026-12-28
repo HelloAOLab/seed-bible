@@ -243,6 +243,13 @@ function firstVisibleChapter(
  */
 let focusingOnOpen = false;
 
+/**
+ * The book a keyboard press (Enter/Space) just opened. Focus stays on that
+ * book's tile so the same key closes it again and Down enters the chapters;
+ * a mouse click on a tile still moves focus into the chapters.
+ */
+let keyboardOpenedBookId: string | null = null;
+
 function focusOnOpen(target: HTMLElement): void {
   focusingOnOpen = true;
   try {
@@ -976,10 +983,14 @@ const SideBarBooks = (props: {
               onFocus={() => {
                 lastFocusedBook.value = book.id;
               }}
-              onClick={() => {
+              onClick={(event: MouseEvent) => {
                 const isOpening = !isSelected;
+                // A click from Enter or Space has no pointer, so detail is 0.
+                const fromKeyboard = event.detail === 0;
+                keyboardOpenedBookId =
+                  isOpening && fromKeyboard ? book.id : null;
                 handleClick({ book });
-                if (isOpening) {
+                if (isOpening && !fromKeyboard) {
                   // After the chapter panel renders, move keyboard focus into it
                   // so arrow keys work immediately without an extra Tab press.
                   // setTimeout(0) lets Preact commit the signal-driven render first.
@@ -1463,8 +1474,13 @@ const SideBarChapters = (props: {
         active &&
         booksItem.closest(".books-item") !== null &&
         (booksItem.contains(active) || active.id === `booktab-${openBookId}`);
+      const keptOnBookTile =
+        keyboardOpenedBookId === openBookId && active === bookTab;
+      keyboardOpenedBookId = null;
       if (active?.closest(".sb-search-bar")) {
         // keep focus in search
+      } else if (keptOnBookTile) {
+        // Opened with Enter/Space: leave focus on the book tile.
       } else if (focusIsInsideGrid || active === bookTab) {
         // Move focus into the chapter grid: current chapter, or first visible one.
         focusOnOpen(
