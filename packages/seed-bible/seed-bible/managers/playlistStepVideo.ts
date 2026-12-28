@@ -80,7 +80,8 @@ export function startPlaylistStepVideo(
   // The visit, video and tab the status is about; a new one starts over.
   let stepKey: string | null = null;
   let status: StepVideoStatus = "wanted";
-  // What this step handed the player, handed again when it takes the player
+  // The step's video as the player holds it (a step before with the same
+  // video can have left its own there), handed again when it takes the player
   // back: the player remembers how far a video got by its object, so the
   // video carries on rather than starting over.
   let stepVideo: DiscoverInlineVideo | null = null;
@@ -170,6 +171,7 @@ export function startPlaylistStepVideo(
     untracked(() => {
       discover.playInline(handed, { tabId, paused: true });
       shown = discover.inlineVideo.peek();
+      stepVideo = shown;
     });
   });
 

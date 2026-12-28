@@ -56,24 +56,33 @@ describe("a playing scripture step's video in the inline player", () => {
     act(() => {
       render(<Player />, container);
     });
+    const stepWith = (url: string): PlaylistItemData => ({
+      type: "bible-verse",
+      ref: { bookId: "GEN", chapter: 1 },
+      video: { url },
+    });
+    /** Returns a way to go on to a next step, with its own video. */
     const play = (tabId: string, url: string) => {
-      const step: PlaylistItemData = {
-        type: "bible-verse",
-        ref: { bookId: "GEN", chapter: 1 },
-        video: { url },
-      };
+      const step = signal(stepWith(url));
+      const visit = signal(1);
       act(() => {
         stops.push(
           startPlaylistStepVideo({
             discover,
-            currentItem: computed(() => step),
-            stepVisit: signal(1),
+            currentItem: computed(() => step.value),
+            stepVisit: visit,
             tabId: () => tabId,
             selectedTabId: () => selectedTab.value,
             onScreenTabIds: () => [selectedTab.value],
           })
         );
       });
+      return (nextUrl: string) => {
+        act(() => {
+          step.value = stepWith(nextUrl);
+          visit.value += 1;
+        });
+      };
     };
     const select = (tabId: string) => {
       act(() => {
@@ -107,6 +116,21 @@ describe("a playing scripture step's video in the inline player", () => {
       "https://example.com/exodus.mp4"
     );
 
+    app.select("tab-a");
+
+    expect(player()!.getAttribute("src")).toBe(
+      "https://example.com/creation.mp4#t=480"
+    );
+  });
+
+  it("carries on where it was after another tab used the player, when two steps in a row share the video", () => {
+    const app = createApp("tab-a");
+    const next = app.play("tab-a", "https://example.com/creation.mp4");
+    next("https://example.com/creation.mp4");
+    watchUntil(480);
+
+    app.select("tab-b");
+    app.play("tab-b", "https://example.com/exodus.mp4");
     app.select("tab-a");
 
     expect(player()!.getAttribute("src")).toBe(
