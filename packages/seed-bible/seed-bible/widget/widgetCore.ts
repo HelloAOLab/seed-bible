@@ -397,14 +397,19 @@ function cornerStack(doc: Document): HTMLElement {
     position: "fixed",
     top: "auto",
     left: "auto",
-    right: "16px",
-    bottom: "16px",
+    right: "0",
+    bottom: "0",
+    // The gap to the window's edge is padding, because `overflow` cuts off
+    // whatever is outside the box, which would include the cards' shadows.
+    padding: "16px",
+    // That padding covers some of the page, which must stay clickable.
+    "pointer-events": "none",
     "z-index": "2147483000",
     display: "flex",
     "flex-direction": "column",
     gap: "12px",
-    width: "min(360px, calc(100vw - 32px))",
-    "max-height": "calc(100vh - 32px)",
+    width: "min(392px, 100vw)",
+    "max-height": "100vh",
     "overflow-y": "auto",
   });
   doc.body.append(stack);
@@ -512,6 +517,7 @@ export function renderWidget(
   if (config.placement === "inline" && script?.parentNode) {
     script.parentNode.insertBefore(host, script);
   } else {
+    pinStyles(host, { "pointer-events": "auto" });
     cornerStack(doc).append(host);
   }
   return host;
