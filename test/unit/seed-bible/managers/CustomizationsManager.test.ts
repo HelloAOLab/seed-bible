@@ -4019,6 +4019,7 @@ describe("CustomizationsManager", () => {
     const linkedHref =
       "http://localhost/?customization=other-user.customization_shared";
     let posthogMock: {
+      capture: Mock;
       register_for_session: Mock;
       unregister_for_session: Mock;
       identify: Mock;
@@ -4026,6 +4027,7 @@ describe("CustomizationsManager", () => {
 
     beforeEach(() => {
       posthogMock = {
+        capture: vi.fn(),
         register_for_session: vi.fn(),
         unregister_for_session: vi.fn(),
         identify: vi.fn(),
@@ -4072,6 +4074,31 @@ describe("CustomizationsManager", () => {
       expect(posthogMock.identify).toHaveBeenLastCalledWith("user-2", {
         customization_id: "other-user.customization_shared",
       });
+    });
+
+    it("records a new customization without counting its maker as a visitor to it", async () => {
+      const { manager } = createManager();
+      const created = await manager.create();
+
+      expect(posthogMock.capture).toHaveBeenCalledTimes(1);
+      expect(posthogMock.capture).toHaveBeenCalledWith(
+        "customization_created",
+        {
+          created_customization_id: `${created.studioId}.${created.id}`,
+        }
+      );
+    });
+
+    it("doesn't record a customization the server didn't save", async () => {
+      recordDataMock.mockResolvedValue({
+        success: false,
+        errorCode: "server_error",
+        errorMessage: "",
+      });
+      const { manager } = createManager();
+
+      await expect(manager.create()).rejects.toThrow();
+      expect(posthogMock.capture).not.toHaveBeenCalled();
     });
 
     it("leaves events untagged when there is no ?customization= link", () => {

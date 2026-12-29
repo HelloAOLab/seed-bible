@@ -94,6 +94,7 @@ function createState(options: { claimLink?: boolean } = {}) {
   const state = {
     customizations: {
       activeCustomization: active,
+      linkedCustomization: active,
       loadByLocator: calls.loadByLocator,
       load: vi.fn(async () => undefined),
     },
@@ -302,5 +303,75 @@ describe("SampleClaim", () => {
     expect(state.gettingStarted.welcomeKitFor.value).toBe(BRANDING);
     expect(active.value?.sample).toBeUndefined();
     expect(dialog()).toBeNull();
+  });
+
+  describe("analytics", () => {
+    const capture = vi.fn();
+    const events = () => capture.mock.calls.map(([name]) => name);
+
+    beforeEach(() => {
+      capture.mockReset();
+      (globalThis as any).posthog = { capture };
+    });
+
+    afterEach(() => {
+      delete (globalThis as any).posthog;
+    });
+
+    it("records each step of a claim against the sample, the claim itself before signing in", async () => {
+      const { state, calls } = createState();
+      let eventsAtSignIn: string[] = [];
+      calls.adoptSession.mockImplementation(async () => {
+        eventsAtSignIn = events();
+        return { id: "pastor", email: "p" };
+      });
+      show(state);
+      expect(events()).toEqual(["sample_branding_viewed"]);
+
+      act(() => {
+        state.sampleClaimOpen.value = true;
+      });
+      await type(field("#sb-sample-claim-email"), "pastor@gracefellowship.org");
+      await agreeToTerms();
+      await submit();
+      await type(field("#sb-sample-claim-code"), "000000");
+      await submit();
+      expect(events()).not.toContain("sample_branding_claimed");
+
+      await type(field("#sb-sample-claim-code"), "123456");
+      await submit();
+
+      expect(events()).toEqual([
+        "sample_branding_viewed",
+        "sample_branding_claim_opened",
+        "sample_branding_claim_code_sent",
+        "sample_branding_claimed",
+      ]);
+      expect(eventsAtSignIn).toContain("sample_branding_claimed");
+      // Only the branding: never the claimer's address.
+      for (const [, properties] of capture.mock.calls) {
+        expect(properties).toEqual({
+          customization_id: `${STUDIO}.${BRANDING}`,
+        });
+      }
+    });
+
+    it("counts one visit when the same sample is read again", () => {
+      const { state, active } = createState();
+      show(state);
+      act(() => {
+        active.value = sampleBranding({ updatedAt: 2 });
+      });
+
+      expect(events()).toEqual(["sample_branding_viewed"]);
+    });
+
+    it("records nothing for a branding that isn't a sample", () => {
+      const { state, active } = createState({ claimLink: true });
+      active.value = sampleBranding({ sample: undefined });
+      show(state);
+
+      expect(capture).not.toHaveBeenCalled();
+    });
   });
 });

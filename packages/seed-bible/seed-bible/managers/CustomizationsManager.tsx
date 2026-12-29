@@ -67,6 +67,7 @@ import {
   getCustomizationLogoUrl,
 } from "./customizationModel";
 import type { TodayLayout } from "./todayLayout";
+import { captureEvent } from "./Utils";
 
 export * from "./customizationModel";
 
@@ -1626,6 +1627,11 @@ export function createCustomizationsManager(
     }
     studioRoles.value = { ...studioRoles.value, [studioId]: "admin" };
     customizations.value = [...customizations.value, record];
+    // Not `POSTHOG_CUSTOMIZATION_PROPERTY`, which would count its maker as a
+    // visitor to it.
+    captureEvent("customization_created", {
+      created_customization_id: buildCustomizationLocator(studioId, record.id),
+    });
     return record;
   };
 

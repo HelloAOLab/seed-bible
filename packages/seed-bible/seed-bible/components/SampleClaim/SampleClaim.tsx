@@ -5,17 +5,42 @@ import {
   useSignal,
   useSignalEffect,
 } from "@preact/signals";
-import { useRef } from "preact/hooks";
+import { useEffect, useRef } from "preact/hooks";
 import { useI18n } from "../../i18n/I18nManager";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import { ContentLibraryError } from "../../managers/customContent/publish";
-import { isEmailAtDomain } from "../../managers/customizationModel";
+import { POSTHOG_CUSTOMIZATION_PROPERTY } from "../../managers/CustomizationsManager";
+import {
+  buildCustomizationLocator,
+  isEmailAtDomain,
+} from "../../managers/customizationModel";
+import { captureEvent } from "../../managers/Utils";
 import { Button } from "../Button/Button";
 import { Checkbox } from "../Checkbox/Checkbox";
 import { Dialog } from "../Dialog/Dialog";
 import { TextField } from "../TextField/TextField";
 
 type ClaimStep = "email" | "code";
+
+/** The steps of PostHog's claim funnel, in order. Renaming one breaks its dashboard. */
+type SampleClaimEvent =
+  | "sample_branding_viewed"
+  | "sample_branding_claim_opened"
+  | "sample_branding_claim_code_sent"
+  | "sample_branding_claimed";
+
+function captureSampleEvent(
+  event: SampleClaimEvent,
+  studioId: string,
+  brandingId: string
+) {
+  captureEvent(event, {
+    [POSTHOG_CUSTOMIZATION_PROPERTY]: buildCustomizationLocator(
+      studioId,
+      brandingId
+    ),
+  });
+}
 
 /**
  * The dialog for claiming a sample branding ("Make it yours"). Today's sample
@@ -38,6 +63,23 @@ export function SampleClaim({ state }: { state: SeedBibleState }) {
   useSignalEffect(() => {
     if (isClaimLink.value) {
       isOpen.value = true;
+    }
+  });
+  // The linked customization rather than the active one, so its maker editing
+  // it isn't counted as a visit.
+  const viewedSample = useComputed(() => {
+    const linked = state.customizations.linkedCustomization.value;
+    return linked?.sample && linked.studioId
+      ? { studioId: linked.studioId, id: linked.id }
+      : null;
+  });
+  const lastViewed = useRef<string | null>(null);
+  useSignalEffect(() => {
+    const viewed = viewedSample.value;
+    // A reload of the same sample gives a new object, not a new visit.
+    if (viewed && lastViewed.current !== viewed.id) {
+      lastViewed.current = viewed.id;
+      captureSampleEvent("sample_branding_viewed", viewed.studioId, viewed.id);
     }
   });
 
@@ -93,6 +135,10 @@ function SampleClaimDialog({
   const codeInputRef = useRef<HTMLInputElement>(null);
   const signedInEmail = state.login.userInfo.value?.email ?? null;
 
+  useEffect(() => {
+    captureSampleEvent("sample_branding_claim_opened", studioId, brandingId);
+  }, [studioId, brandingId]);
+
   const genericError = () =>
     t("login-error-generic", {
       defaultValue: "Something went wrong. Please try again.",
@@ -126,6 +172,11 @@ function SampleClaimDialog({
         brandingId,
         email: address,
       });
+      captureSampleEvent(
+        "sample_branding_claim_code_sent",
+        studioId,
+        brandingId
+      );
       batch(() => {
         claimId.value = started.claimId;
         code.value = "";
@@ -157,6 +208,13 @@ function SampleClaimDialog({
     isSubmitting.value = true;
     try {
       const claimed = await service.completeSampleClaim(id, value);
+      // Before signing in, which can switch PostHog to another person and
+      // leave the claim out of the funnel its earlier steps are in.
+      captureSampleEvent(
+        "sample_branding_claimed",
+        claimed.studioId,
+        claimed.brandingId
+      );
       await state.login.adoptSession(claimed);
       // Read again so the sample card goes and the editor finds the branding
       // among the new owner's own.
