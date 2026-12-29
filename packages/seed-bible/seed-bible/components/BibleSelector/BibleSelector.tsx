@@ -177,9 +177,9 @@ function scrollIntoViewWithMargin(target: HTMLElement): void {
         delta = item.bottom + margin - scroller.bottom;
       }
       if (Math.abs(delta) > 1) {
-        // "auto" overrides the list's smooth scrolling, so the ancestors
-        // measured next are already settled.
-        node.scrollTo?.({ top: node.scrollTop + delta, behavior: "auto" });
+        // "instant" overrides the list's `scroll-behavior: smooth` ("auto"
+        // would follow it), so the ancestors measured next are already settled.
+        node.scrollTo?.({ top: node.scrollTop + delta, behavior: "instant" });
       }
     }
     if (node.classList.contains("sb-selector-panel")) break;
@@ -1588,11 +1588,12 @@ const SideBarChapters = (props: {
           delta = targetRect.bottom - scrollerRect.bottom + 8;
         }
         if (Math.abs(delta) > 1) {
-          // `behavior: "auto"` overrides `.sidebar-results { scroll-behavior:
-          // smooth }` so nested ancestor scrolls measure stable rects.
+          // `behavior: "instant"` overrides `.sidebar-results {
+          // scroll-behavior: smooth }` ("auto" would follow it), so nested
+          // ancestor scrolls measure stable rects.
           scroller.scrollTo({
             top: scroller.scrollTop + delta,
-            behavior: "auto",
+            behavior: "instant",
           });
         }
       };

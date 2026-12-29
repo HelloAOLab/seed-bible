@@ -867,7 +867,7 @@ describe("BibleSelector", () => {
         container.querySelector<HTMLElement>("#chapter-btn-5")!.focus()
       );
 
-      expect(scrollTo).toHaveBeenCalledWith({ top: 50, behavior: "auto" });
+      expect(scrollTo).toHaveBeenCalledWith({ top: 50, behavior: "instant" });
     });
 
     it("does not scroll the list when a chapter takes focus from a mouse press", async () => {
@@ -1050,7 +1050,7 @@ describe("BibleSelector", () => {
       });
 
       expect(document.activeElement).toBe(nextBook);
-      expect(scrollTo).toHaveBeenCalledWith({ top: 50, behavior: "auto" });
+      expect(scrollTo).toHaveBeenCalledWith({ top: 50, behavior: "instant" });
     });
 
     it("goes on to the next book from the last chapter even when the last row is not full", async () => {
@@ -1204,7 +1204,7 @@ describe("BibleSelector", () => {
       const scrollTo = await openAt(900);
 
       // Chapter centre 920, scroller centre 200.
-      expect(scrollTo).toHaveBeenCalledWith({ top: 720, behavior: "auto" });
+      expect(scrollTo).toHaveBeenCalledWith({ top: 720, behavior: "instant" });
     });
   });
 
