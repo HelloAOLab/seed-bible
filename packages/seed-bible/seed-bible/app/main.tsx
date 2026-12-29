@@ -30,6 +30,7 @@ import {
   type AppConfig,
 } from "./appConfig";
 import { isWebKit } from "./ssrEnv";
+import { installWebKitTabNavigation } from "./webkitTabNavigation";
 import { useCustomizationLinkOverrides } from "./customizationLinkOverrides";
 // Foundation stylesheets — must load before any component's co-located CSS.
 // `variables` (the :root tokens) and `base` (html/body reset) come first so
@@ -194,6 +195,8 @@ function MainBody({
   if (import.meta.env.DEV && typeof window !== "undefined") {
     (window as unknown as { __seedBible?: typeof state }).__seedBible = state;
   }
+
+  useEffect(() => installWebKitTabNavigation(), []);
 
   useEffect(() => {
     state.extensions.loadDefaultExtensions();

@@ -51,6 +51,12 @@ export function hasOpenModalLayer(): boolean {
 const top = () => layers[layers.length - 1];
 const containerOf = (layer: Layer) => layer.container.current ?? layer.element;
 
+/** The window of the modal layer on top, or null when none is open. */
+export function topModalContainer(): HTMLElement | null {
+  const current = top();
+  return (current && containerOf(current)) ?? null;
+}
+
 /** Something the user presses or changes, as opposed to the window itself. */
 const CONTROL_SELECTOR = [
   "a[href]",
