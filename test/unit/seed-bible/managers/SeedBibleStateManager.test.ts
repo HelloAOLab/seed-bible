@@ -2,6 +2,7 @@
 import {
   ABOUT_PANE_ID,
   MOBILE_BREAKPOINT,
+  PLAYLIST_PAGE_PANE_ID,
   type SeedBibleState,
 } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import { TODAY_PANE_ID } from "@packages/seed-bible/seed-bible/managers/TodayManager";
@@ -5598,6 +5599,78 @@ describe("editors opened from Profile and Your content", () => {
       expect(state.playlists.playlistPage.value).toBeNull();
     }
   );
+
+  function buttonWithText(root: ParentNode, text: string) {
+    return Array.from(root.querySelectorAll("button")).find((button) =>
+      button.textContent?.includes(text)
+    );
+  }
+
+  it.each(discoverLayouts)(
+    "shows Discover again on $layout when Back leaves a playlist page returned to after Start Reading",
+    async ({ openDiscover, isDiscoverOpen }) => {
+      const state = await openDiscover();
+      await waitFor(() => isDiscoverOpen(state));
+      state.playlists.openPlaylistPage(htmlPlaylist());
+      await renderPane(state, PLAYLIST_PAGE_PANE_ID);
+
+      const pageUrl = state.navigation.currentUrl.value.href;
+      click(buttonWithText(container, "Start Reading"));
+      await waitFor(
+        () =>
+          state.playlists.playing.value !== null &&
+          state.navigation.currentUrl.value.href !== pageUrl
+      );
+      window.history.back();
+      await waitFor(() => state.navigation.currentUrl.value.href === pageUrl);
+
+      expect(state.playlists.backFromPlaylistPage()).toBe(true);
+
+      await waitFor(() => isDiscoverOpen(state));
+      expect(state.playlists.playlistPage.value).toBeNull();
+    }
+  );
+
+  it("shows Discover again when the window widened from a phone's while the playlist page was open", async () => {
+    const [desktop, phone] = discoverLayouts;
+    const state = await phone!.openDiscover();
+    await waitFor(() => phone!.isDiscoverOpen(state));
+    state.playlists.openPlaylistPage(htmlPlaylist());
+    await waitFor(() => state.playlists.playlistPage.value !== null);
+
+    (state.app.viewportWidth as unknown as { value: number }).value = 1200;
+    expect(state.playlists.backFromPlaylistPage()).toBe(true);
+
+    await waitFor(() => desktop!.isDiscoverOpen(state));
+    expect(state.playlists.playlistPage.value).toBeNull();
+  });
+
+  it("leaves the playlist page on Back after an edit from it, rather than reopening the editor", async () => {
+    const state = await signedInDesktopState();
+    (state.app.viewportWidth as unknown as { value: number }).value =
+      MOBILE_BREAKPOINT;
+    state.openYourContent();
+    await waitFor(() => state.isYourContentOpen.value);
+    state.playlists.openPlaylistPage(htmlPlaylist());
+    await renderPane(state, PLAYLIST_PAGE_PANE_ID);
+
+    click(container.querySelector('[aria-label="Playlist options"]'));
+    click(
+      Array.from(document.body.querySelectorAll(".sb-context-menu-item")).find(
+        (item) => item.textContent?.includes("Edit")
+      )
+    );
+    await waitFor(() => state.playlists.editingPlaylist.value !== null);
+    state.playlists.cancelEditingPlaylist();
+    await renderPane(state, PLAYLIST_PAGE_PANE_ID);
+
+    click(container.querySelector('[aria-label="Back"]'));
+
+    await waitFor(() => state.playlists.playlistPage.value === null);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(state.playlists.editingPlaylist.value).toBeNull();
+    expect(state.navigation.currentUrl.value.pathname).not.toContain("/edit");
+  });
 
   // One never saved has no page, so it goes back to where it was started.
   it("returns to Your content when backing out of a new playlist started there", async () => {
