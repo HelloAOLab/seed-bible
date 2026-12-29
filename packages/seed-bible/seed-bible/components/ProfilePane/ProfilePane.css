@@ -54,6 +54,16 @@
   padding-bottom: var(--sb-reader-bottom-inset, 6rem);
 }
 
+/* On phones, the same margins as Today (TodayPane.css) and no scroll bar, also
+   as Today, so the buttons at the top stay put when switching between the two.
+   A friend's profile keeps the margins of the list below it. */
+:where(html[data-sb-app-layout="mobile"])
+  .sb-profile-screen:not(.sb-friend-profile-top) {
+  padding-top: 1rem;
+  padding-inline: 5%;
+  scrollbar-width: none;
+}
+
 /* How wide a profile's column gets, your own or a friend's. */
 .sb-profile-screen,
 .sb-friend-profile {
