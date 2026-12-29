@@ -261,6 +261,7 @@ function LinkCard(props: { ctx: StepCardContext; item: LinkItem }) {
           preview={item.preview}
           video={kind === "video"}
           describedBy={kind === "video" ? hintIdFor(linkId) : undefined}
+          holdPending={ctx.playlists.holdPendingStepEdit}
           onCommit={(next) => {
             if (next !== item.url) {
               // The old link's preview doesn't describe the new one.

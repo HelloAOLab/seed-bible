@@ -2870,6 +2870,27 @@ export function createPlaylistManager(
     return updated;
   };
 
+  // Edits a field holds back for a moment (a link being typed), each handed
+  // over by its function. They go to a step by its place in the list, so
+  // they're handed over before steps move.
+  const pendingStepEdits = new Set<() => void>();
+
+  /**
+   * Has `flush` handed over before steps are added, removed or moved, so an
+   * edit held back lands on the step it was made on. Returns a function that
+   * stops it.
+   */
+  const holdPendingStepEdit = (flush: () => void): (() => void) => {
+    pendingStepEdits.add(flush);
+    return () => {
+      pendingStepEdits.delete(flush);
+    };
+  };
+
+  const flushPendingStepEdits = () => {
+    for (const flush of [...pendingStepEdits]) flush();
+  };
+
   /**
    * Appends an item to the currently-edited playlist. No-op when there is no
    * playlist being edited. Persisting happens later via `saveEditingPlaylist`.
@@ -2895,6 +2916,7 @@ export function createPlaylistManager(
     index: number,
     item: PlaylistItemData
   ): string => {
+    flushPendingStepEdits();
     const current = editingPlaylist.value;
     if (!current) {
       return "error: no editing playlist";
@@ -2955,6 +2977,7 @@ export function createPlaylistManager(
    * `saveEditingPlaylist`.
    */
   const removeEditingPlaylistItem = (index: number): string => {
+    flushPendingStepEdits();
     const current = editingPlaylist.value;
     if (!current) {
       return "error: no editing playlist";
@@ -2993,6 +3016,7 @@ export function createPlaylistManager(
    * step follows the item it was on.
    */
   const reorderEditingPlaylistItem = (from: number, to: number): string => {
+    flushPendingStepEdits();
     const current = editingPlaylist.value;
     if (!current) {
       return "error: no editing playlist";
@@ -5061,6 +5085,7 @@ export function createPlaylistManager(
     insertEditingPlaylistItem,
     updateEditingPlaylistItem,
     removeEditingPlaylistItem,
+    holdPendingStepEdit,
     reorderEditingPlaylistItem,
     duplicateEditingPlaylistItem,
     cancelEditingPlaylist,

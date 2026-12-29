@@ -1187,6 +1187,72 @@ describe("the playlist editor", () => {
           "https://youtube.com/watch?v=xyz"
       );
     });
+
+    describe("a link typed just before the assistant changes the steps", () => {
+      // The step takes a typed link only once typing pauses; fake time keeps
+      // that pause from ending before the change.
+      beforeEach(() => {
+        vi.useFakeTimers();
+      });
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      const LINK_STEP = {
+        type: "link" as const,
+        title: "Overview",
+        url: "https://youtu.be/abc",
+      };
+      const PSALM = {
+        type: "bible-verse" as const,
+        ref: { bookId: "PSA", chapter: 23 },
+      };
+      const NEW_URL = "https://youtube.com/watch?v=xyz";
+
+      it("goes with its step when the step is removed, leaving the next one as it was", () => {
+        openWorkspace([LINK_STEP, PSALM], 0);
+
+        type(container.querySelector("#sb-pe-link-0"), NEW_URL);
+        act(() => {
+          state.playlists.removeEditingPlaylistItem(0);
+        });
+        act(() => {
+          vi.advanceTimersByTime(1000);
+        });
+
+        expect(items()).toEqual([PSALM]);
+      });
+
+      it("stays on its step when a step is put before it", () => {
+        const added = { type: "html" as const, html: "<p>Before</p>" };
+        openWorkspace([LINK_STEP, PSALM], 0);
+
+        type(container.querySelector("#sb-pe-link-0"), NEW_URL);
+        act(() => {
+          state.playlists.insertEditingPlaylistItem(0, added);
+        });
+        act(() => {
+          vi.advanceTimersByTime(1000);
+        });
+
+        expect(items()).toEqual([added, { ...LINK_STEP, url: NEW_URL }, PSALM]);
+      });
+
+      it("moves with its step when the step is moved", () => {
+        openWorkspace([LINK_STEP, PSALM], 0);
+
+        type(container.querySelector("#sb-pe-link-0"), NEW_URL);
+        act(() => {
+          state.playlists.reorderEditingPlaylistItem(0, 1);
+        });
+        act(() => {
+          vi.advanceTimersByTime(1000);
+        });
+
+        expect(items()).toEqual([PSALM, { ...LINK_STEP, url: NEW_URL }]);
+      });
+    });
   });
 
   describe("compare steps", () => {
@@ -1718,9 +1784,12 @@ describe("a scripture step's note sheet (phone)", () => {
     container.remove();
   });
 
-  const openSheet = (item: Playlist["items"][number]) => {
+  const openSheet = (
+    item: Playlist["items"][number],
+    after: Playlist["items"] = []
+  ) => {
     act(() => {
-      state.playlists.editPlaylist(makePlaylist([item]));
+      state.playlists.editPlaylist(makePlaylist([item, ...after]));
       state.playlists.selectEditorStep(0);
     });
     const Sheet = () => {
@@ -2023,6 +2092,27 @@ describe("a scripture step's note sheet (phone)", () => {
 
         expect(stepVideo()).toBeUndefined();
         expect(videoHeader().textContent).toContain("Add video");
+      });
+
+      it("goes with its step when the assistant removes it, rather than onto the step that moves up", () => {
+        const psalm = {
+          type: "bible-verse" as const,
+          ref: { bookId: "PSA", chapter: 23 },
+        };
+        openSheet({ type: "bible-verse", ref: { bookId: "GEN", chapter: 1 } }, [
+          psalm,
+        ]);
+        click(videoHeader());
+
+        type(videoBox(), VIDEO_URL);
+        act(() => {
+          state.playlists.removeEditingPlaylistItem(0);
+        });
+        act(() => {
+          vi.advanceTimersByTime(1000);
+        });
+
+        expect(state.playlists.editingPlaylist.value!.items).toEqual([psalm]);
       });
     });
 

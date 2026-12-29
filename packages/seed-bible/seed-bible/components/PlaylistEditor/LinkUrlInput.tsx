@@ -33,9 +33,22 @@ export function LinkUrlInput(props: {
    * a control that takes the link away and mustn't have it put back.
    */
   discardPendingRef?: { current: (() => void) | null };
+  /**
+   * Registers a function that hands over a link still waiting, for the
+   * playlist to call before it moves steps: `onCommit` sends the link to a
+   * step by its place in the list. Returns a function that stops it.
+   */
+  holdPending?: (flush: () => void) => () => void;
 }) {
-  const { id, preview, video, describedBy, autoFocus, discardPendingRef } =
-    props;
+  const {
+    id,
+    preview,
+    video,
+    describedBy,
+    autoFocus,
+    discardPendingRef,
+    holdPending,
+  } = props;
   const { t } = useI18n();
   const [url, setUrl] = useState(props.url);
   const commitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -54,7 +67,13 @@ export function LinkUrlInput(props: {
     if (value !== null) onCommit.current(value);
   };
   if (discardPendingRef) discardPendingRef.current = discard;
-  useEffect(() => flush, []);
+  useEffect(() => {
+    const release = holdPending?.(flush);
+    return () => {
+      release?.();
+      flush();
+    };
+  }, []);
 
   const trimmed = url.trim();
   const parses = URL.canParse(trimmed);

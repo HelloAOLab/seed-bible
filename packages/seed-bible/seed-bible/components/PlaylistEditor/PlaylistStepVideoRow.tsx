@@ -31,8 +31,11 @@ export function PlaylistStepVideoRow(props: {
   /** Handed each link typed, trimmed ("" once cleared). */
   onLink: (url: string) => void;
   onRemove: () => void;
+  /** See `LinkUrlInput`'s `holdPending`. */
+  holdPendingLink?: (flush: () => void) => () => void;
 }) {
-  const { video, passage, open, onToggle, onLink, onRemove } = props;
+  const { video, passage, open, onToggle, onLink, onRemove, holdPendingLink } =
+    props;
   const { t } = useI18n();
   const discardPendingLink = useRef<(() => void) | null>(null);
 
@@ -97,6 +100,7 @@ export function PlaylistStepVideoRow(props: {
               describedBy="sb-pe-note-sheet-video-hint"
               onCommit={onLink}
               discardPendingRef={discardPendingLink}
+              holdPending={holdPendingLink}
             />
           </div>
           {video ? (

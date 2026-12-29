@@ -161,6 +161,7 @@ export function PlaylistStepNoteSheet(props: {
           update({ video: undefined });
           setOpen(null);
         }}
+        holdPendingLink={playlists.holdPendingStepEdit}
       />
     </div>
   );
