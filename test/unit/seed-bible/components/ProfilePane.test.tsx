@@ -262,10 +262,12 @@ describe("ProfilePane", () => {
         `button[aria-label="${label}"]`
       )!;
 
-    it("names the screen", () => {
+    it("names the screen for screen readers only", () => {
       renderPane(createState({ userId }).state);
 
-      expect(container.querySelector("h1")?.textContent).toBe("Profile");
+      const heading = container.querySelector("h1");
+      expect(heading?.textContent).toBe("Profile");
+      expect(heading?.classList.contains("sb-visually-hidden")).toBe(true);
     });
 
     it("opens notifications from the bell, which counts the unread ones", () => {

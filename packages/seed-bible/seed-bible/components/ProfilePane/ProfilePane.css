@@ -74,17 +74,8 @@
 
 .sb-profile-header {
   display: flex;
-  align-items: center;
+  justify-content: flex-end;
   gap: 0.5rem;
-}
-
-.sb-profile-heading {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  font-size: var(--sb-font-size-24);
-  font-weight: 500;
-  line-height: 2rem;
 }
 
 /* ---------------------------------------------------------------- identity */

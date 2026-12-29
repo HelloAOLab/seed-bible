@@ -5616,7 +5616,7 @@ export function createSeedBibleState(
         placement: "fullscreen",
         title: renderProfilePaneTitle,
         component: renderProfilePane,
-        // Profile draws its own heading, bell and close button.
+        // Profile draws its own bell and close button.
         showHeader: false,
       });
     } else {

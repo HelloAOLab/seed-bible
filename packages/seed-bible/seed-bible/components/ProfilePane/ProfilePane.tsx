@@ -20,6 +20,7 @@ import { Spinner } from "../Spinner/Spinner";
 import { useI18n } from "../../i18n";
 import { friendsRowSubtitle } from "../FriendsPane/FriendsPane";
 import "./ProfilePane.css";
+import "../visuallyHidden.inline.css";
 import { ProfileAvatar } from "../ProfileAvatar/ProfileAvatar";
 import { Button } from "../Button/Button";
 import { CloseButton } from "../CloseButton/CloseButton";
@@ -60,13 +61,14 @@ export function ProfilePaneTitle() {
 }
 
 /**
- * The top of the Profile screen, laid out like Today's: its name, the
- * notifications bell and the way out. The pane has no header bar of its own.
+ * The top of the Profile screen: the notifications bell and the way out, as
+ * on Today. The pane has no header bar, and its name is only for screen
+ * readers.
  */
 function ProfileHeader(props: { state: SeedBibleState; onClose: () => void }) {
   return (
     <div className="sb-profile-header">
-      <h1 className="sb-profile-heading">
+      <h1 className="sb-visually-hidden">
         <ProfilePaneTitle />
       </h1>
       <NotificationsButton notifications={props.state.notifications} />
