@@ -73,7 +73,14 @@ function fakeWorker() {
   return { requests, fetchImpl };
 }
 
-function createState(options: { claimLink?: boolean } = {}) {
+function createState(
+  options: {
+    claimLink?: boolean;
+    userId?: string;
+    /** The branding the link opened; the active one unless given. */
+    linked?: SeedBibleCustomization | null;
+  } = {}
+) {
   const worker = fakeWorker();
   const active = signal<SeedBibleCustomization | null>(sampleBranding());
   const calls = {
@@ -94,7 +101,8 @@ function createState(options: { claimLink?: boolean } = {}) {
   const state = {
     customizations: {
       activeCustomization: active,
-      linkedCustomization: active,
+      linkedCustomization:
+        options.linked === undefined ? active : signal(options.linked),
       loadByLocator: calls.loadByLocator,
       load: vi.fn(async () => undefined),
     },
@@ -109,6 +117,7 @@ function createState(options: { claimLink?: boolean } = {}) {
     },
     login: {
       userInfo: signal(null),
+      userId: signal(options.userId ?? null),
       adoptSession: calls.adoptSession,
     },
     openCustomizationEditor: calls.openCustomizationEditor,
@@ -383,6 +392,25 @@ describe("SampleClaim", () => {
       });
 
       expect(events()).toEqual(["sample_branding_viewed"]);
+    });
+
+    it("records no visit for a sample being edited rather than opened by its link", () => {
+      const { state } = createState({ linked: null });
+      show(state);
+
+      expect(capture).not.toHaveBeenCalled();
+    });
+
+    it("records nothing for the sample's own maker checking its claim link", () => {
+      const { state, active } = createState({
+        claimLink: true,
+        userId: sampleBranding().sample!.createdBy,
+      });
+      show(state);
+
+      expect(active.value?.sample).toBeDefined();
+      expect(field("#sb-sample-claim-email")).toBeTruthy();
+      expect(capture).not.toHaveBeenCalled();
     });
 
     it("records nothing for a branding that isn't a sample", () => {

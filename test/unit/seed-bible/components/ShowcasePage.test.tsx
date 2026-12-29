@@ -119,6 +119,7 @@ function createState(
     /** The records the page can read, by `{recordName}/{address}`. */
     records?: Record<string, unknown>;
     getVerseOfTheDay?: () => Promise<null>;
+    userId?: string;
   } = {}
 ) {
   const records = options.records ?? {};
@@ -190,6 +191,7 @@ function createState(
     getTodayScreenProps: () => todayScreen,
     contentImportService: service,
     i18n: { language: signal("en") },
+    login: { userId: signal(options.userId ?? null) },
     app: { isMobile: signal(options.isMobile ?? false) },
   } as unknown as SeedBibleState;
   return { state, showcase, worker };
@@ -306,6 +308,18 @@ describe("ShowcasePage", () => {
         "whose branding is gone",
         createStateWith(() => Response.json(showcaseBody()), {
           customization: null,
+        }),
+      ],
+      [
+        "read before its sample was claimed in this tab",
+        createStateWith(() => Response.json(showcaseBody()), {
+          customization: sampleBranding({ sample: undefined }),
+        }),
+      ],
+      [
+        "opened by the sample's own maker",
+        createStateWith(() => Response.json(showcaseBody()), {
+          userId: sampleBranding().sample!.createdBy,
         }),
       ],
     ])("records no visit for a showcase that is %s", async (_case, create) => {

@@ -82,6 +82,8 @@ export function ShowcasePage({
 
   // Only a preview that's really drawn is a visit to the sample: not a
   // missing or removed one, nor one that's been claimed and so isn't a sample.
+  // The branding is asked too: the showcase isn't read again after a claim made
+  // in this tab, so coming back to it still says it's unclaimed.
   const isSampleShown =
     status === "ready" &&
     data !== null &&
@@ -89,16 +91,23 @@ export function ShowcasePage({
     customization?.id === data.brandingId;
   const shownStudioId = isSampleShown ? data.studioId : null;
   const shownBrandingId = isSampleShown ? data.brandingId : null;
+  const shownCreatedBy = isSampleShown
+    ? customization.sample?.createdBy
+    : undefined;
   useEffect(() => {
-    if (shownStudioId && shownBrandingId) {
+    if (shownStudioId && shownBrandingId && shownCreatedBy) {
       captureSampleEvent(
+        state,
         "sample_branding_viewed",
-        shownStudioId,
-        shownBrandingId,
+        {
+          studioId: shownStudioId,
+          brandingId: shownBrandingId,
+          createdBy: shownCreatedBy,
+        },
         { sample_page: "showcase" }
       );
     }
-  }, [shownStudioId, shownBrandingId]);
+  }, [state, shownStudioId, shownBrandingId, shownCreatedBy]);
 
   if (status === "removed") {
     return (
