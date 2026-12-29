@@ -9,38 +9,14 @@ import { useEffect, useRef } from "preact/hooks";
 import { useI18n } from "../../i18n/I18nManager";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import { ContentLibraryError } from "../../managers/customContent/publish";
-import { POSTHOG_CUSTOMIZATION_PROPERTY } from "../../managers/CustomizationsManager";
-import {
-  buildCustomizationLocator,
-  isEmailAtDomain,
-} from "../../managers/customizationModel";
-import { captureEvent } from "../../managers/Utils";
+import { isEmailAtDomain } from "../../managers/customizationModel";
 import { Button } from "../Button/Button";
 import { Checkbox } from "../Checkbox/Checkbox";
 import { Dialog } from "../Dialog/Dialog";
 import { TextField } from "../TextField/TextField";
+import { captureSampleEvent } from "./sampleAnalytics";
 
 type ClaimStep = "email" | "code";
-
-/** The steps of PostHog's claim funnel, in order. Renaming one breaks its dashboard. */
-type SampleClaimEvent =
-  | "sample_branding_viewed"
-  | "sample_branding_claim_opened"
-  | "sample_branding_claim_code_sent"
-  | "sample_branding_claimed";
-
-function captureSampleEvent(
-  event: SampleClaimEvent,
-  studioId: string,
-  brandingId: string
-) {
-  captureEvent(event, {
-    [POSTHOG_CUSTOMIZATION_PROPERTY]: buildCustomizationLocator(
-      studioId,
-      brandingId
-    ),
-  });
-}
 
 /**
  * The dialog for claiming a sample branding ("Make it yours"). Today's sample
@@ -79,7 +55,9 @@ export function SampleClaim({ state }: { state: SeedBibleState }) {
     // A reload of the same sample gives a new object, not a new visit.
     if (viewed && lastViewed.current !== viewed.id) {
       lastViewed.current = viewed.id;
-      captureSampleEvent("sample_branding_viewed", viewed.studioId, viewed.id);
+      captureSampleEvent("sample_branding_viewed", viewed.studioId, viewed.id, {
+        sample_page: "bible",
+      });
     }
   });
 

@@ -349,11 +349,30 @@ describe("SampleClaim", () => {
       ]);
       expect(eventsAtSignIn).toContain("sample_branding_claimed");
       // Only the branding: never the claimer's address.
-      for (const [, properties] of capture.mock.calls) {
-        expect(properties).toEqual({
-          customization_id: `${STUDIO}.${BRANDING}`,
-        });
-      }
+      const sample = { customization_id: `${STUDIO}.${BRANDING}` };
+      expect(capture.mock.calls.map(([, properties]) => properties)).toEqual([
+        { ...sample, sample_page: "bible" },
+        sample,
+        sample,
+        sample,
+      ]);
+    });
+
+    it("records the visit before the claim form when a claim link's sample loads late", () => {
+      const { state, active } = createState({ claimLink: true });
+      const loaded = active.value;
+      active.value = null;
+      show(state);
+      expect(capture).not.toHaveBeenCalled();
+
+      act(() => {
+        active.value = loaded;
+      });
+
+      expect(events()).toEqual([
+        "sample_branding_viewed",
+        "sample_branding_claim_opened",
+      ]);
     });
 
     it("counts one visit when the same sample is read again", () => {

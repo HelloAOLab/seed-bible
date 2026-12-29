@@ -195,6 +195,11 @@ function createState(
   return { state, showcase, worker };
 }
 
+const createStateWith =
+  (...args: Parameters<typeof createState>) =>
+  () =>
+    createState(...args);
+
 describe("ShowcasePage", () => {
   let container: HTMLDivElement;
 
@@ -256,6 +261,58 @@ describe("ShowcasePage", () => {
     expect(link("Questions? Talk to Craig").getAttribute("href")).toBe(
       "mailto:craig@aolab.example"
     );
+  });
+
+  describe("analytics", () => {
+    const capture = vi.fn();
+
+    beforeEach(() => {
+      capture.mockReset();
+      (globalThis as any).posthog = { capture };
+    });
+
+    afterEach(() => {
+      delete (globalThis as any).posthog;
+    });
+
+    it("records one visit to the sample, marked as the showcase page", async () => {
+      const ctx = createState();
+      await show(ctx);
+      await act(async () => ctx.showcase.load());
+
+      expect(capture.mock.calls).toEqual([
+        [
+          "sample_branding_viewed",
+          {
+            customization_id: `${STUDIO}.${BRANDING}`,
+            sample_page: "showcase",
+          },
+        ],
+      ]);
+    });
+
+    it.each([
+      [
+        "claimed",
+        createStateWith(() => Response.json(showcaseBody({ claimed: true }))),
+      ],
+      [
+        "missing",
+        createStateWith(() =>
+          Response.json({ error: "not_found" }, { status: 404 })
+        ),
+      ],
+      [
+        "whose branding is gone",
+        createStateWith(() => Response.json(showcaseBody()), {
+          customization: null,
+        }),
+      ],
+    ])("records no visit for a showcase that is %s", async (_case, create) => {
+      await show(create());
+
+      expect(capture).not.toHaveBeenCalled();
+    });
   });
 
   it("signs the note with the contact's profile picture", async () => {
