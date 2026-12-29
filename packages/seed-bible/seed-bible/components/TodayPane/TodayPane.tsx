@@ -75,6 +75,8 @@ export interface TodayScreenProps {
   customizationPending: ReadonlySignal<boolean>;
   /** Opens a passage in the reader and leaves Today. */
   onOpenPassage: (target: TodayPassageTarget) => void;
+  /** That passage's address, for a link that works before the app has loaded. */
+  passageHref: (target: TodayPassageTarget) => string;
   /** Opens someone's profile card over Today; without it, names aren't links. */
   onOpenProfile?: (userId: string) => void;
   /** Opens the book selector over the reader. */
@@ -184,6 +186,7 @@ function TodayContainer(props: TodayScreenProps) {
               isMobile={props.isMobile}
               onOpenBookSelector={props.onOpenBookSelector}
               onOpenPassage={props.onOpenPassage}
+              passageHref={props.passageHref}
               onTakeTour={props.onTakeTour}
             />
             {/* After mounting: what a visitor dismissed or folded away is in

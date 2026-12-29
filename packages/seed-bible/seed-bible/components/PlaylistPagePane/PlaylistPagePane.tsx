@@ -25,8 +25,12 @@ export function PlaylistPagePane(props: {
   /** A book's name in the reader's translation, for the scripture items. */
   resolveBookName: (bookId: string) => string;
   onStart: () => void;
+  /** The address of its first step playing, which `onStart` opens. */
+  startHref?: string;
   /** Given when the user is partway through; picks up where they left off. */
   onContinue?: () => void;
+  /** The address of the step `onContinue` opens. */
+  continueHref?: string;
   /** The item they're partway through, highlighted in the list. */
   resumeItemIndex?: number | null;
   /**
@@ -118,10 +122,12 @@ export function PlaylistPagePane(props: {
                 defaultValue: "Continue Reading",
               }),
               onClick: props.onContinue,
+              href: props.continueHref,
             }
           : {
               label: t("start-reading", { defaultValue: "Start Reading" }),
               onClick: props.onStart,
+              href: props.startHref,
               disabled: playlist.items.length === 0,
               loading: props.progressLoading,
             }
@@ -133,6 +139,7 @@ export function PlaylistPagePane(props: {
                 defaultValue: "Start over",
               }),
               onClick: props.onStart,
+              href: props.startHref,
             }
           : null
       }

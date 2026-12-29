@@ -9,6 +9,7 @@ import {
 } from "@preact/signals";
 import { Welcome } from "@packages/seed-bible/seed-bible/components/TodayPane/Welcome";
 import { TimeProvider } from "@packages/seed-bible/seed-bible/components/TodayPane/TimeContext";
+import type { TodayPassageTarget } from "@packages/seed-bible/seed-bible/managers/TodayManager";
 import type { SeedBibleCustomization } from "@packages/seed-bible/seed-bible/managers/CustomizationsManager";
 import {
   todayStub,
@@ -56,6 +57,8 @@ describe("Welcome", () => {
   let container: HTMLDivElement;
   let onOpenBookSelector: Mock;
   let onOpenPassage: Mock;
+  const passageHref = (target: TodayPassageTarget) =>
+    `/${target.translationId}/${target.bookId}/${target.chapter}`;
   let onTakeTour: Mock;
   let getVerseText: Mock;
   let getDefaultTranslation: Mock;
@@ -117,6 +120,7 @@ describe("Welcome", () => {
             isMobile={isMobile}
             onOpenBookSelector={onOpenBookSelector}
             onOpenPassage={onOpenPassage}
+            passageHref={passageHref}
             onTakeTour={onTakeTour}
           />
         </TimeProvider>,
@@ -173,6 +177,7 @@ describe("Welcome", () => {
                 isMobile={isMobile}
                 onOpenBookSelector={onOpenBookSelector}
                 onOpenPassage={onOpenPassage}
+                passageHref={passageHref}
                 onTakeTour={onTakeTour}
               />
             </TimeProvider>,
@@ -213,6 +218,7 @@ describe("Welcome", () => {
               isMobile={isMobile}
               onOpenBookSelector={onOpenBookSelector}
               onOpenPassage={onOpenPassage}
+              passageHref={passageHref}
               onTakeTour={onTakeTour}
             />
           </TimeProvider>,
@@ -640,7 +646,6 @@ describe("Welcome", () => {
       setup();
       const button = btn(".sb-today-welcome-screen-start-button");
       expect(button.textContent).toContain("Read John 1");
-      expect(button.disabled).toBe(false);
       expect(
         button.querySelector(".material-symbols-outlined")!.textContent
       ).toBe("arrow_right_alt");
@@ -649,8 +654,41 @@ describe("Welcome", () => {
     it("disables the button with a generic label until the translation's books have loaded", () => {
       setup({ bookNames: new Map() });
       const button = btn(".sb-today-welcome-screen-start-button");
-      expect(button.disabled).toBe(true);
+      expect(button.hasAttribute("href")).toBe(false);
+      expect(button.getAttribute("aria-disabled")).toBe("true");
       expect(button.textContent).toContain("Read the Bible");
+    });
+
+    it("links to the passage, so it works before the app has loaded", () => {
+      lastTranslationId.value = "KJV";
+      setup();
+      const link = btn(".sb-today-welcome-screen-start-button");
+      expect(link.tagName).toBe("A");
+      expect(link.getAttribute("href")).toBe("/KJV/JHN/1");
+    });
+
+    it("leaves a new-tab click to the browser", () => {
+      setup();
+      const event = new MouseEvent("click", {
+        bubbles: true,
+        cancelable: true,
+        ctrlKey: true,
+      });
+      let handled = true;
+      // Recorded, then cancelled: jsdom can't follow links.
+      window.addEventListener(
+        "click",
+        (e) => {
+          handled = e.defaultPrevented;
+          e.preventDefault();
+        },
+        { once: true }
+      );
+      act(() => {
+        btn(".sb-today-welcome-screen-start-button").dispatchEvent(event);
+      });
+      expect(handled).toBe(false);
+      expect(onOpenPassage).not.toHaveBeenCalled();
     });
 
     it("does nothing when clicked while disabled", () => {
@@ -717,7 +755,7 @@ describe("Welcome", () => {
     it("renders a Take a tour button below the reading actions", () => {
       setup();
       const actions = q(".sb-today-welcome-screen-actions")!;
-      const buttons = Array.from(actions.querySelectorAll("button"));
+      const buttons = Array.from(actions.querySelectorAll("button, a"));
       expect(buttons.map((button) => button.className)).toEqual([
         expect.stringContaining("sb-today-book-selector-button"),
         expect.stringContaining("sb-today-welcome-screen-start-button"),

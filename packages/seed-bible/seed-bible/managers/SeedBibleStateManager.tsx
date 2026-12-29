@@ -13,6 +13,7 @@ import {
   type BibleReadingState,
 } from "../managers/BibleReadingManager";
 import { buildReadingPath, parseReadingPath } from "../managers/ReadingUrlPath";
+import { buildPageHref } from "../managers/pageHref";
 import {
   TODAY_PANE_ID,
   createTodayManager,
@@ -702,6 +703,19 @@ export interface AppState {
 
   /** Shows the Today screen, dismissing whatever would cover it. */
   openTodayScreen: () => void;
+
+  /**
+   * The Today screen's address, for a link to it that works before the app has
+   * loaded. Null where Today can't open (a compact embed).
+   */
+  todayHref: ReadonlySignal<string | null>;
+
+  /**
+   * The address of this chapter with Discover open over it, on a phone. Null
+   * on any other page: Discover opens over the reader, and which chapter the
+   * reader is on isn't known there until the saved tabs load.
+   */
+  discoverHref: ReadonlySignal<string | null>;
 
   /**
    * Closes a tab because the user asked to. When it was the last one, opens
@@ -4645,6 +4659,30 @@ export function createSeedBibleState(
     panes.closeAll();
     today.open();
   };
+  const todayHref = computed(() =>
+    isMinimalEmbedUrl(navigation.currentUrl.value)
+      ? null
+      : buildPageHref({
+          currentUrl: navigation.currentUrl.value,
+          basePath: navigation.basePath,
+          pathname: buildStaticPagePath({
+            language: i18n.language.value,
+            page: "today",
+          }),
+        })
+  );
+  const discoverHref = computed(() => {
+    const url = navigation.currentUrl.value;
+    return !isMinimalEmbedUrl(url) &&
+      parseReadingPath(url.pathname, navigation.basePath)
+      ? buildPageHref({
+          currentUrl: url,
+          basePath: navigation.basePath,
+          pathname: url.pathname.slice(navigation.basePath.length),
+          params: { [DISCOVER_PARAM]: "open" },
+        })
+      : null;
+  });
   const closeTab = (tabId: string) => {
     tabs.removeTab(tabId);
     if (tabs.tabs.peek().length === 0) {
@@ -5241,6 +5279,8 @@ export function createSeedBibleState(
       openDiscoverSearch,
       toggleDiscoverSearch,
       openTodayScreen,
+      todayHref,
+      discoverHref,
       closeTab,
       noIndex,
       isSamplePage,
@@ -5437,6 +5477,22 @@ export function createSeedBibleState(
     customizationLogoUrl: customizations.activeLogoUrl,
     customizationPending: customizations.activeCustomizationPending,
     onOpenPassage: (target) => openTodayPassage(state, today, target),
+    passageHref: ({ bookId, chapter, verse, translationId }) =>
+      buildPageHref({
+        currentUrl: navigation.currentUrl.value,
+        basePath: navigation.basePath,
+        pathname: buildReadingPath({
+          language: i18n.language.value,
+          translationId: data.buildTranslationId(
+            translationId ??
+              today.getDefaultTranslation() ??
+              getDefaultTranslationForLanguage(i18n.defaultLanguage).id
+          ),
+          bookId: bookId as BookId,
+          chapter,
+        }),
+        params: verse !== undefined ? { verse: String(verse) } : undefined,
+      }),
     onOpenProfile: (userId) => openPersonProfile(state, userId),
     onOpenBookSelector: openTodayBookSelector,
     onTakeTour: () => tutorial.acceptPrompt(),
@@ -6177,6 +6233,18 @@ export function createSeedBibleState(
     const isOwner =
       !!login.userId.value && playlist.authorUserId === login.userId.value;
     const resume = playlists.playlistPageResume.value;
+    const stepHref = (step: number) =>
+      buildPageHref({
+        currentUrl: navigation.currentUrl.value,
+        basePath: navigation.basePath,
+        pathname: buildSharedPagePath({
+          kind: "playlist",
+          language: i18n.language.value,
+          locator: page.locator,
+          title: playlist.title,
+          step: step + 1,
+        }),
+      });
     return (
       <PlaylistPagePane
         playlist={playlist}
@@ -6186,8 +6254,10 @@ export function createSeedBibleState(
           return book?.name ?? book?.commonName ?? bookId;
         }}
         onStart={startSharedPage}
+        startHref={stepHref(0)}
         {...(resume
           ? {
+              continueHref: stepHref(resume.step),
               onContinue: playlists.continuePlaylistPage,
               resumeItemIndex: resume.itemIndex,
             }

@@ -196,6 +196,15 @@ const LEGACY_POSITION_PARAMS = [
 ];
 
 /**
+ * Query params that only mean something on a reading URL, so an address for
+ * any other page drops them along with the reading path.
+ */
+export const READING_ONLY_PARAMS: readonly string[] = [
+  ...LEGACY_POSITION_PARAMS,
+  "verse",
+];
+
+/**
  * Rewrites the reading position inside an existing app URL, keeping the
  * origin, the deployment prefix, the language segment already in the path,
  * and any unrelated query params (`?verse=`, `?sessionId=`, an extension's

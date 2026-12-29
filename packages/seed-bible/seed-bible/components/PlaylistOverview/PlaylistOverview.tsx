@@ -15,7 +15,20 @@ import {
   type PlaylistStepKind,
 } from "../PlaylistEditor/playlistSteps";
 import { Button } from "../Button/Button";
+import { inAppLinkProps } from "../ToolActionElement";
 import { IconButton } from "../IconButton/IconButton";
+
+/** A button can't be a link while it's disabled or loading. */
+function actionProps(action: {
+  onClick: () => void;
+  href?: string;
+  disabled?: boolean;
+  loading?: boolean;
+}) {
+  return action.href && !action.disabled && !action.loading
+    ? { href: action.href, ...inAppLinkProps(action.onClick) }
+    : { onClick: action.onClick };
+}
 
 /**
  * A playlist's cover, title, author, description and steps, with a back button
@@ -41,12 +54,18 @@ export function PlaylistOverview(props: {
   action?: {
     label: string;
     onClick: () => void;
+    /** Where it leads, to draw it as a link; `onClick` still handles it. */
+    href?: string;
     disabled?: boolean;
     /** A spinner covers the label, while what it should say is unknown. */
     loading?: boolean;
   } | null;
   /** A smaller button before `action`, for a second way to start. */
-  secondaryAction?: { label: string; onClick: () => void } | null;
+  secondaryAction?: {
+    label: string;
+    onClick: () => void;
+    href?: string;
+  } | null;
   className?: string;
   children: ComponentChildren;
 }) {
@@ -114,7 +133,7 @@ export function PlaylistOverview(props: {
             <Button
               size="lg"
               className="sb-playlist-page-start-secondary"
-              onClick={props.secondaryAction.onClick}
+              {...actionProps(props.secondaryAction)}
             >
               {props.secondaryAction.label}
             </Button>
@@ -125,7 +144,7 @@ export function PlaylistOverview(props: {
             className="sb-playlist-page-start"
             disabled={action.disabled}
             loading={action.loading}
-            onClick={action.onClick}
+            {...actionProps(action)}
           >
             {action.label}
           </Button>

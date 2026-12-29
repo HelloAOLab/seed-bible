@@ -249,7 +249,7 @@
   width: 100%;
 }
 
-.sb-today-welcome-screen .sb-today-welcome-screen-navigation > button {
+.sb-today-welcome-screen .sb-today-welcome-screen-navigation > :is(button, a) {
   height: 2.5rem;
   border-radius: var(--sb-radius-xs);
   font-size: var(--sb-font-size-12);
@@ -281,13 +281,12 @@
    the leading margin animates in lockstep so the button contributes zero
    width and zero gap while hidden. */
 .sb-today-welcome-screen .sb-today-welcome-screen-start-button {
+  /* A link doesn't center its content by itself, as a button does. */
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
   overflow: hidden;
-  border: none;
-  /* The UA stylesheet's default button padding (e.g. Chrome's `1px 6px`)
-     isn't reset by `appearance: none`, and left alone it's 12px the
-     max-width collapse below can't clip away -- the real padding lives on
-     the inner `.sb-today-welcome-screen-reveal` span instead. */
-  padding: 0;
+  text-decoration: none;
   background-color: var(--sb-primary-color);
   color: var(--sb-reader-background);
   opacity: 1;
@@ -299,7 +298,7 @@
     opacity 0.4s ease;
 }
 
-.sb-today-welcome-screen .sb-today-welcome-screen-start-button:disabled {
+.sb-today-welcome-screen .sb-today-welcome-screen-start-button:not([href]) {
   max-width: 0;
   margin-left: 0;
   opacity: 0;
@@ -384,7 +383,7 @@
 :where([data-sb-today-layout="mobile"])
   .sb-today-welcome-screen
   .sb-today-welcome-screen-navigation
-  > button {
+  > :is(button, a) {
   height: 3rem;
 }
 
