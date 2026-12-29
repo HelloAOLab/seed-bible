@@ -2,6 +2,7 @@
 import {
   ABOUT_PANE_ID,
   MOBILE_BREAKPOINT,
+  PLAYLIST_PAGE_PANE_ID,
   type SeedBibleState,
 } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import { TODAY_PANE_ID } from "@packages/seed-bible/seed-bible/managers/TodayManager";
@@ -5994,43 +5995,178 @@ describe("editors opened from Profile and Your content", () => {
     expect(state.playlists.playlistPage.value?.item.id).toBe(htmlPlaylist().id);
   });
 
-  it("shows Discover again when Back leaves a playlist page opened from it", async () => {
-    const state = await signedInDesktopState();
-    state.playlists.view.value = "discover";
-    await waitFor(() =>
-      state.panes.panes.value.some((pane) => pane.id === DISCOVER_PANE_ID)
-    );
+  // Discover is a popup on desktop and a pane on a phone.
+  const discoverLayouts = [
+    {
+      layout: "desktop",
+      openDiscover: async () => {
+        const state = await signedInDesktopState();
+        state.sidebar.openSearchPanel();
+        return state;
+      },
+      isDiscoverOpen: (state: SeedBibleState) =>
+        state.sidebar.isSearchPanelOpen.value,
+    },
+    {
+      layout: "a phone",
+      openDiscover: async () => {
+        const state = await signedInDesktopState();
+        (state.app.viewportWidth as unknown as { value: number }).value =
+          MOBILE_BREAKPOINT;
+        state.playlists.view.value = "discover";
+        return state;
+      },
+      isDiscoverOpen: (state: SeedBibleState) =>
+        state.panes.panes.value.some((pane) => pane.id === DISCOVER_PANE_ID),
+    },
+  ];
 
+  it.each(discoverLayouts)(
+    "shows Discover again on $layout when Back leaves a playlist page opened from it",
+    async ({ openDiscover, isDiscoverOpen }) => {
+      const state = await openDiscover();
+      await waitFor(() => isDiscoverOpen(state));
+
+      state.playlists.openPlaylistPage(htmlPlaylist());
+      await waitFor(() => !isDiscoverOpen(state));
+
+      expect(state.playlists.backFromPlaylistPage()).toBe(true);
+
+      await waitFor(() => isDiscoverOpen(state));
+      expect(state.playlists.playlistPage.value).toBeNull();
+    }
+  );
+
+  it.each(discoverLayouts)(
+    "shows Discover again on $layout when Back leaves a playlist opened from playlist history",
+    async ({ openDiscover, isDiscoverOpen }) => {
+      const state = await openDiscover();
+      vi.spyOn(state.os, "getData").mockResolvedValue({
+        success: true,
+        data: htmlPlaylist(),
+      } as never);
+      await waitFor(() => isDiscoverOpen(state));
+
+      await state.playlists.playFromHistory(profileHistoryEntry());
+      await waitFor(() => !isDiscoverOpen(state));
+      expect(state.playlists.playlistPage.value?.item.id).toBe(
+        htmlPlaylist().id
+      );
+
+      expect(state.playlists.backFromPlaylistPage()).toBe(true);
+
+      await waitFor(() => isDiscoverOpen(state));
+      expect(state.playlists.playlistPage.value).toBeNull();
+    }
+  );
+
+  function buttonWithText(root: ParentNode, text: string) {
+    return Array.from(root.querySelectorAll("button")).find((button) =>
+      button.textContent?.includes(text)
+    );
+  }
+
+  it.each(discoverLayouts)(
+    "shows Discover again on $layout when Back leaves a playlist page returned to after Start Reading",
+    async ({ openDiscover, isDiscoverOpen }) => {
+      const state = await openDiscover();
+      await waitFor(() => isDiscoverOpen(state));
+      state.playlists.openPlaylistPage(htmlPlaylist());
+      await renderPane(state, PLAYLIST_PAGE_PANE_ID);
+
+      const pageUrl = state.navigation.currentUrl.value.href;
+      click(buttonWithText(container, "Start Reading"));
+      await waitFor(
+        () =>
+          state.playlists.playing.value !== null &&
+          state.navigation.currentUrl.value.href !== pageUrl
+      );
+      window.history.back();
+      await waitFor(() => state.navigation.currentUrl.value.href === pageUrl);
+
+      expect(state.playlists.backFromPlaylistPage()).toBe(true);
+
+      await waitFor(() => isDiscoverOpen(state));
+      expect(state.playlists.playlistPage.value).toBeNull();
+    }
+  );
+
+  it("shows Discover again when the window widened from a phone's while the playlist page was open", async () => {
+    const [desktop, phone] = discoverLayouts;
+    const state = await phone!.openDiscover();
+    await waitFor(() => phone!.isDiscoverOpen(state));
     state.playlists.openPlaylistPage(htmlPlaylist());
-    await waitFor(() => state.playlists.view.value === null);
-    expect(
-      state.panes.panes.value.some((pane) => pane.id === DISCOVER_PANE_ID)
-    ).toBe(false);
+    await waitFor(() => state.playlists.playlistPage.value !== null);
 
+    (state.app.viewportWidth as unknown as { value: number }).value = 1200;
     expect(state.playlists.backFromPlaylistPage()).toBe(true);
 
-    await vi.waitFor(() => expect(state.playlists.view.value).toBe("discover"));
+    await waitFor(() => desktop!.isDiscoverOpen(state));
+    expect(state.playlists.playlistPage.value).toBeNull();
   });
 
-  it("shows Discover again when Back leaves a playlist opened from playlist history", async () => {
+  it("leaves the playlist page on Back after an edit from it, rather than reopening the editor", async () => {
     const state = await signedInDesktopState();
-    vi.spyOn(state.os, "getData").mockResolvedValue({
-      success: true,
-      data: htmlPlaylist(),
-    } as never);
-    state.playlists.view.value = "discover";
-    await waitFor(() =>
-      state.panes.panes.value.some((pane) => pane.id === DISCOVER_PANE_ID)
+    (state.app.viewportWidth as unknown as { value: number }).value =
+      MOBILE_BREAKPOINT;
+    state.openYourContent();
+    await waitFor(() => state.isYourContentOpen.value);
+    state.playlists.openPlaylistPage(htmlPlaylist());
+    await renderPane(state, PLAYLIST_PAGE_PANE_ID);
+
+    click(container.querySelector('[aria-label="Playlist options"]'));
+    click(
+      Array.from(document.body.querySelectorAll(".sb-context-menu-item")).find(
+        (item) => item.textContent?.includes("Edit")
+      )
     );
+    await waitFor(() => state.playlists.editingPlaylist.value !== null);
+    state.playlists.cancelEditingPlaylist();
+    await renderPane(state, PLAYLIST_PAGE_PANE_ID);
 
-    await state.playlists.playFromHistory(profileHistoryEntry());
-    await waitFor(() => state.playlists.view.value === null);
-    expect(state.playlists.playlistPage.value?.item.id).toBe(htmlPlaylist().id);
+    click(container.querySelector('[aria-label="Back"]'));
 
-    expect(state.playlists.backFromPlaylistPage()).toBe(true);
-
-    await vi.waitFor(() => expect(state.playlists.view.value).toBe("discover"));
+    await waitFor(() => state.playlists.playlistPage.value === null);
+    expect(state.playlists.editingPlaylist.value).toBeNull();
+    expect(state.navigation.currentUrl.value.pathname).not.toContain("/edit");
   });
+
+  it.each([
+    {
+      popup: "Discover",
+      open: (state: SeedBibleState) => state.sidebar.openSearchPanel(),
+      close: (state: SeedBibleState) => state.sidebar.closeSearchPanel(),
+      isOpen: (state: SeedBibleState) => state.sidebar.isSearchPanelOpen.value,
+    },
+    {
+      popup: "Settings",
+      open: (state: SeedBibleState) => state.sidebar.openSettings(),
+      close: (state: SeedBibleState) => state.sidebar.closeSettings(),
+      isOpen: (state: SeedBibleState) => state.sidebar.isSettingsOpen.value,
+    },
+  ])(
+    "leaves the playlist page on Back after $popup was opened and closed over it",
+    async ({ open, close, isOpen }) => {
+      const state = await signedInDesktopState();
+      state.openYourContent();
+      await waitFor(() => state.isYourContentOpen.value);
+      state.playlists.openPlaylistPage(htmlPlaylist());
+      await renderPane(state, PLAYLIST_PAGE_PANE_ID);
+      const pageUrl = state.navigation.currentUrl.value.href;
+
+      open(state);
+      await waitFor(
+        () =>
+          isOpen(state) && state.navigation.currentUrl.value.href !== pageUrl
+      );
+      close(state);
+      await waitFor(() => state.navigation.currentUrl.value.href === pageUrl);
+      click(container.querySelector('[aria-label="Back"]'));
+
+      await waitFor(() => state.playlists.playlistPage.value === null);
+      expect(isOpen(state)).toBe(false);
+    }
+  );
 
   // One never saved has no page, so it goes back to where it was started.
   it("returns to Your content when backing out of a new playlist started there", async () => {
