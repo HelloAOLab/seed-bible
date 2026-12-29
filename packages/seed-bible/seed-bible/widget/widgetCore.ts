@@ -17,6 +17,26 @@ import {
 } from "../managers/ExtensionLaunchState";
 import { isExtensionSetUrl } from "../managers/ExtensionSetUrl";
 import { POSTHOG_API_HOST, POSTHOG_API_KEY } from "../app/posthogConfig";
+import { createArrow, createSeedBibleMark } from "./seedBibleMark";
+
+/**
+ * What the widget shows. The `widget` ones sit in a corner of the window and
+ * can be dismissed; the `inline` ones are part of the page, where the script
+ * is.
+ * - `widget`: a card about the extension.
+ * - `inline`: the "Add to Seed Bible" badge.
+ * - `icon-widget`, `icon-inline`: only the Seed Bible icon.
+ */
+const WIDGET_LAYOUTS = [
+  "widget",
+  "inline",
+  "icon-widget",
+  "icon-inline",
+] as const;
+export type WidgetLayout = (typeof WIDGET_LAYOUTS)[number];
+
+const isInline = (layout: WidgetLayout) =>
+  layout === "inline" || layout === "icon-inline";
 
 export interface WidgetConfig {
   /** The extension set's URL, resolved against the page. */
@@ -32,8 +52,7 @@ export interface WidgetConfig {
   heading: string | null;
   /** The same, in place of the extension's description. */
   message: string | null;
-  /** Where the prompt goes: a corner of the window, or where the script is. */
-  placement: "corner" | "inline";
+  layout: WidgetLayout;
   /** A fixed theme, or null to follow the visitor's system setting. */
   theme: "light" | "dark" | null;
   /**
@@ -131,13 +150,25 @@ export function readWidgetConfig(
     );
     state = null;
   }
+  const layout =
+    WIDGET_LAYOUTS.find((name) => name === data.layout) ?? "widget";
+  if (data.layout && data.layout !== layout) {
+    warn(
+      `data-layout '${data.layout}' isn't one of ${WIDGET_LAYOUTS.join(", ")}, so it shows the card.`
+    );
+  }
+  if (layout !== "widget" && (data.heading || data.message)) {
+    warn(
+      'data-heading and data-message only show with data-layout="widget", so they\'re left out.'
+    );
+  }
   return {
     extensionSet,
     extensionId,
     state,
     heading: readCustomText("data-heading", data.heading, MAX_HEADING_LENGTH),
     message: readCustomText("data-message", data.message, MAX_MESSAGE_LENGTH),
-    placement: data.placement === "inline" ? "inline" : "corner",
+    layout,
     theme: data.theme === "light" || data.theme === "dark" ? data.theme : null,
     appUrl: new URL(".", script.src || pageUrl).href,
   };
@@ -234,17 +265,23 @@ export function findWidgetExtension(
 
 const DISMISSED_KEY_PREFIX = "seed-bible-widget-dismissed:";
 
-// One per card, not per extension: closing the inline card leaves the
-// corner one. Without the state, so a card a site puts on every page (each
-// with its own state) stays closed on all of them.
+// Without the state or the site's own words, so a card a site puts on every
+// page (each with its own) stays closed on all of them.
 const dismissedKey = (config: WidgetConfig) =>
-  `${DISMISSED_KEY_PREFIX}${config.placement}:${config.extensionSet}#${config.extensionId}`;
+  `${DISMISSED_KEY_PREFIX}${config.extensionSet}#${config.extensionId}`;
 
-/** Whether the visitor closed this card on this site before. */
+/**
+ * Whether the visitor closed the card or the corner icon on this site before.
+ * Closing either covers both. Inline ones are part of the page, so they can't
+ * be closed.
+ */
 export function isWidgetDismissed(
   config: WidgetConfig,
   storage: Pick<Storage, "getItem"> | null
 ): boolean {
+  if (isInline(config.layout)) {
+    return false;
+  }
   try {
     return storage ? storage.getItem(dismissedKey(config)) !== null : false;
   } catch {
@@ -296,103 +333,170 @@ function reportImpression(config: WidgetConfig, send: typeof fetch) {
   }
 }
 
+/** Below this width the card is a slim bar, so it doesn't cover the page. */
+const SLIM_BAR_MAX_WIDTH = "600px";
+
 const WIDGET_CSS = `
 :host {
   all: initial;
   --bg: #ffffff;
-  --fg: #1a1a1a;
-  --muted: #555555;
-  --border: #d9d9d9;
-  --button-bg: #b4532a;
-  --button-fg: #ffffff;
+  --fg: #161616;
+  --muted: #575757;
+  --border: #dadada;
+  --icon-bg: #e6e6e2;
+  --badge-bg: #0b0b0b;
+  --badge-fg: #ffffff;
+  --badge-border: #0b0b0b;
   --focus: #1a73e8;
+  --badge-focus: #8ab4f8;
   color-scheme: light;
 }
 :host([data-theme="dark"]) {
-  --bg: #1f1f1f;
-  --fg: #f2f2f2;
+  --bg: #1b1b1b;
+  --fg: #f4f4f4;
   --muted: #bdbdbd;
-  --border: #3d3d3d;
-  --button-bg: #e07b4c;
-  --button-fg: #1a1a1a;
+  --border: #3f3f3f;
+  --icon-bg: #3a3a3a;
+  --badge-bg: #ffffff;
+  --badge-fg: #111111;
+  --badge-border: #c9c9c9;
   --focus: #8ab4f8;
+  --badge-focus: #1a73e8;
   color-scheme: dark;
 }
 @media (prefers-color-scheme: dark) {
   :host(:not([data-theme="light"])) {
-    --bg: #1f1f1f;
-    --fg: #f2f2f2;
+    --bg: #1b1b1b;
+    --fg: #f4f4f4;
     --muted: #bdbdbd;
-    --border: #3d3d3d;
-    --button-bg: #e07b4c;
-    --button-fg: #1a1a1a;
+    --border: #3f3f3f;
+    --icon-bg: #3a3a3a;
+    --badge-bg: #ffffff;
+    --badge-fg: #111111;
+    --badge-border: #c9c9c9;
     --focus: #8ab4f8;
+    --badge-focus: #1a73e8;
     color-scheme: dark;
   }
 }
-.card {
+.card,
+.badge {
   box-sizing: border-box;
+  font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+.card {
   display: grid;
   grid-template-columns: auto 1fr auto;
-  gap: 4px 12px;
-  padding: 16px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 14px;
   background: var(--bg);
   color: var(--fg);
-  font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
 }
 .icon {
-  grid-row: span 3;
-  width: 40px;
-  height: 40px;
-  border-radius: 8px;
+  width: 44px;
+  height: 44px;
+  margin: 16px 0 16px 16px;
+  border-radius: 9px;
   object-fit: cover;
 }
 .initials {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--button-bg);
-  color: var(--button-fg);
+  background: var(--icon-bg);
+  color: var(--fg);
   font-weight: 600;
+}
+.text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  margin: 16px 0 16px 12px;
+}
+.text p {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 .title {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
-  overflow-wrap: anywhere;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.25;
 }
-.description {
-  grid-column: 2 / 4;
-  margin: 0;
+.description,
+.source,
+.brand {
   color: var(--muted);
-  overflow-wrap: anywhere;
 }
-.source {
-  grid-column: 2 / 4;
-  margin: 0;
-  color: var(--muted);
+.source,
+.brand {
   font-size: 12px;
   font-weight: 600;
-  overflow-wrap: anywhere;
 }
+.brand,
+.source .mark,
+.short {
+  display: none;
+}
+.mark {
+  flex: none;
+  display: block;
+}
+.badge,
 .add {
-  grid-column: 2 / 4;
-  justify-self: start;
-  margin-top: 8px;
-  padding: 8px 14px;
-  border-radius: 999px;
-  background: var(--button-bg);
-  color: var(--button-fg);
-  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: var(--badge-bg);
+  color: var(--badge-fg);
   text-decoration: none;
 }
+.badge .mark,
+.add .mark {
+  height: 25px;
+}
+.badge {
+  display: inline-flex;
+  height: 64px;
+  padding: 0 20px 0 18px;
+  border: 1px solid var(--badge-border);
+  border-radius: 10px;
+  white-space: nowrap;
+}
+.add {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  padding: 12px 16px;
+  border-radius: 0 0 13px 13px;
+}
+.long {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.verb {
+  font-size: 12px;
+  line-height: 1.2;
+}
+.name {
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+.arrow {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-left: auto;
+}
 .close {
-  width: 28px;
-  height: 28px;
-  margin: -6px -6px 0 0;
+  grid-column: 3;
+  grid-row: 1;
+  width: 40px;
+  height: 40px;
+  margin: 4px 4px 0 0;
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -403,10 +507,120 @@ const WIDGET_CSS = `
   line-height: 1;
   cursor: pointer;
 }
-.add:focus-visible,
+.icon-link {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border: 1px solid var(--badge-border);
+  border-radius: 10px;
+  background: var(--badge-bg);
+  color: var(--badge-fg);
+}
+.icon-link .mark {
+  width: 32px;
+}
+.corner-icon {
+  position: relative;
+}
+.corner-icon .icon-link {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+}
+.corner-icon .close {
+  position: absolute;
+  top: -8px;
+  left: -8px;
+  box-sizing: border-box;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  font-size: 16px;
+}
+.badge:focus-visible,
+.icon-link:focus-visible,
 .close:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
+}
+.card .close:focus-visible {
+  outline-offset: -4px;
+}
+.add:focus-visible {
+  outline: 2px solid var(--badge-focus);
+  outline-offset: -5px;
+}
+@media (max-width: ${SLIM_BAR_MAX_WIDTH}) {
+  .card {
+    grid-template-columns: auto 1fr auto auto;
+    align-items: center;
+  }
+  .icon {
+    width: 36px;
+    height: 36px;
+    margin: 10px 0 10px 12px;
+    border-radius: 8px;
+  }
+  .text {
+    gap: 2px;
+    margin: 10px 12px;
+  }
+  .title,
+  .source span {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .title {
+    font-size: 14px;
+    -webkit-line-clamp: 2;
+  }
+  .source span {
+    -webkit-line-clamp: 1;
+  }
+  .description,
+  .add .long,
+  .add .mark,
+  .arrow {
+    display: none;
+  }
+  .brand,
+  .source {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .text .mark {
+    display: block;
+    height: 11px;
+  }
+  .add {
+    grid-column: 3;
+    grid-row: 1;
+    height: 44px;
+    box-sizing: border-box;
+    padding: 0 18px;
+    border-radius: 10px;
+  }
+  .add:focus-visible {
+    outline-color: var(--focus);
+    outline-offset: 2px;
+  }
+  .short {
+    display: block;
+    font-size: 15px;
+    font-weight: 700;
+  }
+  .card .close {
+    grid-column: 4;
+    margin: 0 4px;
+  }
 }
 `;
 
@@ -477,39 +691,109 @@ function initialsOf(title: string): string {
     .join("");
 }
 
-/**
- * Draws the prompt in a shadow root, so the page's styles can't reach the
- * card and its own can't leak out. Nothing in it takes focus by itself.
- */
-export function renderWidget(
+/** A text element of the card. */
+function textElement(
+  doc: Document,
+  tag: "p" | "span",
+  className: string,
+  text: string
+): HTMLElement {
+  const element = doc.createElement(tag);
+  element.className = className;
+  element.textContent = text;
+  return element;
+}
+
+/** The link to Seed Bible, showing its mark. */
+function createMarkLink(
+  doc: Document,
+  className: "badge" | "add" | "icon-link",
+  config: WidgetConfig,
+  info: WidgetExtensionInfo
+): HTMLAnchorElement {
+  const add = doc.createElement("a");
+  add.className = className;
+  add.href = buildWidgetLink(config);
+  add.target = "_blank";
+  add.rel = "noopener noreferrer";
+  add.setAttribute(
+    "aria-label",
+    `Add ${info.title} to Seed Bible (opens in a new tab)`
+  );
+  add.append(createSeedBibleMark(doc));
+  return add;
+}
+
+/** The link with its words: "Add to" over "Seed Bible", beside the mark. */
+function createAddLink(
+  doc: Document,
+  className: "badge" | "add",
+  config: WidgetConfig,
+  info: WidgetExtensionInfo
+): HTMLAnchorElement {
+  const add = createMarkLink(doc, className, config, info);
+  const long = doc.createElement("span");
+  long.className = "long";
+  long.append(
+    textElement(doc, "span", "verb", "Add to"),
+    " ",
+    textElement(doc, "span", "name", "Seed Bible")
+  );
+  add.append(long);
+  return add;
+}
+
+/** Only the mark, with a tooltip saying what it does. */
+function createIconLink(
+  doc: Document,
+  config: WidgetConfig,
+  info: WidgetExtensionInfo
+): HTMLAnchorElement {
+  const link = createMarkLink(doc, "icon-link", config, info);
+  link.title = `Add ${info.title} to Seed Bible`;
+  return link;
+}
+
+function createCloseButton(
+  doc: Document,
+  onDismiss: () => void
+): HTMLButtonElement {
+  const close = doc.createElement("button");
+  close.type = "button";
+  close.className = "close";
+  close.setAttribute("aria-label", "Dismiss");
+  close.textContent = "×";
+  close.addEventListener("click", onDismiss);
+  return close;
+}
+
+/** The icon in a corner of the window, with a small dismiss button on it. */
+function createCornerIcon(
+  doc: Document,
   config: WidgetConfig,
   info: WidgetExtensionInfo,
-  options: {
-    doc: Document;
-    /** The `<script>` tag, which an inline prompt goes in front of. */
-    script: HTMLScriptElement | null;
-    storage: Pick<Storage, "setItem"> | null;
-  }
+  onDismiss: () => void
 ): HTMLElement {
-  const { doc } = options;
-  const host = doc.createElement("seed-bible-widget");
-  pinStyles(host, {
-    ...RESET_BOX,
-    position: "static",
-    display: "block",
-    width: "auto",
-    "max-width": "360px",
-  });
-  host.setAttribute("data-seed-bible-widget", "");
-  host.setAttribute("data-placement", config.placement);
-  if (config.theme) {
-    host.setAttribute("data-theme", config.theme);
-  }
-  const root = host.attachShadow({ mode: "open" });
+  const wrapper = doc.createElement("div");
+  wrapper.className = "corner-icon";
+  wrapper.append(
+    createIconLink(doc, config, info),
+    createCloseButton(doc, onDismiss)
+  );
+  return wrapper;
+}
 
-  const style = doc.createElement("style");
-  style.textContent = WIDGET_CSS;
-
+/**
+ * The card: the badge along its bottom edge, or on a narrow screen a slim
+ * bar with a short "Add" button. One set of elements for both, so it follows
+ * the window's width without any script.
+ */
+function createCard(
+  doc: Document,
+  config: WidgetConfig,
+  info: WidgetExtensionInfo,
+  onDismiss: () => void
+): HTMLElement {
   const card = doc.createElement("aside");
   card.className = "card";
   card.setAttribute("aria-label", `Add ${info.title} to Seed Bible`);
@@ -522,71 +806,102 @@ export function renderWidget(
     img.referrerPolicy = "no-referrer";
     icon = img;
   } else {
-    icon = doc.createElement("span");
-    icon.className = "initials";
+    icon = textElement(doc, "span", "initials", initialsOf(info.title));
     icon.setAttribute("aria-hidden", "true");
-    icon.textContent = initialsOf(info.title);
   }
   icon.classList.add("icon");
 
-  const title = doc.createElement("p");
-  title.className = "title";
-  title.textContent = config.heading ?? info.title;
+  // Whatever the site writes, the card still names what would be added.
+  const hasHeading = config.heading !== null;
+  const byline = doc.createElement("p");
+  byline.className = hasHeading ? "source" : "brand";
+  byline.append(
+    createSeedBibleMark(doc),
+    textElement(doc, "span", "byline", hasHeading ? info.title : "Seed Bible")
+  );
 
-  const close = doc.createElement("button");
-  close.type = "button";
-  close.className = "close";
-  close.setAttribute("aria-label", "Dismiss");
-  close.textContent = "×";
-  close.addEventListener("click", () => {
+  const text = doc.createElement("div");
+  text.className = "text";
+  text.append(
+    textElement(doc, "p", "title", config.heading ?? info.title),
+    textElement(doc, "p", "description", config.message ?? info.description),
+    byline
+  );
+
+  const add = createAddLink(doc, "add", config, info);
+  add.append(textElement(doc, "span", "short", "Add"), createArrow(doc));
+
+  card.append(icon, text, add, createCloseButton(doc, onDismiss));
+  return card;
+}
+
+/**
+ * Draws the chosen layout in a shadow root, so the page's styles can't
+ * reach it and its own can't leak out. Nothing in it takes focus by itself.
+ */
+export function renderWidget(
+  config: WidgetConfig,
+  info: WidgetExtensionInfo,
+  options: {
+    doc: Document;
+    /** The `<script>` tag, which an inline layout goes in front of. */
+    script: HTMLScriptElement;
+    storage: Pick<Storage, "setItem"> | null;
+  }
+): HTMLElement {
+  const { doc, script } = options;
+  const inline = isInline(config.layout);
+  const host = doc.createElement("seed-bible-widget");
+  pinStyles(host, {
+    ...RESET_BOX,
+    position: "static",
+    // An inline one sits in the page's text like an image would, so the page can
+    // center it.
+    display: inline ? "inline-block" : "block",
+    width: "auto",
+    "max-width": inline ? "none" : "360px",
+  });
+  host.setAttribute("data-seed-bible-widget", "");
+  host.setAttribute("data-layout", config.layout);
+  if (config.theme) {
+    host.setAttribute("data-theme", config.theme);
+  }
+
+  const style = doc.createElement("style");
+  style.textContent = WIDGET_CSS;
+  const root = host.attachShadow({ mode: "open" });
+
+  if (inline) {
+    root.append(
+      style,
+      config.layout === "icon-inline"
+        ? createIconLink(doc, config, info)
+        : createAddLink(doc, "badge", config, info)
+    );
+    script.before(host);
+    return host;
+  }
+
+  const dismiss = () => {
     rememberDismissed(config, options.storage);
     const parent = host.parentElement;
     host.remove();
     if (parent?.localName === "seed-bible-widget-stack" && !parent.firstChild) {
       parent.remove();
     }
+  };
+  const iconOnly = config.layout === "icon-widget";
+  root.append(
+    style,
+    iconOnly
+      ? createCornerIcon(doc, config, info, dismiss)
+      : createCard(doc, config, info, dismiss)
+  );
+  pinStyles(host, {
+    "pointer-events": "auto",
+    "align-self": iconOnly ? "flex-end" : "stretch",
   });
-
-  const description = doc.createElement("p");
-  description.className = "description";
-  description.textContent = config.message ?? info.description;
-
-  // Whatever the site writes, the card still names what would be added.
-  let source: HTMLElement | null = null;
-  if (config.heading !== null) {
-    source = doc.createElement("p");
-    source.className = "source";
-    source.textContent = info.title;
-  }
-
-  const add = doc.createElement("a");
-  add.className = "add";
-  add.href = buildWidgetLink(config);
-  add.target = "_blank";
-  add.rel = "noopener noreferrer";
-  add.textContent = "Add to Seed Bible";
-  add.setAttribute(
-    "aria-label",
-    `Add ${info.title} to Seed Bible (opens in a new tab)`
-  );
-
-  card.append(
-    icon,
-    title,
-    close,
-    description,
-    ...(source ? [source] : []),
-    add
-  );
-  root.append(style, card);
-
-  const script = options.script;
-  if (config.placement === "inline" && script?.parentNode) {
-    script.parentNode.insertBefore(host, script);
-  } else {
-    pinStyles(host, { "pointer-events": "auto" });
-    cornerStack(doc).append(host);
-  }
+  cornerStack(doc).append(host);
   return host;
 }
 

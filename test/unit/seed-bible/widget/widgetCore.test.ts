@@ -50,7 +50,7 @@ const config = (overrides: Partial<WidgetConfig> = {}): WidgetConfig => ({
   state: '{"passage":"ROM.8"}',
   heading: null,
   message: null,
-  placement: "corner",
+  layout: "widget",
   theme: null,
   appUrl: "https://seedbible.org/",
   ...overrides,
@@ -68,12 +68,12 @@ describe("readWidgetConfig", () => {
       extensionSet: "/seed-bible/extensions.json",
       extensionId: "example-commentary",
       state: '{"passage":"ROM.8"}',
-      placement: "inline",
+      layout: "inline",
       theme: "dark",
     });
 
     expect(readWidgetConfig(script, PAGE)).toEqual(
-      config({ placement: "inline", theme: "dark" })
+      config({ layout: "inline", theme: "dark" })
     );
   });
 
@@ -155,6 +155,37 @@ describe("readWidgetConfig", () => {
       heading: null,
       message: null,
     });
+  });
+
+  it("warns that the inline badge has no room for the site's own words", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    readWidgetConfig(
+      makeScript({
+        extensionSet: SET_URL,
+        extensionId: "x",
+        layout: "inline",
+        heading: "Reading Romans 8?",
+      }),
+      PAGE
+    );
+
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('only show with data-layout="widget"')
+    );
+  });
+
+  it("shows the card, with a warning, for a layout it doesn't know", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const script = makeScript({
+      extensionSet: SET_URL,
+      extensionId: "x",
+      layout: "sidebar",
+    });
+
+    expect(readWidgetConfig(script, PAGE)?.layout).toBe("widget");
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("data-layout 'sidebar' isn't one of")
+    );
   });
 
   it("shortens at a whole word", () => {
@@ -329,7 +360,7 @@ describe("startWidget", () => {
       "Notes on every chapter."
     );
     const add = root.querySelector<HTMLAnchorElement>("a.add")!;
-    expect(add.textContent).toBe("Add to Seed Bible");
+    expect(add.querySelector(".long")?.textContent).toBe("Add to Seed Bible");
     expect(add.target).toBe("_blank");
     expect(add.rel).toBe("noopener noreferrer");
     expect(readLaunchStates(new URL(add.href)).get("example-commentary")).toBe(
@@ -356,7 +387,9 @@ describe("startWidget", () => {
     expect(root.querySelector(".source")?.textContent).toBe(
       "Example Commentary"
     );
-    expect(root.querySelector("a.add")?.textContent).toBe("Add to Seed Bible");
+    expect(root.querySelector("a.add .long")?.textContent).toBe(
+      "Add to Seed Bible"
+    );
     expect(root.querySelector("aside")?.getAttribute("aria-label")).toBe(
       "Add Example Commentary to Seed Bible"
     );
@@ -458,20 +491,34 @@ describe("startWidget", () => {
     expect(fetchSet).toHaveBeenCalledTimes(1);
   });
 
-  it("goes in a corner by default, or where the script tag is when inline", async () => {
-    const corner = await start(commentaryScript());
-    expect(corner!.parentElement!.localName).toBe("seed-bible-widget-stack");
-    expect(corner!.parentElement!.style.getPropertyValue("position")).toBe(
+  it("shows the card in a corner by default", async () => {
+    const host = await start(commentaryScript());
+
+    expect(host!.parentElement!.localName).toBe("seed-bible-widget-stack");
+    expect(host!.parentElement!.style.getPropertyValue("position")).toBe(
       "fixed"
     );
-    expect(corner!.dataset.placement).toBe("corner");
+  });
 
-    const script = commentaryScript({ placement: "inline" });
+  it("shows just the badge, where the script tag is, when inline", async () => {
+    const script = commentaryScript({ layout: "inline" });
     const wrapper = document.createElement("section");
     wrapper.append(script);
     document.body.append(wrapper);
-    const inline = await start(script);
-    expect(inline!.nextSibling).toBe(script);
+
+    const host = await start(script);
+
+    expect(host!.nextSibling).toBe(script);
+    const root = host!.shadowRoot!;
+    const badge = root.querySelector<HTMLAnchorElement>("a.badge")!;
+    expect(badge.textContent).toBe("Add to Seed Bible");
+    expect(badge.getAttribute("aria-label")).toBe(
+      "Add Example Commentary to Seed Bible (opens in a new tab)"
+    );
+    expect(
+      readLaunchStates(new URL(badge.href)).get("example-commentary")
+    ).toBe("ROM.8");
+    expect(root.querySelector("aside, .title, .close")).toBeNull();
   });
 
   it("stacks several corner prompts instead of piling them on one spot", async () => {
@@ -539,17 +586,55 @@ describe("startWidget", () => {
     ).not.toBeNull();
   });
 
-  it("leaves the extension's other card when the visitor dismisses one", async () => {
-    const inline = await start(commentaryScript({ placement: "inline" }));
-    const corner = await start(commentaryScript());
+  it("shows only the icon, still labelled, where the script tag is", async () => {
+    const script = commentaryScript({ layout: "icon-inline" });
 
-    inline!.shadowRoot!.querySelector<HTMLButtonElement>(".close")!.click();
+    const host = await start(script);
 
-    expect(corner!.isConnected).toBe(true);
-    // And after a reload, only the dismissed one stays closed.
+    expect(host!.nextSibling).toBe(script);
+    const root = host!.shadowRoot!;
+    const icon = root.querySelector("a")!;
+    expect(icon.textContent).toBe("");
+    expect(icon.querySelector("svg")).not.toBeNull();
+    expect(icon.getAttribute("aria-label")).toBe(
+      "Add Example Commentary to Seed Bible (opens in a new tab)"
+    );
+    expect(icon.title).toBe("Add Example Commentary to Seed Bible");
+    expect(readLaunchStates(new URL(icon.href)).get("example-commentary")).toBe(
+      "ROM.8"
+    );
+    expect(root.querySelector(".close")).toBeNull();
+  });
+
+  it("shows only the icon in a corner, and closing it closes the card too", async () => {
+    const host = await start(commentaryScript({ layout: "icon-widget" }));
+
+    expect(host!.parentElement!.localName).toBe("seed-bible-widget-stack");
+    const root = host!.shadowRoot!;
+    expect(root.querySelector("a")?.textContent).toBe("");
+    expect(root.querySelector("aside")).toBeNull();
+
+    root.querySelector<HTMLButtonElement>(".close")!.click();
+
+    expect(document.querySelector("seed-bible-widget-stack")).toBeNull();
+    expect(await start(commentaryScript({ layout: "icon-widget" }))).toBeNull();
+    expect(await start(commentaryScript())).toBeNull();
+    expect(
+      await start(commentaryScript({ layout: "icon-inline" }))
+    ).not.toBeNull();
+  });
+
+  it("keeps the inline badge when the visitor dismisses the card", async () => {
+    const badge = await start(commentaryScript({ layout: "inline" }));
+    const card = await start(commentaryScript());
+
+    card!.shadowRoot!.querySelector<HTMLButtonElement>(".close")!.click();
+
+    expect(badge!.isConnected).toBe(true);
+    // And after a reload.
     document.body.innerHTML = "";
-    expect(await start(commentaryScript({ placement: "inline" }))).toBeNull();
-    expect(await start(commentaryScript())).not.toBeNull();
+    expect(await start(commentaryScript({ layout: "inline" }))).not.toBeNull();
+    expect(await start(commentaryScript())).toBeNull();
   });
 
   it("labels the dismiss button", async () => {

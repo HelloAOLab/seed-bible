@@ -1,11 +1,12 @@
 # "Add to Seed Bible" website widget
 
-This page is for websites that have a Seed Bible extension and want their visitors to find it. One `<script>` tag on your pages shows a small, dismissible card that says what your extension is and offers **Add to Seed Bible**. Clicking it opens Seed Bible in a new tab, offers to install your extension, and can open it at the thing the visitor was looking at (for example, your article about Romans 8).
+This page is for websites that have a Seed Bible extension and want their visitors to find it. One `<script>` tag on your pages shows either a small, dismissible card that says what your extension is and offers **Add to Seed Bible**, or just an **Add to Seed Bible** badge. Clicking it opens Seed Bible in a new tab, offers to install your extension, and can open it at the thing the visitor was looking at (for example, your article about Romans 8).
 
 You need an extension published as an extension set: a JSON file listing your extension, which `seed-bible-extension-scripts package` or `publish` makes for you. See the [developer guide](./developer-guide.md) to build one.
 
 - [Adding the widget](#adding-the-widget)
 - [Attributes](#attributes)
+- [Choosing a layout](#choosing-a-layout)
 - [What visitors see](#what-visitors-see)
 - [Using your own words](#using-your-own-words)
 - [Passing state to your extension](#passing-state-to-your-extension)
@@ -40,19 +41,46 @@ If your site has a Content Security Policy, allow `https://seedbible.org` in `sc
 | `data-state`         | No       | A string handed to your extension when it opens. See [Passing state to your extension](#passing-state-to-your-extension). At most 2,000 characters; anything longer is left out with a warning. |
 | `data-heading`       | No       | Your own heading for this page, in place of your extension's title. See [Using your own words](#using-your-own-words). At most 60 characters; anything longer is shortened with a warning.      |
 | `data-message`       | No       | Your own message for this page, in place of your extension's description. At most 140 characters; anything longer is shortened with a warning.                                                  |
-| `data-placement`     | No       | `corner` (the default) shows the card in the bottom-right corner of the window. `inline` shows it where the `<script>` tag is, as part of your page.                                            |
+| `data-layout`        | No       | `widget` (the default), `inline`, `icon-widget` or `icon-inline`: a card or just an icon, in the corner of the window or in your page. See [Choosing a layout](#choosing-a-layout).             |
 | `data-theme`         | No       | `light` or `dark`. Without it, the card follows the visitor's system setting.                                                                                                                   |
 
 Use a different `data-state` on each page if your extension can open at different things. Several widgets can share a page: corner cards stack up from the bottom-right corner rather than covering each other, but one card per page is usually enough.
 
+## Choosing a layout
+
+| `data-layout`          | Shows                                | Where                                 | Can be dismissed |
+| ---------------------- | ------------------------------------ | ------------------------------------- | ---------------- |
+| `widget` (the default) | A card about your extension          | The bottom-right corner of the window | Yes              |
+| `inline`               | Only the **Add to Seed Bible** badge | Where the `<script>` tag is           | No               |
+| `icon-widget`          | Only the Seed Bible icon             | The bottom-right corner of the window | Yes              |
+| `icon-inline`          | Only the Seed Bible icon             | Where the `<script>` tag is           | No               |
+
+- **The card** has the badge along its bottom edge on a computer. On a screen 600 pixels wide or less, like a phone's, it's a slim bar with an **Add** button, so it covers less of your page.
+- **The inline layouts** sit in a line of text the way an image does: to center one, center the text of the element around it.
+- **The icon layouts** don't say what they do, except in a tooltip on hover (which phones don't have) and to screen readers. Use them where the page around them makes it clear.
+
+A page can use more than one:
+
+```html
+<p style="text-align: center">
+  <script
+    src="https://seedbible.org/widget.js"
+    data-extension-set="https://example.org/seed-bible/extensions.json"
+    data-extension-id="example-commentary"
+    data-layout="inline"
+    async
+  ></script>
+</p>
+```
+
 ## What visitors see
 
-The card shows your extension's icon, title and one-line description, all read from your extension set, in the visitor's language when your set has it (English otherwise). It has:
+The card shows your extension's icon, title and one-line description, all read from your extension set, in the visitor's language when your set has it (English otherwise). The slim bar on phones leaves out the description. It has:
 
 - **Add to Seed Bible**, a link that opens Seed Bible in a new tab.
-- A **Dismiss** button (×). Once a visitor dismisses the card, it stays hidden on your site for them, on every page. That's remembered in their browser, per card: closing the corner card for your extension leaves its inline card, and the other way round.
+- A **Dismiss** button (×). Once a visitor dismisses the card, it stays hidden on your site for them, on every page. Dismissing the corner icon does the same, and each covers the other. The inline layouts stay. That's remembered in their browser.
 
-The card never takes keyboard focus by itself, both controls can be reached with the keyboard, and both are labelled for screen readers.
+No layout takes keyboard focus by itself. Every control can be reached with the keyboard, and is labelled for screen readers.
 
 When a visitor clicks **Add to Seed Bible**:
 
@@ -67,7 +95,7 @@ Seed Bible then removes the link from the address bar, so reloading the tab does
 
 ## Using your own words
 
-By default every page shows your extension's title and description. To say something that fits the page, add `data-heading`, `data-message` or both:
+By default the card shows your extension's title and description on every page. To say something that fits the page, add `data-heading`, `data-message` or both:
 
 ```html
 <script
@@ -83,6 +111,8 @@ By default every page shows your extension's title and description. To say somet
 
 - **Leave one out** and the card uses your extension's own title or description for it.
 - **Your extension is always named.** With your own heading, its title moves to a smaller line under the message, so visitors know what they're adding. The icon and the **Add to Seed Bible** button stay the same.
+- **On phones, only the heading shows.** The slim bar has no room for the message, so put what matters most in the heading. One longer than two lines is cut off there.
+- **It's for the card only** (`data-layout="widget"`). The badge always says **Add to Seed Bible**, and the icon says nothing.
 - **It's plain text.** HTML is shown as written.
 - **It isn't translated.** Your extension's title and description follow the visitor's language, but your own words show exactly as you wrote them, so write them in your page's language.
 - **Dismissing still covers your whole site.** A visitor who closes the card on one page won't see it on another, even with different words.

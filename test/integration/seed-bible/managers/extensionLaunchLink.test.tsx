@@ -77,7 +77,7 @@ describe("opening an extension from a website's link", () => {
       state,
       heading: null,
       message: null,
-      placement: "corner",
+      layout: "widget",
       theme: null,
       appUrl: `${window.location.origin}/`,
     };
