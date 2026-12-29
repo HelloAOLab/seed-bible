@@ -3422,7 +3422,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
                 </>
               ) : (
                 <>
-                  {playingPlaylist.value && (
+                  {playingPlaylist.value && !isFullscreenPaneVisible.value && (
                     <ScriptureNoteShowTab playing={playingPlaylist.value} />
                   )}
                   {audioPlayback.value &&
