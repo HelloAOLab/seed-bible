@@ -60,25 +60,14 @@ function writeStoredSidebarCollapsed(collapsed: boolean) {
 export const CHAT_PANEL_EXPANDED_STORAGE_KEY = "sb-chat-panel-expanded";
 
 function readStoredChatPanelExpanded(): boolean {
-  try {
-    return (
-      typeof window !== "undefined" &&
-      window.localStorage.getItem(CHAT_PANEL_EXPANDED_STORAGE_KEY) === "true"
-    );
-  } catch {
-    return false;
-  }
+  return safeLocalStorage.getItem(CHAT_PANEL_EXPANDED_STORAGE_KEY) === "true";
 }
 
 function writeStoredChatPanelExpanded(expanded: boolean) {
-  try {
-    window.localStorage.setItem(
-      CHAT_PANEL_EXPANDED_STORAGE_KEY,
-      expanded ? "true" : "false"
-    );
-  } catch {
-    // Not remembered next time, but still applies for this visit.
-  }
+  safeLocalStorage.setItem(
+    CHAT_PANEL_EXPANDED_STORAGE_KEY,
+    expanded ? "true" : "false"
+  );
 }
 
 /**
