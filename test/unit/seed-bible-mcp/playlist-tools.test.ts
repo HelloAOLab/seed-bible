@@ -5,7 +5,7 @@ import {
   PUBLIC_PLAYLIST_MARKER,
 } from "../../../packages/seed-bible/seed-bible/managers/customContent/schema";
 import { createBibleMcpServer } from "../../../workers/seed-bible-mcp/src/mcp";
-import { noteHtml } from "../../../workers/seed-bible-mcp/src/playlist-tools";
+import { noteHtml } from "../../../workers/seed-bible-mcp/src/steps";
 import { FakeImportService, FakeRecordsServer } from "./harness";
 
 const USER = "user_me";

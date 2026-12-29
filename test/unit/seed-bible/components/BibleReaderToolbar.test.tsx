@@ -5974,6 +5974,106 @@ describe("BibleReaderToolbar chapter navigation links", () => {
     ).not.toBeNull();
   });
 
+  it("stays usable without an error when the last tab closes", async () => {
+    const state = await createTestSeedBibleState({
+      responses: createPrivateEndpointResponses(),
+    });
+    await act(async () => {
+      window.dispatchEvent(new Event("resize"));
+    });
+    await act(async () => {
+      render(
+        <TestHost state={state}>
+          <BibleReaderToolbar state={state} />
+        </TestHost>,
+        container
+      );
+    });
+    const nextChapterLink = () =>
+      container.querySelector('a[aria-label="Next Chapter"]');
+    expect(nextChapterLink()).not.toBeNull();
+
+    const errors: string[] = [];
+    const onError = (event: ErrorEvent) => {
+      event.preventDefault();
+      errors.push(event.message);
+    };
+    window.addEventListener("error", onError);
+    try {
+      // Not in `act`, which would run the toolbar's effects in a different
+      // order from the browser and hide the error.
+      state.tabs.removeTab(state.tabs.selectedTabId.value);
+      await waitFor(() => nextChapterLink() === null);
+      // The effects run after the frame that follows the re-render.
+      await new Promise((resolve) =>
+        requestAnimationFrame(() => setTimeout(resolve))
+      );
+    } finally {
+      window.removeEventListener("error", onError);
+    }
+
+    expect(errors).toEqual([]);
+    const button = (label: string) =>
+      container.querySelector<HTMLButtonElement>(
+        `button[aria-label="${label}"]`
+      );
+    // There is no chapter to move from, but everything else still works.
+    expect(button("Previous Chapter")?.disabled).toBe(true);
+    expect(button("Next Chapter")?.disabled).toBe(true);
+    expect(button("Books")?.disabled).toBe(false);
+    expect(button("Discover")?.disabled).toBe(false);
+  });
+
+  it.each([
+    ["desktop", 1200, 'button[aria-label="Books"]'],
+    ["mobile", MOBILE_VIEWPORT_WIDTH, ".sb-reader-floating-nav-label"],
+  ])(
+    "opens a new tab for a chapter picked with no tabs open on %s",
+    async (_name, width, booksSelector) => {
+      window.innerWidth = width;
+      const state = await createTestSeedBibleState({
+        responses: createPrivateEndpointResponses(),
+      });
+      await act(async () => {
+        window.dispatchEvent(new Event("resize"));
+      });
+      await act(async () => {
+        state.tabs.removeTab(state.tabs.selectedTabId.value);
+      });
+      expect(state.tabs.tabs.value).toEqual([]);
+      await act(async () => {
+        render(
+          <TestHost state={state}>
+            <BibleReaderToolbar state={state} />
+          </TestHost>,
+          container
+        );
+      });
+
+      const books = container.querySelector<HTMLButtonElement>(booksSelector);
+      expect(books?.textContent).toContain("Books");
+      await act(async () => {
+        books!.click();
+      });
+      expect(state.selector.isOpen.value).toBe(true);
+      await waitFor(() => state.selector.selectedTranslationId.value !== null);
+
+      await act(async () => {
+        await state.selector.selectChapter("GEN", 2);
+      });
+
+      expect(state.selector.isOpen.value).toBe(false);
+      expect(state.tabs.tabs.value).toHaveLength(1);
+      const tab = state.tabs.tabs.value[0]!;
+      expect(state.tabs.selectedTabId.value).toBe(tab.id);
+      expect(state.tabsLayout.slots.value.map((slot) => slot.tab?.id)).toEqual([
+        tab.id,
+      ]);
+      expect(tab.readingState.bookId.value).toBe("GEN");
+      expect(tab.readingState.chapterNumber.value).toBe(2);
+    }
+  );
+
   /**
    * Server-renders the toolbar against a state built here rather than by
    * `createTestSeedBibleState`, which awaits the initial load and would settle

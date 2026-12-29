@@ -1,10 +1,3 @@
-.sb-today-welcome-stack {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
 /* The sample card, above the Welcome screen. */
 .sb-today-welcome-stack > .sb-sample-notice {
   width: 90%;

@@ -18,10 +18,18 @@ const INLINE_CSS_RE = /\.inline\.css$/;
 // Vite's CSS pipeline from ever seeing the module.
 const VIRTUAL_ID_PREFIX = "\0inline-critical-css:";
 
+// Vite's own default `build.cssTarget`, which this CSS never passes through.
+// Without it, rules lose the prefixes Safari needs (`-webkit-user-select`).
+const CSS_TARGET = [
+  "chrome111",
+  "edge111",
+  "firefox114",
+  "safari16.4",
+  "ios16.4",
+];
+
 /**
- * Marks `*.inline.css` files (currently `base.inline.css`,
- * `BibleReader.inline.css`, `BibleReaderToolbar.inline.css`,
- * `BibleSelector.inline.css` — the CSS needed to correctly paint the
+ * Marks `*.inline.css` files (the CSS needed to correctly paint the
  * first-visible content) as build-time-only critical
  * CSS: their minified content is baked directly into `index.html` instead of
  * the regular external stylesheet, and that stylesheet's `<link>` is made
@@ -72,7 +80,11 @@ export function inlineCriticalCssPlugin(): Plugin[] {
         if (!filePath) return null;
 
         const raw = fs.readFileSync(filePath, "utf-8");
-        const { code } = await transform(raw, { loader: "css", minify: true });
+        const { code } = await transform(raw, {
+          loader: "css",
+          minify: true,
+          target: CSS_TARGET,
+        });
         captured.set(filePath, code);
         // An empty module — the CSS lives only in the inlined <style> tag.
         return "export default undefined;\n";

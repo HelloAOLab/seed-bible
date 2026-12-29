@@ -37,6 +37,8 @@ const KEYS = [
   "sb-five-verses-translation",
   "sb-dev-tools-unlocked",
   "sb-dev-tools",
+  "sb-push-user",
+  "sb-push-resume-user",
 
   // Installed extensions
   "sb-installed-extensions",
@@ -67,6 +69,8 @@ const KEY_PREFIXES = [
   "sb-today-history-",
   "sb-five-verses:",
   "sb-getting-started:",
+  "sb-notifications:",
+  "sb-notifications-announced:",
   "sb-playlist-draft:v1:",
   "sb-sandbox-storage:",
   "seed-bible:user-gallery:",

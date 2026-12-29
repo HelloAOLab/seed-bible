@@ -354,6 +354,8 @@ export function createShowcaseTodayDemo(options: {
       fiveVerses: undefined,
       onOpenFiveVerses: undefined,
       onClose: undefined,
+      // The bell would show, and open, the visitor's own notifications.
+      notifications: undefined,
       onOpenBookSelector: () =>
         options.onOpenPassage({
           bookId: passage.book,

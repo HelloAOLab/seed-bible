@@ -250,11 +250,11 @@ interface FullscreenPaneProps {
  * interactable. On mobile the sidebar is a hidden drawer, so the content row
  * spans the whole viewport and the pane fills the screen as before — with the
  * bottom toolbar still visible below it (BibleReaderToolbar keeps the bottom bar
- * on screen and suspends the taller verse toolbar; PaneLayout.css reserves the
+ * on screen and suspends the taller verse toolbar; PaneLayout.inline.css reserves the
  * bottom bar's height).
  *
  * All of the pane's geometry (`position`, `inset`, `z-index`) lives in
- * PaneLayout.css rather than an inline style, so the mobile bottom inset there
+ * PaneLayout.inline.css rather than an inline style, so the mobile bottom inset there
  * can override it.
  *
  * Only one pane can fill the screen at a time — opening a fullscreen pane
@@ -266,7 +266,7 @@ export function FullscreenPane(props: FullscreenPaneProps) {
   const { app, panes: panesManager } = state;
 
   // `bottom` is deliberately absent from the inline style below and left to the
-  // stylesheet: PaneLayout.css pins it to 0 on desktop but insets it above the
+  // stylesheet: PaneLayout.inline.css pins it to 0 on desktop but insets it above the
   // mobile reader toolbar, and an inline value wins over that media query —
   // which is why the mobile inset silently never applied and pane footers (the
   // plan detail's "Read" button, the plan wizard's "Next") sat underneath the

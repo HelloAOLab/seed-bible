@@ -10,3 +10,9 @@
 .sb-embed-minimal .sb-tabs-sidebar {
   display: none;
 }
+
+/* The toolbar's You tab, on screen from the first paint. */
+.sb-self-avatar {
+  position: relative;
+  display: inline-flex;
+}
