@@ -288,6 +288,7 @@ import {
   createPushNotificationsManager,
   type PushNotificationsManager,
 } from "./PushNotificationsManager";
+import { createSessionInvitesManager } from "./SessionInvitesManager";
 import {
   createFriendContentManager,
   type FriendContentManager,
@@ -586,6 +587,11 @@ export interface AppState {
   createSharedSession: () => Promise<BibleReadingSession>;
   /** Joins an existing shared session and opens it in a new tab. */
   joinSharedSession: (id: string) => Promise<BibleReadingSession>;
+  /**
+   * Joins a session the user was invited to and shows it, over whatever is on
+   * screen. Resolves false, opening nothing, when the session has ended.
+   */
+  joinInvitedSession: (sessionId: string) => Promise<boolean>;
   /** True while one or more shared sessions are being joined. */
   isJoiningSession: ReadonlySignal<boolean>;
 
@@ -2800,6 +2806,7 @@ export function createSeedBibleState(
         // (or in a showcase page) and saves nothing of the visitor's.
         if (!isMinimalEmbed.peek()) {
           notifications.hydrateStoredState();
+          sessionInvites.startChecking();
           pushNotifications.hydrate();
         }
         // Unblocks the persistence effect above, which now sees the restored tab
@@ -3798,10 +3805,23 @@ export function createSeedBibleState(
     }, remaining);
   });
 
+  const sessionInvites = createSessionInvitesManager({
+    login,
+    friends,
+    openSessionIds: computed(
+      () =>
+        new Set(
+          tabs.tabs.value.flatMap((tab) =>
+            tab.sharedSession ? [tab.sharedSession.id] : []
+          )
+        )
+    ),
+  });
   const notifications = createNotificationsManager({
     os,
     login,
     friends,
+    sessionInvites,
     toast,
     // A showcase page takes the whole app's place and draws no toasts.
     canShowToasts: computed(() => showcase.value === null),
@@ -4268,6 +4288,17 @@ export function createSeedBibleState(
     return session;
   };
 
+  const showJoinedSession = (session: BibleReadingSession) => {
+    captureEvent("join_session", {
+      sessionId: session.id,
+    });
+
+    wrapSessionLifecycle(session);
+
+    const tab = tabs.addTab(session);
+    tabsLayout.setSelectedSlotTab(tab.id);
+  };
+
   const handleJoinSharedSession = async (
     id: string,
     startPosition?: SessionStartPosition
@@ -4278,17 +4309,32 @@ export function createSeedBibleState(
       closeSidebarAndSettings();
 
       const session = await sessions.joinSession(id, startPosition);
-
-      captureEvent("join_session", {
-        sessionId: session.id,
-      });
-
-      wrapSessionLifecycle(session);
-
-      const tab = tabs.addTab(session);
-      tabsLayout.setSelectedSlotTab(tab.id);
-
+      showJoinedSession(session);
       return session;
+    } finally {
+      joinsInProgress.value--;
+    }
+  };
+
+  const handleJoinInvitedSession = async (
+    sessionId: string
+  ): Promise<boolean> => {
+    joinsInProgress.value++;
+    try {
+      const session = await sessions.joinSession(sessionId);
+      if (session.options.peek().endedAt !== null) {
+        session.dispose();
+        return false;
+      }
+      navigation.batchWrites(() => {
+        notifications.closeFeed();
+        closeSidebarAndSettings();
+        // Today, where the notifications list is opened from, fills the screen
+        // and would cover the session.
+        panes.closeFullscreenPanes();
+        showJoinedSession(session);
+      });
+      return true;
     } finally {
       joinsInProgress.value--;
     }
@@ -5191,10 +5237,12 @@ export function createSeedBibleState(
       disposeShowcaseReload();
       disposeLayoutAttribute();
       disposeInlineVideoAutoPause();
+      sessionInvites.dispose();
     },
     app: {
       createSharedSession: handleCreateSharedSession,
       joinSharedSession: handleJoinSharedSession,
+      joinInvitedSession: handleJoinInvitedSession,
       isJoiningSession,
       panelsEnabled,
       selectedTab,

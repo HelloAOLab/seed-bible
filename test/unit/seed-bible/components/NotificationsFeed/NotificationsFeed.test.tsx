@@ -10,6 +10,7 @@ import {
   releaseNotesUrl,
   type NotificationsManager,
 } from "@packages/seed-bible/seed-bible/managers/NotificationsManager";
+import { sessionInvitePermission } from "@packages/seed-bible/seed-bible/managers/SessionInvitesManager";
 import { createPushNotificationsManager } from "@packages/seed-bible/seed-bible/managers/PushNotificationsManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import { ME } from "../../testUtils/fakeSharedPermissions";
@@ -33,8 +34,13 @@ describe("NotificationsFeed", () => {
   let notifications: NotificationsManager;
   let friends: FriendsManager;
   let modals: ModalManager;
+  /** Stands in for the app opening the session; true when it's still on. */
+  let joinInvitedSession: ReturnType<
+    typeof vi.fn<(sessionId: string) => Promise<boolean>>
+  >;
 
   beforeEach(() => {
+    joinInvitedSession = vi.fn(async () => true);
     localStorage.clear();
     container = document.createElement("div");
     document.body.appendChild(container);
@@ -76,7 +82,7 @@ describe("NotificationsFeed", () => {
       }),
       login: harness.login,
       modals,
-      app: { toast: harness.toast },
+      app: { toast: harness.toast, joinInvitedSession },
     } as unknown as SeedBibleState;
     await vi.waitFor(() => expect(notifications.isReady.value).toBe(true));
     act(() => {
@@ -350,5 +356,58 @@ describe("NotificationsFeed", () => {
     expect(rows()).toHaveLength(1);
     expect(text()).not.toContain("You're all caught up.");
     expect(button(container, "Log in")).toBeDefined();
+  });
+
+  describe("a session invite", () => {
+    const inviteFromAda = () => {
+      harness.server.friendsWith(ADA_ID);
+      harness.server.requestFrom(ADA_ID, {
+        permissions: [sessionInvitePermission("session-1")],
+      });
+    };
+    const pressJoin = async () => {
+      act(() => button(rowFor("Ada")!, "Join")!.click());
+      await settle();
+    };
+
+    it("joins the session and leaves the list", async () => {
+      inviteFromAda();
+      await openFeed();
+      expect(rowFor("Ada")!.textContent).toContain(
+        "Invited you to a shared session"
+      );
+      harness.toast.mockClear();
+
+      await pressJoin();
+
+      expect(joinInvitedSession).toHaveBeenCalledWith("session-1");
+      expect(rowFor("Ada")).toBeUndefined();
+      expect(harness.toast).not.toHaveBeenCalled();
+    });
+
+    it("says so when the session has ended, and leaves the list", async () => {
+      inviteFromAda();
+      joinInvitedSession.mockResolvedValue(false);
+      await openFeed();
+
+      await pressJoin();
+
+      expect(harness.toast).toHaveBeenLastCalledWith("This session has ended");
+      expect(rowFor("Ada")).toBeUndefined();
+    });
+
+    it("stays in the list to try again when joining fails", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      inviteFromAda();
+      joinInvitedSession.mockRejectedValue(new Error("offline"));
+      await openFeed();
+
+      await pressJoin();
+
+      expect(harness.toast).toHaveBeenLastCalledWith(
+        "Couldn't join the session. Try again."
+      );
+      expect(button(rowFor("Ada")!, "Join")!.disabled).toBe(false);
+    });
   });
 });

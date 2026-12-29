@@ -113,6 +113,13 @@ export interface FriendsManager {
   /** Pending requests the signed-in user has sent, newest first. */
   outgoingRequests: ReadonlySignal<FriendRequest[]>;
 
+  /**
+   * Requests waiting for the signed-in user that ask for something other than
+   * friendship, such as an invite to a session. Anyone can send one, so check
+   * who it's from.
+   */
+  otherRequests: ReadonlySignal<SharedPermission[]>;
+
   /** True while the lists are being read for the signed-in account. */
   isLoading: ReadonlySignal<boolean>;
 
@@ -141,6 +148,12 @@ export interface FriendsManager {
    * for people not seen yet unless `reloadProfiles` is set.
    */
   refresh: (options?: { reloadProfiles?: boolean }) => Promise<void>;
+
+  /**
+   * Re-reads only {@link otherRequests}: one listing instead of the three
+   * `refresh` makes, for checking often.
+   */
+  refreshOtherRequests: () => Promise<void>;
 
   /**
    * Sends a friend request, prompting sign-in first if needed.
@@ -210,6 +223,12 @@ const isPendingFriendRequest = (request: SharedPermission, nowMs: number) =>
   isFriendsPermissionSet(request.permissions) &&
   !hasExpired(request, nowMs);
 
+/** A request still waiting that asks for anything but friendship. */
+const isPendingOtherRequest = (request: SharedPermission, nowMs: number) =>
+  request.status === "requested" &&
+  !isFriendsPermissionSet(request.permissions) &&
+  !hasExpired(request, nowMs);
+
 /**
  * A request can expire after the lists were read, and nothing re-reads them
  * at that moment, so whatever acts on a listed request checks again.
@@ -241,6 +260,7 @@ export function createFriendsManager(
   const links = signal<FriendLink[]>(EMPTY_LINKS);
   const incoming = signal<SharedPermission[]>(EMPTY_REQUESTS);
   const outgoing = signal<SharedPermission[]>(EMPTY_REQUESTS);
+  const other = signal<SharedPermission[]>(EMPTY_REQUESTS);
   const profiles = signal<ReadonlyMap<string, Profile>>(new Map());
   const loadedUserId = signal<string | null>(null);
   const loading = signal(false);
@@ -343,6 +363,39 @@ export function createFriendsManager(
     );
   };
 
+  const setOther = (requested: SharedPermission[], userId: string) => {
+    const nowMs = Date.now();
+    const next = requested.filter(
+      (r) => isPendingOtherRequest(r, nowMs) && r.requestingUserId !== userId
+    );
+    // Kept when nothing changed, since this is re-read every minute. A request
+    // never changes while it waits, so the ids are enough to tell.
+    const current = other.peek();
+    if (
+      next.length !== current.length ||
+      next.some((r, i) => r.id !== current[i]!.id)
+    ) {
+      other.value = next;
+    }
+  };
+
+  const refreshOtherRequests = async (): Promise<void> => {
+    const userId = login.userId.peek();
+    // A full refresh already on its way brings these too.
+    if (!userId || loading.peek()) {
+      return;
+    }
+    const version = refreshVersion;
+    try {
+      const requested = await os.listAllRequestedSharedPermissions();
+      if (version === refreshVersion && login.userId.peek() === userId) {
+        setOther(requested, userId);
+      }
+    } catch (error) {
+      console.warn("Could not check for new requests:", error);
+    }
+  };
+
   const refresh = async (options?: {
     reloadProfiles?: boolean;
   }): Promise<void> => {
@@ -399,6 +452,7 @@ export function createFriendsManager(
         outgoing.value = sent.filter(
           (r) => isPendingFriendRequest(r, nowMs) && r.targetUserId !== userId
         );
+        setOther(requested, userId);
         loadedUserId.value = userId;
 
         // Started inside the batch, so nothing sees the new lists without
@@ -430,6 +484,7 @@ export function createFriendsManager(
       links.value = EMPTY_LINKS;
       incoming.value = EMPTY_REQUESTS;
       outgoing.value = EMPTY_REQUESTS;
+      other.value = EMPTY_REQUESTS;
       loadedUserId.value = null;
       loading.value = false;
     });
@@ -777,10 +832,12 @@ export function createFriendsManager(
     hasProfile: (userId) => profiles.value.has(userId),
     incomingRequests,
     outgoingRequests,
+    otherRequests: other,
     isLoading,
     hasLoaded,
     isLoadingProfiles: computed(() => profilesPending.value > 0),
     refresh,
+    refreshOtherRequests,
     sendRequest,
     acceptRequest,
     declineRequest: (requestId) =>

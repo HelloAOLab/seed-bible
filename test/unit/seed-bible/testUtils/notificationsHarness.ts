@@ -13,6 +13,7 @@ import {
   NOTIFICATION_STATE_ADDRESS,
   type NotificationState,
 } from "@packages/seed-bible/seed-bible/managers/NotificationState";
+import { createSessionInvitesManager } from "@packages/seed-bible/seed-bible/managers/SessionInvitesManager";
 import { CasualOSManager } from "@packages/seed-bible/seed-bible/managers/OsManager";
 import { fakeSharedPermissions, ME } from "./fakeSharedPermissions";
 import { mockTranslate } from "./mockI18n";
@@ -70,6 +71,9 @@ export function notificationsHarness() {
     }
   );
 
+  /** The sessions open in the window's tabs. */
+  const openSessionIds = signal<ReadonlySet<string>>(new Set());
+
   const disposers: (() => void)[] = [];
 
   return {
@@ -79,6 +83,7 @@ export function notificationsHarness() {
     login,
     server,
     accounts,
+    openSessionIds,
     /** Every toast, from the manager and from whatever it's handed to. */
     toast,
     start(overrides: Partial<CreateNotificationsManagerOptions> = {}): {
@@ -86,10 +91,16 @@ export function notificationsHarness() {
       notifications: NotificationsManager;
     } {
       const friends = createFriendsManager(os, login);
+      const sessionInvites = createSessionInvitesManager({
+        login,
+        friends,
+        openSessionIds,
+      });
       const notifications = createNotificationsManager({
         os,
         login,
         friends,
+        sessionInvites,
         toast,
         i18n: { t: mockTranslate },
         appVersion: HARNESS_APP_VERSION,
@@ -98,7 +109,11 @@ export function notificationsHarness() {
       });
       // What the app does after its first render.
       notifications.hydrateStoredState();
-      disposers.push(notifications.dispose, friends.dispose);
+      disposers.push(
+        notifications.dispose,
+        sessionInvites.dispose,
+        friends.dispose
+      );
       return { friends, notifications };
     },
     dispose() {

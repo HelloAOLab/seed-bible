@@ -21,6 +21,10 @@ import {
 } from "./NotificationState";
 import type { CasualOSManager } from "./OsManager";
 import { readRecord } from "./RecordRead";
+import type {
+  SessionInvite,
+  SessionInvitesManager,
+} from "./SessionInvitesManager";
 import { displayNameOf } from "./Utils";
 
 /*
@@ -44,6 +48,12 @@ export interface FriendRequestNotification extends NotificationBase {
   request: FriendRequest;
 }
 
+/** A friend asked the signed-in user to join a session. */
+export interface SessionInviteNotification extends NotificationBase {
+  kind: "sessionInvite";
+  invite: SessionInvite;
+}
+
 /** The account is running a newer Seed Bible than it last ran. */
 export interface AppUpdateNotification extends NotificationBase {
   kind: "appUpdate";
@@ -52,7 +62,10 @@ export interface AppUpdateNotification extends NotificationBase {
   releaseNotesUrl: string;
 }
 
-export type AppNotification = FriendRequestNotification | AppUpdateNotification;
+export type AppNotification =
+  | FriendRequestNotification
+  | SessionInviteNotification
+  | AppUpdateNotification;
 
 export type NotificationKind = AppNotification["kind"];
 
@@ -122,6 +135,7 @@ export interface CreateNotificationsManagerOptions {
   os: CasualOSManager;
   login: LoginManager;
   friends: FriendsManager;
+  sessionInvites: Pick<SessionInvitesManager, "invites">;
   toast: NotificationToast;
   /**
    * False while this window shows a screen that draws no toasts. What's new
@@ -216,6 +230,11 @@ export function describeNotification(
         name: displayNameOf(notification.request, t),
         defaultValue: "{{name}} sent you a friend request",
       });
+    case "sessionInvite":
+      return t("notification-session-invite", {
+        name: displayNameOf(notification.invite.from, t),
+        defaultValue: "{{name}} invited you to a shared session",
+      });
     case "appUpdate":
       return t("notification-app-updated", {
         version: notification.version,
@@ -227,7 +246,7 @@ export function describeNotification(
 export function createNotificationsManager(
   options: CreateNotificationsManagerOptions
 ): NotificationsManager {
-  const { os, login, friends, toast, i18n } = options;
+  const { os, login, friends, sessionInvites, toast, i18n } = options;
   const appVersion = options.appVersion ?? __APP_VERSION__;
   const now = options.now ?? Date.now;
   const saveDelayMs = options.saveDelayMs ?? 1500;
@@ -254,6 +273,14 @@ export function createNotificationsManager(
 
   // ─── Sources ───────────────────────────────────────────────────────────────
 
+  // Waits for names too, so a toast says who it's about rather than a
+  // placeholder.
+  const friendsReady = computed(
+    () =>
+      !login.userId.value ||
+      (friends.hasLoaded.value && !friends.isLoadingProfiles.value)
+  );
+
   const friendRequests: NotificationSource = {
     notifications: computed(() =>
       friends.incomingRequests.value.map(
@@ -265,13 +292,21 @@ export function createNotificationsManager(
         })
       )
     ),
-    // Waits for names too, so a toast says who sent the request rather than
-    // a placeholder.
-    isReady: computed(
-      () =>
-        !login.userId.value ||
-        (friends.hasLoaded.value && !friends.isLoadingProfiles.value)
+    isReady: friendsReady,
+  };
+
+  const invites: NotificationSource = {
+    notifications: computed(() =>
+      sessionInvites.invites.value.map(
+        (invite): SessionInviteNotification => ({
+          id: `session-invite:${invite.id}`,
+          kind: "sessionInvite",
+          createdAtMs: invite.createdAtMs,
+          invite,
+        })
+      )
     ),
+    isReady: friendsReady,
   };
 
   const appUpdates: NotificationSource = {
@@ -299,7 +334,7 @@ export function createNotificationsManager(
     isReady: computed(() => hydrated.value && status.value !== "loading"),
   };
 
-  const sources: NotificationSource[] = [friendRequests, appUpdates];
+  const sources: NotificationSource[] = [friendRequests, invites, appUpdates];
 
   // ─── The list ──────────────────────────────────────────────────────────────
 

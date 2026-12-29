@@ -798,6 +798,37 @@ describe("createSeedBibleState", () => {
       delete (globalThis as any).posthog;
     }
   });
+  it("joinInvitedSession(id) shows the session in place of Today and the notifications list", async () => {
+    const state = await createStateWithTwoTabs();
+    state.app.openTodayScreen();
+    state.notifications.openFeed();
+    const session = createMockSharedSession("session-invited");
+    mockSessionsManager.joinSession.mockResolvedValue(session);
+
+    await expect(state.app.joinInvitedSession("session-invited")).resolves.toBe(
+      true
+    );
+
+    expect(state.app.selectedTab.value?.sharedSession).toBe(session);
+    expect(state.today.isOpen.value).toBe(false);
+    expect(state.notifications.isFeedOpen.value).toBe(false);
+  });
+
+  it("joinInvitedSession(id) opens nothing when the session has ended", async () => {
+    const state = await createStateWithTwoTabs();
+    const tabsBefore = state.tabs.tabs.value;
+    const session = createMockSharedSession("session-over");
+    session.options.value = { ...session.options.value, endedAt: 1 };
+    mockSessionsManager.joinSession.mockResolvedValue(session);
+
+    await expect(state.app.joinInvitedSession("session-over")).resolves.toBe(
+      false
+    );
+
+    expect(state.tabs.tabs.value).toBe(tabsBefore);
+    expect(session.dispose).toHaveBeenCalled();
+  });
+
   it("sets isJoiningSession while a shared session is joining", async () => {
     const session = createMockSharedSession("session-joining");
 

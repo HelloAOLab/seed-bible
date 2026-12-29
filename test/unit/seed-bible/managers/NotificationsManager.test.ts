@@ -14,6 +14,10 @@ import {
   NOTIFICATION_STATE_ADDRESS,
   type NotificationState,
 } from "@packages/seed-bible/seed-bible/managers/NotificationState";
+import {
+  createSessionInvitesManager,
+  sessionInvitePermission,
+} from "@packages/seed-bible/seed-bible/managers/SessionInvitesManager";
 import type { SharedPermission } from "@casual-simulation/aux-records";
 import { CasualOSManager } from "@packages/seed-bible/seed-bible/managers/OsManager";
 import { signal, type Signal } from "@preact/signals";
@@ -55,10 +59,18 @@ describe("NotificationsManager", () => {
   const create = (
     overrides: Partial<CreateNotificationsManagerOptions> = {}
   ): NotificationsManager => {
+    const friends = overrides.friends ?? createFriends();
+    const sessionInvites = createSessionInvitesManager({
+      login,
+      friends,
+      openSessionIds: signal(new Set<string>()),
+    });
+    disposers.push(sessionInvites.dispose);
     const notifications = createNotificationsManager({
       os,
       login,
-      friends: overrides.friends ?? createFriends(),
+      friends,
+      sessionInvites,
       toast,
       i18n: { t: mockTranslate },
       appVersion: "1.18.0",
@@ -928,5 +940,17 @@ describe("NotificationsManager", () => {
         ).toBeNull();
       }
     );
+  });
+
+  it("lists and announces a session invite from a friend", async () => {
+    server.friendsWith("ada");
+    const invite = server.requestFrom("ada", {
+      permissions: [sessionInvitePermission("session-1")],
+    });
+    const notifications = start();
+    await vi.waitFor(() => expect(toast).toHaveBeenCalled());
+
+    expect(ids(notifications)).toEqual([`session-invite:${invite.id}`]);
+    expect(toast.mock.calls[0]![0]).toBe("Ada invited you to a shared session");
   });
 });
