@@ -1544,7 +1544,7 @@ export function createPlaylistManager(
    */
   const editorBehindDiscover = signal(false);
   /** Whether the editor is open, shown or beneath Discover. */
-  const isEditorViewOpen = () =>
+  const isEditorViewOpen = (): boolean =>
     view.value === "create_playlist" ||
     (view.value === "discover" && editorBehindDiscover.value);
 
@@ -5070,6 +5070,7 @@ export function createPlaylistManager(
     dismissFinishedPlaylist,
     isDiscoverOpen,
     editorBehindDiscover,
+    isEditorViewOpen,
     goBackFromPlayingView,
     isMobile,
   };

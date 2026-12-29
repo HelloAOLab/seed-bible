@@ -139,6 +139,10 @@ import {
   ExtensionsPaneTitle,
 } from "../components/ExtensionsPage/ExtensionsPage";
 import {
+  getExtensionName,
+  isExtensionListed,
+} from "../components/SettingsPage/useExtensionCatalog";
+import {
   createYourContentManager,
   type YourContentManager,
 } from "../managers/YourContentManager";
@@ -3004,6 +3008,107 @@ export function createSeedBibleState(
     });
   });
 
+  /**
+   * The name of the full-screen page covering the reader, or null when none
+   * is. Today and About aren't here: they have addresses of their own, so
+   * `title` names them from the URL.
+   */
+  const fullscreenPageTitle = computed<string | null>(() => {
+    void i18n.language.value;
+    const { t } = i18n;
+
+    if (isProfileOpen.value) {
+      return t("profile", { defaultValue: "Profile" });
+    }
+    if (isEditProfileOpen.value) {
+      return t("edit-profile", { defaultValue: "Edit profile" });
+    }
+    if (isPlaylistHistoryOpen.value) {
+      return t("playlist-history-page-title", {
+        defaultValue: "Playlist History",
+      });
+    }
+    if (isYourContentOpen.value) {
+      return t("your-content", { defaultValue: "Your content" });
+    }
+    if (isFriendsOpen.value) {
+      return t("friends", { defaultValue: "Friends" });
+    }
+    if (isAdminOpen.value) {
+      return t("admin-title", { defaultValue: "Admin" });
+    }
+    if (isExtensionsOpen.value) {
+      // The page shows the whole list when the id isn't one it lists. The
+      // extensions list also changes when their names finish loading.
+      const entry = extensions.extensions.value.find(
+        (candidate) => candidate.id === extensionsPageEntryId.value
+      );
+      return entry && isExtensionListed(entry, customizations)
+        ? getExtensionName(
+            entry.id,
+            t,
+            branding,
+            customizations.activeCustomization.value?.name
+          )
+        : t("extensions", { defaultValue: "Extensions" });
+    }
+    return null;
+  });
+
+  /** "Playlist Editor - {title}" while a playlist is being edited, else null. */
+  const playlistEditorTitle = computed<string | null>(() => {
+    const editing = playlists.isEditorViewOpen()
+      ? playlists.editingPlaylist.value
+      : null;
+    if (!editing) {
+      return null;
+    }
+    void i18n.language.value;
+    const { t } = i18n;
+    return t("playlist-editor-page-title", {
+      title:
+        editing.title ||
+        t("untitled-playlist", { defaultValue: "Untitled playlist" }),
+      defaultValue: "Playlist Editor - {{title}}",
+    });
+  });
+
+  /** The title of the playlist being played, else null. */
+  const playingPlaylistTitle = computed<string | null>(() => {
+    const playlist = playlists.playing.value?.playlists.value[0];
+    if (!playlist) {
+      // Its address already says which playlist it is while playback starts.
+      return sharedPageStep.value != null &&
+        sharedPage.value?.kind === "playlist"
+        ? sharedPageName.value
+        : null;
+    }
+    // A reading plan's day plays through the same queue, but the plan sits
+    // beside the reader, so the tab stays named after the chapter.
+    if (playlist.sourceRecordName) {
+      return null;
+    }
+    void i18n.language.value;
+    const { t } = i18n;
+    return (
+      playlist.title ||
+      t("untitled-playlist", { defaultValue: "Untitled playlist" })
+    );
+  });
+
+  /** "Genesis 1 BSB" for the selected tab, with whatever part is known so far. */
+  const readerTitle = computed<string>(() => {
+    const readingState = selectedTab.value?.readingState;
+    if (!readingState) {
+      return "";
+    }
+    // Not `shortSubTitle`, which playback replaces with what's playing.
+    const abbreviation =
+      readingState.translation.value?.shortName ??
+      readingState.chapterData.value?.translation.shortName;
+    return [readingState.title.value, abbreviation].filter(Boolean).join(" ");
+  });
+
   const title = computed(() => {
     const RTLE_CHAR = "\u202B";
     void i18n.language.value;
@@ -3025,7 +3130,7 @@ export function createSeedBibleState(
       }
 
       if (isAboutPage.value) {
-        return `${t("about-title", { defaultValue: "About Seed Bible" })} | ${seedBibleTitle}`;
+        return `${t("about-nav-label-branded", { defaultValue: "About" })} | ${seedBibleTitle}`;
       }
 
       // Server only: in the browser the friend link prompt is a one-off over
@@ -3045,8 +3150,8 @@ export function createSeedBibleState(
         return `${t("today", { defaultValue: "Today" })} | ${seedBibleTitle}`;
       }
 
-      // Only on the shared page itself: while a playlist plays at its own
-      // path, the tab is titled after the chapter like any other reading.
+      // Only on the shared page itself, not while the playlist plays at its
+      // own path (see `playingPlaylistTitle`).
       if (sharedPageTitle.value && sharedPageStep.value == null) {
         return `${sharedPageTitle.value} | ${seedBibleTitle}`;
       }
@@ -3059,11 +3164,12 @@ export function createSeedBibleState(
         return `${sharedPageLoadFailedTitle.value} | ${seedBibleTitle}`;
       }
 
-      if (!selectedTab.value) {
-        return seedBibleTitle;
-      }
-
-      return `${selectedTab.value.readingState.title.value} - ${selectedTab.value.readingState.subTitle.value} | ${seedBibleTitle}`;
+      const current =
+        fullscreenPageTitle.value ??
+        playlistEditorTitle.value ??
+        playingPlaylistTitle.value ??
+        readerTitle.value;
+      return current ? `${current} | ${seedBibleTitle}` : seedBibleTitle;
     };
 
     return `${isRtl ? RTLE_CHAR : ""}${getTitle()}`;

@@ -3201,24 +3201,24 @@ describe("createSeedBibleState", () => {
 
       setSelectedTabChapter(state, "genesis", "Genesis", 7, "ESV");
 
-      expect(state.app.title.value).toBe("Genesis 7 - ESV | Seed Bible");
+      expect(state.app.title.value).toBe("Genesis 7 ESV | Seed Bible");
     });
 
     it("updates pageTitle when the chapter changes", async () => {
       const state = await createState();
 
       setSelectedTabChapter(state, "genesis", "Genesis", 1, "ESV");
-      expect(state.app.title.value).toBe("Genesis 1 - ESV | Seed Bible");
+      expect(state.app.title.value).toBe("Genesis 1 ESV | Seed Bible");
 
       setSelectedTabChapter(state, "genesis", "Genesis", 2, "ESV");
-      expect(state.app.title.value).toBe("Genesis 2 - ESV | Seed Bible");
+      expect(state.app.title.value).toBe("Genesis 2 ESV | Seed Bible");
     });
 
     it("does not prepend an RTL marker for right-to-left translations when the UI language is left-to-right", async () => {
       const state = await createState();
       setSelectedTabChapter(state, "genesis", "Genesis", 1, "Arabic", "rtl");
 
-      expect(state.app.title.value).toBe(`Genesis 1 - Arabic | Seed Bible`);
+      expect(state.app.title.value).toBe(`Genesis 1 Arabic | Seed Bible`);
     });
 
     it("prepends an RTL marker when the UI language is right-to-left", async () => {
@@ -3229,14 +3229,14 @@ describe("createSeedBibleState", () => {
       setSelectedTabChapter(state, "genesis", "Genesis", 1, "AAB");
 
       expect(state.app.title.value).toBe(
-        `${RTLE_CHAR}Genesis 1 - AAB | الكتاب المقدس للبذور`
+        `${RTLE_CHAR}Genesis 1 AAB | الكتاب المقدس للبذور`
       );
     });
 
     it("uses the active customization's name in place of the app name", async () => {
       const state = await createState();
       setSelectedTabChapter(state, "genesis", "Genesis", 7, "ESV");
-      expect(state.app.title.value).toBe("Genesis 7 - ESV | Seed Bible");
+      expect(state.app.title.value).toBe("Genesis 7 ESV | Seed Bible");
 
       state.customizations.editingCustomization.value = {
         id: "customization_test",
@@ -3261,11 +3261,11 @@ describe("createSeedBibleState", () => {
         extensionSensitiveProxies: {},
       };
 
-      expect(state.app.title.value).toBe("Genesis 7 - ESV | Grandma's Bible");
+      expect(state.app.title.value).toBe("Genesis 7 ESV | Grandma's Bible");
 
       state.customizations.editingCustomization.value = null;
 
-      expect(state.app.title.value).toBe("Genesis 7 - ESV | Seed Bible");
+      expect(state.app.title.value).toBe("Genesis 7 ESV | Seed Bible");
     });
   });
 
@@ -3461,7 +3461,7 @@ describe("createSeedBibleState", () => {
       const state = await createState();
 
       expect(state.app.isAboutPage.value).toBe(true);
-      expect(state.app.title.value).toBe("About Seed Bible | Seed Bible");
+      expect(state.app.title.value).toBe("About | Seed Bible");
       expect(state.app.description.value).toBe(
         "Seed Bible is a free Bible app built for reading Scripture together with your family, friends, and community — free forever, no ads or paywalls."
       );
@@ -3474,7 +3474,7 @@ describe("createSeedBibleState", () => {
 
       expect(state.app.isAboutPage.value).toBe(false);
       setSelectedTabChapter(state, "genesis", "Genesis", 1, "ESV");
-      expect(state.app.title.value).toBe("Genesis 1 - ESV | Seed Bible");
+      expect(state.app.title.value).toBe("Genesis 1 ESV | Seed Bible");
     });
 
     it("registers a real fullscreen pane while on /en/about", async () => {
