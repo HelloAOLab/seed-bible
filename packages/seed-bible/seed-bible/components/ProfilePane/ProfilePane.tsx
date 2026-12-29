@@ -79,7 +79,10 @@ function ProfileHeader(props: { state: SeedBibleState; onClose: () => void }) {
         look="tinted"
         onClick={() => props.state.openSettings()}
       />
-      <NotificationsButton notifications={props.state.notifications} />
+      {/* Embeds have no notifications list for it to open. */}
+      {props.state.app.isMinimalEmbed.value ? null : (
+        <NotificationsButton notifications={props.state.notifications} />
+      )}
       <CloseButton size="lg" look="tinted" onClose={props.onClose} />
     </div>
   );

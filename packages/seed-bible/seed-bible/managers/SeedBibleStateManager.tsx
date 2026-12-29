@@ -5485,9 +5485,9 @@ export function createSeedBibleState(
     }
   });
 
-  // The notifications list, opened from the bell on Today or Profile, is a modal over whatever
-  // is showing, mirrored from `notifications.isFeedOpen` (and so from
-  // `?notifications=open`). It waits for the first render (`tabsRestored`):
+  // The notifications list, opened from the bell on Today or Profile, is a
+  // modal over whatever is showing, mirrored from `notifications.isFeedOpen`
+  // (and so from `?notifications=open`). It waits for the first render (`tabsRestored`):
   // the server never shows the list, so a client whose first render did would
   // no longer match the server's HTML.
   effect(() => {

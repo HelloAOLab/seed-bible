@@ -29,6 +29,8 @@ interface StateOptions {
   isAdmin?: boolean;
   /** How many friend requests are waiting for an answer. */
   incomingRequestCount?: number;
+  /** Whether the app is drawn in a frame on someone's page. */
+  isEmbed?: boolean;
   /** How many notifications the bell counts as unread. */
   unreadCount?: number;
   /** Plan metadata, full plans and progress, as the manager would hold them. */
@@ -189,7 +191,10 @@ function createState(options: StateOptions = {}) {
     },
     openSettings,
     os: { connectionId: "conn-1" },
-    app: { toast: vi.fn() },
+    app: {
+      toast: vi.fn(),
+      isMinimalEmbed: signal(options.isEmbed ?? false),
+    },
     admin: { hasAccess: signal(options.isAdmin ?? false) },
     friends: {
       friendIds: signal(options.friendIds ?? []),
@@ -282,6 +287,15 @@ describe("ProfilePane", () => {
 
       expect(openFeed).toHaveBeenCalledTimes(1);
       expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it("has no bell in an embed, where the list never opens", () => {
+      renderPane(createState({ userId, isEmbed: true }).state);
+
+      expect(
+        container.querySelector('button[aria-label^="Notifications"]')
+      ).toBeNull();
+      expect(button("Close")).not.toBeNull();
     });
 
     it("opens Settings from its button", () => {

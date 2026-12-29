@@ -5,6 +5,7 @@ import {
   type SeedBibleState,
 } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import { TODAY_PANE_ID } from "@packages/seed-bible/seed-bible/managers/TodayManager";
+import { NOTIFICATIONS_MODAL_ID } from "@packages/seed-bible/seed-bible/components/NotificationsFeed/NotificationsFeed";
 import { PROFILE_PANE_ID } from "@packages/seed-bible/seed-bible/components/ProfilePane/ProfilePane";
 import { PLAYLIST_HISTORY_PANE_ID } from "@packages/seed-bible/seed-bible/components/PlaylistHistoryPane/PlaylistHistoryPane";
 import { EXTENSIONS_PANE_ID } from "@packages/seed-bible/seed-bible/components/ExtensionsPage/ExtensionsPage";
@@ -5503,6 +5504,30 @@ describe("editors opened from Profile and Your content", () => {
 
     expect(state.isProfileOpen.value).toBe(false);
     expect(state.panes.panes.value).toEqual([]);
+  });
+
+  it("opens notifications over Profile, and goes back to Profile", async () => {
+    const state = await signedInDesktopState();
+    state.app.hydrateFromStorage();
+    state.openProfile();
+    await renderPane(state, PROFILE_PANE_ID);
+    const listIsOpen = () =>
+      state.modals.modals.value.some(
+        (modal) => modal.id === NOTIFICATIONS_MODAL_ID
+      );
+
+    click(container.querySelector('button[aria-label^="Notifications"]'));
+
+    await waitFor(listIsOpen);
+    expect(state.isProfileOpen.value).toBe(true);
+
+    window.history.back();
+
+    await waitFor(() => !listIsOpen());
+    expect(state.isProfileOpen.value).toBe(true);
+    expect(state.panes.panes.value.map((pane) => pane.id)).toEqual([
+      PROFILE_PANE_ID,
+    ]);
   });
 
   it.each([
