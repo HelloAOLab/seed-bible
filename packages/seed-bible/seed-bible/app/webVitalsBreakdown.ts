@@ -1,6 +1,8 @@
 import {
+  onCLS,
   onFCP,
   onLCP,
+  type CLSMetricWithAttribution,
   type FCPMetricWithAttribution,
   type LCPMetricWithAttribution,
 } from "web-vitals/attribution";
@@ -9,7 +11,8 @@ import type { HydrationDeclineReason } from "./hydrationGate";
 /**
  * Splits each page load's LCP and FCP into network, server and browser time
  * and reports it to PostHog, so the dashboard's single LCP/FCP number can be
- * broken down into where the time actually went.
+ * broken down into where the time actually went. CLS is reported alongside, with
+ * the element that moved most and when.
  *
  * Server time comes from the `Server-Timing` header the host server sends
  * with every HTML response (see `serverTimingHeader` in `server/index.ts`).
@@ -141,6 +144,30 @@ export function fcpBreakdown(
   };
 }
 
+/**
+ * What moved most, and whether it was during the page load or later on, which
+ * the bare CLS score can't say.
+ */
+export function clsBreakdown(
+  metric: CLSMetricWithAttribution,
+  context: LoadContext
+): Properties {
+  const a = metric.attribution;
+  return {
+    // A score, not a time: usually well under 1, so it isn't rounded.
+    value: metric.value,
+    rating: metric.rating,
+    navigation_type: metric.navigationType,
+    element: a.largestShiftTarget ?? null,
+    largest_shift_value: a.largestShiftValue ?? null,
+    largest_shift_time_ms:
+      a.largestShiftTime === undefined ? null : round(a.largestShiftTime),
+    load_state: a.loadState ?? null,
+    ...connectionProperties(context),
+    page_load_outcome: context.pageLoadOutcome ?? "pending",
+  };
+}
+
 function currentContext(): LoadContext {
   return {
     connection: (
@@ -155,6 +182,12 @@ export function startWebVitalsBreakdownReporting(): void {
     posthog.capture(
       "web_vitals_lcp_breakdown",
       lcpBreakdown(metric, currentContext())
+    );
+  });
+  onCLS((metric) => {
+    posthog.capture(
+      "web_vitals_cls_breakdown",
+      clsBreakdown(metric, currentContext())
     );
   });
   onFCP((metric) => {

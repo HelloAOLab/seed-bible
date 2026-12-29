@@ -4,7 +4,7 @@ import {
   type ReadonlySignal,
   type Signal,
 } from "@preact/signals";
-import { safeLocalStorage } from "../app/ssrEnv";
+import { safeLocalStorage } from "../app/localStorage";
 import {
   FreeUseBibleAPI,
   type ApiRequestOptions,

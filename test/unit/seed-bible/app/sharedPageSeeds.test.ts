@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { readTrustedSharedPageSeeds } from "@packages/seed-bible/seed-bible/app/sharedPageSeeds";
 
 const PLAYLIST_SEED = {

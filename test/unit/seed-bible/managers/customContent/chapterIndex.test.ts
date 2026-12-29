@@ -189,6 +189,25 @@ describe("buildChapterRecord", () => {
     expect(entry?.mediaKind).toBe("embed");
   });
 
+  it("carries a video's length to Discover, and leaves it out when unknown", () => {
+    const record = buildChapterRecord(
+      [
+        item({
+          id: "timed",
+          url: "https://www.youtube.com/watch?v=1e5paRyGr0A",
+          metadata: { durationSeconds: 485 },
+        }),
+        item({ id: "untimed", url: "https://www.youtube.com/watch?v=abc" }),
+      ],
+      "JHN",
+      10,
+      5
+    );
+    const byId = new Map(record?.entries.map((e) => [e.itemId, e]));
+    expect(byId.get("timed")?.durationSeconds).toBe(485);
+    expect(byId.get("untimed")).not.toHaveProperty("durationSeconds");
+  });
+
   it("orders whole-chapter items first, then by starting verse", () => {
     const record = buildChapterRecord(
       [

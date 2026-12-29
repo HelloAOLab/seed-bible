@@ -6,10 +6,16 @@ import { CreateAnnotationForm } from "@packages/seed-bible/seed-bible/components
 import type {
   Annotation,
   AnnotationsManager,
+  LocalSaveReason,
 } from "@packages/seed-bible/seed-bible/managers/AnnotationsManager";
 import type { TabsManager } from "@packages/seed-bible/seed-bible/managers/TabsManager";
+import { createMockLogin } from "../testUtils/mockLogin";
+import type { BibleDataManager } from "@packages/seed-bible/seed-bible/managers/BibleDataManager";
 import type { LoginManager } from "@packages/seed-bible/seed-bible/managers/LoginManager";
-import type { TranslationBookChapter } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
+import type {
+  TranslationBookChapter,
+  TranslationBooks,
+} from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
 
 vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
   const actual = await vi.importActual<
@@ -119,13 +125,19 @@ function createAnnotation(overrides: Partial<Annotation> = {}): Annotation {
   };
 }
 
-function createMockAnnotationsManager(editing: Annotation | null) {
+function createMockAnnotationsManager(
+  editing: Annotation | null,
+  { isNewDraft = false }: { isNewDraft?: boolean } = {}
+) {
   const editingAnnotation = signal(editing);
+  const isDraftingNewAnnotation = signal(isNewDraft);
   const saveEditingAnnotation = vi.fn().mockResolvedValue(undefined);
   const cancelEditingAnnotation = vi.fn();
   const setAnnotationEditorDirtyCheck = vi.fn();
   const annotations = {
     editingAnnotation,
+    isDraftingNewAnnotation,
+    localSaveReason: signal<LocalSaveReason | null>(null),
     saveEditingAnnotation,
     cancelEditingAnnotation,
     setAnnotationEditorDirtyCheck,
@@ -179,11 +191,13 @@ function createMockTabsManager(
   } as unknown as TabsManager;
 }
 
-function createMockLoginManager(): LoginManager {
+function createMockBibleData(
+  translationBooks = new Map<string, TranslationBooks>()
+): BibleDataManager {
   return {
-    userId: signal<string | null>(null),
-    getUserProfile: vi.fn().mockResolvedValue({}),
-  } as unknown as LoginManager;
+    translationBooks: signal(translationBooks),
+    getTranslationBooks: vi.fn(() => new Promise<TranslationBooks>(() => {})),
+  } as unknown as BibleDataManager;
 }
 
 describe("CreateAnnotationForm", () => {
@@ -213,8 +227,9 @@ describe("CreateAnnotationForm", () => {
         <CreateAnnotationForm
           onClose={vi.fn()}
           annotations={annotations}
+          login={createMockLogin()}
           tabs={tabs}
-          login={createMockLoginManager()}
+          bibleData={createMockBibleData()}
           toast={vi.fn()}
         />,
         container
@@ -243,8 +258,12 @@ describe("CreateAnnotationForm", () => {
         data: { type: "comment", html: "<p>The parent note</p>", userId },
       });
 
-    async function renderReply(visibleNotes: Annotation[], draft = reply) {
-      const mock = createMockAnnotationsManager(draft);
+    async function renderReply(
+      visibleNotes: Annotation[],
+      draft = reply,
+      { isNewDraft = true }: { isNewDraft?: boolean } = {}
+    ) {
+      const mock = createMockAnnotationsManager(draft, { isNewDraft });
       Object.assign(mock.annotations, {
         visibleAnnotationsForChapter: () => visibleNotes,
       });
@@ -260,6 +279,7 @@ describe("CreateAnnotationForm", () => {
             toast={vi.fn()}
             onClose={vi.fn()}
             login={login}
+            bibleData={createMockBibleData()}
           />,
           container
         );
@@ -286,6 +306,27 @@ describe("CreateAnnotationForm", () => {
       expect(
         container.querySelector(".sb-settings-save-button")?.textContent
       ).toBe("Reply");
+    });
+
+    it("names the reply's translation beside the author", async () => {
+      await renderReply([parentBy("friend-user")], {
+        ...reply,
+        translationId: "BSB",
+      });
+
+      expect(headerTitle()).toBe("Reply to Ana • BSB");
+    });
+
+    it("says Save, not Reply, when editing a reply that was already posted", async () => {
+      await renderReply(
+        [parentBy("friend-user")],
+        { ...reply, data: { ...reply.data, html: "<p>Agreed</p>" } },
+        { isNewDraft: false }
+      );
+
+      expect(
+        container.querySelector(".sb-settings-save-button")?.textContent
+      ).toBe("Save");
     });
 
     it("is just 'Reply' when answering your own note", async () => {
@@ -347,15 +388,17 @@ describe("CreateAnnotationForm", () => {
       tabs = createMockTabsManager(
         createChapterData({ chapterNumber: editing.chapterNumber })
       ),
-      onClose: () => void = vi.fn()
+      onClose: () => void = vi.fn(),
+      bibleData = createMockBibleData()
     ) {
       const mock = createMockAnnotationsManager(editing);
       await act(async () => {
         render(
           <CreateAnnotationForm
             annotations={mock.annotations}
+            login={createMockLogin()}
             tabs={tabs}
-            login={createMockLoginManager()}
+            bibleData={bibleData}
             toast={vi.fn()}
             onClose={onClose}
           />,
@@ -422,6 +465,106 @@ describe("CreateAnnotationForm", () => {
       expect(headerTitle()).toBe("Annotate John 5");
     });
 
+    describe("when the reader switches to a translation without the draft's book", () => {
+      /**
+       * Starts a draft on Genesis 3:2, then moves the reader to an NT-only
+       * translation: it lands on Matthew, and no open tab knows Genesis.
+       */
+      async function draftThenLoseTheBook() {
+        const tabs = createMockTabsManager(
+          createChapterData({ chapterNumber: 3 })
+        );
+        const mock = await renderForm(
+          createAnnotation({ chapterNumber: 3, verseNumber: 2 }),
+          tabs
+        );
+        expect(headerTitle()).toBe("Annotate Genesis 3:2");
+
+        await act(async () => {
+          tabs.tabs.value = createMockTabsManager(
+            createChapterData({ bookId: "MAT", chapterNumber: 1 }),
+            { books: [{ id: "MAT", name: "Matthew" }] }
+          ).tabs.value;
+        });
+        return { tabs, mock };
+      }
+
+      it("keeps the book's name instead of dropping to its id", async () => {
+        await draftThenLoseTheBook();
+
+        expect(headerTitle()).toBe("Annotate Genesis 3:2");
+      });
+
+      it("names the book the same way in the verse quote as in the title", async () => {
+        await draftThenLoseTheBook();
+
+        expect(
+          container.querySelector(".sb-annotation-verse-quote-reference")
+            ?.textContent
+        ).toBe("Genesis 3:2");
+      });
+
+      it("never lends that name to a different book", async () => {
+        const { mock } = await draftThenLoseTheBook();
+
+        await act(async () => {
+          mock.annotations.editingAnnotation.value = createAnnotation({
+            bookId: "LEV",
+            chapterNumber: 3,
+            verseNumber: 2,
+          });
+        });
+
+        expect(headerTitle()).toBe("Annotate LEV 3:2");
+      });
+
+      it("uses the current name again as soon as an open tab knows the book", async () => {
+        const { tabs } = await draftThenLoseTheBook();
+
+        await act(async () => {
+          tabs.tabs.value = createMockTabsManager(
+            createChapterData({ bookId: "MAT", chapterNumber: 1 }),
+            { books: [{ id: "GEN", name: "Génesis" }] }
+          ).tabs.value;
+        });
+
+        expect(headerTitle()).toBe("Annotate Génesis 3:2");
+      });
+    });
+
+    it("names the note's translation for a note on the whole chapter", async () => {
+      await renderForm(
+        createAnnotation({ chapterNumber: 3, translationId: "eng_kjv" }),
+        undefined,
+        undefined,
+        createMockBibleData(
+          new Map([
+            [
+              "eng_kjv",
+              {
+                translation: { id: "eng_kjv", shortName: "KJV" },
+                books: [],
+              } as unknown as TranslationBooks,
+            ],
+          ])
+        )
+      );
+
+      expect(headerTitle()).toBe("Annotate Genesis 3 • KJV");
+    });
+
+    it("names the note's translation for a note on verses", async () => {
+      await renderForm(
+        createAnnotation({
+          chapterNumber: 3,
+          verseNumber: 5,
+          translationId: "BSB",
+        })
+      );
+
+      expect(headerTitle()).toBe("Annotate Genesis 3:5 • BSB");
+    });
+
     it("goes back from the back button", async () => {
       const { cancelEditingAnnotation } = await renderForm(createAnnotation());
 
@@ -462,7 +605,8 @@ describe("CreateAnnotationForm", () => {
           annotations={annotations}
           tabs={tabs}
           toast={vi.fn()}
-          login={createMockLoginManager()}
+          login={createMockLogin()}
+          bibleData={createMockBibleData()}
         />,
         container
       );
@@ -504,7 +648,8 @@ describe("CreateAnnotationForm", () => {
           annotations={annotations}
           tabs={tabs}
           toast={vi.fn()}
-          login={createMockLoginManager()}
+          login={createMockLogin()}
+          bibleData={createMockBibleData()}
         />,
         container
       );
@@ -542,8 +687,9 @@ describe("CreateAnnotationForm", () => {
         <CreateAnnotationForm
           onClose={vi.fn()}
           annotations={annotations}
+          login={createMockLogin()}
           tabs={tabs}
-          login={createMockLoginManager()}
+          bibleData={createMockBibleData()}
           toast={vi.fn()}
         />,
         container
@@ -573,8 +719,9 @@ describe("CreateAnnotationForm", () => {
         <CreateAnnotationForm
           onClose={vi.fn()}
           annotations={annotations}
+          login={createMockLogin()}
           tabs={tabs}
-          login={createMockLoginManager()}
+          bibleData={createMockBibleData()}
           toast={toast}
         />,
         container
@@ -611,8 +758,9 @@ describe("CreateAnnotationForm", () => {
         <CreateAnnotationForm
           onClose={vi.fn()}
           annotations={annotations}
+          login={createMockLogin()}
           tabs={tabs}
-          login={createMockLoginManager()}
+          bibleData={createMockBibleData()}
           toast={vi.fn()}
         />,
         container
@@ -620,9 +768,12 @@ describe("CreateAnnotationForm", () => {
       await flushLazyLoad();
     });
 
-    const cancelButton = container.querySelector(
-      ".sb-reading-plans-back"
-    ) as HTMLButtonElement;
+    const cancelButton = Array.from(
+      container.querySelectorAll<HTMLButtonElement>("button")
+    ).find((button) => button.textContent === "Cancel");
+    if (!cancelButton) {
+      throw new Error("Cancel button not rendered");
+    }
     act(() => {
       cancelButton.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
@@ -641,8 +792,9 @@ describe("CreateAnnotationForm", () => {
         <CreateAnnotationForm
           onClose={vi.fn()}
           annotations={annotations}
+          login={createMockLogin()}
           tabs={tabs}
-          login={createMockLoginManager()}
+          bibleData={createMockBibleData()}
           toast={vi.fn()}
         />,
         container
@@ -656,6 +808,9 @@ describe("CreateAnnotationForm", () => {
     const text = container.querySelector(".sb-annotation-verse-quote-text");
     expect(reference?.textContent).toBe("Genesis 1:2-3");
     expect(text?.textContent).toBe("Verse 2 text. Verse 3 text.");
+    // A keyboard stop, so it needs a name for screen readers.
+    expect(text?.getAttribute("role")).toBe("region");
+    expect(text?.getAttribute("aria-label")).toBe("Genesis 1:2-3");
   });
 
   it("shows the reference only when no open tab has the annotated chapter loaded", async () => {
@@ -669,8 +824,9 @@ describe("CreateAnnotationForm", () => {
         <CreateAnnotationForm
           onClose={vi.fn()}
           annotations={annotations}
+          login={createMockLogin()}
           tabs={tabs}
-          login={createMockLoginManager()}
+          bibleData={createMockBibleData()}
           toast={vi.fn()}
         />,
         container
@@ -695,8 +851,9 @@ describe("CreateAnnotationForm", () => {
         <CreateAnnotationForm
           onClose={vi.fn()}
           annotations={annotations}
+          login={createMockLogin()}
           tabs={tabs}
-          login={createMockLoginManager()}
+          bibleData={createMockBibleData()}
           toast={vi.fn()}
         />,
         container
@@ -718,8 +875,9 @@ describe("CreateAnnotationForm", () => {
         <CreateAnnotationForm
           onClose={vi.fn()}
           annotations={annotations}
+          login={createMockLogin()}
           tabs={tabs}
-          login={createMockLoginManager()}
+          bibleData={createMockBibleData()}
           toast={toast}
         />,
         container
@@ -755,8 +913,9 @@ describe("CreateAnnotationForm", () => {
         <CreateAnnotationForm
           onClose={vi.fn()}
           annotations={annotations}
+          login={createMockLogin()}
           tabs={tabs}
-          login={createMockLoginManager()}
+          bibleData={createMockBibleData()}
           toast={toast}
         />,
         container
@@ -784,8 +943,9 @@ describe("CreateAnnotationForm", () => {
         <CreateAnnotationForm
           onClose={vi.fn()}
           annotations={annotations}
+          login={createMockLogin()}
           tabs={tabs}
-          login={createMockLoginManager()}
+          bibleData={createMockBibleData()}
           toast={toast}
         />,
         container
@@ -822,8 +982,9 @@ describe("CreateAnnotationForm", () => {
         <CreateAnnotationForm
           onClose={vi.fn()}
           annotations={annotations}
+          login={createMockLogin()}
           tabs={tabs}
-          login={createMockLoginManager()}
+          bibleData={createMockBibleData()}
           toast={toast}
         />,
         container
@@ -860,8 +1021,9 @@ describe("CreateAnnotationForm", () => {
         <CreateAnnotationForm
           onClose={vi.fn()}
           annotations={annotations}
+          login={createMockLogin()}
           tabs={tabs}
-          login={createMockLoginManager()}
+          bibleData={createMockBibleData()}
           toast={vi.fn()}
         />,
         container
@@ -890,8 +1052,9 @@ describe("CreateAnnotationForm", () => {
         <CreateAnnotationForm
           onClose={vi.fn()}
           annotations={annotations}
+          login={createMockLogin()}
           tabs={tabs}
-          login={createMockLoginManager()}
+          bibleData={createMockBibleData()}
           toast={vi.fn()}
         />,
         container
@@ -915,8 +1078,9 @@ describe("CreateAnnotationForm", () => {
         <CreateAnnotationForm
           onClose={vi.fn()}
           annotations={annotations}
+          login={createMockLogin()}
           tabs={tabs}
-          login={createMockLoginManager()}
+          bibleData={createMockBibleData()}
           toast={vi.fn()}
         />,
         container
@@ -925,5 +1089,91 @@ describe("CreateAnnotationForm", () => {
     });
 
     expect(latestAutofocus).toBe("start");
+  });
+
+  describe("local save notice", () => {
+    async function renderForm(
+      reason: LocalSaveReason | null,
+      { editingSavedNote = false } = {}
+    ) {
+      const { annotations } = createMockAnnotationsManager(createAnnotation(), {
+        isNewDraft: !editingSavedNote,
+      });
+      annotations.localSaveReason = signal(reason);
+      const login = createMockLogin();
+      await act(async () => {
+        render(
+          <CreateAnnotationForm
+            onClose={vi.fn()}
+            annotations={annotations}
+            login={login}
+            tabs={createMockTabsManager()}
+            bibleData={createMockBibleData()}
+            toast={vi.fn()}
+          />,
+          container
+        );
+        await flushLazyLoad();
+      });
+      return { login };
+    }
+
+    function notice(): string | null {
+      return (
+        container.querySelector(".sb-annotation-local-save-notice")
+          ?.textContent ?? null
+      );
+    }
+
+    function signInButton(): HTMLButtonElement | undefined {
+      return Array.from(container.querySelectorAll("button")).find(
+        (button) => button.textContent === "Log in"
+      );
+    }
+
+    it("explains a signed-out save and offers a sign-in", async () => {
+      const { login } = await renderForm("signed-out");
+
+      expect(notice()).toContain("You're not logged in");
+      expect(notice()).not.toMatch(/sign/i);
+      expect(notice()).not.toContain("offline");
+      await act(async () => {
+        signInButton()!.click();
+      });
+      expect(login.login).toHaveBeenCalledTimes(1);
+    });
+
+    it("explains an offline save without mentioning signing in", async () => {
+      await renderForm("offline");
+
+      expect(notice()).toContain("You're offline");
+      expect(notice()).toContain("added to your account");
+      expect(notice()).not.toMatch(/sign|log/i);
+      expect(signInButton()).toBeUndefined();
+    });
+
+    it("tells an offline edit that the changes will sync, not that the note will be added", async () => {
+      await renderForm("offline", { editingSavedNote: true });
+
+      expect(notice()).toContain("your changes are saved on this device");
+      expect(notice()).not.toContain("added to your account");
+      expect(notice()).not.toMatch(/sign|log/i);
+      expect(signInButton()).toBeUndefined();
+    });
+
+    it("gives both reasons when offline and signed out, without a sign-in button that couldn't work", async () => {
+      await renderForm("signed-out-offline");
+
+      expect(notice()).toContain("You're offline and not logged in");
+      expect(notice()).not.toMatch(/sign/i);
+      expect(signInButton()).toBeUndefined();
+    });
+
+    it("is not shown when the note goes straight to the account", async () => {
+      await renderForm(null);
+
+      expect(notice()).toBeNull();
+      expect(signInButton()).toBeUndefined();
+    });
   });
 });

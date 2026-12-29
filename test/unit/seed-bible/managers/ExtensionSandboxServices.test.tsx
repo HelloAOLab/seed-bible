@@ -274,6 +274,45 @@ describe("sandboxed extension services", () => {
       ]);
     });
 
+    it("records the translation a note is about only when the extension names one", async () => {
+      const extension = await install({
+        id: "ext.notes-translation",
+        optionalPermissions: ["notes:read", "notes:write"],
+      });
+      await allowInSettings(
+        extension,
+        sourced("ext.notes-translation"),
+        "notes:read"
+      );
+      const sb = await allowInSettings(
+        extension,
+        sourced("ext.notes-translation"),
+        "notes:write"
+      );
+
+      const named = await sb.notes.create({
+        translationId: "KJV",
+        bookId: "JHN",
+        chapter: 3,
+        text: "On the KJV wording",
+      });
+      const unnamed = await sb.notes.create({
+        bookId: "JHN",
+        chapter: 3,
+        text: "On no translation in particular",
+      });
+
+      const stored = h.host.notes.get("JHN/3")!;
+      expect(stored.find((n) => n.id === named.id)?.translationId).toBe("KJV");
+      expect(stored.find((n) => n.id === unnamed.id)?.translationId).toBeNull();
+      expect(await sb.notes.list({ bookId: "JHN", chapter: 3 })).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: named.id, translationId: "KJV" }),
+          expect.objectContaining({ id: unnamed.id, translationId: null }),
+        ])
+      );
+    });
+
     it("needs the user to be signed in to write", async () => {
       h.host.userId.value = null;
       const extension = await install({
@@ -783,6 +822,7 @@ describe("sandboxed extension services", () => {
           contentType: "video",
           title: "Overview of John",
           image: "https://img.example.com/thumb.jpg",
+          durationSeconds: 485,
         }),
         expect.objectContaining({
           contentType: "website",
@@ -791,8 +831,9 @@ describe("sandboxed extension services", () => {
           image: undefined,
         }),
       ]);
+      // The thumbnail shows the duration, so the line under it doesn't.
       expect(renderContent(results[0]).textContent).toBe(
-        "Example Studio · video.example.org · 8:05"
+        "Example Studio · video.example.org"
       );
       expect(renderContent(results[1]).textContent).toBe(
         "articles.example.org"
@@ -804,6 +845,36 @@ describe("sandboxed extension services", () => {
         "https://articles.example.org/born-again",
         "_blank",
         "noopener,noreferrer"
+      );
+    });
+
+    it("keeps a video's duration beside its host when it has no thumbnail to show it on", async () => {
+      const { sb } = await install({
+        id: "ext.bare-video",
+        permissions: ["reading:position"],
+      });
+      await sb.discover.registerProvider({
+        id: "p",
+        title: "Videos",
+        description: "",
+        discover: () => [
+          {
+            type: "video",
+            title: "Overview of John",
+            reference: { bookId: "JHN", chapter: 3 },
+            url: "https://video.example.org/watch?v=1",
+            durationSeconds: 485,
+          },
+        ],
+      });
+
+      const results = await discover();
+
+      expect(results[0]).toEqual(
+        expect.objectContaining({ image: undefined, durationSeconds: 485 })
+      );
+      expect(renderContent(results[0]).textContent).toBe(
+        "video.example.org · 8:05"
       );
     });
 

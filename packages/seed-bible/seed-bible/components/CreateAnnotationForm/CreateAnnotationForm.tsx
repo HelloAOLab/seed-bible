@@ -13,13 +13,16 @@ import {
 import { extractContentText } from "../../managers/ChapterText";
 import {
   AnnotationAuthor,
-  annotationBookName,
   annotationLocationLabel,
   AnnotationPreview,
+  findAnnotationBookName,
 } from "../Discover/AnnotationsSection";
 import { DiscoverPanelLayout } from "../Discover/DiscoverPanelHeader";
 import type { ChapterVerse } from "../../managers/FreeUseBibleAPI";
 import type { TabsManager } from "../../managers/TabsManager";
+import type { LoginManager } from "../../managers/LoginManager";
+import type { BibleDataManager } from "../../managers/BibleDataManager";
+import { useTranslationShortName } from "../useTranslationShortName";
 import { sanitize } from "../../managers/Sanitization";
 import { captureEvent, isApplePlatform } from "../../managers/Utils";
 import {
@@ -28,8 +31,8 @@ import {
   type AnnotationEditorProps,
 } from "./PlainTextAnnotationEditor";
 import { retryChunkImport } from "./retryChunkImport";
+import { LocalSaveNotice } from "./LocalSaveNotice";
 import { useReplyToLabel } from "../Discover/useReplyToLabel";
-import type { LoginManager } from "../../managers";
 import { Button } from "../Button/Button";
 import { IconButton } from "../IconButton/IconButton";
 import "../TextField/TextField.css";
@@ -88,26 +91,66 @@ function useAnnotationEditor(): ComponentType<AnnotationEditorProps> {
 
 interface CreateAnnotationFormProps {
   annotations: AnnotationsManager;
+  login: LoginManager;
   tabs: TabsManager;
   toast: (message: string) => void;
   onClose: () => void;
-  login: LoginManager;
+  bibleData: BibleDataManager;
 }
 
-/** Back button plus "Annotate {location}", for the form's header. */
+/**
+ * The draft's book name, kept when no open tab knows the book any more. A
+ * translation switch can leave the draft on a book the reader's new
+ * translation lacks (an NT-only one has no Leviticus), and the title and verse
+ * reference would otherwise drop to the raw id. Only reused for the same book
+ * id, and only while nothing current can name it. Null when nothing names the
+ * book, so the caller picks what to show instead.
+ */
+function useDraftBookName(
+  editing: Annotation | null,
+  tabs: TabsManager
+): string | null {
+  const remembered = useRef<{ bookId: string; name: string } | null>(null);
+  if (!editing) {
+    return null;
+  }
+  const found = findAnnotationBookName(editing, tabs);
+  if (found) {
+    remembered.current = { bookId: editing.bookId, name: found };
+    return found;
+  }
+  return remembered.current?.bookId === editing.bookId
+    ? remembered.current.name
+    : null;
+}
+
+/**
+ * Back button plus "Annotate {location} • {translation}", for the form's
+ * header.
+ */
 function CreateAnnotationTitle(props: {
   annotations: AnnotationsManager;
   editing: Annotation;
+  bookName: string;
   tabs: TabsManager;
   login: LoginManager;
+  translation: string | null;
   parent?: Annotation | undefined;
 }) {
-  const { annotations, editing, tabs, login, parent } = props;
+  const { annotations, editing, bookName, tabs, login, translation, parent } =
+    props;
   const { t } = useI18n();
   const replyLabel = useReplyToLabel(
     answeredNote(editing.data)?.userId ?? parent?.data.userId,
     login
   );
+
+  const label = editing.data.replyTo
+    ? replyLabel
+    : t("annotate-title", {
+        location: annotationLocationLabel(editing, tabs, bookName),
+        defaultValue: "Annotate {{location}}",
+      });
 
   return (
     <div className="sb-discover-title-row">
@@ -119,12 +162,13 @@ function CreateAnnotationTitle(props: {
         }}
       />
       <span className="sb-discover-title" dir="auto">
-        {editing.data.replyTo
-          ? replyLabel
-          : t("annotate-title", {
-              location: annotationLocationLabel(editing, tabs),
-              defaultValue: "Annotate {{location}}",
-            })}
+        {translation
+          ? t("with-translation", {
+              label,
+              translation,
+              defaultValue: "{{label}} • {{translation}}",
+            })
+          : label}
       </span>
     </div>
   );
@@ -154,7 +198,7 @@ function ParentPreview(props: {
 
 /** Create/edit-annotation screen shown inside the discover pane. */
 export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
-  const { annotations, tabs, toast, onClose, login } = props;
+  const { annotations, login, tabs, toast, onClose, bibleData } = props;
   const { t } = useI18n();
   const EditorComponent = useAnnotationEditor();
   const editorRef = useRef<AnnotationEditorHandle | null>(null);
@@ -166,10 +210,15 @@ export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
   // setSaving re-renders). Flip this before the first await.
   const savingRef = useRef(false);
   const editing = annotations.editingAnnotation.value;
+  const translation = useTranslationShortName(
+    bibleData,
+    editing?.translationId
+  );
   // Seeded content counts as non-empty so the submit button starts enabled.
   const [editorEmpty, setEditorEmpty] = useState(!editing?.data.html);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const draftBookName = useDraftBookName(editing, tabs);
 
   // Tell AnnotationsManager how to detect unsaved text for this mount, so
   // other entry points (verse-number clicks, cancel, opening another note)
@@ -201,12 +250,13 @@ export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
     return null;
   }
 
+  const bookName = draftBookName ?? editing.bookId;
   const verseNumbers = annotationVerseNumbers(editing);
   const chapterData =
     verseNumbers.length > 0 ? findAnnotationChapterData(editing, tabs) : null;
   const verseReference =
     verseNumbers.length > 0
-      ? `${annotationBookName(editing, tabs)} ${editing.chapterNumber}:${formatAnnotationVerseNumbers(verseNumbers)}`
+      ? `${bookName} ${editing.chapterNumber}:${formatAnnotationVerseNumbers(verseNumbers)}`
       : null;
   const verseQuoteText = chapterData
     ? chapterData.chapter.content
@@ -269,9 +319,11 @@ export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
         <CreateAnnotationTitle
           annotations={annotations}
           editing={editing}
+          bookName={bookName}
           tabs={tabs}
           parent={parent}
           login={login}
+          translation={translation}
         />
       }
       onClose={onClose}
@@ -289,10 +341,21 @@ export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
             {verseReference}
           </p>
           {verseQuoteText ? (
-            <p className="sb-annotation-verse-quote-text">{verseQuoteText}</p>
+            // Focusable so a long passage can be scrolled from the keyboard;
+            // named so a screen reader says what the stop is.
+            <p
+              className="sb-annotation-verse-quote-text"
+              tabIndex={0}
+              role="region"
+              aria-label={verseReference}
+            >
+              {verseQuoteText}
+            </p>
           ) : null}
         </div>
       ) : null}
+
+      <LocalSaveNotice annotations={annotations} login={login} />
 
       {replyTo && (
         <span className="sb-reply-editor-label">
@@ -303,7 +366,7 @@ export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
       <Suspense
         fallback={
           <div
-            className="sb-text-input sb-annotation-editor sb-annotation-editor--loading"
+            className="sb-text-input sb-annotation-editor"
             aria-busy="true"
           />
         }
@@ -326,13 +389,8 @@ export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
 
       {error ? <p className="sb-playlist-add-error">{error}</p> : null}
 
-      <div className="sb-annotation-form-actions">
-        <Button
-          className="sb-reading-plans-back"
-          onClick={() => {
-            annotations.cancelEditingAnnotation();
-          }}
-        >
+      <div className="sb-discover-actions">
+        <Button onClick={() => annotations.cancelEditingAnnotation()}>
           {t("cancel", { defaultValue: "Cancel" })}
         </Button>
         <Button
@@ -354,7 +412,7 @@ export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
         >
           {saving
             ? t("saving", { defaultValue: "Saving…" })
-            : replyTo
+            : replyTo && annotations.isDraftingNewAnnotation.value
               ? t("reply", { defaultValue: "Reply" })
               : t("save", { defaultValue: "Save" })}
         </Button>

@@ -4,7 +4,7 @@ import type { SessionConnectionInfo } from "../../managers/SessionsManager";
 import { useI18n } from "../../i18n/I18nManager";
 import { displayNameOf } from "../../managers/Utils";
 import { answerFriendRequest, sendFriendRequestTo } from "./friendActions";
-import { openPersonProfile } from "./PersonCard";
+import { openPersonProfile, type PersonProfileDeps } from "./PersonCard";
 import { Button } from "../Button/Button";
 
 /**
@@ -27,20 +27,24 @@ export function rowsWithFriendButton(
 }
 
 /**
- * A session participant's name, as a button that opens their profile when
- * they're signed in to an account. Anonymous participants have only a per-tab
- * connection ID, so there's no profile to open and the name stays plain text.
+ * A session or chat participant's name, as a button that opens their profile
+ * when they're signed in to an account. Anonymous participants have only a
+ * per-tab connection ID, so there's no profile to open and the name stays
+ * plain text.
  */
 export function ParticipantName(props: {
-  state: SeedBibleState;
+  state: PersonProfileDeps;
   userId: string | null | undefined;
   displayName: string;
+  /** For a list that shows the signed-in user as "You", not by name. */
+  isSelf?: boolean;
   /** Runs first, for a list that has to get out of the profile's way. */
   onOpenProfile?: () => void;
   /** Runs when the user closes the profile, for that list to come back. */
   onCloseProfile?: () => void;
 }) {
-  const { state, userId, displayName, onOpenProfile, onCloseProfile } = props;
+  const { state, userId, displayName, isSelf, onOpenProfile, onCloseProfile } =
+    props;
   const { t } = useI18n();
   if (!userId) {
     return <>{displayName}</>;
@@ -49,10 +53,14 @@ export function ParticipantName(props: {
     <button
       type="button"
       className="sb-participant-profile-button"
-      aria-label={t("view-profile-of", {
-        name: displayName,
-        defaultValue: "View {{name}}'s profile",
-      })}
+      aria-label={
+        isSelf
+          ? t("view-your-profile", { defaultValue: "View your profile" })
+          : t("view-profile-of", {
+              name: displayName,
+              defaultValue: "View {{name}}'s profile",
+            })
+      }
       onClick={() => {
         onOpenProfile?.();
         openPersonProfile(state, userId, { onDismiss: onCloseProfile });

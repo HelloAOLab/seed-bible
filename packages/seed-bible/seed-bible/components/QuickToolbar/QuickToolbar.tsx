@@ -1,6 +1,5 @@
 import { TooltipTrigger } from "../TooltipTrigger/TooltipTrigger";
 import "./QuickToolbar.inline.css";
-import "./QuickToolbar.css";
 import "../visuallyHidden.inline.css";
 import type { ToolsManager } from "../../managers/BibleToolsManager";
 import { IconButton } from "../IconButton/IconButton";

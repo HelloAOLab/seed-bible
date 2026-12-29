@@ -7,8 +7,6 @@ import {
   type DevExtensionServer,
 } from "@packages/seed-bible-extension-scripts/src/lib/devExtensionServer";
 
-// @vitest-environment node
-
 /*
  * What `dev` serves a sandboxed extension from: it has to look to Seed
  * Bible like a published extension (an ExtensionSet whose integrity

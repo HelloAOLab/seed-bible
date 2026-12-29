@@ -15,6 +15,7 @@ import {
   type ReferencesSource,
 } from "./utils";
 import "./askToDownload.css";
+import { safeLocalStorage } from "@packages/seed-bible/seed-bible/app/localStorage";
 
 const MODAL_ID = "ext_references-download";
 
@@ -35,21 +36,13 @@ interface OfferedTranslation {
 }
 
 const hasBeenOffered = (): boolean => {
-  try {
-    return window.localStorage.getItem(PROMPT_ANSWERED_KEY) !== null;
-  } catch {
-    // Storage blocked (private browsing, say). Treated as "not yet offered":
-    // repeating the offer is a smaller problem than never making it.
-    return false;
-  }
+  // Blocked storage (private browsing, say) reads as "not yet offered":
+  // repeating the offer is a smaller problem than never making it.
+  return safeLocalStorage.getItem(PROMPT_ANSWERED_KEY) !== null;
 };
 
 const rememberOffered = (): void => {
-  try {
-    window.localStorage.setItem(PROMPT_ANSWERED_KEY, String(Date.now()));
-  } catch {
-    // Best effort — worst case the offer comes back on a later visit.
-  }
+  safeLocalStorage.setItem(PROMPT_ANSWERED_KEY, String(Date.now()));
 };
 
 /**
@@ -57,11 +50,7 @@ const rememberOffered = (): void => {
  * when what an earlier download saved has been thrown away.
  */
 export const forgetReferenceDownloadOffer = (): void => {
-  try {
-    window.localStorage.removeItem(PROMPT_ANSWERED_KEY);
-  } catch {
-    // Storage blocked, so the offer was never remembered either.
-  }
+  safeLocalStorage.removeItem(PROMPT_ANSWERED_KEY);
 };
 
 /**

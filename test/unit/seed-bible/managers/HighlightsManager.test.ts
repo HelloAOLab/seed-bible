@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import {
   chapterHighlightsSchema,
   createHighlightsManager,
@@ -12,6 +13,8 @@ import type { LoginManager } from "@packages/seed-bible/seed-bible/managers/Logi
 import {
   createInMemoryRecordStore,
   LOCAL_OWNER,
+  pendingRow,
+  syncedRow,
   type OfflineRecordStore,
 } from "@packages/seed-bible/seed-bible/managers/OfflineRecordStore";
 import { CasualOSManager } from "@packages/seed-bible/seed-bible/managers/OsManager";
@@ -81,6 +84,7 @@ describe("HighlightsManager", () => {
       requestLoginByEmail: vi
         .fn()
         .mockResolvedValue({ success: true, requestId: "req-1" }),
+      adoptSession: vi.fn().mockResolvedValue(null),
       submitLoginCode: vi.fn().mockResolvedValue({
         success: true,
         userInfo: { id: "user-1", email: "test@example.com" },
@@ -254,7 +258,7 @@ describe("HighlightsManager", () => {
         ],
       },
       {
-        marker: "publicRead:highlights/BSB",
+        marker: ["publicRead:highlights/BSB", "publicRead:highlights"],
       }
     );
   });
@@ -308,7 +312,7 @@ describe("HighlightsManager", () => {
         ],
       },
       {
-        marker: "publicRead:highlights/BSB",
+        marker: ["publicRead:highlights/BSB", "publicRead:highlights"],
       }
     );
   });
@@ -427,7 +431,7 @@ describe("HighlightsManager", () => {
         ],
       },
       {
-        marker: "publicRead:highlights/BSB",
+        marker: ["publicRead:highlights/BSB", "publicRead:highlights"],
       }
     );
   });
@@ -454,7 +458,7 @@ describe("HighlightsManager", () => {
         highlights: [{ colorId: "color-6", verse: [1, 4] }],
       },
       {
-        marker: "publicRead:highlights/BSB",
+        marker: ["publicRead:highlights/BSB", "publicRead:highlights"],
       }
     );
   });
@@ -499,7 +503,7 @@ describe("HighlightsManager", () => {
         ],
       },
       {
-        marker: "publicRead:highlights/BSB",
+        marker: ["publicRead:highlights/BSB", "publicRead:highlights"],
       }
     );
   });
@@ -526,7 +530,7 @@ describe("HighlightsManager", () => {
         ],
       },
       {
-        marker: "publicRead:highlights/BSB",
+        marker: ["publicRead:highlights/BSB", "publicRead:highlights"],
       }
     );
   });
@@ -550,7 +554,7 @@ describe("HighlightsManager", () => {
         highlights: [],
       },
       {
-        marker: "publicRead:highlights/BSB",
+        marker: ["publicRead:highlights/BSB", "publicRead:highlights"],
       }
     );
   });
@@ -582,7 +586,7 @@ describe("HighlightsManager", () => {
         ],
       },
       {
-        marker: "publicRead:highlights/BSB",
+        marker: ["publicRead:highlights/BSB", "publicRead:highlights"],
       }
     );
   });
@@ -1000,7 +1004,7 @@ describe("HighlightsManager", () => {
         "user-1",
         "highlights:BSB/GEN/1",
         { highlights: [{ colorId: "c1", verse: 3 }] },
-        { marker: "publicRead:highlights/BSB" }
+        { marker: ["publicRead:highlights/BSB", "publicRead:highlights"] }
       );
       expect(
         (await store.get("user-1", "highlights:BSB/GEN/1"))?.pendingOp
@@ -1052,7 +1056,7 @@ describe("HighlightsManager", () => {
             { colorId: "theirs", verse: 7 },
           ],
         },
-        { marker: "publicRead:highlights/BSB" }
+        { marker: ["publicRead:highlights/BSB", "publicRead:highlights"] }
       );
       expect(manager.getChapterHighlights("BSB", "GEN", 1).value).toEqual({
         highlights: [
@@ -1101,7 +1105,7 @@ describe("HighlightsManager", () => {
             { colorId: "c1", verse: 9 },
           ],
         },
-        { marker: "publicRead:highlights/BSB" }
+        { marker: ["publicRead:highlights/BSB", "publicRead:highlights"] }
       );
     });
 
@@ -1153,8 +1157,156 @@ describe("HighlightsManager", () => {
             { colorId: "c1", verse: 9 },
           ],
         },
-        { marker: "publicRead:highlights/BSB" }
+        { marker: ["publicRead:highlights/BSB", "publicRead:highlights"] }
       );
+    });
+  });
+
+  describe("a change the server refused", () => {
+    const ADDRESS = "highlights:BSB/GEN/1";
+    let onServer: ChapterHighlights | null;
+    const managers: ReturnType<typeof createManager>[] = [];
+
+    const open = () => {
+      const manager = createManager();
+      managers.push(manager);
+      return manager;
+    };
+
+    beforeEach(() => {
+      onServer = { highlights: [{ colorId: "c1", verse: 1 }] };
+      getDataMock.mockImplementation(async () =>
+        onServer
+          ? { success: true, data: onServer }
+          : { success: false, errorCode: "data_not_found" }
+      );
+    });
+
+    afterEach(() => {
+      for (const manager of managers) manager.sync.dispose();
+      managers.length = 0;
+    });
+
+    /** Highlights verse 2 and has the server refuse it. */
+    const highlightRefused = async () => {
+      const manager = open();
+      manager.getChapterHighlights("BSB", "GEN", 1);
+      await flushPromises();
+      recordDataMock.mockResolvedValueOnce({
+        success: false,
+        errorCode: "not_authorized",
+      });
+      await manager.highlightVerse("BSB", "GEN", 1, {
+        colorId: "c2",
+        verse: 2,
+      });
+      await manager.sync.sync();
+      expect((await store.get("user-1", ADDRESS))?.pendingOp).toBeNull();
+      return manager;
+    };
+
+    const versesOf = (highlights: ChapterHighlights) =>
+      highlights.highlights.map((h) => [h.verse, h.colorId]);
+
+    it("stays on screen when the chapter is reopened online", async () => {
+      await highlightRefused();
+
+      const view = open().getChapterHighlights("BSB", "GEN", 1);
+      await flushPromises();
+
+      expect(versesOf(view.value)).toEqual([
+        [1, "c1"],
+        [2, "c2"],
+      ]);
+    });
+
+    it("survives signing out and back in", async () => {
+      const manager = await highlightRefused();
+
+      login.userId.value = null;
+      await flushPromises();
+      login.userId.value = "user-1";
+      const view = manager.getChapterHighlights("BSB", "GEN", 1);
+      await flushPromises();
+
+      expect(versesOf(view.value)).toEqual([
+        [1, "c1"],
+        [2, "c2"],
+      ]);
+    });
+
+    it("is combined with another device's change to a different verse, and sent with the next edit", async () => {
+      await highlightRefused();
+      onServer = {
+        highlights: [
+          { colorId: "c1", verse: 1 },
+          { colorId: "c3", verse: 5 },
+        ],
+      };
+
+      const manager = open();
+      const view = manager.getChapterHighlights("BSB", "GEN", 1);
+      await flushPromises();
+      expect(versesOf(view.value)).toEqual([
+        [1, "c1"],
+        [2, "c2"],
+        [5, "c3"],
+      ]);
+      // Not sent again on its own.
+      expect(await store.listPending("user-1")).toEqual([]);
+
+      await manager.highlightVerse("BSB", "GEN", 1, {
+        colorId: "c4",
+        verse: 7,
+      });
+      await manager.sync.sync();
+
+      expect(recordDataMock).toHaveBeenLastCalledWith(
+        "user-1",
+        ADDRESS,
+        {
+          highlights: [
+            { colorId: "c1", verse: 1 },
+            { colorId: "c2", verse: 2 },
+            { colorId: "c3", verse: 5 },
+            { colorId: "c4", verse: 7 },
+          ],
+        },
+        expect.anything()
+      );
+    });
+
+    it("is dropped when it emptied a chapter the server has since erased", async () => {
+      const manager = open();
+      manager.getChapterHighlights("BSB", "GEN", 1);
+      await flushPromises();
+      recordDataMock.mockResolvedValueOnce({
+        success: false,
+        errorCode: "not_authorized",
+      });
+      await manager.unhighlightVerse("BSB", "GEN", 1, 1);
+      await manager.sync.sync();
+      expect((await store.get("user-1", ADDRESS))?.pendingOp).toBeNull();
+      onServer = null;
+
+      const view = open().getChapterHighlights("BSB", "GEN", 1);
+      await flushPromises();
+
+      expect(view.value.highlights).toEqual([]);
+      expect(await store.get("user-1", ADDRESS)).toBeNull();
+    });
+
+    it("still replaces a chapter with nothing refused by the server's copy", async () => {
+      await store.put(
+        syncedRow("user-1", ADDRESS, ADDRESS, {
+          highlights: [{ colorId: "old", verse: 9 }],
+        })
+      );
+
+      const view = open().getChapterHighlights("BSB", "GEN", 1);
+      await flushPromises();
+
+      expect(versesOf(view.value)).toEqual([[1, "c1"]]);
     });
   });
 
@@ -1395,12 +1547,15 @@ describe("HighlightsManager", () => {
   });
 
   describe("listAllHighlights()", () => {
-    it("returns nothing when signed out — there is no record to read", async () => {
+    it("returns nothing when signed out with no local storage", async () => {
       login.userId.value = null;
       const listAllData = vi.spyOn(os, "listAllData");
       const manager = createHighlightsManager(os, login);
 
-      expect(await manager.listAllHighlights()).toEqual([]);
+      expect(await manager.listAllHighlights()).toEqual({
+        items: [],
+        complete: true,
+      });
       expect(listAllData).not.toHaveBeenCalled();
     });
 
@@ -1425,7 +1580,7 @@ describe("HighlightsManager", () => {
       });
       const manager = createHighlightsManager(os, login);
 
-      expect(await manager.listAllHighlights()).toEqual([
+      expect((await manager.listAllHighlights()).items).toEqual([
         {
           translationId: "BSB",
           bookId: "GEN",
@@ -1466,9 +1621,9 @@ describe("HighlightsManager", () => {
       });
       const manager = createHighlightsManager(os, login);
 
-      const result = await manager.listAllHighlights();
-      expect(result).toHaveLength(1);
-      expect(result[0]?.bookId).toBe("GEN");
+      const { items } = await manager.listAllHighlights();
+      expect(items).toHaveLength(1);
+      expect(items[0]?.bookId).toBe("GEN");
     });
 
     it("skips a highlights record whose payload is malformed", async () => {
@@ -1484,10 +1639,99 @@ describe("HighlightsManager", () => {
       });
       const manager = createHighlightsManager(os, login);
 
-      const result = await manager.listAllHighlights();
-      expect(result).toHaveLength(1);
-      expect(result[0]?.chapterNumber).toBe(2);
+      const { items } = await manager.listAllHighlights();
+      expect(items).toHaveLength(1);
+      expect(items[0]?.chapterNumber).toBe(2);
       expect(warnSpy).toHaveBeenCalled();
+    });
+
+    it("lists the highlights saved on this device while signed out", async () => {
+      login.userId.value = null;
+      const listAllData = vi.spyOn(os, "listAllData");
+      const manager = createManager();
+      await manager.highlightVerse("BSB", "GEN", 1, {
+        colorId: "color-1",
+        verse: 2,
+      });
+
+      const result = await manager.listAllHighlights();
+
+      expect(result).toEqual({
+        items: [
+          {
+            translationId: "BSB",
+            bookId: "GEN",
+            chapterNumber: 1,
+            highlight: { colorId: "color-1", verse: 2 },
+          },
+        ],
+        complete: true,
+      });
+      expect(listAllData).not.toHaveBeenCalled();
+    });
+
+    it("lists this device's highlights offline instead of failing", async () => {
+      const listAllData = vi.spyOn(os, "listAllData");
+      const manager = createManager();
+      window.dispatchEvent(new Event("offline"));
+      await manager.highlightVerse("BSB", "JHN", 3, {
+        colorId: "color-2",
+        verse: 16,
+      });
+
+      const result = await manager.listAllHighlights();
+
+      expect(result.items.map((h) => h.highlight.verse)).toEqual([16]);
+      expect(result.complete).toBe(false);
+      expect(listAllData).not.toHaveBeenCalled();
+      window.dispatchEvent(new Event("online"));
+      manager.sync.dispose();
+    });
+
+    it("falls back to this device's highlights when the server can't be read", async () => {
+      vi.spyOn(os, "listAllData").mockRejectedValue(new Error("network"));
+      await store.put(
+        syncedRow("user-1", "highlights:BSB/GEN/1", "highlights:BSB/GEN/1", {
+          highlights: [{ colorId: "color-1", verse: 4 }],
+        })
+      );
+      const manager = createManager();
+
+      const result = await manager.listAllHighlights();
+
+      expect(result.items.map((h) => h.highlight.verse)).toEqual([4]);
+      expect(result.complete).toBe(false);
+    });
+
+    it("shows an unsent change over the server's copy of that chapter", async () => {
+      const address = "highlights:BSB/GEN/1";
+      vi.spyOn(os, "listAllData").mockResolvedValue({
+        success: true,
+        items: [
+          {
+            address,
+            data: { highlights: [{ colorId: "color-1", verse: 1 }] },
+          },
+        ],
+      });
+      const manager = createManager();
+      await flushPromises();
+      await store.put(
+        pendingRow({
+          owner: "user-1",
+          address,
+          collection: address,
+          payload: { highlights: [{ colorId: "color-2", verse: 9 }] },
+          base: { highlights: [{ colorId: "color-1", verse: 1 }] },
+        })
+      );
+
+      const result = await manager.listAllHighlights();
+
+      expect(result.items.map((h) => h.highlight)).toEqual([
+        { colorId: "color-2", verse: 9 },
+      ]);
+      expect(result.complete).toBe(true);
     });
   });
 });
@@ -1663,10 +1907,10 @@ describe("mergeChapterHighlights()", () => {
 });
 
 describe("highlightsSyncDomain", () => {
-  it("derives the marker from the translation in the address", () => {
+  it("marks a chapter by its translation, and with every other chapter's highlights", () => {
     expect(
       highlightsSyncDomain.marker("highlights:BSB/GEN/1", { highlights: [] })
-    ).toBe("publicRead:highlights/BSB");
+    ).toEqual(["publicRead:highlights/BSB", "publicRead:highlights"]);
   });
 
   it("treats two payloads as the same version when they normalize equal", () => {

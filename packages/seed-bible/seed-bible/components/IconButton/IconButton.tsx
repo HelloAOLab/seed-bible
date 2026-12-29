@@ -1,4 +1,4 @@
-import "./IconButton.css";
+import "./IconButton.inline.css";
 import type { ComponentChild, JSX, Ref } from "preact";
 import { MaterialIcon } from "../icons";
 import { useTooltip, withTooltipHandlers } from "../TooltipTrigger/useTooltip";

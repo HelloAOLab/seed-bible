@@ -1,6 +1,9 @@
 import "./CustomizationEditPane.css";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
-import type { SeedBibleCustomization } from "../../managers/CustomizationsManager";
+import {
+  getCustomizationLogoUrl,
+  type SeedBibleCustomization,
+} from "../../managers/CustomizationsManager";
 import {
   ContextMenuItem,
   ContextMenuWithButton,
@@ -72,14 +75,16 @@ export function CustomizationCard(props: {
   const { customizations } = state;
   const { t } = useI18n();
   const previewVariant = customizations.getPreviewVariant(customization);
+  const previewTheme =
+    previewVariant && customizations.resolveEditingVariantTheme(previewVariant);
 
   return (
     <li className="sb-cz-card">
       <button type="button" className="sb-cz-card-open" onClick={props.onOpen}>
-        {previewVariant && (
+        {previewTheme && (
           <CustomizationCardPreview
-            theme={customizations.resolveEditingVariantTheme(previewVariant)}
-            logoUrl={customization.logoUrl}
+            theme={previewTheme}
+            logoUrl={getCustomizationLogoUrl(customization, previewVariant)}
             heading={t("customization-preview-chapter", {
               defaultValue: "John 1",
             })}

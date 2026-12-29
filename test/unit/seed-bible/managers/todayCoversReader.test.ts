@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { TUTORIAL_OFFER_DELAY_MS } from "@packages/seed-bible/seed-bible/managers/TutorialManager";
 import {
   createTestSeedBibleState,

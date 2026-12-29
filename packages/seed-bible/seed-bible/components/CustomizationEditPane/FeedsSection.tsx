@@ -7,6 +7,7 @@ import type {
 import type {
   ContentFeed,
   FeedAutoPublish,
+  ImportAudience,
 } from "../../managers/customContent/importApi";
 import type { ContentCategory } from "../../managers/customContent/schema";
 import { useI18n } from "../../i18n/I18nManager";
@@ -14,6 +15,7 @@ import { Button } from "../Button/Button";
 import { Checkbox } from "../Checkbox/Checkbox";
 import { TextField } from "../TextField/TextField";
 import { SelectField } from "../Select/Select";
+import { ImportAudienceField, isAudienceComplete } from "./AudienceField";
 import "./FeedsSection.css";
 
 type TFunction = ReturnType<typeof useI18n>["t"];
@@ -196,6 +198,9 @@ function FeedRow(props: {
   const { t } = useI18n();
   const busy = useSignal(false);
   const confirming = useSignal(false);
+  // Kept here as well as on the feed: choosing "one translation" isn't
+  // saved until the translation is picked.
+  const audience = useSignal<ImportAudience>(feed.audience ?? {});
 
   const act = async (action: () => Promise<unknown>) => {
     busy.value = true;
@@ -210,6 +215,7 @@ function FeedRow(props: {
       customContent.updateFeed(feed.id, {
         autoPublish: feed.autoPublish,
         categoryId: feed.categoryId,
+        ...(feed.audience ? { audience: feed.audience } : {}),
         ...patch,
       })
     );
@@ -235,6 +241,19 @@ function FeedRow(props: {
         value={feed.categoryId}
         disabled={busy.value}
         onChange={(categoryId) => void save({ categoryId })}
+      />
+      <ImportAudienceField
+        id={`sb-ccl-feed-audience-${feed.id}`}
+        value={audience.value}
+        translations={state.bibleData.availableTranslations.value}
+        disabled={busy.value}
+        onChange={(next) => {
+          audience.value = next;
+          // A translation filter is saved once its translation is picked.
+          if (isAudienceComplete(next)) {
+            void save({ audience: next });
+          }
+        }}
       />
       {confirming.value ? (
         <div className="sb-ccl-import-actions" role="group">
@@ -285,18 +304,22 @@ function FeedRow(props: {
   );
 }
 
-function AddFeedForm(props: {
+/** Looks a feed up by its address, then follows it with the chosen settings. */
+export function AddFeedForm(props: {
   state: SeedBibleState;
   categories: readonly ContentCategory[];
   run: Run;
+  /** Runs once the feed is followed, with its title. */
+  onFollowed: (title: string) => void;
 }) {
-  const { state, categories, run } = props;
+  const { state, categories, run, onFollowed } = props;
   const { customContent } = state;
   const { t } = useI18n();
   const address = useSignal("");
   const preview = useSignal<FeedPreview | null>(null);
   const autoPublish = useSignal<FeedAutoPublish>("with_passage");
   const categoryId = useSignal<string | null>(null);
+  const audience = useSignal<ImportAudience>({});
   const importExisting = useSignal(true);
   const busy = useSignal(false);
 
@@ -382,6 +405,14 @@ function AddFeedForm(props: {
           categoryId.value = value;
         }}
       />
+      <ImportAudienceField
+        id="sb-ccl-feed-new-audience"
+        value={audience.value}
+        translations={state.bibleData.availableTranslations.value}
+        onChange={(value) => {
+          audience.value = value;
+        }}
+      />
       {fresh.length > 0 && (
         <Checkbox
           className="sb-ccl-check"
@@ -405,16 +436,16 @@ function AddFeedForm(props: {
       <div className="sb-ccl-import-actions">
         <Button
           variant="primary"
-          disabled={busy.value}
+          disabled={busy.value || !isAudienceComplete(audience.value)}
           onClick={() =>
             void act(async () => {
               await customContent.addFeed(current, {
                 autoPublish: autoPublish.value,
                 categoryId: categoryId.value,
+                audience: audience.value,
                 importExisting: importExisting.value,
               });
-              preview.value = null;
-              address.value = "";
+              onFollowed(current.title);
             })
           }
         >
@@ -434,8 +465,8 @@ function AddFeedForm(props: {
 }
 
 /**
- * The RSS and Atom feeds a library follows: each one's state and settings,
- * and a form to follow another.
+ * The RSS and Atom feeds a library follows, each one's state and settings.
+ * Nothing shows until there's one: a feed is followed from "Add content".
  */
 export function FeedsSection(props: { state: SeedBibleState; run: Run }) {
   const { state, run } = props;
@@ -443,6 +474,9 @@ export function FeedsSection(props: { state: SeedBibleState; run: Run }) {
   const { t } = useI18n();
   const categories = customContent.manifest.value?.categories ?? [];
   const feeds = customContent.feeds.value;
+  if (feeds.length === 0) {
+    return null;
+  }
 
   return (
     <div className="sb-cz-group">
@@ -455,20 +489,17 @@ export function FeedsSection(props: { state: SeedBibleState; run: Run }) {
             "Follow the feed of a podcast, blog or video channel, and new entries are added to your library by themselves.",
         })}
       </p>
-      {feeds.length > 0 && (
-        <ul className="sb-ccl-feeds">
-          {feeds.map((feed) => (
-            <FeedRow
-              key={feed.id}
-              state={state}
-              feed={feed}
-              categories={categories}
-              run={run}
-            />
-          ))}
-        </ul>
-      )}
-      <AddFeedForm state={state} categories={categories} run={run} />
+      <ul className="sb-ccl-feeds">
+        {feeds.map((feed) => (
+          <FeedRow
+            key={feed.id}
+            state={state}
+            feed={feed}
+            categories={categories}
+            run={run}
+          />
+        ))}
+      </ul>
     </div>
   );
 }

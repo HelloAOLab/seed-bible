@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { readFileSync } from "fs";
 import path from "path";
 import {
@@ -13,6 +14,7 @@ import {
   hasServerRenderedContent,
 } from "../../../../packages/seed-bible/seed-bible/app/hydrationGate";
 import { readInjectedFriendLinkSeed } from "../../../../packages/seed-bible/seed-bible/app/friendLinkSeed";
+import { readTrustedShowcaseSeed } from "../../../../packages/seed-bible/seed-bible/app/showcaseSeed";
 import { LAYOUT_ATTRIBUTE } from "../../../../packages/seed-bible/seed-bible/app/layoutAttribute";
 import {
   restoreViewport,
@@ -112,6 +114,9 @@ describe("fillNativeShellPlaceholders", () => {
     expect(readInjectedApiResponseSnapshot()).toEqual({});
     expect(readInjectedCustomizationSeed()).toBeUndefined();
     expect(readInjectedFriendLinkSeed()).toBeUndefined();
+    expect(
+      readTrustedShowcaseSeed({ renderedByCommit: "abc123" }, "abc123")
+    ).toBeUndefined();
     expect(document.documentElement.getAttribute("lang")).toBe("en");
   });
 

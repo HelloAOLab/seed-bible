@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { TranslationBook } from "../FreeUseBibleAPI";
 import { parsePassages } from "./passages";
 import { referenceKey } from "./explicitReferences";
+import { parseLanguage } from "./language";
 import { ContentLibraryError } from "./publish";
 import type { ContentCategory, ContentItem, ContentReference } from "./schema";
 
@@ -52,6 +53,8 @@ export interface ContentClassificationResult {
   passages: { reference: string; confidence: number }[];
   /** New category names worth adding, when none of the library's fit well. */
   suggestedCategories?: string[];
+  /** The language the content is in, as a code (`"es"`). Absent when the AI couldn't tell. */
+  language?: string;
 }
 
 /** Below this an AI passage is dropped. */
@@ -67,12 +70,13 @@ const INSTRUCTIONS = [
   "You help a church or ministry file its content (videos, sermons, articles, podcasts) in a Bible app, so readers find it next to the passages it teaches.",
   "You'll get one piece of content as JSON: its url, title, description and author, the library's categories (id, name, description), and knownPassages that its text names outright.",
   "Answer with ONLY a JSON object, no prose and no code fences:",
-  '{"categoryIds": ["…"], "passages": [{"reference": "John 10:1-18", "confidence": 0.9}], "suggestedCategories": ["…"]}',
+  '{"categoryIds": ["…"], "passages": [{"reference": "John 10:1-18", "confidence": 0.9}], "suggestedCategories": ["…"], "language": "en"}',
   "Rules:",
   "- categoryIds: up to 3 ids, only from the given categories, for the categories the content clearly belongs in. An empty array if none fit.",
   "- passages: the Bible passages the content is about or teaches from, not every passing mention. Include the knownPassages that are relevant. Use common English book names, chapter, and verses where you can tell them. At most 10.",
   "- confidence: 0 to 1, how sure you are the content covers that passage. Use 0.9 or more only when the content says so or it's unmistakable.",
   "- suggestedCategories: up to 3 short new category names, only if none of the given categories fit well. Usually an empty array.",
+  "- language: the two-letter ISO 639-1 code of the language the content is spoken or written in, judged from its title and description (and its url, when that says, like /es/). null if you can't tell.",
   "- If you can't tell, return empty arrays rather than guessing.",
 ].join("\n");
 
@@ -118,6 +122,7 @@ const resultSchema = z.object({
   categoryIds: z.array(z.string()).catch([]).default([]),
   passages: z.array(passageSchema).catch([]).default([]),
   suggestedCategories: z.array(z.string()).catch([]).optional(),
+  language: z.string().nullable().catch(null).optional(),
 });
 
 /**
@@ -149,6 +154,10 @@ export function parseContentClassification(
       "The AI's answer wasn't in the expected shape."
     );
   }
+  // Models sometimes give the language's name ("Spanish") instead of its code.
+  const language = parsed.data.language
+    ? parseLanguage(parsed.data.language)
+    : null;
   return {
     categoryIds: parsed.data.categoryIds,
     passages: parsed.data.passages.map((p) => ({
@@ -159,6 +168,7 @@ export function parseContentClassification(
     ...(parsed.data.suggestedCategories
       ? { suggestedCategories: parsed.data.suggestedCategories }
       : {}),
+    ...(language ? { language } : {}),
   };
 }
 
@@ -174,6 +184,8 @@ export function parseContentClassification(
  * - Categories the owner already gave (a CSV, an edit) stay. Otherwise the
  *   AI's are used, limited to the library's own.
  * - New category ideas are kept on the item for the owner to add or ignore.
+ * - The AI's language is only used when the item has none: one the owner
+ *   chose or the import found is never replaced.
  *
  * `result` is absent when only step 1 ran (no provider configured), and
  * `error` is set when the provider failed; either way step 1's passages apply.
@@ -239,8 +251,10 @@ export function applyClassification(
     ),
   ].slice(0, MAX_SUGGESTED_CATEGORIES);
 
+  const language = item.metadata?.language ?? options.result?.language;
   return {
     ...item,
+    ...(language ? { metadata: { ...item.metadata, language } } : {}),
     categoryIds,
     references: [...owner, ...suggested.slice(0, MAX_SUGGESTED_PASSAGES)],
     classification: {

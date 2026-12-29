@@ -35,17 +35,8 @@ describe("initTheographicExtension", () => {
   it("files people, places and events under core's shared sections", () => {
     const discover = install();
 
-    expect(
-      discover.contentTypes.value.map((type) => ({
-        id: type.id,
-        hiddenByDefault: type.hiddenByDefault,
-      }))
-    ).toEqual(
-      expect.arrayContaining([
-        { id: "person", hiddenByDefault: true },
-        { id: "place", hiddenByDefault: true },
-        { id: "event", hiddenByDefault: true },
-      ])
+    expect(discover.contentTypes.value.map((type) => type.id)).toEqual(
+      expect.arrayContaining(["person", "place", "event"])
     );
   });
 

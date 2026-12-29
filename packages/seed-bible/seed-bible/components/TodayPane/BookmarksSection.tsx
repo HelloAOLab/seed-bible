@@ -64,12 +64,16 @@ export const BookmarksSection = (props: {
     for (const translationId of pendingIds) {
       if (booksByTranslation.value.has(translationId)) continue;
 
-      void getTranslationBooks(translationId).then((books) => {
-        if (booksByTranslation.value.has(translationId)) return;
-        const next = new Map(booksByTranslation.value);
-        next.set(translationId, books);
-        booksByTranslation.value = next;
-      });
+      void getTranslationBooks(translationId)
+        .then((books) => {
+          if (booksByTranslation.value.has(translationId)) return;
+          const next = new Map(booksByTranslation.value);
+          next.set(translationId, books);
+          booksByTranslation.value = next;
+        })
+        .catch(() => {
+          // The chip keeps showing the raw book id.
+        });
     }
   });
 

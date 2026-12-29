@@ -71,6 +71,7 @@ export function stripHash(filename: string): string {
 interface ManifestEntry {
   file?: string;
   name?: string;
+  src?: string;
   css?: string[];
   assets?: string[];
 }
@@ -89,23 +90,63 @@ export function canonicalLabelFor(
   return dir === "." ? base : `${dir}/${base}`;
 }
 
+/** A short, build-stable name for a chunk's source module, e.g. `seed-bible/seed-bible/i18n/de.json`. */
+function shortSource(src: string): string {
+  const inModules = src.lastIndexOf("node_modules/");
+  if (inModules !== -1) return src.slice(inModules + "node_modules/".length);
+  return src.replace(/^packages\//, "");
+}
+
 /**
  * Builds a `hashed file path -> canonical label` map from a Vite client
  * manifest. CSS files inherit their owning entry's name since they don't get
  * their own top-level manifest key. Plain assets (images, icons) are left
  * unmapped — callers should fall back to `stripHash` for those.
+ *
+ * Chunk names aren't unique: every extension's chunk is named `extension`,
+ * and the app's translations share `en` with the policy pages. Where entries
+ * share a label, each one with a source module gets that module added
+ * (`assets/en.js (seed-bible/seed-bible/i18n/policies/terms-of-service/en.json)`),
+ * so the same file is compared across builds. A shared chunk with no source
+ * keeps the plain label.
  */
 export function buildCanonicalMap(manifest: ViteManifest): Map<string, string> {
+  const entries = Object.values(manifest).filter(
+    (entry): entry is ManifestEntry & { file: string } => !!entry.file
+  );
+  const labelCounts = new Map<string, number>();
+  for (const entry of entries) {
+    const label = canonicalLabelFor(entry.file, entry.name);
+    labelCounts.set(label, (labelCounts.get(label) ?? 0) + 1);
+  }
   const map = new Map<string, string>();
-  for (const entry of Object.values(manifest)) {
-    if (entry.file) {
-      map.set(entry.file, canonicalLabelFor(entry.file, entry.name));
-    }
+  for (const entry of entries) {
+    const label = canonicalLabelFor(entry.file, entry.name);
+    const qualify = (fileLabel: string) =>
+      (labelCounts.get(label) ?? 0) > 1 && entry.src
+        ? `${fileLabel} (${shortSource(entry.src)})`
+        : fileLabel;
+    map.set(entry.file, qualify(label));
     for (const cssFile of entry.css ?? []) {
-      map.set(cssFile, canonicalLabelFor(cssFile, entry.name));
+      map.set(cssFile, qualify(canonicalLabelFor(cssFile, entry.name)));
     }
   }
   return map;
+}
+
+/**
+ * `files` with any label still shared by more than one file replaced by the
+ * file's own (hashed) path. Those files can't be matched across builds, so
+ * they show as removed and added instead of one being compared with another.
+ */
+export function withUniqueLabels<T extends { label: string; relPath: string }>(
+  files: T[]
+): T[] {
+  const counts = new Map<string, number>();
+  for (const f of files) counts.set(f.label, (counts.get(f.label) ?? 0) + 1);
+  return files.map((f) =>
+    (counts.get(f.label) ?? 0) > 1 ? { ...f, label: f.relPath } : f
+  );
 }
 
 async function readManifest(root: string): Promise<ViteManifest> {
@@ -229,7 +270,12 @@ export async function measureRoot(root: string): Promise<SizeSnapshot> {
     }
   }
 
-  return { outputs, totalBytes, assetFiles, topFiles };
+  return {
+    outputs,
+    totalBytes,
+    assetFiles: withUniqueLabels(assetFiles),
+    topFiles,
+  };
 }
 
 const UNITS = ["B", "KB", "MB", "GB", "TB"];

@@ -58,6 +58,7 @@ describe("CustomizationVariantSelectionsManager", () => {
       requestLoginByEmail: vi
         .fn()
         .mockResolvedValue({ success: true, requestId: "req-1" }),
+      adoptSession: vi.fn().mockResolvedValue(null),
       submitLoginCode: vi.fn().mockResolvedValue({
         success: true,
         userInfo: { id: "user-1", email: "test@example.com" },
@@ -69,6 +70,92 @@ describe("CustomizationVariantSelectionsManager", () => {
 
   afterEach(() => {
     warnSpy.mockRestore();
+  });
+
+  it("handles the server being unreachable while loading", async () => {
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    getDataMock.mockRejectedValue(new TypeError("Failed to fetch"));
+    const manager = createCustomizationVariantSelectionsManager(os, login);
+    // Node reports an unhandled rejection only after a full turn.
+    await new Promise((resolve) => setImmediate(resolve));
+    process.off("unhandledRejection", unhandled);
+
+    expect(unhandled).not.toHaveBeenCalled();
+    expect(manager.selections.value).toEqual({});
+  });
+
+  describe("when the saved choices couldn't be read", () => {
+    const unreachable = () => Promise.reject(new TypeError("Failed to fetch"));
+    const serverError = () =>
+      Promise.resolve({
+        success: false,
+        errorCode: "server_error",
+        errorMessage: "Server error",
+      });
+
+    it.each([
+      ["the server is unreachable", unreachable],
+      ["the server answers with an error", serverError],
+    ])(
+      "applies a new choice without saving over them while %s",
+      async (_name, response) => {
+        getDataMock.mockImplementation(response);
+        const manager = createCustomizationVariantSelectionsManager(os, login);
+        await flushPromises();
+
+        await manager.selectVariant("rec.b", "dark");
+
+        expect(manager.getSelectedVariantId("rec.b")).toBe("dark");
+        expect(recordDataMock).not.toHaveBeenCalled();
+      }
+    );
+
+    it("saves every choice made since together with them once they can be", async () => {
+      getDataMock.mockImplementation(unreachable);
+      const manager = createCustomizationVariantSelectionsManager(os, login);
+      await flushPromises();
+      await manager.selectVariant("rec.b", "dark");
+
+      getDataMock.mockResolvedValue({
+        success: true,
+        data: { selections: { "rec.a": "light", "rec.b": "light" } },
+      });
+      await manager.selectVariant("rec.c", "sepia");
+
+      const all = { "rec.a": "light", "rec.b": "dark", "rec.c": "sepia" };
+      expect(manager.selections.value).toEqual(all);
+      expect(recordDataMock).toHaveBeenLastCalledWith(
+        "user-1",
+        VARIANT_SELECTIONS_ADDRESS,
+        { selections: all },
+        { marker: "publicRead" }
+      );
+    });
+  });
+
+  it("keeps a choice made while the saved ones are still loading", async () => {
+    let respond!: (result: unknown) => void;
+    getDataMock.mockReturnValue(
+      new Promise((resolve) => {
+        respond = resolve;
+      })
+    );
+    const manager = createCustomizationVariantSelectionsManager(os, login);
+    const selecting = manager.selectVariant("rec.b", "dark");
+    expect(manager.getSelectedVariantId("rec.b")).toBe("dark");
+
+    respond({ success: true, data: { selections: { "rec.a": "light" } } });
+    await selecting;
+
+    const both = { "rec.a": "light", "rec.b": "dark" };
+    expect(manager.selections.value).toEqual(both);
+    expect(recordDataMock).toHaveBeenLastCalledWith(
+      "user-1",
+      VARIANT_SELECTIONS_ADDRESS,
+      { selections: both },
+      { marker: "publicRead" }
+    );
   });
 
   it("signed out: starts with empty selections", async () => {

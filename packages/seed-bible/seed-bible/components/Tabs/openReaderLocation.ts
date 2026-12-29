@@ -1,4 +1,5 @@
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
+import { findReusableTab, showReusedTab } from "../../managers/readerTabReuse";
 
 export interface ReaderLocation {
   translationId: string;
@@ -9,8 +10,8 @@ export interface ReaderLocation {
 
 /**
  * Shows a location from a sidebar list (a save, a bookmark): selects the open
- * tab already on that chapter, scrolling to `verse` if given, or opens a new
- * tab there when none is.
+ * tab already on that chapter (see `findReusableTab`), scrolling to `verse`
+ * if given, or opens a new tab there when none is.
  *
  * `beforeOpen` runs inside the same batch, for callers that also dismiss menus.
  */
@@ -30,22 +31,9 @@ export function openReaderLocation(
   state.navigation.batchWrites(() => {
     beforeOpen?.();
     const scrollVerse = Array.isArray(verse) ? verse[0] : verse;
-    const existing = tabsManager.tabs.value.find(
-      (tab) =>
-        tab.readingState.translationId.value === translationId &&
-        tab.readingState.bookId.value === bookId &&
-        tab.readingState.chapterNumber.value === chapterNumber
-    );
+    const existing = findReusableTab(state, location);
     if (existing) {
-      app.selectTab(existing.id);
-      if (scrollVerse !== undefined) {
-        void existing.readingState.selectTranslationAndChapter(
-          translationId,
-          bookId,
-          chapterNumber,
-          { scrollToVerse: scrollVerse }
-        );
-      }
+      showReusedTab(state, existing, scrollVerse);
       return;
     }
     // Pass the location as the new tab's initial reading state so

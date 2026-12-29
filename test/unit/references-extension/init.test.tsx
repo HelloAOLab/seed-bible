@@ -5,6 +5,7 @@ import {
   setupExtensionContext,
   unregisterExtension,
 } from "@packages/seed-bible/seed-bible/managers/ExtensionManager";
+import { createFakeState } from "./referencesTestState";
 
 const { default: initReferencesExtension } =
   await import("@packages/references-extension/references/manager/init");
@@ -35,6 +36,21 @@ describe("initReferencesExtension", () => {
     expect(discover.providers.value.map((provider) => provider.id)).toEqual([
       "references-discover-provider",
     ]);
+  });
+
+  it("shows references under Discover's All, after every shared section", () => {
+    const discover = createDiscoverManager({ modals: createModalManager() });
+    discover.retainSharedContentTypes();
+    setupExtensionContext({
+      ...createFakeState().state,
+      discover,
+    } as SeedBibleState);
+
+    initReferencesExtension();
+
+    const last = discover.contentTypes.value.at(-1);
+    expect(last?.id).toBe("cross_references");
+    expect(last?.hiddenByDefault).toBeFalsy();
   });
 
   it("deletes the database it used before the app's shared dataset store", () => {

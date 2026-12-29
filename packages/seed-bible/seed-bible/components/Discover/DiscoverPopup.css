@@ -1,0 +1,42 @@
+/* Placed like the book selector's panel: centered, just above the reader
+   toolbar, over a dimmed reader. */
+.sb-discover-popup-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--sb-layer-modal);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 1.25rem 1.25rem 5rem;
+  background: var(--sb-backdrop);
+  animation: sb-discover-popup-fade var(--sb-duration-slow) ease;
+}
+
+.sb-discover-popup {
+  display: flex;
+  width: min(48rem, 100%);
+  height: min(80dvh, 100%);
+  outline: none;
+  animation: sb-discover-popup-rise var(--sb-duration-slow) ease;
+}
+
+.sb-discover-popup > .sb-discover-content-panel {
+  flex: 1;
+  min-width: 0;
+  max-height: none;
+  position: static;
+  box-shadow: var(--sb-shadow-modal);
+}
+
+@keyframes sb-discover-popup-fade {
+  from {
+    background: transparent;
+  }
+}
+
+@keyframes sb-discover-popup-rise {
+  from {
+    opacity: 0;
+    transform: translateY(1.5rem);
+  }
+}

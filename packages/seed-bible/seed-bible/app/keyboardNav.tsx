@@ -110,6 +110,14 @@ const ARROW_DIRECTIONS = {
 type Direction = (typeof ARROW_DIRECTIONS)[keyof typeof ARROW_DIRECTIONS];
 
 /**
+ * Alt, Ctrl or Cmd held with an arrow key is a browser shortcut (Alt+Left and
+ * Cmd+Left go back a page), not a move through the list.
+ */
+export function hasShortcutModifier(event: KeyboardEvent): boolean {
+  return event.altKey || event.ctrlKey || event.metaKey;
+}
+
+/**
  * Two-dimensional grid: arrow keys move to the geometrically nearest item
  * in the requested direction (uses bounding-rect math so wrapped rows of
  * variable width still behave intuitively). Home/End jump to first/last.
@@ -168,8 +176,17 @@ function findNearestInDirection(
   for (const el of items) {
     if (el === active) continue;
     const rect = el.getBoundingClientRect();
-    const dx = rect.left + rect.width / 2 - cx;
+    let dx = rect.left + rect.width / 2 - cx;
     const dy = rect.top + rect.height / 2 - cy;
+    // An item that spans over the current one (a full-width heading) is
+    // directly above or below it, however far its middle is.
+    if (
+      (direction === "up" || direction === "down") &&
+      cx >= rect.left &&
+      cx <= rect.right
+    ) {
+      dx = 0;
+    }
 
     let primary: number;
     let secondary: number;
