@@ -25,7 +25,12 @@ export class PointerCache<T> {
     private readonly ttlMs: number,
     private readonly onLookup: (result: PointerLookup) => void = () => {},
     private readonly now: () => number = Date.now,
-    private readonly retryAfterMs = 5_000
+    private readonly retryAfterMs = 5_000,
+    /**
+     * Past this many keys the least recently stored one is dropped. Needed
+     * where callers choose the keys, such as request host names.
+     */
+    private readonly maxEntries = Number.POSITIVE_INFINITY
   ) {}
 
   get(key: string): Promise<T> {
@@ -72,11 +77,15 @@ export class PointerCache<T> {
       (value) => {
         if (isCurrent()) {
           const now = this.now();
+          this.entries.delete(key);
           this.entries.set(key, {
             value,
             expires: now + this.ttlMs,
             retryAt: now,
           });
+          while (this.entries.size > this.maxEntries) {
+            this.entries.delete(this.entries.keys().next().value as string);
+          }
           this.inFlight.delete(key);
         }
         return value;

@@ -26,7 +26,7 @@ const NAME_PLACEHOLDER = "\uE000";
 /**
  * How long after the verse starts revealing to show the logo anyway, in case
  * its `transitionend` never arrives. A little longer than the 1s reveal in
- * TodayPane.css, so the event normally gets there first.
+ * TodayPane.inline.css, so the event normally gets there first.
  */
 const VERSE_REVEAL_FALLBACK_MS = 1500;
 
@@ -35,7 +35,7 @@ const HIGHLIGHT_MARKERS = /<hl>|<\/hl>/;
 
 export const Welcome = (props: {
   today: TodayManager;
-  login: LoginManager;
+  login: Pick<LoginManager, "userId" | "profile" | "cachedProfile">;
   /** The active Custom Branding, whose logo stands in for Seed Bible's. */
   customization: ReadonlySignal<SeedBibleCustomization | null>;
   /** That Custom Branding's logo for the theme on screen, if it has one. */
@@ -86,8 +86,6 @@ export const Welcome = (props: {
     : t("anonymous-greeting", { defaultValue: "Welcome!" });
   const [beforeName, afterName] = greeting.split(NAME_PLACEHOLDER);
 
-  const welcomeVerse = useSignal("");
-
   const johnBookName = bookNames.value.get("JHN");
   const firstBook = lastTranslationBooks.value?.books[0];
   // John is the usual welcome passage; translations that lack it (an Old
@@ -96,25 +94,40 @@ export const Welcome = (props: {
   // loads, rather than guessing, so nothing below renders the wrong book.
   const welcomeBookId = johnBookName !== undefined ? "JHN" : firstBook?.id;
   const welcomeBookName = johnBookName ?? firstBook?.name;
+  const translationId =
+    lastTranslationId.value ?? getDefaultTranslation() ?? "";
+  // The table only covers John 1:1 -- once the target has fallen back to a
+  // different book, it no longer applies. Looked up while rendering rather
+  // than in the effect below so the server's page already holds the verse:
+  // arriving later, it pushes the buttons down the screen.
+  const mappedVerse =
+    welcomeBookId === "JHN" ? WELCOME_VERSE_MAP[translationId] : undefined;
+  // For a translation the table has not been given: its verse from the API,
+  // or the last verse shown until that arrives.
+  const loadedVerse = useSignal("");
+  const welcomeVerse =
+    mappedVerse !== undefined ? `"${mappedVerse}"` : loadedVerse.value;
   // Gates the fade-in below: true only once the book is known *and* its
   // opening verse has come back, so the heading and quote reveal together
   // instead of the heading beating the async verse fetch.
-  const passageReady =
-    welcomeBookName !== undefined && welcomeVerse.value.length > 0;
+  const passageReady = welcomeBookName !== undefined && welcomeVerse.length > 0;
 
-  // The logo is for guests only. `mounted` keeps it out of the server render
-  // and the client's hydration pass, which can't know who is signed in.
+  // The logo is for guests only. The server render and the client's hydration
+  // pass can't know who is signed in, so they hold its space for everyone;
+  // index.html's early script hides that from a signed-in reader (see
+  // EARLY_TODAY_ATTR), so neither sees the text below it move.
   const mounted = useSignal(false);
   useLayoutEffect(() => {
     mounted.value = true;
   }, []);
-  const showLogo = mounted.value && !props.login.userId.value;
+  const showLogo = !mounted.value || !props.login.userId.value;
   const customization = props.customization.value;
   const customizationLogoUrl = props.customizationLogoUrl.value;
 
   // Set once the verse has finished growing in; only then does the logo
-  // start its intro, so it plays after the verse rather than alongside it.
-  const verseRevealed = useSignal(false);
+  // start its intro, so it plays after the verse rather than alongside it. A
+  // verse that is there from the first render has nothing to grow in from.
+  const verseRevealed = useSignal(passageReady);
   const verseRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const verse = verseRef.current;
@@ -142,33 +155,35 @@ export const Welcome = (props: {
       return;
     }
 
-    let isActive = true;
-
-    const translationId =
-      lastTranslationId.value ?? getDefaultTranslation() ?? "";
-    // The table only covers John 1:1 -- once the target has fallen back to a
-    // different book, it no longer applies.
-    const mappedVerse =
-      welcomeBookId === "JHN" ? WELCOME_VERSE_MAP[translationId] : undefined;
-
     // The table is the common case and needs no network round trip; the API
     // is only a fallback for a translation the table has not been given yet.
     if (mappedVerse !== undefined) {
-      welcomeVerse.value = `"${mappedVerse}"`;
-    } else {
-      void getVerseText(translationId, welcomeBookId, 1, 1).then(
-        (rawVerseText) => {
-          if (isActive) {
-            welcomeVerse.value = `"${rawVerseText ?? ""}"`;
-          }
-        }
-      );
+      loadedVerse.value = `"${mappedVerse}"`;
+      return;
     }
+
+    let isActive = true;
+    void getVerseText(translationId, welcomeBookId, 1, 1).then(
+      (rawVerseText) => {
+        if (isActive) {
+          loadedVerse.value = `"${rawVerseText ?? ""}"`;
+        }
+      },
+      (error: unknown) => {
+        console.warn("[Welcome] Could not load the welcome verse.", error);
+        if (isActive) {
+          // Not the last translation's verse, which may be another book's.
+          loadedVerse.value = "";
+          // The guests' logo waits for the verse, which isn't coming.
+          verseRevealed.value = true;
+        }
+      }
+    );
 
     return () => {
       isActive = false;
     };
-  }, [lastTranslationId.value, welcomeBookId]);
+  }, [translationId, mappedVerse, welcomeBookId]);
 
   return (
     <div className={"sb-today-welcome-screen"}>
@@ -176,7 +191,8 @@ export const Welcome = (props: {
         // Holds the logo's space from the first paint, so the text doesn't
         // shift down when the logo appears.
         <div className="sb-today-welcome-screen-logo">
-          {verseRevealed.value &&
+          {mounted.value &&
+            verseRevealed.value &&
             (customization && customizationLogoUrl ? (
               // An uploaded image can't play the seed animation, so it
               // fades in at the moment the animation would have started.
@@ -223,7 +239,7 @@ export const Welcome = (props: {
         ref={verseRef}
       >
         <div className="sb-today-welcome-screen-reveal">
-          {welcomeVerse.value.split(HIGHLIGHT_MARKERS).map((part, index) =>
+          {welcomeVerse.split(HIGHLIGHT_MARKERS).map((part, index) =>
             index % 2 === 1 ? (
               <span
                 className="sb-today-welcome-screen-verse-highlight"

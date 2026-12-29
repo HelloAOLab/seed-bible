@@ -59,13 +59,15 @@
   --sb-radius-2xl: 1.25rem;
   --sb-radius-full: 999px;
 
-  /* App-wide stacking order, lowest first: toolbars and sidebars, menus and
+  /* App-wide stacking order, lowest first: toolbars and sidebars, seasonal
+     decorations drawn over them (they ignore the pointer), menus and
      pop-overs, modal dialogs, prompts that interrupt a modal, the tutorial,
      then short-lived toasts, and last tooltips, which only label what is under
      them and so can sit over anything. Toast containers ignore the pointer but
      the cards take clicks, so anything that stays on screen belongs below
      `modal`. */
   --sb-layer-chrome: 100;
+  --sb-layer-decoration: 400;
   --sb-layer-popover: 500;
   --sb-layer-modal: 1000;
   --sb-layer-prompt: 1100;
@@ -457,8 +459,11 @@ html {
 /* The icon font's stylesheet loads without blocking first paint, so its base
    rule is repeated here (identical to Google's) for icons to be sized and
    shaped from the start. Until the font arrives (`sb-icons-pending`, set and
-   cleared by index.html) the glyph name is hidden and clipped to the icon's
-   square, rather than flashing as a long word that reflows the toolbar. */
+   cleared by index.html) they are drawn from the small font inlined by
+   earlyIcons.inline.css and clipped to the icon's square. That font holds only
+   the icons a page can open on; its letters are blank, so any other icon is an
+   empty square until then, rather than its name as a long word that reflows
+   the text around it. */
 .material-symbols-outlined {
   font-family: "Material Symbols Outlined";
   font-weight: normal;
@@ -473,9 +478,9 @@ html {
 }
 
 html.sb-icons-pending .material-symbols-outlined {
+  font-family: "Seed Bible Early Icons";
   width: 1em;
   overflow: hidden;
-  color: transparent;
 }
 
 /* Saved reader font size, applied by index.html's early-config script before
@@ -583,6 +588,29 @@ a {
 
 a:visited {
   color: var(--sb-link-visited-color);
+}
+
+/* Keyboard focus ring for Safari (and other WebKit browsers), where
+   `webkitTabNavigation.ts` sets `sb-webkit-tab` on <html>. WebKit doesn't draw
+   its default ring on buttons whose native look has been reset (most icon
+   buttons here), so they showed no focus at all. Other browsers keep their
+   own ring. `:where` keeps the specificity at one pseudo-class: any control
+   with its own focus style, or an intentional `outline: none`, still wins. */
+:where(html.sb-webkit-tab)
+  :where(
+    button,
+    a[href],
+    summary,
+    [role="button"],
+    [role="tab"],
+    [role="menuitem"],
+    [role="option"],
+    [role="switch"],
+    [role="checkbox"],
+    [role="radio"]
+  ):focus-visible {
+  outline: 2px solid var(--sb-primary-color);
+  outline-offset: 2px;
 }
 
 /* stylelint-disable seed-bible/use-design-tokens -- reader text sizes are px on purpose: their own

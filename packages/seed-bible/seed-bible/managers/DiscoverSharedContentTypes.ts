@@ -18,48 +18,12 @@ export const SHARED_CONTENT_TYPES = {
 } as const;
 
 /**
- * People, places and the like are hidden by default: datasets like
- * Theographic list dozens per chapter, which would bury the reader's own
- * notes in the "All" view.
+ * People, places and the like sort after everything else: datasets like
+ * Theographic list dozens per chapter, which would bury videos, websites and
+ * a content library's own categories in the "All" view.
  */
 export const SHARED_CONTENT_TYPE_DEFINITIONS: readonly DiscoverContentTypeDefinition[] =
   [
-    {
-      id: SHARED_CONTENT_TYPES.person,
-      title: { key: "discover-people", defaultValue: "People" },
-      hiddenByDefault: true,
-      priority: 100,
-    },
-    {
-      id: SHARED_CONTENT_TYPES.place,
-      title: { key: "discover-places", defaultValue: "Places" },
-      hiddenByDefault: true,
-      priority: 110,
-    },
-    {
-      id: SHARED_CONTENT_TYPES.event,
-      title: { key: "discover-events", defaultValue: "Events" },
-      hiddenByDefault: true,
-      priority: 120,
-    },
-    {
-      id: SHARED_CONTENT_TYPES.group,
-      title: { key: "discover-groups", defaultValue: "Groups" },
-      hiddenByDefault: true,
-      priority: 130,
-    },
-    {
-      id: SHARED_CONTENT_TYPES.object,
-      title: { key: "discover-objects", defaultValue: "Objects" },
-      hiddenByDefault: true,
-      priority: 140,
-    },
-    {
-      id: SHARED_CONTENT_TYPES.topic,
-      title: { key: "discover-topics", defaultValue: "Topics" },
-      hiddenByDefault: true,
-      priority: 150,
-    },
     {
       id: SHARED_CONTENT_TYPES.video,
       title: { key: "discover-videos", defaultValue: "Videos" },
@@ -69,5 +33,35 @@ export const SHARED_CONTENT_TYPE_DEFINITIONS: readonly DiscoverContentTypeDefini
       id: SHARED_CONTENT_TYPES.website,
       title: { key: "discover-websites", defaultValue: "Websites" },
       priority: 210,
+    },
+    {
+      id: SHARED_CONTENT_TYPES.person,
+      title: { key: "discover-people", defaultValue: "People" },
+      priority: 300,
+    },
+    {
+      id: SHARED_CONTENT_TYPES.place,
+      title: { key: "discover-places", defaultValue: "Places" },
+      priority: 310,
+    },
+    {
+      id: SHARED_CONTENT_TYPES.event,
+      title: { key: "discover-events", defaultValue: "Events" },
+      priority: 320,
+    },
+    {
+      id: SHARED_CONTENT_TYPES.group,
+      title: { key: "discover-groups", defaultValue: "Groups" },
+      priority: 330,
+    },
+    {
+      id: SHARED_CONTENT_TYPES.object,
+      title: { key: "discover-objects", defaultValue: "Objects" },
+      priority: 340,
+    },
+    {
+      id: SHARED_CONTENT_TYPES.topic,
+      title: { key: "discover-topics", defaultValue: "Topics" },
+      priority: 350,
     },
   ];

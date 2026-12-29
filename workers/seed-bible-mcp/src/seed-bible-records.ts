@@ -2,6 +2,10 @@
 // (CasualOS, at https://auth.seedbible.org). It speaks the same
 // `/api/v3/callProcedure` protocol as `@casual-simulation/aux-records`'s
 // RecordsClient, using only web-standard APIs.
+import type {
+  CustomDomainDnsRecord,
+  StudioCustomDomain,
+} from "../../../packages/seed-bible/seed-bible/managers/customDomainSetup";
 
 export const DEFAULT_SEED_BIBLE_RECORDS_ENDPOINT = "https://auth.seedbible.org";
 
@@ -273,6 +277,79 @@ export class RecordsClient {
   createStudio(displayName: string) {
     return this.call<{ studioId: string }>("createStudio", {
       displayName,
+    });
+  }
+
+  /** A studio's comID, or null when it has none. */
+  async getStudioComId(
+    studioId: string
+  ): Promise<ProcedureResult<{ comId: string | null }>> {
+    const result = await this.call<{ studio: { comId?: string | null } }>(
+      "getStudio",
+      { studioId }
+    );
+    return result.success
+      ? { success: true, comId: result.studio.comId ?? null }
+      : result;
+  }
+
+  /**
+   * Asks for a comID for a studio. Answers `pending` when someone at
+   * CasualOS has to approve it, `approved` otherwise.
+   */
+  async requestStudioComId(
+    studioId: string,
+    comId: string
+  ): Promise<ProcedureResult<{ status: "approved" | "pending" }>> {
+    const result = await this.call<{ status?: string }>("requestStudioComId", {
+      studioId,
+      comId,
+    });
+    return result.success
+      ? {
+          success: true,
+          status: result.status === "pending" ? "pending" : "approved",
+        }
+      : result;
+  }
+
+  /** A studio's custom domains. Studio admins only. */
+  listCustomDomains(studioId: string) {
+    return this.call<{ domains: StudioCustomDomain[] }>("listCustomDomains", {
+      studioId,
+    });
+  }
+
+  /** Starts setting up a custom domain, answering with the DNS records to add. */
+  async addCustomDomain(
+    studioId: string,
+    domain: string
+  ): Promise<ProcedureResult<{ records: CustomDomainDnsRecord[] }>> {
+    // CasualOS wraps a list answer as `items`.
+    const result = await this.call<{ items: CustomDomainDnsRecord[] }>(
+      "addCustomDomain",
+      { studioId, domain }
+    );
+    return result.success ? { success: true, records: result.items } : result;
+  }
+
+  /** Asks CasualOS to look up a domain's DNS records now. */
+  verifyCustomDomain(customDomainId: string) {
+    return this.call("verifyCustomDomain", { customDomainId });
+  }
+
+  deleteCustomDomain(customDomainId: string) {
+    return this.call("deleteCustomDomain", { customDomainId });
+  }
+
+  /** Sets the public settings apps on the domain read; null clears them. */
+  updateCustomDomainAppConfig(
+    customDomainId: string,
+    appConfig: Record<string, unknown> | null
+  ) {
+    return this.call("updateCustomDomainAppConfig", {
+      customDomainId,
+      appConfig,
     });
   }
 

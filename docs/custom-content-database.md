@@ -62,18 +62,21 @@ Why a separate record rather than the owner's personal one:
 
 Inside the content record these data entries are distinguished by address:
 
-| Record           | Address                                  | Marker                                                                                                                                                                              | Who reads it                                         |
-| ---------------- | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| Library manifest | `manifest`                               | `publicRead:seedBibleContentLibrary`                                                                                                                                                | Every viewer, once, when the Customization activates |
-| Item (the truth) | `item.{itemId}`                          | `seedBibleContentItem` (private)                                                                                                                                                    | The owner and the import worker                      |
-| Chapter record   | `ch.{BOOK}.{chapter}`                    | `publicRead:seedBibleContentChapter`                                                                                                                                                | Every viewer, once per chapter they open             |
-| Chapter index    | `chapters`                               | `publicRead:seedBibleContentLibrary`                                                                                                                                                | Every viewer, once, with the manifest                |
-| Import status    | `importStatus`                           | `seedBibleContentImport` (private)                                                                                                                                                  | The owner; written by the import worker              |
-| Import access    | `importAccess`                           | `seedBibleContentImport` (private)                                                                                                                                                  | No one; the import worker writes it to check access  |
-| Playlist         | `playlist_{uuid}`                        | `publicRead:playlists` when published, `seedBibleContentPlaylistDraft` (private) while a draft                                                                                      | Anyone with its link; a draft only the owner         |
-| Reading plan     | `plan_{uuid}` and `plan_{uuid}_metadata` | `publicRead:readingPlan` / `publicRead:readingPlanMetadata` when published, `seedBibleContentReadingPlanDraft` / `seedBibleContentReadingPlanDraftMetadata` (private) while a draft | Anyone with its link; a draft only the owner         |
+| Record           | Address                                  | Marker                                                                                                                                                                              | Who reads it                                                           |
+| ---------------- | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Library manifest | `manifest`                               | `publicRead:seedBibleContentLibrary`                                                                                                                                                | Every viewer, once, when the Customization activates                   |
+| Item (the truth) | `item.{itemId}`                          | `seedBibleContentItem` (private)                                                                                                                                                    | The owner and the import worker                                        |
+| Chapter record   | `ch.{BOOK}.{chapter}`                    | `publicRead:seedBibleContentChapter`                                                                                                                                                | Every viewer, once per chapter they open                               |
+| Chapter index    | `chapters`                               | `publicRead:seedBibleContentLibrary`                                                                                                                                                | Every viewer, once, with the manifest                                  |
+| Import status    | `importStatus`                           | `seedBibleContentImport` (private)                                                                                                                                                  | The owner; written by the import worker                                |
+| Import access    | `importAccess`                           | `seedBibleContentImport` (private)                                                                                                                                                  | No one; the import worker writes it to check access                    |
+| Playlist         | `playlist_{uuid}`                        | `publicRead:playlists` when published, `seedBibleContentPlaylistDraft` (private) while a draft                                                                                      | Anyone with its link; a draft only the owner                           |
+| Reading plan     | `plan_{uuid}` and `plan_{uuid}_metadata` | `publicRead:readingPlan` / `publicRead:readingPlanMetadata` when published, `seedBibleContentReadingPlanDraft` / `seedBibleContentReadingPlanDraftMetadata` (private) while a draft | Anyone with its link; a draft only the owner                           |
+| Note             | `annotation_{uuid}`                      | `publicRead:annotations/{BOOK}/{chapter}` (and `publicRead:annotations/{translation}/{BOOK}/{chapter}` when it names one), plus `seedBibleContentAnnotation` (private)              | Every viewer, once per chapter they open; the whole set only the owner |
 
 **Playlists and reading plans.** A library can also hold playlists and reading plans, made in the same editors people use for their own. They're stored exactly as a person's are in their own record (same schema, same addresses, same public markers once published), just in the library's record instead, so their pages, share links and the server-rendered previews work unchanged: a link names the library's record in place of a user id (`/en/playlist/seedbible-content-{uuid}.playlist_{uuid}/…`). What differs is drafts. A person's playlists are public as soon as they're saved, and their draft reading plans keep the public markers; a library's stay under private markers until the owner publishes them, so nothing half-made is readable by link. Publishing and unpublishing rewrite the entry under the other marker; a playlist also carries `draft: true` while it's one, so the editor knows which it is when reopened. Each can also name the passages it goes with (`passages`, at most 50, set from its row in the library list). Once it's published, it shows in Discover beside those passages, under its own "Playlists & reading plans" section.
+
+**Notes.** A library can also hold notes on passages, written as the Custom Branding: from its "Add content" page, from the "Save to" choice when someone on its team writes a note in Discover, or with the MCP server's note tools. They're stored exactly as a person's notes are stored in their own record (`managers/annotationSchema.ts`), so the app lists a chapter's notes from the library the same way it lists a friend's, by the chapter's public marker. Discover shows the viewed branding's notes in their own section, as written by the branding, with no way to reply. The private `seedBibleContentAnnotation` marker lets the team list every note at once.
 
 **How they reach Discover.** They go into the same chapter records as links, so Discover needs no extra reads. `publishChapters` lists the library's published playlists and reading plan metadata (`collectionChapters.ts`) and adds one chapter entry for each passage, alongside the links. That entry carries `collection: { kind, locator }`, and its `url` is the item's page path, so an app that doesn't know `collection` still opens it as a link. Every save, publish, unpublish or delete of one rebuilds the chapters it covered before and after (`saveCollection` in `publish.ts`); if that rebuild fails the save still stands, and "Rebuild index" repairs it. Drafts never get entries, since a reader couldn't open them.
 
@@ -164,6 +167,11 @@ interface ContentItem {
     language?: string;
     /** A Bible translation id ("BSB"), used by the "translation" filter. */
     translation?: string;
+    /**
+     * How long the video at `url` runs, in seconds. Only a YouTube playlist
+     * import sets it, and changing the item's link drops it.
+     */
+    durationSeconds?: number;
   };
   /** Who sees it in Discover; absent means "default". See below. */
   filter?: "default" | "translation" | "always";
@@ -216,6 +224,8 @@ interface ContentChapterEntry {
   mediaKind: "embed" | "video" | "link";
   /** Copied from the item; `false` opens a video in a pop-up instead of the reader. */
   playInline?: false;
+  /** Copied from the item, playlist or reading plan (§6.3). */
+  featured?: true;
   title: string;
   description: string; // trimmed to ~300 characters
   image?: string;
@@ -225,6 +235,8 @@ interface ContentChapterEntry {
   language?: string;
   /** Copied from the item when its filter is "translation". */
   translation?: string;
+  /** Copied from the item's metadata; shown on the video's Discover thumbnail. */
+  durationSeconds?: number;
   /**
    * Present only when not "default". Read as any string, not just the known
    * filters: a copy of the app that meets a filter it doesn't know hides
@@ -544,7 +556,7 @@ Where the language comes from, first match wins:
 1. **What the owner gave.** A CSV's `language` column (also read as `lang` or `locale`) takes a code or a name: "es", "spa", "Spanish" and "Español" all give `es`. A value that isn't a language is reported back and that row falls back to the next step. A row with no usable language but a `translation` column (also read as `bible`) takes that translation's language. Next comes the language chosen for the whole import in the import form (the "Language" dropdown, which starts on "Find automatically").
 2. **What the source says**, which differs by import:
    - _Website pages:_ Common Crawl's index records the languages its detector read in each page's text (`languages`, main one first, e.g. `spa,eng`). That comes before the page's own `<html lang>`, which many sites leave at a theme's `lang="en"` whatever they're written in. Then the page's `og:locale`, then a `content-language` meta tag.
-   - _YouTube videos:_ the video's `defaultAudioLanguage` (the language spoken in it), then its `defaultLanguage` (its title's), then the playlist's `defaultLanguage`. The worker asks YouTube's `videos` endpoint for these, one call per 50 videos; if that call fails the playlist is still listed, just without languages. The editor shows each video's language in the playlist preview.
+   - _YouTube videos:_ the video's `defaultAudioLanguage` (the language spoken in it), then its `defaultLanguage` (its title's), then the playlist's `defaultLanguage`. The worker asks YouTube's `videos` endpoint for these, one call per 50 videos; the same call gives each video's length (its `contentDetails.duration`), which is saved as `metadata.durationSeconds` and shown on the video's Discover thumbnail. A live stream has no length and gets none. If that call fails the playlist is still listed, just without languages or lengths. The editor shows each video's language in the playlist preview.
    - _Followed feeds (§5.7.2):_ the language an entry declares (an Atom `xml:lang` on the `<entry>`, or an RSS `<dc:language>` in the item), else the feed's own (RSS `<language>` or `<dc:language>`, or `xml:lang` on the feed). The publisher wrote it for exactly these entries, so it comes before the entry page's own tags. With none, the entry's page is read as for a pasted link (below).
    - _Pasted links:_ the CasualOS link preview's `locale` (the page's `og:locale`), then a `language` or `content-language` meta tag from its list of the page's meta tags. Many pages have neither.
 3. **The AI**, when the owner asks it for suggestions (§5.4). Its JSON answer has a `language` field, and its language is used only for an item that has none: it never replaces one the owner chose or an import found. (AI suggestions aren't offered in the editor yet; see `contentFeatures.ts`.)
@@ -768,7 +780,17 @@ discover: async ({ book, chapter }) => {
 - **Verse narrowing** works automatically through `verses`: selecting verse 16 in John 3 shows only items about John 3:16 (plus whole-chapter items).
 - **Errors return `[]`** and log a warning, so a missing or corrupt chapter record never takes down cross-references or other providers.
 
-### 6.3 Freshness
+### 6.3 Featured content
+
+The owner can **feature** any item, playlist or reading plan in two places, each chosen on its own: at the top of the reader on its passages (`featured`), and on the Today screen (`featuredOnToday`). An item's edit form has a box for each, and every row's menu has _Feature at the top of the reader_ and _Feature on the Today screen_. `FeaturedPlace` (`"reader"` or `"today"`) names the two, and `FEATURED_FIELDS` maps each to its field. The rest of this section is about the reader, until **On Today, too** below. Featured content shows on its passages under its own heading, "From" the branding's name, with no card border. On a wide screen it sits beside the scripture, above the compact Discover panel. Where that panel can't sit beside the text (a narrow window or reader, Discover set to show below the text, or a phone), it goes at the top of the reader, above the book and chapter heading. BibleReader draws both copies on desktop and CSS shows one, since only the window's width decides which. It isn't in the Discover lists as well, so it's never on screen twice.
+
+- **Stored** as `featured: true` on the item (§4.4), and on a library playlist or a reading plan's metadata beside its `passages`. Publishing copies it into each chapter entry, so it changes nothing about when an item is shown: it has to be published, have passages, and pass the reader's language and translation filters, as any other entry does.
+- **Read through Discover.** The provider puts `featured: true` on the result. `BibleReadingState.featuredContent` holds the current chapter's featured results, and `discoveredContent` leaves them out. A shared session that hides discovered content hides these too.
+- **Opens like any Discover result**: a video plays in the reader's inline player beside the text (above it on an upright phone), a playlist or reading plan opens its page, and other links open in a pop-up. While a video plays in that reader, the featured content is hidden, and it comes back when the player closes.
+- **On Today, too.** A branding's Today layout can have a _Featured content_ section, which lists everything published that's featured on Today (`featuredOnToday`, whatever `featured` says). Publishing writes that list to the library's public `featured` entry (beside `recent`, which Today's recent sections read), newest first, and `ActiveContentLibrary.featured` holds it. It includes a published playlist or reading plan that has no passages yet, which is on no chapter but can still be featured on Today. Clicking an item opens its passage in the reader and plays it there (or opens it in a pop-up), and clicking a playlist or reading plan opens its page.
+- The MCP server's `addContent` and `updateContent` take `featured` and `featuredOnToday` for items.
+
+### 6.4 Freshness
 
 The provider reads whatever's published. An owner who publishes while a viewer has the app open won't see a change on that viewer's screen until the next session, or until they leave the 50-chapter Discover cache. That's acceptable for curated content. The owner's own app re-registers the provider when the worker reports a publish finished (a new provider object clears that provider's cache in `DiscoverManager`), so the owner sees their changes as soon as they're live.
 

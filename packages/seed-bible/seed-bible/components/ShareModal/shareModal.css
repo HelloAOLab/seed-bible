@@ -62,6 +62,40 @@
   color: color-mix(in srgb, var(--sb-font-color), transparent 55%);
 }
 
+.sb-share-more {
+  display: flex;
+  flex-direction: column;
+}
+
+.sb-share-more-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  align-self: flex-start;
+  padding: 0.5rem 0.25rem;
+  border: none;
+  border-radius: var(--sb-radius-sm);
+  background: transparent;
+  color: color-mix(in srgb, var(--sb-font-color), transparent 45%);
+  font-family: inherit;
+  font-size: var(--sb-font-size-14);
+  font-weight: 600;
+  cursor: pointer;
+  transition: color var(--sb-duration-fast) ease;
+}
+
+.sb-share-more-toggle:hover {
+  color: var(--sb-font-color);
+}
+
+.sb-share-more-toggle .material-symbols-outlined {
+  font-size: 1.25rem;
+}
+
+.sb-share-more .sb-share-action {
+  border-top: 1px solid var(--sb-divider-color);
+}
+
 /* The embed step needs room for the preview. The dialog or sheet around it
  * lives outside this component, so the wider size is selected from here.
  * The body becomes a flex container so the Copy footer can stay pinned while

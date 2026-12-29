@@ -9,7 +9,10 @@ import type {
   ReadingPlan,
   ReadingPlanProgress,
 } from "@packages/seed-bible/seed-bible/managers/ReadingPlansManager";
-import type { ContentRecentEntry } from "@packages/seed-bible/seed-bible/managers/customContent/schema";
+import type {
+  ContentFeaturedEntry,
+  ContentRecentEntry,
+} from "@packages/seed-bible/seed-bible/managers/customContent/schema";
 import type { LiveNowSession } from "@packages/seed-bible/seed-bible/managers/BrandingLiveSessionsManager";
 import {
   localDateKey,
@@ -101,6 +104,24 @@ const library: ActiveContentLibrary = {
     recent("Come and See", ["sermons"], { book: "JHN", chapter: 1 }),
     recent("The Word", ["sermons"], { book: "JHN", chapter: 1 }),
   ],
+  featured: [
+    {
+      itemId: "video-1",
+      url: "https://example.org/living-water",
+      mediaKind: "video",
+      title: "Living Water",
+      reference: { book: "JHN", chapter: 4, verse: 1, endVerse: 26 },
+      createdAt: 3,
+    },
+    {
+      itemId: "playlist.p1",
+      url: "/en/playlist/seedbible-content-1.p1",
+      title: "Advent songs",
+      author: "Cedar Hill Worship",
+      collection: { kind: "playlist", locator: "seedbible-content-1.p1" },
+      createdAt: 2,
+    },
+  ],
 };
 
 const plan = {
@@ -130,6 +151,7 @@ describe("Church sections on Today", () => {
       history?: ReadingHistoryState["status"];
       progresses?: ReadingPlanProgress[];
       library?: ActiveContentLibrary | null;
+      onOpenFeatured?: (entry: ContentFeaturedEntry) => void;
       pending?: Signal<boolean>;
       customization?: Signal<SeedBibleCustomization | null>;
       liveSessions?: Signal<readonly LiveNowSession[]>;
@@ -156,6 +178,9 @@ describe("Church sections on Today", () => {
           signal(locator === "rec.plan1" ? plan : null),
         readingPlanProgresses: signal(options.progresses ?? []),
         liveSessions: options.liveSessions ?? signal([]),
+        ...(options.onOpenFeatured
+          ? { onOpenFeatured: options.onOpenFeatured }
+          : {}),
       }),
     });
     act(() => render(<TodayPane {...props} />, container));
@@ -344,6 +369,40 @@ describe("Church sections on Today", () => {
     expect(text()).not.toContain("Christmas");
   });
 
+  it("hides a dismissed announcement even when browser storage is full", () => {
+    const layout: TodayLayout = [
+      {
+        type: "churchGroup",
+        collapsible: false,
+        sections: [
+          { id: "full", type: "announcement", title: "Storage-full notice" },
+        ],
+      },
+    ];
+    const saves = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(() => {
+        throw new DOMException("Storage is full", "QuotaExceededError");
+      });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    try {
+      setup(layout);
+      expect(text()).toContain("Storage-full notice");
+      act(() =>
+        container
+          .querySelector<HTMLButtonElement>(
+            "[aria-label='Dismiss announcement']"
+          )!
+          .click()
+      );
+      expect(text()).not.toContain("Storage-full notice");
+    } finally {
+      saves.mockRestore();
+      warn.mockRestore();
+    }
+  });
+
   it("lists the newest items of one category, opening each at its passage", () => {
     const props = setup([
       {
@@ -400,6 +459,64 @@ describe("Church sections on Today", () => {
         },
       ],
       { library: null }
+    );
+    expect(q(".sb-today-church-group")).toBeNull();
+  });
+
+  it("lists everything the library features, opening the one clicked", () => {
+    const onOpenFeatured = vi.fn();
+    setup(
+      [
+        {
+          type: "churchGroup",
+          collapsible: true,
+          sections: [{ id: "f", type: "featuredContent" }],
+        },
+      ],
+      { onOpenFeatured }
+    );
+    expect(q(".sb-today-featured-content h5")!.textContent).toBe("Featured");
+    const items = [
+      ...container.querySelectorAll(
+        ".sb-today-featured-content .sb-today-recent-content-text"
+      ),
+    ].map((item) => item.textContent);
+    // A playlist about no passage says who made it instead.
+    expect(items).toEqual([
+      "Living WaterJohn 4:1–26",
+      "Advent songsCedar Hill Worship",
+    ]);
+
+    const buttons = container.querySelectorAll<HTMLButtonElement>(
+      ".sb-today-featured-content button"
+    );
+    act(() => buttons[1]!.click());
+    expect(onOpenFeatured).toHaveBeenCalledWith(library.featured[1]);
+  });
+
+  it("uses the church's own heading for its featured section", () => {
+    setup([
+      {
+        type: "churchGroup",
+        collapsible: true,
+        sections: [
+          { id: "f", type: "featuredContent", heading: "This Advent" },
+        ],
+      },
+    ]);
+    expect(q(".sb-today-featured-content h5")!.textContent).toBe("This Advent");
+  });
+
+  it("leaves out a featured section when nothing is featured", () => {
+    setup(
+      [
+        {
+          type: "churchGroup",
+          collapsible: true,
+          sections: [{ id: "f", type: "featuredContent" }],
+        },
+      ],
+      { library: { ...library, featured: [] } }
     );
     expect(q(".sb-today-church-group")).toBeNull();
   });

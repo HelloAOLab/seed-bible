@@ -299,6 +299,7 @@ describe("CustomizationEditPane layout", () => {
       expect(
         rows.map((row) => row.querySelector(".sb-cz-row-label")?.textContent)
       ).toEqual([
+        "Getting started",
         "General",
         "Themes",
         "Icons",
@@ -309,10 +310,13 @@ describe("CustomizationEditPane layout", () => {
         "Live",
         "Analytics",
       ]);
-      expect(rows[1]!.querySelector(".sb-cz-row-hint")?.textContent).toBe(
+      expect(rows[0]!.querySelector(".sb-cz-row-hint")?.textContent).toBe(
+        "Your welcome kit and next steps"
+      );
+      expect(rows[2]!.querySelector(".sb-cz-row-hint")?.textContent).toBe(
         "Daylight"
       );
-      expect(rows[3]!.querySelector(".sb-cz-row-hint")?.textContent).toBe(
+      expect(rows[4]!.querySelector(".sb-cz-row-hint")?.textContent).toBe(
         "Add announcements, sermons and a reading plan"
       );
       expect(sectionList()).toBeNull();
@@ -323,7 +327,9 @@ describe("CustomizationEditPane layout", () => {
 
     it("opens a section on its own screen", () => {
       renderEditor({ isMobile: true });
-      const general = container.querySelector(".sb-cz-row");
+      const general = [...container.querySelectorAll(".sb-cz-row")].find(
+        (row) => row.textContent?.includes("General")
+      );
 
       click(general);
 

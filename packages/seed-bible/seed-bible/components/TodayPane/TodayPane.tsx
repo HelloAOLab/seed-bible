@@ -1,6 +1,7 @@
 import type { ReadonlySignal } from "@preact/signals";
 import type { SeedBibleCustomization } from "../../managers/CustomizationsManager";
 import type { LoginManager } from "../../managers/LoginManager";
+import type { NotificationsManager } from "../../managers/NotificationsManager";
 import type { BibleTheme } from "../../managers/ThemeManager";
 import type { DiscoverManager } from "../../managers/DiscoverManager";
 import type {
@@ -11,6 +12,7 @@ import { TimeProvider } from "./TimeContext";
 import { Welcome } from "./Welcome";
 import { BrandLogo } from "../BrandAbout/BrandLogo";
 import type { BrandLiveNow } from "../BrandAbout/BrandAboutCard";
+import { SampleNotice } from "../SampleClaim/SampleNotice";
 import { Header } from "./Header";
 import { ResumeReadingSection } from "./ResumeReadingSection";
 import { BookmarksSection, type BookmarkStripItem } from "./BookmarksSection";
@@ -32,10 +34,13 @@ import {
   resolveTodayLayout,
   type PersonalTodaySectionType,
 } from "../../managers/todayLayout";
+import { NotificationsButton } from "./NotificationsButton";
+import "./TodayPane.inline.css";
 import "./TodayPane.css";
 
 import { memo } from "preact/compat";
-import { useLayoutEffect } from "preact/hooks";
+import { useLayoutEffect, useRef } from "preact/hooks";
+import { useTodayScrollMemory } from "./useTodayScrollMemory";
 import { useSignal } from "@preact/signals";
 
 /**
@@ -49,7 +54,13 @@ export interface TodayScreenProps {
   today: TodayManager;
   /** The search providers and content types search results are laid out by. */
   discover: Pick<DiscoverManager, "providers" | "contentTypes">;
-  login: LoginManager;
+  /** The reader Today greets and whose community it shows. */
+  login: TodayLogin;
+  /**
+   * Behind the bell, which opens the notifications list. Without it there's no
+   * bell.
+   */
+  notifications?: Pick<NotificationsManager, "unreadCount" | "openFeed">;
   theme: ReadonlySignal<BibleTheme>;
   isMobile: ReadonlySignal<boolean>;
   /** The user's bookmarks, most recently moved first. */
@@ -65,15 +76,28 @@ export interface TodayScreenProps {
   customizationPending: ReadonlySignal<boolean>;
   /** Opens a passage in the reader and leaves Today. */
   onOpenPassage: (target: TodayPassageTarget) => void;
+  /** Opens someone's profile card over Today; without it, names aren't links. */
+  onOpenProfile?: (userId: string) => void;
   /** Opens the book selector over the reader. */
   onOpenBookSelector: () => void;
   /** Closes Today and starts the onboarding tour. */
   onTakeTour: () => void;
-  /** Closes Today, back to the reader. */
-  onClose: () => void;
+  /** Closes Today, back to the reader. Without it there's no close button. */
+  onClose?: () => void;
+  /**
+   * Opens the dialog for claiming the active branding when it's a sample.
+   * Without it, Today shows no sample card.
+   */
+  onClaimSample?: () => void;
   /** What the active branding's own sections read and open. */
   church: TodayChurchSources;
 }
+
+/** What Today reads of the signed-in reader. */
+export type TodayLogin = Pick<
+  LoginManager,
+  "userId" | "profile" | "cachedProfile"
+>;
 
 export const TodayPane = memo<(props: TodayScreenProps) => preact.JSX.Element>(
   (props) => (
@@ -82,6 +106,16 @@ export const TodayPane = memo<(props: TodayScreenProps) => preact.JSX.Element>(
     </TimeProvider>
   )
 );
+
+/**
+ * Set on `<html>` by index.html's early script when the page opens on Today
+ * for a signed-in reader, whom the server can't recognize and draws the
+ * guest's Welcome screen for. `"ready"` means their last visit had something
+ * to resume, so Welcome isn't the screen they are about to get and
+ * TodayPane.inline.css draws placeholders in its place; `"signed-in"` only
+ * hides the guests' logo. Removed once Today can tell for itself.
+ */
+export const EARLY_TODAY_ATTR = "data-sb-early-today";
 
 /** Pane header title. A component so it can call `useI18n`. */
 export function TodayPaneTitle() {
@@ -107,18 +141,42 @@ function TodayContainer(props: TodayScreenProps) {
   const mounted = useSignal(false);
   useLayoutEffect(() => {
     mounted.value = true;
+    document.documentElement.removeAttribute(EARLY_TODAY_ATTR);
   }, []);
   const showWelcome =
     !mounted.value || props.today.readingHistory.value.status === "empty";
+  const scroller = useRef<HTMLDivElement>(null);
+  useTodayScrollMemory(scroller, props.today);
 
   return (
-    <div className="sb-today-pane">
+    <div
+      className="sb-today-pane"
+      // Today's styles follow this rather than the app's layout on `<html>`,
+      // so a computer's Today can be drawn inside a phone's page and back.
+      data-sb-today-layout={props.isMobile.value ? "mobile" : "desktop"}
+    >
       <div
+        ref={scroller}
         className="sb-today-container"
         style={{ alignItems: showWelcome ? "safe center" : "flex-start" }}
       >
+        {/* Only while something is unread, so a new visitor's first screen
+            stays clear of it. */}
+        {showWelcome &&
+          mounted.value &&
+          props.notifications &&
+          props.notifications.unreadCount.value > 0 && (
+            <div className="sb-today-welcome-bell">
+              <NotificationsButton notifications={props.notifications} />
+            </div>
+          )}
         {showWelcome ? (
           <div className="sb-today-welcome-stack">
+            {/* After mounting, like the church sections below: the server
+                render can't be sure which branding is active yet. */}
+            {mounted.value && (
+              <TodaySampleNotice props={props} variant="compact" />
+            )}
             <Welcome
               today={props.today}
               login={props.login}
@@ -166,10 +224,30 @@ function TodayContent(props: TodayScreenProps) {
     ) : undefined;
   return (
     <div className="sb-today-content">
-      <Header login={props.login} onClose={props.onClose} logo={logo} />
+      <Header
+        login={props.login}
+        notifications={props.notifications}
+        onClose={props.onClose}
+        logo={logo}
+      />
+      <TodaySampleNotice props={props} variant="full" />
       <TodayLayoutSections props={props} />
     </div>
   );
+}
+
+function TodaySampleNotice(props: {
+  props: TodayScreenProps;
+  variant: "compact" | "full";
+}) {
+  const onClaim = props.props.onClaimSample;
+  return onClaim ? (
+    <SampleNotice
+      customization={props.props.customization.value}
+      variant={props.variant}
+      onClaim={onClaim}
+    />
+  ) : null;
 }
 
 /**
@@ -339,6 +417,7 @@ export function PersonalTodaySectionView(props: {
             login={screen.login}
             theme={screen.theme}
             onOpenPassage={screen.onOpenPassage}
+            onOpenProfile={screen.onOpenProfile}
           />
         </>
       );

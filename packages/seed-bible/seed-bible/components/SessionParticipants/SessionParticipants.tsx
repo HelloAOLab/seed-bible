@@ -35,6 +35,7 @@ import { BottomSheet } from "../BottomSheet/BottomSheet";
 import { Button } from "../Button/Button";
 import { IconButton } from "../IconButton/IconButton";
 import { SessionStreamButton } from "../SessionLiveStream/SessionLiveStream";
+import { safeLocalStorage } from "../../app/localStorage";
 
 /** How many avatars the compact stack shows before collapsing into a "+N" chip. */
 const MAX_STACK_AVATARS = 3;
@@ -334,15 +335,9 @@ export const TAB_PARTICIPANTS_EXPANDED_STORAGE_KEY =
   "sb-tab-participants-expanded";
 
 function readStoredTabParticipantsExpanded(): boolean {
-  try {
-    return (
-      typeof window !== "undefined" &&
-      window.localStorage.getItem(TAB_PARTICIPANTS_EXPANDED_STORAGE_KEY) ===
-        "true"
-    );
-  } catch {
-    return false;
-  }
+  return (
+    safeLocalStorage.getItem(TAB_PARTICIPANTS_EXPANDED_STORAGE_KEY) === "true"
+  );
 }
 
 // Read straight from storage: session tabs only ever render in the browser,
@@ -353,14 +348,10 @@ export const isTabParticipantsListExpanded = signal(
 
 function setTabParticipantsListExpanded(expanded: boolean) {
   isTabParticipantsListExpanded.value = expanded;
-  try {
-    window.localStorage.setItem(
-      TAB_PARTICIPANTS_EXPANDED_STORAGE_KEY,
-      expanded ? "true" : "false"
-    );
-  } catch {
-    // Not remembered next time, but still applies for this visit.
-  }
+  safeLocalStorage.setItem(
+    TAB_PARTICIPANTS_EXPANDED_STORAGE_KEY,
+    expanded ? "true" : "false"
+  );
 }
 
 /**

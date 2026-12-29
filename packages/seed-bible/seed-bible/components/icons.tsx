@@ -8,7 +8,7 @@ import {
   SEED_BIBLE_ICON_SEED,
   SEED_BIBLE_ICON_TRUNK,
 } from "./seedBibleIconShape";
-import "./icons.css";
+import "./icons.inline.css";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const SplitScreenIcon = ({ size = 24 }) => {

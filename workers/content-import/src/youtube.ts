@@ -13,7 +13,7 @@ import type { Env } from "./platform";
  * editor to show before anything is imported. The API needs a key, which
  * is the worker's (`YOUTUBE_API_KEY`), so it never reaches the browser.
  * Each page of 50 videos costs one unit of the key's daily quota, and so
- * does looking up those 50 videos' languages.
+ * does looking up those 50 videos' languages and lengths.
  */
 
 const API = "https://www.googleapis.com/youtube/v3";
@@ -52,6 +52,8 @@ interface VideosResponse {
   items?: {
     id?: string;
     snippet?: { defaultAudioLanguage?: string; defaultLanguage?: string };
+    /** `duration` is ISO 8601, like `PT8M5S`. */
+    contentDetails?: { duration?: string };
   }[];
 }
 
@@ -224,7 +226,7 @@ async function fetchPlaylist(
         channelTitle: video.videoOwnerChannelTitle,
       });
     }
-    await addLanguages(deps, key, videos.slice(pageStart), playlistLanguage);
+    await addVideoDetails(deps, key, videos.slice(pageStart), playlistLanguage);
     pageToken = page.nextPageToken;
   } while (pageToken && !capped);
 
@@ -239,11 +241,32 @@ async function fetchPlaylist(
 }
 
 /**
- * Sets each video's language from its own details: the language spoken in
- * it, else the one its title is written in, else the playlist's. A failed
- * lookup leaves the languages out rather than failing the playlist.
+ * `PT1H2M5S` → 3725. Null for anything else, and for `P0D`, which is what
+ * YouTube gives a live stream or one that hasn't started.
  */
-async function addLanguages(
+export function parseYouTubeDuration(
+  duration: string | undefined
+): number | null {
+  const match =
+    duration &&
+    /^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/.exec(duration);
+  if (!match) {
+    return null;
+  }
+  const [, days = "0", hours = "0", minutes = "0", seconds = "0"] = match;
+  const total =
+    ((Number(days) * 24 + Number(hours)) * 60 + Number(minutes)) * 60 +
+    Number(seconds);
+  return total > 0 ? total : null;
+}
+
+/**
+ * Sets each video's language from its own details: the language spoken in
+ * it, else the one its title is written in, else the playlist's. Also its
+ * length, when YouTube gives one. A failed lookup leaves both out rather
+ * than failing the playlist.
+ */
+async function addVideoDetails(
   deps: WorkerDeps,
   key: string,
   videos: PlaylistVideo[],
@@ -252,29 +275,42 @@ async function addLanguages(
   if (videos.length === 0) {
     return;
   }
-  const byId = new Map<string, string>();
+  const languages = new Map<string, string>();
+  const durations = new Map<string, number>();
   try {
     const response = await get<VideosResponse>(deps, "videos", {
-      part: "snippet",
+      part: "snippet,contentDetails",
       id: videos.map((video) => video.videoId).join(","),
-      fields: "items(id,snippet(defaultAudioLanguage,defaultLanguage))",
+      fields:
+        "items(id,snippet(defaultAudioLanguage,defaultLanguage),contentDetails(duration))",
       key,
     });
     for (const item of response.items ?? []) {
+      if (!item.id) {
+        continue;
+      }
       const language =
         normalizeContentLanguage(item.snippet?.defaultAudioLanguage) ??
         normalizeContentLanguage(item.snippet?.defaultLanguage);
-      if (item.id && language) {
-        byId.set(item.id, language);
+      if (language) {
+        languages.set(item.id, language);
+      }
+      const duration = parseYouTubeDuration(item.contentDetails?.duration);
+      if (duration !== null) {
+        durations.set(item.id, duration);
       }
     }
   } catch (error) {
-    console.warn("Couldn't look up the videos' languages:", error);
+    console.warn("Couldn't look up the videos' languages and lengths:", error);
   }
   for (const video of videos) {
-    const language = byId.get(video.videoId) ?? playlistLanguage;
+    const language = languages.get(video.videoId) ?? playlistLanguage;
     if (language) {
       video.language = language;
+    }
+    const duration = durations.get(video.videoId);
+    if (duration !== undefined) {
+      video.durationSeconds = duration;
     }
   }
 }
