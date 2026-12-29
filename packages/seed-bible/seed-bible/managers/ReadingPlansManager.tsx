@@ -7,7 +7,7 @@ import {
   type ReadonlySignal,
   type Signal,
 } from "@preact/signals";
-import { PlaylistItem, type PlaylistItemData } from "./PlaylistManager";
+import type { PlaylistItemData } from "./PlaylistManager";
 import { z } from "zod";
 import type { LoginManager } from "./LoginManager";
 import { omit } from "es-toolkit";
@@ -25,11 +25,13 @@ import { savePhotoToGallery } from "./UserGalleryManager";
 import type { NavigationManager } from "./NavigationManager";
 import type { TabsManager } from "./TabsManager";
 import { buildSharedPagePath, parseRecordLocator } from "./SharedPagePath";
+import { withCustomizationParam } from "./EmbedMode";
 import {
   createSharedPageLoader,
   type SharedPage,
   type SharedPageSeed,
 } from "./SharedPageLoader";
+import type { LoadedCustomizationLookup } from "./customizationLookup";
 import { DEFAULT_UI_LANGUAGE } from "./ReadingUrlPath";
 import {
   createFriendContentFreshness,
@@ -39,117 +41,57 @@ import {
 } from "./friendContentFreshness";
 import { createLinkPreviewLoader } from "./linkPreview";
 import { toShareableUrl } from "../app/publicLinks";
+import {
+  isContentLibraryRecord,
+  readingPlanMarkers,
+} from "./customContent/schema";
+import { contentStoreFor } from "./customContent/osStore";
+import { saveCollection } from "./customContent/publish";
+import {
+  CadenceSchema,
+  ReadingPlanMetadataSchema,
+  ReadingPlanSchema,
+  formatReadingPlanId,
+  DEFAULT_CADENCE_OPTIONS,
+  createReadingPlan,
+  finishedReadingPlan,
+  READING_PLAN_PROGRESS_MARKER,
+  type Cadence,
+  type PlanReading,
+  type ReadingPlanSession,
+  type ReadingPlanStatus,
+  type ReadingPlanMetadata,
+  type ReadingPlan,
+} from "./readingPlanSchema";
 
-// ---------------------------------------------------------------------------
-// Cadence
-//
-// A cadence is a repeating, fully general read/skip pattern. It is an ordered
-// list of segments that repeats indefinitely to cover the plan:
-//   - "read N sessions per day, for D consecutive days"
-//   - "skip D days" (no reading)
-// Any rhythm is representable by composing segments. Examples:
-//   every day:        [{ read, days: 1, sessionsPerDay: 1 }]
-//   twice a day:      [{ read, days: 1, sessionsPerDay: 2 }]
-//   every other day:  [{ read, days: 1 }, { skip, days: 1 }]
-//   once a week:      [{ read, days: 1 }, { skip, days: 6 }]
-//   3x a week:        [{ read,1 },{ skip,1 },{ read,1 },{ skip,1 },{ read,1 },{ skip,2 }]
-//   Bible in 1 vs 2 years: same content, denser vs sparser skip segments.
-// ---------------------------------------------------------------------------
-
-export const CadenceSegmentSchema = z.discriminatedUnion("type", [
-  z.object({
-    type: z.literal("read"),
-    days: z.number().int().positive(),
-    // Omitted means 1 session per day (see `patternDays`).
-    sessionsPerDay: z.number().int().positive().optional(),
-    segmentLabels: z.array(z.string()).nullable().optional(), // e.g. "Morning", "Evening" for multiple sessions per day
-  }),
-  z.object({
-    type: z.literal("skip"),
-    days: z.number().int().positive(),
-  }),
-]);
-export type CadenceSegment = z.infer<typeof CadenceSegmentSchema>;
-
-export const CadenceSchema = z.object({
-  // Repeats indefinitely to cover all of the plan's sessions.
-  segments: z.array(CadenceSegmentSchema).min(1),
-});
-export type Cadence = z.infer<typeof CadenceSchema>;
-
-// An author-offered cadence the user can select (or override with their own).
-export const CadenceOptionSchema = z.object({
-  id: z.string(),
-  label: z.string(),
-  cadence: CadenceSchema,
-});
-export type CadenceOption = z.infer<typeof CadenceOptionSchema>;
-
-// ---------------------------------------------------------------------------
-// Content
-//
-// Content is a flat, ordered, cadence-agnostic list of sessions. A session is
-// one sitting's worth of reading. Sessions carry no calendar/day information —
-// the cadence assigns them to dates. Stable ids let progress target both a
-// session and each reading within it.
-// ---------------------------------------------------------------------------
-
-// Wraps the existing PlaylistItem union with a stable id (for per-item progress).
-export const PlanReadingSchema = z.object({
-  id: z.string(),
-  item: PlaylistItem,
-});
-export type PlanReading = z.infer<typeof PlanReadingSchema>;
-
-export const ReadingPlanSessionSchema = z.object({
-  id: z.string(),
-  title: z.string().nullable().optional(),
-  // Optional author reflection/prompt shown on the day (the "Reflect" card).
-  note: z.string().nullable().optional(),
-  // May be empty: a session exists in the authoring wizard from the moment it
-  // is added, before the author has put anything in it. Empty sessions are
-  // pruned when the plan is finished (see `finishEditingReadingPlan`).
-  readings: z.array(PlanReadingSchema),
-});
-export type ReadingPlanSession = z.infer<typeof ReadingPlanSessionSchema>;
-
-// Where a plan is in its authoring lifecycle. A "draft" is still being built in
-// the create wizard — it is saved to the user's account after every change so
-// nothing is lost if they leave, but it is kept out of the normal plan lists
-// until they finish, at which point it becomes "complete". Defaulted (rather
-// than required) so plans written before this field existed still parse, and
-// read as finished plans.
-export const ReadingPlanStatusSchema = z.enum(["draft", "complete"]);
-export type ReadingPlanStatus = z.infer<typeof ReadingPlanStatusSchema>;
-
-export const ReadingPlanMetadataSchema = z.object({
-  address: z.string(),
-  recordName: z.string(),
-  authorUserId: z.string(),
-  locale: z.string(),
-  title: z.string().nullable(),
-  description: z.string().nullable(),
-  /**
-   * Public URL of a 4:3 cover image. Optional so plans saved before this field
-   * existed still parse.
-   */
-  heroImageUrl: z.url().max(2048).nullable().optional(),
-  // Every pace the author offers for reading this plan. A plan has no single
-  // duration — how long it takes follows from whichever cadence the reader
-  // picks (see `cadenceDurationDays`).
-  cadenceOptions: z.array(CadenceOptionSchema).min(1),
-  defaultCadenceId: z.string().nullable().optional(),
-  status: ReadingPlanStatusSchema.default("complete"),
-  schemaVersion: z.number().int().default(1),
-  createdAtMs: z.number().positive(),
-  updatedAtMs: z.number().positive(),
-});
-export type ReadingPlanMetadata = z.infer<typeof ReadingPlanMetadataSchema>;
-
-export const ReadingPlanSchema = ReadingPlanMetadataSchema.extend({
-  sessions: z.array(ReadingPlanSessionSchema),
-});
-export type ReadingPlan = z.infer<typeof ReadingPlanSchema>;
+export {
+  CadenceSegmentSchema,
+  CadenceSchema,
+  CadenceOptionSchema,
+  PlanReadingSchema,
+  ReadingPlanSessionSchema,
+  ReadingPlanStatusSchema,
+  ReadingPlanMetadataSchema,
+  ReadingPlanSchema,
+  formatReadingPlanId,
+  CADENCE_ONCE_DAILY,
+  CADENCE_TWICE_DAILY,
+  CADENCE_THREE_TIMES_DAILY,
+  CADENCE_EVERY_OTHER_DAY,
+  DEFAULT_CADENCE_OPTIONS,
+  findDefaultCadenceOption,
+  createReadingPlan,
+} from "./readingPlanSchema";
+export type {
+  CadenceSegment,
+  Cadence,
+  CadenceOption,
+  PlanReading,
+  ReadingPlanSession,
+  ReadingPlanStatus,
+  ReadingPlanMetadata,
+  ReadingPlan,
+} from "./readingPlanSchema";
 
 export function getReadingPlanLocator(plan: {
   recordName: string;
@@ -164,7 +106,10 @@ export function getReadingPlanLocator(plan: {
  * the reader starts it.
  */
 export function buildReadingPlanShareUrl(params: {
-  plan: Pick<ReadingPlan, "recordName" | "address" | "title">;
+  plan: Pick<
+    ReadingPlan,
+    "recordName" | "address" | "title" | "customizationLocator"
+  >;
   currentUrl: URL;
   basePath: string;
   language: string;
@@ -243,13 +188,6 @@ export const ReadingPlanProgressSchema = z.object({
   updatedAtMs: z.number().positive(),
 });
 export type ReadingPlanProgress = z.infer<typeof ReadingPlanProgressSchema>;
-
-export function formatReadingPlanId(
-  recordName: string,
-  address: string
-): string {
-  return `rp_${recordName}_${address}`;
-}
 
 /**
  * The most recent progress the user has for a plan, or null when they have
@@ -352,101 +290,10 @@ export function createReadingPlanProgress(
   });
 }
 
-/** Ids of the built-in cadences a plan author can offer (see `DEFAULT_CADENCE_OPTIONS`). */
-export const CADENCE_ONCE_DAILY = "once-daily";
-export const CADENCE_TWICE_DAILY = "twice-daily";
-export const CADENCE_THREE_TIMES_DAILY = "three-times-daily";
-export const CADENCE_EVERY_OTHER_DAY = "every-other-day";
-
-/**
- * The cadences the create wizard offers out of the box. An author checks the
- * ones their plan should support; a reader picks one (or opts out entirely and
- * reads at their own pace) when they start the plan. The `label` here is the
- * English fallback stored on the record — the UI translates by id where it can
- * (see `cadenceOptionLabel`), so a plan shared across languages still reads
- * correctly.
- */
-export const DEFAULT_CADENCE_OPTIONS: CadenceOption[] = [
-  {
-    id: CADENCE_ONCE_DAILY,
-    label: "One session a day",
-    cadence: { segments: [{ type: "read", days: 1, sessionsPerDay: 1 }] },
-  },
-  {
-    id: CADENCE_TWICE_DAILY,
-    label: "Two sessions a day",
-    cadence: { segments: [{ type: "read", days: 1, sessionsPerDay: 2 }] },
-  },
-  {
-    id: CADENCE_THREE_TIMES_DAILY,
-    label: "Three sessions a day",
-    cadence: { segments: [{ type: "read", days: 1, sessionsPerDay: 3 }] },
-  },
-  {
-    id: CADENCE_EVERY_OTHER_DAY,
-    label: "One session every other day",
-    cadence: {
-      segments: [
-        { type: "read", days: 1, sessionsPerDay: 1 },
-        { type: "skip", days: 1 },
-      ],
-    },
-  },
-];
-
 /** The ordering used for a self-paced read: one session at a time, in order. */
 const SELF_PACED_CADENCE: Cadence = {
   segments: [{ type: "read", days: 1, sessionsPerDay: 1 }],
 };
-
-/** The built-in cadence option with the given id, if there is one. */
-export function findDefaultCadenceOption(id: string): CadenceOption | null {
-  return DEFAULT_CADENCE_OPTIONS.find((option) => option.id === id) ?? null;
-}
-
-/**
- * Creates a new reading plan — empty unless `options.sessions` supplies its
- * content up front. `address` and `nowMs` are passed in so this stays
- * deterministic. Defaults to the one-session-a-day cadence (a plan must offer
- * at least one), an "en" locale, and a finished (`"complete"`) status; all of
- * these can be overridden via `options`.
- */
-export function createReadingPlan(
-  recordName: string,
-  authorUserId: string,
-  address: string,
-  nowMs: number,
-  options: {
-    locale?: string;
-    title?: string | null;
-    description?: string | null;
-    heroImageUrl?: string | null;
-    cadenceOptions?: CadenceOption[];
-    defaultCadenceId?: string | null;
-    status?: ReadingPlanStatus;
-    /** Initial sessions, in reading order. Defaults to an empty plan. */
-    sessions?: ReadingPlanSession[];
-  } = {}
-): ReadingPlan {
-  const cadenceOptions = options.cadenceOptions?.length
-    ? options.cadenceOptions
-    : [DEFAULT_CADENCE_OPTIONS[0]!];
-  return ReadingPlanSchema.parse({
-    address,
-    recordName,
-    authorUserId,
-    locale: options.locale ?? "en",
-    title: options.title ?? null,
-    description: options.description ?? null,
-    heroImageUrl: options.heroImageUrl ?? null,
-    cadenceOptions,
-    defaultCadenceId: options.defaultCadenceId ?? cadenceOptions[0]?.id ?? null,
-    status: options.status ?? "complete",
-    sessions: options.sessions ?? [],
-    createdAtMs: nowMs,
-    updatedAtMs: nowMs,
-  });
-}
 
 // ---------------------------------------------------------------------------
 // Draft (authoring)
@@ -488,17 +335,6 @@ export function draftReadingCount(draft: ReadingPlanDraft): number {
     (sum, session) => sum + session.readings.length,
     0
   );
-}
-
-/**
- * The sessions a draft would actually save: empty ones are dropped, because a
- * session the author added but never filled is nothing to read. Returns them in
- * authoring order.
- */
-export function sessionsFromDraft(
-  draft: ReadingPlanDraft
-): ReadingPlanSession[] {
-  return draft.plan.sessions.filter((session) => session.readings.length > 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -1552,6 +1388,11 @@ export function createReadingPlansManager(
      * Omitted means a limit of this manager's own.
      */
     friendReads?: FriendReadLimiter;
+    /**
+     * The Custom Branding the app already has, so crediting a library's
+     * plan to it doesn't read it again.
+     */
+    findLoadedCustomization?: LoadedCustomizationLookup;
   } = {}
 ) {
   const userReadingPlanProgresses = signal<ReadingPlanProgress[]>([]);
@@ -1630,23 +1471,32 @@ export function createReadingPlansManager(
   };
 
   /** Gets a shareable URL for the given plan. */
-  const getReadingPlanShareUrl = (plan: ReadingPlan): string =>
-    toShareableUrl(
-      buildReadingPlanShareUrl({
-        plan,
-        currentUrl: navigation.currentUrl.peek(),
-        basePath: navigation.basePath,
-        language: options.language?.peek() ?? DEFAULT_UI_LANGUAGE,
-      })
-    ).toString();
+  const getReadingPlanShareUrl = (
+    plan: Pick<
+      ReadingPlan,
+      "recordName" | "address" | "title" | "customizationLocator"
+    >
+  ): string =>
+    withCustomizationParam(
+      toShareableUrl(
+        buildReadingPlanShareUrl({
+          plan,
+          currentUrl: navigation.currentUrl.peek(),
+          basePath: navigation.basePath,
+          language: options.language?.peek() ?? DEFAULT_UI_LANGUAGE,
+        })
+      ).toString(),
+      plan.customizationLocator
+    );
 
   const readingPlanPageLoader = createSharedPageLoader({
     os,
     navigation,
     kind: "readingPlan",
     schema: ReadingPlanSchema,
-    authorUserId: (plan) => plan.authorUserId,
+    author: (plan) => plan,
     initialSeed: options.initialReadingPlanPageSeed,
+    findLoadedCustomization: options.findLoadedCustomization,
   });
 
   /**
@@ -1689,19 +1539,57 @@ export function createReadingPlansManager(
   // the list may briefly describe the previous version, but it can't advertise
   // a plan (say, as "complete") that the content record doesn't back up.
   const saveReadingPlan = async (plan: ReadingPlan) => {
-    const metadata = omit(plan, ["sessions"]);
-    await os.recordData(plan.recordName, plan.address, plan, {
-      marker: "publicRead:readingPlan",
-    });
-    await os.recordData(plan.recordName, `${plan.address}_metadata`, metadata, {
-      marker: "publicRead:readingPlanMetadata",
-    });
+    if (!isContentLibraryRecord(plan.recordName)) {
+      await writeReadingPlan(plan);
+      return;
+    }
+    // Discover shows a library's plan beside its passages, so their
+    // chapters follow.
+    await saveCollection(
+      contentStoreFor(os),
+      plan.recordName,
+      `${plan.address}_metadata`,
+      omit(plan, ["sessions"]),
+      () => writeReadingPlan(plan)
+    );
   };
+
+  const writeReadingPlan = async (plan: ReadingPlan) => {
+    const metadata = omit(plan, ["sessions"]);
+    const markers = readingPlanMarkers(plan);
+    const results = [
+      await os.recordData(plan.recordName, plan.address, plan, {
+        marker: markers.plan,
+      }),
+      await os.recordData(
+        plan.recordName,
+        `${plan.address}_metadata`,
+        metadata,
+        { marker: markers.metadata }
+      ),
+    ];
+    // A Custom Branding's plan is published from its library, which reports a
+    // refused write rather than showing the plan as published.
+    if (isContentLibraryRecord(plan.recordName)) {
+      for (const result of results) {
+        if (!result.success) {
+          throw new Error(`Failed to save reading plan: ${result.errorCode}`);
+        }
+      }
+    }
+  };
+
+  /**
+   * Whether a plan is the signed-in user's own, and so belongs in their
+   * lists. A Custom Branding's plans are listed in its content library.
+   */
+  const isOwnPlan = (plan: { recordName: string }) =>
+    !isContentLibraryRecord(plan.recordName);
 
   const saveReadingPlanProgress = async (progress: ReadingPlanProgress) => {
     const parsed = ReadingPlanProgressSchema.parse(progress);
     await os.recordData(parsed.recordName, parsed.id, parsed, {
-      marker: "publicRead:readingPlanProgress",
+      marker: READING_PLAN_PROGRESS_MARKER,
     });
   };
 
@@ -1711,7 +1599,7 @@ export function createReadingPlansManager(
   ) => {
     const result = await os.listAllDataByMarker(
       recordName,
-      "publicRead:readingPlanProgress",
+      READING_PLAN_PROGRESS_MARKER,
       onPage
     );
     const readings = result.items
@@ -2382,6 +2270,9 @@ export function createReadingPlansManager(
         p.recordName === draft.plan.recordName &&
         p.address === draft.plan.address;
       batch(() => {
+        if (!isOwnPlan(draft.plan)) {
+          return;
+        }
         fullReadingPlans.value = fullReadingPlans.value.some(isDraft)
           ? fullReadingPlans.value.map((p) => (isDraft(p) ? draft.plan : p))
           : [...fullReadingPlans.value, draft.plan];
@@ -2510,17 +2401,40 @@ export function createReadingPlansManager(
    * pre-selected. Nothing is written yet — the first actual edit persists it,
    * so opening the wizard and immediately backing out leaves no empty plan
    * behind in the user's account.
+   *
+   * `recordName` saves the plan somewhere other than the user's own record:
+   * a Custom Branding's content library.
    */
-  const startEditingReadingPlan = () => {
+  const startEditingReadingPlan = (options?: {
+    recordName?: string;
+    /** The Custom Branding that library belongs to (`recordName.id`). */
+    customizationLocator?: string;
+  }) => {
     linkPreviews.cancel();
+    // A change to the plan open before still waiting to be written is
+    // written now, before this one replaces it.
+    if (draftSaveTimer !== null) {
+      void flushDraftSave();
+    }
     const userId = login.userId.value ?? "";
     const now = Date.now();
     editingReadingPlan.value = {
-      plan: createReadingPlan(userId, userId, `plan_${uuid()}`, now, {
-        status: "draft",
-        cadenceOptions: [DEFAULT_CADENCE_OPTIONS[0]!],
-        sessions: [createDraftSession(uuid())],
-      }),
+      plan: {
+        ...createReadingPlan(
+          options?.recordName ?? userId,
+          userId,
+          `plan_${uuid()}`,
+          now,
+          {
+            status: "draft",
+            cadenceOptions: [DEFAULT_CADENCE_OPTIONS[0]!],
+            sessions: [createDraftSession(uuid())],
+          }
+        ),
+        ...(options?.recordName && options.customizationLocator
+          ? { customizationLocator: options.customizationLocator }
+          : {}),
+      },
       selectedSessionIndex: 0,
       persisted: false,
       isNew: true,
@@ -2868,13 +2782,8 @@ export function createReadingPlansManager(
       clearTimeout(draftSaveTimer);
       draftSaveTimer = null;
     }
-    const plan: ReadingPlan = {
-      ...draft.plan,
-      title: draft.plan.title?.trim() || null,
-      status: "complete",
-      sessions: sessionsFromDraft(draft),
-      updatedAtMs: Date.now(),
-    };
+    const now = Date.now();
+    const plan = finishedReadingPlan(draft.plan, now);
     // Write through the shared chain so it can't land before an earlier
     // in-flight draft save and get overwritten by it. A failure here is the
     // user's to see (the wizard reports it and stays open), so it propagates —
@@ -2887,12 +2796,14 @@ export function createReadingPlansManager(
       p.recordName === plan.recordName && p.address === plan.address;
     const metadata = omit(plan, ["sessions"]);
     batch(() => {
-      fullReadingPlans.value = fullReadingPlans.value.some(isPlan)
-        ? fullReadingPlans.value.map((p) => (isPlan(p) ? plan : p))
-        : [...fullReadingPlans.value, plan];
-      userReadingPlans.value = userReadingPlans.value.some(isPlan)
-        ? userReadingPlans.value.map((p) => (isPlan(p) ? metadata : p))
-        : [...userReadingPlans.value, metadata];
+      if (isOwnPlan(plan)) {
+        fullReadingPlans.value = fullReadingPlans.value.some(isPlan)
+          ? fullReadingPlans.value.map((p) => (isPlan(p) ? plan : p))
+          : [...fullReadingPlans.value, plan];
+        userReadingPlans.value = userReadingPlans.value.some(isPlan)
+          ? userReadingPlans.value.map((p) => (isPlan(p) ? metadata : p))
+          : [...userReadingPlans.value, metadata];
+      }
       // Editing an already-open plan should leave the detail view showing what
       // was just saved, not the version it was opened with.
       if (selectedReadingPlan.value && isPlan(selectedReadingPlan.value)) {
@@ -3052,6 +2963,7 @@ export function createReadingPlansManager(
     retryReadingPlanPage: readingPlanPageLoader.retry,
     initialReadingPlanPageLoadPromise: readingPlanPageLoader.initialLoadPromise,
     getReadingPlanPageSeed: readingPlanPageLoader.getSeed,
+    reloadReadingPlanProgresses: syncReadingPlanProgresses,
   };
 }
 

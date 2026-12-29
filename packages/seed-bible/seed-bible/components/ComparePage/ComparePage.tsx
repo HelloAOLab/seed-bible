@@ -145,6 +145,12 @@ export function ComparePage(props: { state: SeedBibleState }) {
       url: toShareableUrl(state.navigation.currentUrl.peek()).href,
       title: title,
       kind: "compare",
+      copyTitle: t("share-copy-compare-link", {
+        defaultValue: "Copy comparison link",
+      }),
+      // A session follows the reader, not this page, so it would share
+      // something else.
+      hideSession: true,
       copiedMessage: t("compare-page-link-copied", {
         defaultValue: "Comparison link copied",
       }),

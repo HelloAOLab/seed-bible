@@ -3,10 +3,7 @@ import { useEffect } from "preact/hooks";
 import { useComputed, useSignal } from "@preact/signals";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import type { Annotation } from "../../managers/AnnotationsManager";
-import {
-  annotationVerseNumbers,
-  answeredNote,
-} from "../../managers/AnnotationsManager";
+import { annotationVerseNumbers } from "../../managers/AnnotationsManager";
 import type { StoredHighlight } from "../../managers/HighlightsManager";
 import {
   comparePlaylistSaves,
@@ -16,7 +13,6 @@ import {
   type PlaylistSave,
   type Save,
 } from "../../managers/SavesManager";
-import { translationShortName } from "../../managers/BibleDataManager";
 import type { Playlist } from "../../managers/PlaylistManager";
 import type { TodayPassageTarget } from "../../managers/TodayManager";
 import {
@@ -29,22 +25,18 @@ import {
 } from "../../managers/ReadingPlansManager";
 import {
   CONTENT_FILTERS,
-  annotationPlainText,
   highlightKey,
   type ContentFilter,
+  type ContentList,
 } from "../../managers/YourContentManager";
-import {
-  AnnotationPreview,
-  openDeleteAnnotationConfirm,
-} from "../Discover/AnnotationsSection";
-import { useReplyToLabel } from "../Discover/useReplyToLabel";
-import type { LoginManager } from "../../managers/LoginManager";
+import { openDeleteAnnotationConfirm } from "../Discover/AnnotationsSection";
 import { PlaylistRow } from "../Discover/PlaylistRow";
 import { HeroImageThumb } from "../HeroImageField/HeroImageField";
 import type { Bookmark } from "../../managers/BookmarksManager";
 import {
   openSaveModalForLocation,
   openSaveModalForPlaylist,
+  runSaveChange,
 } from "../Tabs/Tabs";
 import {
   BookmarkGlyph,
@@ -59,27 +51,62 @@ import {
 import { MaterialIcon, SeedBibleIcon } from "../icons";
 import { SearchBar } from "../SearchBar/SearchBar";
 import { openConfirmDeleteModal } from "../ConfirmDeleteModal/ConfirmDeleteModal";
-import { Spinner } from "../Spinner/Spinner";
+import { LoadingStatus } from "../LoadingStatus/LoadingStatus";
 import { ReadingPlanOptionsMenu } from "../ReadingPlansPane/ReadingPlanOptionsMenu";
 import { useI18n, type I18nHook } from "../../i18n";
+import { useAppConfig } from "../../app/appConfig";
+import {
+  AnnotationCard,
+  contentFilterLabel,
+  contentMatcher,
+  contentSections,
+  formatDate,
+  formatReference,
+  HighlightRow,
+  MetaSeparator,
+  PREVIEW_LIMIT,
+  referenceFields,
+  searchAnnotations,
+  searchHighlights,
+  SectionHeader,
+  verseNumbersOf,
+} from "./ContentParts";
+import { useTranslationShortName } from "../useTranslationShortName";
 import { Select } from "../Select/Select";
 import { UserImagesGrid } from "./UserImages";
+import {
+  PublishedExtensionsList,
+  publishedExtensionText,
+} from "./PublishedExtensions";
 import { CustomizationCard } from "../CustomizationEditPane/CustomizationCard";
+import { EmptyState } from "../EmptyState/EmptyState";
+import "../visuallyHidden.inline.css";
 import "./YourContentPane.css";
 import { Button } from "../Button/Button";
 
 export const YOUR_CONTENT_PANE_ID = "your-content-pane";
 
-/** How many items each section shows before "See all" opens the full list. */
-const PREVIEW_LIMIT = 3;
+/**
+ * Sections whose content is stored only on an account, so a signed-out user
+ * has none of it. Annotations, highlights and bookmarks aren't here: those are
+ * kept on the device until there is an account to add them to.
+ */
+const ACCOUNT_ONLY_SECTIONS: ReadonlySet<ContentFilter> = new Set([
+  "saves",
+  "playlists",
+  "reading-plans",
+  "branding",
+  "images",
+  "extensions",
+]);
 
 export interface YourContentScreenProps {
   state: SeedBibleState;
   /** Opens a passage in the reader and leaves this screen. */
   onOpenPassage: (target: TodayPassageTarget) => void;
   /**
-   * Opens the passage a note is on with its thread unfolded in Discover, and
-   * leaves this screen.
+   * Opens the passage a note is on with its thread unfolded and flashed in
+   * Discover, and leaves this screen.
    */
   onOpenAnnotationThread: (annotation: Annotation) => void;
   /** Starts a playlist and leaves this screen. */
@@ -114,166 +141,10 @@ export function YourContentPaneTitle() {
   return <>{t("your-content", { defaultValue: "Your content" })}</>;
 }
 
-/* ----------------------------------------------------------------- helpers */
-
-/** "Genesis 1:1", "Genesis 1:1-3", or "Genesis 1" with no verses. */
-function formatReference(
-  bookNames: Map<string, string>,
-  bookId: string,
-  chapterNumber: number,
-  verses: number[]
-): string {
-  const book = bookNames.get(bookId) ?? bookId;
-  const base = `${book} ${chapterNumber}`;
-  if (verses.length === 0) {
-    return base;
-  }
-  const first = verses[0];
-  const last = verses[verses.length - 1];
-  // A contiguous run reads as a range; anything gappier just names its ends.
-  return first === last ? `${base}:${first}` : `${base}:${first}-${last}`;
-}
-
-/**
- * Expands a stored verse target into its numbers. Highlights and saves
- * record a target the same way — one verse, or an inclusive `[start, end]`.
- */
-function verseNumbersOf(
-  verse: number | readonly [number, number] | undefined
-): number[] {
-  if (verse == null) {
-    return [];
-  }
-  if (typeof verse === "number") {
-    return [verse];
-  }
-  const [start, end] = verse;
-  return Array.from({ length: end - start + 1 }, (_, i) => start + i);
-}
-
-/**
- * "Nov 02, 2025", or "Nov 02" in `short` form.
- *
- * The short form is for the places the design puts a date inside a chip or a
- * tile, where the year would wrap the line. Undated content gets an empty
- * string rather than "Invalid Date".
- */
-function formatDate(
-  ms: number | null | undefined,
-  language: string,
-  form: "long" | "short" = "long"
-): string {
-  if (ms == null || !Number.isFinite(ms)) {
-    return "";
-  }
-  return new Date(ms).toLocaleDateString(language, {
-    month: "short",
-    day: "2-digit",
-    ...(form === "long" ? { year: "numeric" } : {}),
-  });
-}
-
-/**
- * A translation's short name ("VDV" for "arb_vdv"), the way the reader's
- * header gets it: from the translation's book list, which this loads if no
- * tab has (a save made in another translation, say). The id stands in until
- * then, or if it won't load.
- */
-function useTranslationShortName(
-  state: SeedBibleState,
-  translationId: string
-): string {
-  const { bibleData } = state;
-  const books = bibleData.translationBooks.value.get(translationId);
-
-  useEffect(() => {
-    if (!books) {
-      void bibleData.getTranslationBooks(translationId).catch(() => {});
-    }
-  }, [bibleData, translationId, books]);
-
-  return translationShortName(bibleData.translationBooks.value, translationId);
-}
-
-/**
- * The text of a verse, fetched on demand.
- *
- * Nothing stores the wording of a highlighted or annotated verse, only its
- * reference — so the quoted line in each card is read back from the
- * translation. Returns an empty string until it arrives (and if it never
- * does), which the cards render as just the reference.
- */
-function useVerseText(
-  state: SeedBibleState,
-  translationId: string | undefined,
-  bookId: string,
-  chapterNumber: number,
-  verse: number | undefined
-): string {
-  const text = useSignal("");
-
-  useEffect(() => {
-    let cancelled = false;
-    if (verse == null) {
-      text.value = "";
-      return;
-    }
-    const translation = translationId ?? state.today.getDefaultTranslation();
-    if (!translation) {
-      return;
-    }
-    void state.today
-      .getVerseText(translation, bookId, chapterNumber, verse)
-      .then((value) => {
-        if (!cancelled) {
-          text.value = value ?? "";
-        }
-      })
-      .catch(() => {
-        // A verse that won't load just shows as its reference.
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [translationId, bookId, chapterNumber, verse]);
-
-  return text.value;
-}
-
 /* ---------------------------------------------------------------- sections */
 
-function SectionHeader(props: {
-  title: string;
-  /** Omitted when the section is already showing everything it has. */
-  onSeeAll?: () => void;
-}) {
-  const { t } = useI18n();
-  return (
-    <div className="sb-content-section-head">
-      <h3 className="sb-content-section-title">{props.title}</h3>
-      {props.onSeeAll ? (
-        <button
-          type="button"
-          className="sb-content-see-all"
-          onClick={props.onSeeAll}
-        >
-          {t("see-all", { defaultValue: "See all" })}
-        </button>
-      ) : null}
-    </div>
-  );
-}
-
-/** "Reply to {author}" on a reply's card, or just "Reply" when it answers the user's own note. */
-function AnnotationReplyLabel(props: {
-  replyToUserId: string | null | undefined;
-  login: LoginManager;
-}) {
-  const label = useReplyToLabel(props.replyToUserId, props.login);
-  return <span className="sb-content-annotation-reply-to">{label}</span>;
-}
-
-function AnnotationCard(props: {
+/** One of the user's own notes, with its edit and delete menu. */
+function OwnAnnotationCard(props: {
   state: SeedBibleState;
   annotation: Annotation;
   /**
@@ -281,38 +152,21 @@ function AnnotationCard(props: {
    * dialog can say it has when the chapter's notes can't be read.
    */
   ownReplyCount: number;
-  onOpenPassage: (target: TodayPassageTarget) => void;
-  /** Opens a reply in Discover, under the note it answers. */
+  /** Opens the note in Discover, in its thread (a reply, under the note it answers). */
   onOpenThread: () => void;
   onEdit: () => void;
   /** Erases the annotation, once the user has confirmed. */
   onDelete: () => Promise<void>;
 }) {
   const { state, annotation } = props;
-  const { t, language } = useI18n();
-  const bookNames = state.today.bookNames.value;
-  const verses = annotationVerseNumbers(annotation);
-  const verseText = useVerseText(
-    state,
-    undefined,
-    annotation.bookId,
-    annotation.chapterNumber,
-    verses[0]
-  );
+  const { t } = useI18n();
   const reference = formatReference(
-    bookNames,
+    state.today.bookNames.value,
     annotation.bookId,
     annotation.chapterNumber,
-    verses
+    annotationVerseNumbers(annotation)
   );
-
   const isReply = !!annotation.data.replyTo;
-  const openPassage = () =>
-    props.onOpenPassage({
-      bookId: annotation.bookId,
-      chapter: annotation.chapterNumber,
-      verse: verses[0],
-    });
 
   // Counts friends' replies as well as the user's own, which only the
   // chapter's notes can tell. When they couldn't all be read, the user's own
@@ -355,31 +209,12 @@ function AnnotationCard(props: {
     );
   };
 
-  const open = () => {
-    if (isReply) {
-      props.onOpenThread();
-    } else {
-      openPassage();
-    }
-  };
-
   return (
-    <div className="sb-content-annotation">
-      <div className="sb-content-annotation-head">
-        <span className="sb-content-annotation-meta">
-          <span className="sb-content-date">
-            {formatDate(annotation.data.createdAtMs, language)}
-          </span>
-          {isReply ? (
-            <>
-              <MetaSeparator />
-              <AnnotationReplyLabel
-                replyToUserId={answeredNote(annotation.data)?.userId}
-                login={state.login}
-              />
-            </>
-          ) : null}
-        </span>
+    <AnnotationCard
+      state={state}
+      annotation={annotation}
+      onOpenThread={props.onOpenThread}
+      menu={
         <ContextMenuWithButton
           icon="more_horiz"
           buttonClassName="sb-content-kebab"
@@ -404,32 +239,13 @@ function AnnotationCard(props: {
             <span>{t("delete", { defaultValue: "Delete" })}</span>
           </ContextMenuItem>
         </ContextMenuWithButton>
-      </div>
-
-      <button type="button" className="sb-content-quote" onClick={open}>
-        {verseText ? (
-          <span className="sb-content-quote-text">{verseText}</span>
-        ) : null}
-        <span className="sb-content-quote-ref">{reference}</span>
-      </button>
-
-      <div className="sb-content-annotation-body">
-        <AnnotationPreview html={annotation.data.html} />
-      </div>
-    </div>
+      }
+    />
   );
 }
 
-/** The dot between a card's details, as on the sidebar's tab rows. */
-function MetaSeparator() {
-  return (
-    <span className="sb-content-meta-sep" aria-hidden="true">
-      •
-    </span>
-  );
-}
-
-function HighlightRow(props: {
+/** One of the user's own highlights, with its delete menu. */
+function OwnHighlightRow(props: {
   state: SeedBibleState;
   stored: StoredHighlight;
   onOpenPassage: (target: TodayPassageTarget) => void;
@@ -438,27 +254,11 @@ function HighlightRow(props: {
 }) {
   const { state, stored } = props;
   const { t } = useI18n();
-  const bookNames = state.today.bookNames.value;
-  const verses = verseNumbersOf(stored.highlight.verse);
-  const translation = useTranslationShortName(state, stored.translationId);
-  const verseText = useVerseText(
-    state,
-    stored.translationId,
-    stored.bookId,
-    stored.chapterNumber,
-    verses[0]
-  );
-
-  // Same variable the reader paints highlights with, so a custom colour and a
-  // theme's palette both come out right here.
-  const color =
-    stored.highlight.customColor ??
-    `var(--sb-highlight-${stored.highlight.colorId}-color, var(--sb-primary-color))`;
   const reference = formatReference(
-    bookNames,
+    state.today.bookNames.value,
     stored.bookId,
     stored.chapterNumber,
-    verses
+    verseNumbersOf(stored.highlight.verse)
   );
 
   const confirmDelete = () =>
@@ -483,49 +283,28 @@ function HighlightRow(props: {
     });
 
   return (
-    // The menu is a sibling of the quote, as on the annotation card above: a
-    // <button> cannot nest inside another one.
-    <div className="sb-content-highlight-row">
-      <button
-        type="button"
-        className="sb-content-highlight"
-        style={{ borderInlineStartColor: color }}
-        onClick={() =>
-          props.onOpenPassage({
-            bookId: stored.bookId,
-            chapter: stored.chapterNumber,
-            verse: verses[0],
-            translationId: stored.translationId,
-          })
-        }
-      >
-        {verseText ? (
-          <span className="sb-content-highlight-text">{verseText}</span>
-        ) : null}
-        <span className="sb-content-highlight-meta">
-          <span className="sb-content-highlight-ref">{reference}</span>
-          <MetaSeparator />
-          <span className="sb-content-highlight-translation">
-            {translation}
-          </span>
-        </span>
-      </button>
-      <ContextMenuWithButton
-        icon="more_horiz"
-        buttonClassName="sb-content-kebab"
-        label={t("more-options", { defaultValue: "More options" })}
-      >
-        <ContextMenuItem onClick={confirmDelete}>
-          <MaterialIcon
-            className="sb-context-menu-item-icon"
-            aria-hidden="true"
-          >
-            delete
-          </MaterialIcon>
-          <span>{t("delete", { defaultValue: "Delete" })}</span>
-        </ContextMenuItem>
-      </ContextMenuWithButton>
-    </div>
+    <HighlightRow
+      state={state}
+      stored={stored}
+      onOpenPassage={props.onOpenPassage}
+      menu={
+        <ContextMenuWithButton
+          icon="more_horiz"
+          buttonClassName="sb-content-kebab"
+          label={t("more-options", { defaultValue: "More options" })}
+        >
+          <ContextMenuItem onClick={confirmDelete}>
+            <MaterialIcon
+              className="sb-context-menu-item-icon"
+              aria-hidden="true"
+            >
+              delete
+            </MaterialIcon>
+            <span>{t("delete", { defaultValue: "Delete" })}</span>
+          </ContextMenuItem>
+        </ContextMenuWithButton>
+      }
+    />
   );
 }
 
@@ -607,7 +386,13 @@ function SaveCard(props: {
         {inOtherFolders ? (
           <ContextMenuItem
             onClick={() =>
-              void state.saves.removeSaveFromCategory(save.id, props.folder)
+              runSaveChange(
+                state,
+                state.saves.removeSaveFromCategory(save.id, props.folder),
+                t("remove-from-folder-failed", {
+                  defaultValue: "Couldn't remove it from the folder.",
+                })
+              )
             }
           >
             <MaterialIcon
@@ -648,7 +433,10 @@ function SavePill(props: {
   const bookNames = state.today.bookNames.value;
   const verse = verseNumbersOf(save.verse)[0];
   const book = bookNames.get(save.bookId) ?? save.bookId;
-  const translation = useTranslationShortName(state, save.translationId);
+  const translation = useTranslationShortName(
+    state.bibleData,
+    save.translationId
+  );
   // The whole range, so two saves that start on the same verse don't look
   // like duplicates.
   const name = `${book} ${save.chapterNumber}${formatSaveVerse(save.verse)}`;
@@ -765,7 +553,10 @@ function BookmarkRow(props: {
 }) {
   const { state, bookmark } = props;
   const { t } = useI18n();
-  const translation = useTranslationShortName(state, bookmark.translationId);
+  const translation = useTranslationShortName(
+    state.bibleData,
+    bookmark.translationId
+  );
 
   return (
     <div className="sb-content-bookmark-row">
@@ -926,13 +717,130 @@ function readingPlanStatusLabel(
   });
 }
 
+function SignInButton(props: { state: SeedBibleState }) {
+  const { t } = useI18n();
+  const signIn = async () => {
+    try {
+      await props.state.login.login();
+    } catch (error) {
+      console.error("Sign-in failed:", error);
+    }
+  };
+  return (
+    <Button
+      variant="primary"
+      shape="pill"
+      className="sb-content-sign-in"
+      onClick={() => void signIn()}
+    >
+      {t("log-in", { defaultValue: "Log in" })}
+    </Button>
+  );
+}
+
+/** Why the list is only what this device holds. */
+type DeviceContentReason = "signed-out" | "offline" | "unreachable";
+
+/**
+ * Loads the notes and highlights again, with a spinner while it runs: the
+ * reload is quiet, so without one a press would show nothing until it
+ * finished.
+ */
+function RetryLoadButton(props: { state: SeedBibleState; className: string }) {
+  const { t } = useI18n();
+  const retrying = useSignal(false);
+  const retry = () => {
+    retrying.value = true;
+    void props.state.yourContent.load({ force: true }).finally(() => {
+      retrying.value = false;
+    });
+  };
+  return (
+    <Button
+      shape="pill"
+      className={props.className}
+      loading={retrying.value}
+      onClick={retry}
+    >
+      {t("try-again", { defaultValue: "Try again" })}
+    </Button>
+  );
+}
+
+/**
+ * Says the list is only what this device holds: for a signed-out reader,
+ * with a way to sign in; for a signed-in one who is offline, with no action,
+ * since the list reloads by itself once the connection comes back; and for
+ * a signed-in one who is online but whose account couldn't be read, with a
+ * way to try again.
+ */
+function DeviceContentCard(props: {
+  state: SeedBibleState;
+  reason: DeviceContentReason;
+}) {
+  const { t } = useI18n();
+  const { reason } = props;
+  return (
+    <section
+      className="sb-content-device-card"
+      aria-label={t("your-content-device-card-label", {
+        defaultValue: "Where this content is saved",
+      })}
+    >
+      <span className="sb-content-device-card-icon" aria-hidden="true">
+        <MaterialIcon>
+          {reason === "signed-out"
+            ? "devices"
+            : reason === "offline"
+              ? "cloud_off"
+              : "sync_problem"}
+        </MaterialIcon>
+      </span>
+      <div className="sb-content-device-card-text">
+        <p className="sb-content-device-card-title">
+          {reason === "signed-out"
+            ? t("your-content-device-only-title", {
+                defaultValue: "Saved on this device only",
+              })
+            : t("your-content-device-only-offline-title", {
+                defaultValue: "Showing content saved on this device",
+              })}
+        </p>
+        <p className="sb-content-device-card-message">
+          {reason === "signed-out"
+            ? t("your-content-device-only", {
+                defaultValue:
+                  "Sign in to back up your notes, highlights and bookmarks, and to use saves, playlists and reading plans.",
+              })
+            : reason === "offline"
+              ? t("your-content-device-only-offline", {
+                  defaultValue:
+                    "Connect to the internet to see everything in your account.",
+                })
+              : t("your-content-device-only-unreachable", {
+                  defaultValue:
+                    "Your account couldn't be reached, so some of your content may be missing.",
+                })}
+        </p>
+      </div>
+      {reason === "signed-out" ? <SignInButton state={props.state} /> : null}
+      {reason === "unreachable" ? (
+        <RetryLoadButton
+          state={props.state}
+          className="sb-content-device-retry"
+        />
+      ) : null}
+    </section>
+  );
+}
+
 /* ------------------------------------------------------------------ screen */
 
 /**
  * The "Your content" screen (issue #1553): everything the reader has made —
  * annotations, highlights, saves, bookmarks, playlists, reading plans, branding
- * customizations and uploaded images — in one place, filtered by a search box
- * and a dropdown.
+ * customizations, uploaded images and published extensions — in one place,
+ * filtered by a search box and a dropdown.
  *
  * "All" shows the first few of each section with a "See all" that switches
  * the filter dropdown to that one section in full.
@@ -948,9 +856,11 @@ export function YourContentPane(props: YourContentScreenProps) {
     readingPlans,
     gallery,
     customizations,
+    publishedExtensions,
   } = state;
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const userId = state.login.userId.value;
+  const { customDomain } = useAppConfig();
 
   // Every open refreshes, so a verse highlighted or annotated in the reader
   // since the last visit shows up. It's quiet when content is already
@@ -959,8 +869,8 @@ export function YourContentPane(props: YourContentScreenProps) {
     void yourContent.load({ force: true });
   }, []);
 
-  // Bookmarks load on sign-in by themselves; asking again here retries one
-  // that failed then. Tracked so the Bookmarks filter can tell "none yet" from
+  // Bookmarks load on their own when the user signs in or out; asking again
+  // here retries one that failed then. Tracked so the Bookmarks filter can tell "none yet" from
   // "still loading" and "couldn't load" — the list is empty in all three.
   const bookmarksLoad = useSignal<"loading" | "loaded" | "failed">("loading");
   const loadBookmarks = () => {
@@ -975,36 +885,40 @@ export function YourContentPane(props: YourContentScreenProps) {
     );
   };
 
-  // Uploaded images, customizations and bookmarks each have their own store,
-  // not what `load` reads.
+  // Uploaded images, customizations, bookmarks and published extensions each
+  // have their own store, not what `load` reads. Bookmarks are kept on the
+  // device while signed out, so they load either way.
   useEffect(() => {
     if (userId) {
       void gallery.syncPhotos();
       void customizations.load();
-      loadBookmarks();
+      void publishedExtensions.load();
     }
+    loadBookmarks();
   }, [userId]);
 
   // Highlights carry no words of their own, so searching them means reading
   // their chapters back. Kicked off on the first search rather than on open:
   // someone who never types costs nothing, and someone who does pays once.
+  // Again when highlights arrive mid-search, which reads only the new ones.
+  const searchingContent = yourContent.query.value.trim().length > 0;
+  const highlightList = yourContent.highlights.value;
   useEffect(() => {
-    if (yourContent.query.value.trim().length > 0) {
+    if (searchingContent) {
       void yourContent.readHighlightVerseText();
     }
-  }, [yourContent.query.value.trim().length > 0]);
+  }, [searchingContent, highlightList]);
 
   const filter = yourContent.filter.value;
   const status = yourContent.status.value;
+  const source = yourContent.source.value;
   const rawQuery = yourContent.query.value;
 
   const needle = useComputed(() =>
     yourContent.query.value.trim().toLowerCase()
   ).value;
 
-  const matches = (...fields: (string | null | undefined)[]) =>
-    needle.length === 0 ||
-    fields.some((field) => field?.toLowerCase().includes(needle));
+  const matches = contentMatcher(needle);
 
   const bookNames = state.today.bookNames.value;
   // A bookmark is named in its own translation, as in the sidebar and on
@@ -1012,31 +926,10 @@ export function YourContentPane(props: YourContentScreenProps) {
   // bookmark should read the same wherever it shows.
   const bookmarkLocationText = useBookmarkLocationText(state);
 
-  /**
-   * What a reference is searchable by: the reference exactly as its own row
-   * prints it, so anything you can read on screen you can type — "John",
-   * "John 3" and "John 3:16" all reach a highlight of John 3:16. Plus the raw
-   * book id, which is both what a row falls back to before book names have
-   * loaded and what someone typing "JHN" means.
-   *
-   * Matching is substring, as everywhere in this box, so "Psalm 3" also
-   * reaches Psalm 30. Narrowing that would mean parsing the query as a
-   * reference rather than searching text.
-   */
-  const referenceFields = (
-    bookId: string,
-    chapterNumber: number,
-    verses: number[]
-  ): string[] => [
-    formatReference(bookNames, bookId, chapterNumber, verses),
-    bookId,
-  ];
-
-  const visibleAnnotations = yourContent.annotations.value.filter((a) =>
-    matches(
-      annotationPlainText(a),
-      ...referenceFields(a.bookId, a.chapterNumber, annotationVerseNumbers(a))
-    )
+  const visibleAnnotations = searchAnnotations(
+    yourContent.annotations.value,
+    matches,
+    bookNames
   );
   // From the whole list, not the search's matches: a reply still goes with
   // its note when the search hides it.
@@ -1047,25 +940,22 @@ export function YourContentPane(props: YourContentScreenProps) {
       ownReplyCounts.set(noteId, (ownReplyCounts.get(noteId) ?? 0) + 1);
     }
   }
-  const verseTextByHighlight = yourContent.highlightVerseText.value;
-  const visibleHighlights = yourContent.highlights.value.filter((h) =>
-    matches(
-      ...referenceFields(
-        h.bookId,
-        h.chapterNumber,
-        verseNumbersOf(h.highlight.verse)
-      ),
-      // The words the highlight is of, once they have been read back. A
-      // range matches on any of its verses, which is what the highlight
-      // covers even though the row quotes only the first.
-      verseTextByHighlight.get(highlightKey(h))
-    )
+  const visibleHighlights = searchHighlights(
+    yourContent.highlights.value,
+    matches,
+    bookNames,
+    yourContent.highlightVerseText.value
   );
   // In Bible order. The list arrives in the order the saves were made.
   const visibleSaves = saves.saves.value
     .filter((b) =>
       matches(
-        ...referenceFields(b.bookId, b.chapterNumber, verseNumbersOf(b.verse))
+        ...referenceFields(
+          bookNames,
+          b.bookId,
+          b.chapterNumber,
+          verseNumbersOf(b.verse)
+        )
       )
     )
     .sort(compareSaves);
@@ -1122,40 +1012,20 @@ export function YourContentPane(props: YourContentScreenProps) {
       ? [...gallery.photos.value].sort((a, b) => b.createdAtMs - a.createdAtMs)
       : [];
 
-  const showing = (section: ContentFilter) =>
-    filter === "all" || filter === section;
-  /** In "all" each section is a preview; a chosen section shows everything. */
-  const limit = (items: unknown[]) =>
-    filter === "all" ? Math.min(items.length, PREVIEW_LIMIT) : items.length;
-  const seeAll = (section: ContentFilter, items: unknown[]) =>
-    filter === "all" && items.length > PREVIEW_LIMIT
-      ? () => {
-          yourContent.filter.value = section;
-        }
-      : undefined;
+  const visibleExtensions = userId
+    ? publishedExtensions.published.value.filter((extension) => {
+        const { title, description } = publishedExtensionText(
+          extension.meta,
+          language
+        );
+        return matches(title, description, extension.meta.id);
+      })
+    : [];
 
-  const filterLabel = (value: ContentFilter): string => {
-    switch (value) {
-      case "all":
-        return t("all", { defaultValue: "All" });
-      case "annotations":
-        return t("annotations", { defaultValue: "Annotations" });
-      case "highlights":
-        return t("highlights", { defaultValue: "Highlights" });
-      case "saves":
-        return t("saves", { defaultValue: "Saves" });
-      case "bookmarks":
-        return t("bookmarks", { defaultValue: "Bookmarks" });
-      case "playlists":
-        return t("playlists", { defaultValue: "Playlists" });
-      case "reading-plans":
-        return t("reading-plans", { defaultValue: "Reading plans" });
-      case "branding":
-        return t("branding", { defaultValue: "Branding" });
-      case "images":
-        return t("images", { defaultValue: "Images" });
-    }
-  };
+  const { showing, limit, seeAll } = contentSections(filter, (section) => {
+    yourContent.filter.value = section;
+  });
+  const filterLabel = (value: ContentFilter) => contentFilterLabel(value, t);
 
   const sectionCounts: Record<Exclude<ContentFilter, "all">, number> = {
     annotations: visibleAnnotations.length,
@@ -1166,6 +1036,7 @@ export function YourContentPane(props: YourContentScreenProps) {
     "reading-plans": visibleReadingPlans.length,
     branding: visibleCustomizations.length,
     images: visibleImages.length,
+    extensions: visibleExtensions.length,
   };
 
   /**
@@ -1178,18 +1049,63 @@ export function YourContentPane(props: YourContentScreenProps) {
 
   // Only the Bookmarks filter waits on bookmarks: under "all" they are one
   // section among many, and simply appear when they arrive.
-  const onBookmarksChip = filter === "bookmarks" && !!userId;
+  const onBookmarksChip = filter === "bookmarks";
   const bookmarksPending = onBookmarksChip && bookmarksLoad.value === "loading";
   const bookmarksFailed =
     onBookmarksChip &&
     bookmarksLoad.value === "failed" &&
     sectionCounts.bookmarks === 0;
 
+  // A signed-out user on a section that needs an account gets the sign-in
+  // prompt in place of that section's empty message.
+  const needsAccount = !userId && ACCOUNT_ONLY_SECTIONS.has(filter);
+  // A signed-out list is always only this device's, so it says so wherever
+  // it shows one; a signed-in list only once the account couldn't be reached.
+  // Either way only once a list has loaded: beside a load error, the card
+  // would describe content the screen just said it couldn't read.
+  const showDeviceCard =
+    status === "ready" && (userId ? source !== "account" : !needsAccount);
+  const deviceReason: DeviceContentReason = !userId
+    ? "signed-out"
+    : source === "device-unreachable"
+      ? "unreachable"
+      : "offline";
+
+  // Published extensions are waited on under "all" too, but only while
+  // nothing else has turned up: otherwise someone whose only content is
+  // extensions would be told they have nothing until the list arrives. A
+  // failed list is reported under "all" as well, or it would look like none.
+  const extensionsStatus = publishedExtensions.status.value;
+  const extensionsShown =
+    !!userId && (filter === "extensions" || filter === "all");
+  const extensionsPending =
+    extensionsShown &&
+    (extensionsStatus === "loading" || extensionsStatus === "idle") &&
+    (filter === "extensions" ||
+      (status === "ready" &&
+        Object.values(sectionCounts).every((count) => count === 0)));
+  const extensionsFailed = extensionsShown && extensionsStatus === "error";
+
+  // A list that couldn't be read while the other could is reported under
+  // "all" and its own section, or its empty section would read as none.
+  const failedLists = yourContent.failedLists.value;
+  const listFailed = (list: ContentList) =>
+    status === "ready" &&
+    failedLists.has(list) &&
+    (filter === "all" || filter === list);
+  const annotationsFailed = listFailed("annotations");
+  const highlightsFailed = listFailed("highlights");
+
   const nothingToShow =
     status === "ready" &&
     !stillSearching &&
     !bookmarksPending &&
     !bookmarksFailed &&
+    !needsAccount &&
+    !extensionsPending &&
+    !extensionsFailed &&
+    !annotationsFailed &&
+    !highlightsFailed &&
     (filter === "all"
       ? Object.values(sectionCounts).every((count) => count === 0)
       : sectionCounts[filter] === 0);
@@ -1198,6 +1114,21 @@ export function YourContentPane(props: YourContentScreenProps) {
     if (needle.length > 0) {
       return t("your-content-no-matches", {
         defaultValue: "Nothing matches that search.",
+      });
+    }
+    // The account wasn't read, so "you make will show up here" would tell
+    // someone with content in it that they have none. `source` describes only
+    // the notes and highlights; the other sections have their own stores,
+    // which can't have read the account either while offline, but may have
+    // when only the notes and highlights failed.
+    const fromSource =
+      filter === "all" || filter === "annotations" || filter === "highlights";
+    const accountNotRead = fromSource
+      ? source !== "account"
+      : source === "device";
+    if (userId && accountNotRead) {
+      return t("your-content-empty-account-not-on-device", {
+        defaultValue: "Nothing from your account is saved on this device yet.",
       });
     }
     switch (filter) {
@@ -1235,13 +1166,91 @@ export function YourContentPane(props: YourContentScreenProps) {
           defaultValue:
             "Images you upload as covers for playlists and reading plans will show up here.",
         });
-      case "all":
-        return t("your-content-empty", {
+      case "extensions":
+        return t("your-content-empty-extensions", {
           defaultValue:
-            "Notes, highlights, bookmarks, saves, playlists and reading plans you make will show up here.",
+            "Extensions you publish to your account will show up here.",
         });
+      case "all":
+        return userId
+          ? t("your-content-empty", {
+              defaultValue:
+                "Notes, highlights, bookmarks, saves, playlists and reading plans you make will show up here.",
+            })
+          : t("your-content-empty-signed-out", {
+              defaultValue:
+                "Notes, highlights and bookmarks you make will show up here.",
+            });
     }
   };
+
+  const needsAccountMessage = (): { title: string; hint: string } => {
+    switch (filter) {
+      case "saves":
+      default:
+        return {
+          title: t("your-content-needs-account-saves", {
+            defaultValue: "Saves need an account",
+          }),
+          hint: t("your-content-sign-in-saves", {
+            defaultValue:
+              "Sign in to save passages and find them again on any device.",
+          }),
+        };
+      case "playlists":
+        return {
+          title: t("your-content-needs-account-playlists", {
+            defaultValue: "Playlists need an account",
+          }),
+          hint: t("your-content-sign-in-playlists", {
+            defaultValue:
+              "Sign in to create playlists and play them on any device.",
+          }),
+        };
+      case "reading-plans":
+        return {
+          title: t("your-content-needs-account-reading-plans", {
+            defaultValue: "Reading plans need an account",
+          }),
+          hint: t("your-content-sign-in-reading-plans", {
+            defaultValue:
+              "Sign in to create reading plans and follow them on any device.",
+          }),
+        };
+      case "branding":
+        return {
+          title: t("your-content-needs-account-branding", {
+            defaultValue: "Custom branding needs an account",
+          }),
+          hint: t("your-content-sign-in-branding", {
+            defaultValue:
+              "Sign in to create custom branding for your playlists and reading plans.",
+          }),
+        };
+      case "images":
+        return {
+          title: t("your-content-needs-account-images", {
+            defaultValue: "Images need an account",
+          }),
+          hint: t("your-content-sign-in-images", {
+            defaultValue:
+              "Sign in to upload covers for your playlists and reading plans.",
+          }),
+        };
+      case "extensions":
+        return {
+          title: t("your-content-needs-account-extensions", {
+            defaultValue: "Published extensions need an account",
+          }),
+          hint: t("your-content-sign-in-extensions", {
+            defaultValue:
+              "Sign in to see and manage the extensions you've published.",
+          }),
+        };
+    }
+  };
+
+  const needsAccountCopy = needsAccount ? needsAccountMessage() : null;
 
   return (
     <div className="sb-content-screen">
@@ -1291,7 +1300,34 @@ export function YourContentPane(props: YourContentScreenProps) {
                 })}
               </ContextMenuItem>
             ) : null}
-            {userId ? (
+            {/* A Custom Branding's own domain can't make a studio (CasualOS
+                only allows that from Seed Bible's own site), and its accounts
+                are separate anyway, so brandings are made on the main site. */}
+            {customDomain ? (
+              <ContextMenuItem
+                onClick={() => {
+                  window.open(
+                    `${customDomain.mainSiteOrigin}/?content=open`,
+                    "_blank",
+                    "noopener,noreferrer"
+                  );
+                }}
+                aria-label={t("create-custom-branding-on-main-site", {
+                  site: new URL(customDomain.mainSiteOrigin).hostname,
+                  defaultValue: "Custom Branding (opens {{site}})",
+                })}
+              >
+                <MaterialIcon className="sb-context-menu-item-icon">
+                  palette
+                </MaterialIcon>
+                {t("create-custom-branding-menu-item", {
+                  defaultValue: "Custom Branding",
+                })}
+                <MaterialIcon className="sb-content-create-external-icon">
+                  open_in_new
+                </MaterialIcon>
+              </ContextMenuItem>
+            ) : userId ? (
               <ContextMenuItem onClick={props.onCreateCustomization}>
                 <MaterialIcon className="sb-context-menu-item-icon">
                   palette
@@ -1316,7 +1352,14 @@ export function YourContentPane(props: YourContentScreenProps) {
               yourContent.filter.value = value as ContentFilter;
             }}
           >
-            {CONTENT_FILTERS.map((value) => (
+            {CONTENT_FILTERS.filter(
+              // The selected section stays listed even when locked (it was
+              // picked before signing out), or the dropdown would show blank.
+              (value) =>
+                !!userId ||
+                !ACCOUNT_ONLY_SECTIONS.has(value) ||
+                value === filter
+            ).map((value) => (
               <option key={value} value={value}>
                 {filterLabel(value)}
               </option>
@@ -1324,13 +1367,15 @@ export function YourContentPane(props: YourContentScreenProps) {
           </Select>
         </div>
 
-        {status === "loading" || stillSearching || bookmarksPending ? (
-          <p className="sb-content-status sb-content-status--loading">
-            <Spinner />
+        {status === "loading" ||
+        stillSearching ||
+        bookmarksPending ||
+        extensionsPending ? (
+          <LoadingStatus size="pill" className="sb-content-loading">
             {t("loading-your-content", {
               defaultValue: "Gathering your content…",
             })}
-          </p>
+          </LoadingStatus>
         ) : null}
 
         {status === "error" ? (
@@ -1367,8 +1412,65 @@ export function YourContentPane(props: YourContentScreenProps) {
           </div>
         ) : null}
 
+        {extensionsFailed ? (
+          <div className="sb-content-status">
+            <p>
+              {t("published-extensions-load-failed", {
+                defaultValue:
+                  "Couldn't load your published extensions. Please try again.",
+              })}
+            </p>
+            <Button
+              shape="pill"
+              className="sb-content-retry"
+              onClick={() => void publishedExtensions.load()}
+            >
+              {t("try-again", { defaultValue: "Try again" })}
+            </Button>
+          </div>
+        ) : null}
+
+        {annotationsFailed ? (
+          <div className="sb-content-status sb-content-annotations-failed">
+            <p>
+              {t("your-content-annotations-load-failed", {
+                defaultValue:
+                  "Couldn't load your annotations. Please try again.",
+              })}
+            </p>
+            <RetryLoadButton state={state} className="sb-content-retry" />
+          </div>
+        ) : null}
+
+        {highlightsFailed ? (
+          <div className="sb-content-status sb-content-highlights-failed">
+            <p>
+              {t("your-content-highlights-load-failed", {
+                defaultValue:
+                  "Couldn't load your highlights. Please try again.",
+              })}
+            </p>
+            <RetryLoadButton state={state} className="sb-content-retry" />
+          </div>
+        ) : null}
+
+        {showDeviceCard ? (
+          <DeviceContentCard state={state} reason={deviceReason} />
+        ) : null}
+
         {nothingToShow ? (
           <p className="sb-content-status">{emptyMessage()}</p>
+        ) : null}
+
+        {needsAccountCopy ? (
+          <EmptyState
+            size="panel"
+            className="sb-content-needs-account"
+            title={needsAccountCopy.title}
+            action={<SignInButton state={state} />}
+          >
+            {needsAccountCopy.hint}
+          </EmptyState>
         ) : null}
 
         {showing("annotations") && visibleAnnotations.length > 0 ? (
@@ -1381,12 +1483,11 @@ export function YourContentPane(props: YourContentScreenProps) {
               {visibleAnnotations
                 .slice(0, limit(visibleAnnotations))
                 .map((annotation) => (
-                  <AnnotationCard
+                  <OwnAnnotationCard
                     key={annotation.id}
                     state={state}
                     annotation={annotation}
                     ownReplyCount={ownReplyCounts.get(annotation.id) ?? 0}
-                    onOpenPassage={onOpenPassage}
                     onOpenThread={() =>
                       props.onOpenAnnotationThread(annotation)
                     }
@@ -1422,7 +1523,7 @@ export function YourContentPane(props: YourContentScreenProps) {
               {visibleHighlights
                 .slice(0, limit(visibleHighlights))
                 .map((stored, index) => (
-                  <HighlightRow
+                  <OwnHighlightRow
                     onClear={async () => {
                       // Same optimistic pattern as deleting an annotation
                       // above: drop it now so a cleared highlight does not sit
@@ -1601,6 +1702,19 @@ export function YourContentPane(props: YourContentScreenProps) {
             <UserImagesGrid
               state={state}
               photos={visibleImages.slice(0, limit(visibleImages))}
+            />
+          </section>
+        ) : null}
+
+        {showing("extensions") && visibleExtensions.length > 0 ? (
+          <section className="sb-content-section">
+            <SectionHeader
+              title={t("extensions", { defaultValue: "Extensions" })}
+              onSeeAll={seeAll("extensions", visibleExtensions)}
+            />
+            <PublishedExtensionsList
+              state={state}
+              extensions={visibleExtensions.slice(0, limit(visibleExtensions))}
             />
           </section>
         ) : null}

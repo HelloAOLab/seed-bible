@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type {
+  CLSMetricWithAttribution,
   FCPMetricWithAttribution,
   LCPMetricWithAttribution,
 } from "web-vitals/attribution";
 import {
+  clsBreakdown,
   fcpBreakdown,
   lcpBreakdown,
 } from "../../../../packages/seed-bible/seed-bible/app/webVitalsBreakdown";
@@ -158,5 +160,51 @@ describe("fcpBreakdown", () => {
       effective_connection_type: "3g",
     });
     expect(props).not.toHaveProperty("page_load_outcome");
+  });
+});
+
+describe("clsBreakdown", () => {
+  const makeCls = (
+    value: number,
+    attribution: Partial<CLSMetricWithAttribution["attribution"]>
+  ) =>
+    ({
+      name: "CLS",
+      value,
+      rating: "needs-improvement",
+      navigationType: "navigate",
+      attribution,
+    }) as unknown as CLSMetricWithAttribution;
+
+  it("names what moved most and when, keeping the score's decimals", () => {
+    const props = clsBreakdown(
+      makeCls(0.1284, {
+        largestShiftTarget: "#app > div.sb-reader-floating-nav",
+        largestShiftValue: 0.0912,
+        largestShiftTime: 5110.6,
+        loadState: "complete",
+      }),
+      { connection: { effectiveType: "3g" }, pageLoadOutcome: "hydrated" }
+    );
+
+    expect(props).toMatchObject({
+      value: 0.1284,
+      element: "#app > div.sb-reader-floating-nav",
+      largest_shift_value: 0.0912,
+      largest_shift_time_ms: 5111,
+      load_state: "complete",
+      effective_connection_type: "3g",
+      page_load_outcome: "hydrated",
+    });
+  });
+
+  it("reports a page where nothing moved", () => {
+    expect(clsBreakdown(makeCls(0, {}), {})).toMatchObject({
+      value: 0,
+      element: null,
+      largest_shift_value: null,
+      largest_shift_time_ms: null,
+      page_load_outcome: "pending",
+    });
   });
 });

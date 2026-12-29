@@ -1,7 +1,3 @@
-// @vitest-environment node
-//
-// The suite runs under jsdom globally (see vite.config.ts); this file needs the
-// real Node environment because it exercises server-side telemetry helpers.
 import { describe, expect, it, beforeEach, afterEach } from "vitest";
 import { SpanKind, SpanStatusCode } from "@opentelemetry/api";
 import { InMemorySpanExporter } from "@opentelemetry/sdk-trace-base";
@@ -45,6 +41,13 @@ describe("routeLabel", () => {
     expect(routeLabel("/__invalidate")).toBe("/__invalidate");
     expect(routeLabel("/b/main")).toBe("/b/:branch");
     expect(routeLabel("/b/main/20240101-abc")).toBe("/b/:branch/:buildId");
+    expect(routeLabel("/api/notifications/config")).toBe(
+      "/api/notifications/config"
+    );
+    expect(routeLabel("/api/notifications/friend-request")).toBe(
+      "/api/notifications/friend-request"
+    );
+    expect(routeLabel("/api/notifications/anything-else")).toBe("/");
   });
 
   it("never lets a branch name or build id leak into the label", () => {
@@ -342,10 +345,11 @@ describe("with telemetry enabled", () => {
     }
   });
 
-  it("counts cache hits and misses separately", async () => {
-    recordCacheLookup("pointer", true);
-    recordCacheLookup("pointer", true);
-    recordCacheLookup("pointer", false);
+  it("counts cache hits, stale answers and misses separately", async () => {
+    recordCacheLookup("pointer", "hit");
+    recordCacheLookup("pointer", "hit");
+    recordCacheLookup("pointer", "stale");
+    recordCacheLookup("pointer", "miss");
 
     await telemetry.forceFlush();
     const lookups = metricsExporter
@@ -361,6 +365,7 @@ describe("with telemetry enabled", () => {
       ])
     );
     expect(byResult["pointer:hit"]).toBe(2);
+    expect(byResult["pointer:stale"]).toBe(1);
     expect(byResult["pointer:miss"]).toBe(1);
   });
 

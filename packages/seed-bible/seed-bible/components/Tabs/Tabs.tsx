@@ -53,7 +53,8 @@ import {
   getUserAnimalVisual,
   getSessionUrl,
 } from "../../managers/SessionsManager";
-import { safeLocalStorage } from "../../app/ssrEnv";
+import { safeLocalStorage } from "../../app/localStorage";
+import { shareViaDevice } from "../../app/shareViaDevice";
 import { useI18n } from "../../i18n/I18nManager";
 import {
   handleGridKeyNav,
@@ -82,6 +83,10 @@ import {
   ParticipantName,
   rowsWithFriendButton,
 } from "../FriendsPane/ParticipantFriendButton";
+import {
+  ParticipantFollowButton,
+  openSessionParticipantsModal,
+} from "../FollowReading/ParticipantFollowButton";
 import { openReaderLocation } from "./openReaderLocation";
 import { openConfirmDeleteModal } from "../ConfirmDeleteModal/ConfirmDeleteModal";
 import { useScrollEdgeFadeRef } from "../useScrollEdgeFade";
@@ -91,6 +96,8 @@ import {
   BookmarkStackIcon,
   BookmarksPanel,
   bookmarkButtonLabel,
+  DASHED_OUTLINE_OPACITY,
+  DASHED_OUTLINE_STROKE,
 } from "../Bookmarks/Bookmarks";
 import { CloseButton } from "../CloseButton/CloseButton";
 import { Button } from "../Button/Button";
@@ -474,6 +481,70 @@ function SessionSettingsModalContent(props: {
 
         <div className="sb-session-settings-section">
           <div className="sb-session-settings-section-title">
+            {t("session-settings-following", { defaultValue: "Following" })}
+          </div>
+          <div
+            className="sb-session-settings-follow-options"
+            role="radiogroup"
+            aria-label={t("session-settings-following", {
+              defaultValue: "Following",
+            })}
+          >
+            {(
+              [
+                ["everyone", "session-settings-follow-everyone"],
+                ["hosts-only", "session-settings-follow-hosts-only"],
+                ["auto-host", "session-settings-follow-auto-host"],
+                ["off", "session-settings-follow-off"],
+              ] as const
+            ).map(([value, labelKey]) => {
+              const selected = (options.followMode ?? "everyone") === value;
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  className={`sb-session-settings-follow-option${
+                    selected
+                      ? " sb-session-settings-follow-option-selected"
+                      : ""
+                  }`}
+                  disabled={!isHost}
+                  onClick={() => {
+                    if (!isHost) return;
+                    session.updateOptions({ followMode: value });
+                  }}
+                >
+                  {t(labelKey)}
+                </button>
+              );
+            })}
+          </div>
+          <p className="sb-session-settings-description">
+            {(options.followMode ?? "everyone") === "hosts-only"
+              ? t("session-settings-follow-hosts-only-desc", {
+                  defaultValue:
+                    "Anyone can follow a host. Nobody follows automatically.",
+                })
+              : (options.followMode ?? "everyone") === "auto-host"
+                ? t("session-settings-follow-auto-host-desc", {
+                    defaultValue:
+                      "People follow the host when they join. They can still follow someone else.",
+                  })
+                : (options.followMode ?? "everyone") === "off"
+                  ? t("session-settings-follow-off-desc", {
+                      defaultValue: "Following is turned off for everyone.",
+                    })
+                  : t("session-settings-follow-everyone-desc", {
+                      defaultValue:
+                        "Anyone can follow anyone else. Nobody follows automatically.",
+                    })}
+          </p>
+        </div>
+
+        <div className="sb-session-settings-section">
+          <div className="sb-session-settings-section-title">
             {t("session-settings-viewing-areas", {
               defaultValue: "Viewing areas",
             })}
@@ -647,6 +718,7 @@ function SessionSettingsModalContent(props: {
                         displayName={getUserDisplayName(user, t)}
                       />
                     )}
+                    <ParticipantFollowButton session={session} user={user} />
                     {isHost && !isHostUser && (
                       <Button
                         variant="secondary"
@@ -723,7 +795,7 @@ function SessionCloseConfirmModalContent(props: {
     } catch {
       // Best-effort — teardown below still ends the session locally.
     }
-    state.tabs.removeTab(tabId);
+    state.app.closeTab(tabId);
     onClose();
   };
 
@@ -735,7 +807,7 @@ function SessionCloseConfirmModalContent(props: {
     }
     // Leave without setting `endedAt`; the new co-host keeps the session
     // alive (see wrapSessionLifecycle's last-host rule).
-    state.tabs.removeTab(tabId);
+    state.app.closeTab(tabId);
     onClose();
   };
 
@@ -840,7 +912,7 @@ export function openSessionSettingsModal(
           const tab = state.tabs.tabs.value.find(
             (t) => t.sharedSession === session
           );
-          if (tab) state.tabs.removeTab(tab.id);
+          if (tab) state.app.closeTab(tab.id);
         }}
         onClose={() => {
           state.modals.closeModal(modalId);
@@ -868,7 +940,7 @@ export function openShareSessionModal(
         hideShareLink
         onClose={() => state.modals.closeModal(modalId)}
         onShareVia={() => {
-          void navigator.share?.({
+          void shareViaDevice({
             title: document.title,
             url: shareUrl.href,
           });
@@ -899,7 +971,7 @@ function openShareSheetForCurrentTab(state: SeedBibleState) {
     },
     shareLink.url,
     undefined,
-    { embeddable: shareLink.embeddable }
+    { embeddable: shareLink.embeddable, copyTitle: shareLink.copyTitle }
   );
 }
 
@@ -935,7 +1007,7 @@ function requestCloseTab(state: SeedBibleState, tab: ReaderTab) {
       return;
     }
   }
-  state.tabs.removeTab(tab.id);
+  state.app.closeTab(tab.id);
 }
 
 export function TabsHeader(props: TabsHeaderProps) {
@@ -954,7 +1026,7 @@ export function TabsHeader(props: TabsHeaderProps) {
   const { sidebar, settings, customizations } = state;
   const isAwake = settings.settings.value.keepScreenAwake;
   const activeCustomization = customizations.activeCustomization.value;
-  const activeLogoUrl = activeCustomization?.logoUrl;
+  const activeLogoUrl = customizations.activeLogoUrl.value;
   const { t } = useI18n();
   const layoutAnchorRef = useRef<HTMLDivElement | null>(null);
   const layoutTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -978,15 +1050,11 @@ export function TabsHeader(props: TabsHeaderProps) {
         {activeCustomization && activeLogoUrl ? (
           <BrandLogo
             customization={activeCustomization}
+            logoUrl={activeLogoUrl}
             isMobile={state.app.isMobile.value}
             className="sb-sidebar-logo sb-tab-user-icon sb-tab-user-icon-has-image"
-          >
-            <img
-              className="sb-tab-user-icon-image"
-              src={activeLogoUrl}
-              alt=""
-            />
-          </BrandLogo>
+            imageClassName="sb-tab-user-icon-image"
+          />
         ) : (
           branding?.logo &&
           branding?.websiteUrl && (
@@ -1197,18 +1265,57 @@ export function SaveStarIcon(props: {
   isSaved: boolean;
   size?: number;
   className?: string;
+  /**
+   * Dashes the unsaved outline, for a button that shows whether something is
+   * saved (rather than one that opens the saves list). A dashed outline means
+   * "not saved or bookmarked yet" wherever it appears, as on the reader's
+   * bookmark button.
+   */
+  dashedWhenEmpty?: boolean;
 }) {
   const size = props.size ?? 22;
+  // `pathLength` makes each of the star's ten edges 2 units long, so the
+  // offset puts a dash on every point and inner corner and halfway along each
+  // edge. The dash ends stay flat, and the line's width and strength match,
+  // for the same reasons as the bookmark's (`dashedOutlinePaint` and
+  // `DASHED_OUTLINE_OPACITY` in Bookmarks.tsx).
+  const dash =
+    props.dashedWhenEmpty && !props.isSaved
+      ? {
+          "stroke-width": DASHED_OUTLINE_STROKE,
+          "stroke-opacity": DASHED_OUTLINE_OPACITY,
+          pathLength: 20,
+          "stroke-dasharray": "0.65 0.35",
+          "stroke-dashoffset": 0.325,
+        }
+      : {};
   return (
     <StarIcon
       width={size}
       height={size}
       fill={props.isSaved ? "currentColor" : "none"}
       stroke-width="1.5"
+      {...dash}
       className={props.className}
       aria-hidden="true"
     />
   );
+}
+
+/**
+ * Runs a saves change nothing waits on, and tells the user when it couldn't be
+ * kept (offline in a browser with no device storage, say) instead of leaving
+ * it to fail unseen.
+ */
+export function runSaveChange(
+  state: SeedBibleState,
+  change: Promise<unknown>,
+  failureMessage: string
+): void {
+  change.catch((error: unknown) => {
+    console.warn("Failed to change saves:", error);
+    state.app.toast(failureMessage);
+  });
 }
 
 /**
@@ -1472,6 +1579,22 @@ function TabRow(props: TabRowProps) {
       >
         {tab.sharedSession && (
           <>
+            <ContextMenuItem
+              className="sb-tab-menu-item"
+              onClick={() => {
+                const session = tab.sharedSession;
+                if (!session) return;
+                openSessionParticipantsModal(state, session);
+              }}
+            >
+              <MaterialIcon
+                className="sb-context-menu-item-icon"
+                aria-hidden="true"
+              >
+                group
+              </MaterialIcon>
+              <span>{t("participants", { defaultValue: "Participants" })}</span>
+            </ContextMenuItem>
             {(() => {
               const isHost = isLocalSessionHost(state, tab.sharedSession);
               if (!isHost) return null;
@@ -1558,6 +1681,7 @@ function TabRow(props: TabRowProps) {
             <SaveStarIcon
               isSaved={isChapterSaved}
               size={20}
+              dashedWhenEmpty
               className="sb-context-menu-item-icon"
             />
             <span>{saveChapterLabel(t, isChapterSaved)}</span>
@@ -1781,6 +1905,11 @@ function SaveCategoryPickerContent(props: {
     try {
       await saves.removeSave(saveId);
       onClose();
+    } catch (error) {
+      console.warn("Failed to remove save:", error);
+      state.app.toast(
+        t("delete-save-failed", { defaultValue: "Couldn't delete the save." })
+      );
     } finally {
       isSaving.value = false;
     }
@@ -2073,7 +2202,17 @@ function RemoveSaveMenuItem(props: {
     <ContextMenuItem
       className="sb-tab-menu-item"
       onClick={() => {
-        void state.saves.removeSaveFromCategory(save.id, folderName);
+        runSaveChange(
+          state,
+          state.saves.removeSaveFromCategory(save.id, folderName),
+          inOtherFolders
+            ? t("remove-from-folder-failed", {
+                defaultValue: "Couldn't remove it from the folder.",
+              })
+            : t("delete-save-failed", {
+                defaultValue: "Couldn't delete the save.",
+              })
+        );
       }}
     >
       <MaterialIcon className="sb-context-menu-item-icon" aria-hidden="true">
@@ -2246,7 +2385,11 @@ function SavesSection(props: SavesSectionProps) {
     renamingCategory.value = null;
     renameValue.value = "";
     if (!next || next === oldName) return;
-    void saves.renameCategory(oldName, next);
+    runSaveChange(
+      state,
+      saves.renameCategory(oldName, next),
+      t("save-failed", { defaultValue: "Couldn't save. Please try again." })
+    );
   };
 
   return (
@@ -2688,7 +2831,11 @@ export function Tabs(props: TabsProps) {
       while (existing.has(name)) {
         name = `${base} ${n++}`;
       }
-      void saves.createCategory(name);
+      runSaveChange(
+        state,
+        saves.createCategory(name),
+        t("save-failed", { defaultValue: "Couldn't save. Please try again." })
+      );
     };
 
     return (
@@ -3006,13 +3153,17 @@ export function SelfAvatarVisual(props: { state: SeedBibleState }) {
   const isMounted = login.isLocalConfigHydrated.value;
   const imageUrl = isMounted ? (profile?.pictureUrl ?? null) : null;
 
+  // `sb-self-avatar` marks the reader's own picture, wherever it shows, for
+  // decorations that belong on it alone (the Christmas theme's Santa hat).
   return (
-    <Avatar
-      imageUrl={imageUrl}
-      visual={visual}
-      title={getSelfDisplayNameAfterMount(state, t)}
-      genericFallback={!isInMultiUserIdentityContext(state, isMounted)}
-    />
+    <span className="sb-self-avatar">
+      <Avatar
+        imageUrl={imageUrl}
+        visual={visual}
+        title={getSelfDisplayNameAfterMount(state, t)}
+        genericFallback={!isInMultiUserIdentityContext(state, isMounted)}
+      />
+    </span>
   );
 }
 

@@ -19,3 +19,8 @@ secrets.json
 .pnpm-store/*
 *.local.*
 temp
+CLAUDE.local.md
+# Local server settings (see server/README.md); .env.example is the template
+.env
+.env.*
+!.env.example

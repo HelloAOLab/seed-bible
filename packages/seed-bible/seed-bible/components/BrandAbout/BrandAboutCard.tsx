@@ -10,10 +10,9 @@ import {
 } from "./brandLinkIcon";
 
 export type BrandAboutCardProps = {
-  customization: Pick<
-    SeedBibleCustomization,
-    "name" | "logoUrl" | "websiteUrl" | "about"
-  >;
+  customization: Pick<SeedBibleCustomization, "name" | "websiteUrl" | "about">;
+  /** The brand's logo for the theme on screen (see `getCustomizationLogoUrl`). */
+  logoUrl: string | null;
   /** The brand's name is the heading of the page it sits on (the About page), not just a label. */
   nameAsHeading?: boolean;
   className?: string;
@@ -57,11 +56,12 @@ function LinkIcon(props: { icon: BrandLinkIcon }) {
 
 /**
  * Who a Custom Branding is and how to reach them: its logo and name, its
- * description, a button to its website, its links and its contact details.
+ * description, a button to its website, its links, its service and office
+ * hours, and its contact details.
  * Parts the brand left empty aren't shown.
  */
 export function BrandAboutCard(props: BrandAboutCardProps) {
-  const { customization, nameAsHeading = false, className } = props;
+  const { customization, logoUrl, nameAsHeading = false, className } = props;
   const { t } = useI18n();
   const about = customization.about ?? {};
   const description = about.description?.trim();
@@ -70,18 +70,21 @@ export function BrandAboutCard(props: BrandAboutCardProps) {
   const address = about.address?.trim();
   const phoneHref = phone ? brandPhoneHref(phone) : null;
   const hasContact = !!(about.email || phone || address);
+  const officeHours = about.officeHours?.trim();
+  const services = (about.services ?? []).flatMap((service) => {
+    const name = service.name.trim();
+    const time = service.time.trim();
+    return name || time ? [{ name, time }] : [];
+  });
+  const hasHours = !!officeHours || services.length > 0;
   const Name = nameAsHeading ? "h2" : "p";
 
   return (
     <div className={["sb-brand-about", className].filter(Boolean).join(" ")}>
       <div className="sb-brand-about-main">
         <div className="sb-brand-about-head">
-          {customization.logoUrl && (
-            <img
-              className="sb-brand-about-logo"
-              src={customization.logoUrl}
-              alt=""
-            />
+          {logoUrl && (
+            <img className="sb-brand-about-logo" src={logoUrl} alt="" />
           )}
           <Name className="sb-brand-about-name" dir="auto">
             {customization.name}
@@ -108,7 +111,7 @@ export function BrandAboutCard(props: BrandAboutCardProps) {
         )}
       </div>
 
-      {(links.length > 0 || hasContact) && (
+      {(links.length > 0 || hasHours || hasContact) && (
         <div className="sb-brand-about-side">
           {links.length > 0 && (
             <ul
@@ -136,6 +139,47 @@ export function BrandAboutCard(props: BrandAboutCardProps) {
                   </a>
                 </li>
               ))}
+            </ul>
+          )}
+
+          {hasHours && (
+            <ul
+              className="sb-brand-about-hours"
+              aria-label={t("brand-about-hours", { defaultValue: "Hours" })}
+            >
+              {services.map((service, index) => (
+                <li key={`${index}-${service.name}`}>
+                  <MaterialIcon aria-hidden="true">event</MaterialIcon>
+                  <div className="sb-brand-about-hours-entry">
+                    <span className="sb-brand-about-hours-name" dir="auto">
+                      {service.name ||
+                        t("brand-about-service-fallback", {
+                          defaultValue: "Service",
+                        })}
+                    </span>
+                    {service.time && (
+                      <span className="sb-brand-about-hours-time" dir="auto">
+                        {service.time}
+                      </span>
+                    )}
+                  </div>
+                </li>
+              ))}
+              {officeHours && (
+                <li>
+                  <MaterialIcon aria-hidden="true">schedule</MaterialIcon>
+                  <div className="sb-brand-about-hours-entry">
+                    <span className="sb-brand-about-hours-name">
+                      {t("brand-about-office-hours", {
+                        defaultValue: "Office hours",
+                      })}
+                    </span>
+                    <span className="sb-brand-about-hours-time" dir="auto">
+                      {officeHours}
+                    </span>
+                  </div>
+                </li>
+              )}
             </ul>
           )}
 

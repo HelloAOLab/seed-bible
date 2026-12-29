@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { createHash } from "node:crypto";
 import {
   handleRequest,
@@ -111,6 +110,30 @@ async function signIn(clientId: string, email = "pastor@example.org") {
 async function exchange(fields: Record<string, string>) {
   const res = await call("/oauth/token", form(fields));
   return { status: res.status, body: await res.json() };
+}
+
+/** The instructions an MCP endpoint gives a client that connects to it. */
+async function instructions(path: string, accessToken?: string) {
+  const res = await call(path, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+      ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: {
+        protocolVersion: "2025-06-18",
+        capabilities: {},
+        clientInfo: { name: "test", version: "1.0.0" },
+      },
+    }),
+  });
+  expect(res.status).toBe(200);
+  return (await res.json()).result.instructions as string;
 }
 
 describe("OAuth sign-in", () => {
@@ -299,6 +322,37 @@ describe("OAuth sign-in", () => {
     expect((await call("/oauth/register", { method: "POST" })).status).toBe(
       404
     );
+  });
+});
+
+describe("the unsigned-in endpoint's instructions", () => {
+  it("point to the account endpoint for the branding and content tools", async () => {
+    const text = await instructions("/mcp");
+    expect(text).toContain(`${ORIGIN}/account/mcp`);
+    expect(text).toContain("Custom Brandings");
+    expect(text).toContain("content libraries");
+  });
+
+  it("don't mention signing in when the account endpoint is off", async () => {
+    options = {};
+    const text = await instructions("/mcp");
+    expect(text).toContain("fetchVerse()");
+    expect(text).not.toContain("/account/mcp");
+  });
+
+  it("aren't given to a signed-in connection, which has the tools already", async () => {
+    const clientId = await registerClient();
+    const code = await signIn(clientId);
+    const { body } = await exchange({
+      grant_type: "authorization_code",
+      code,
+      code_verifier: VERIFIER,
+      client_id: clientId,
+      redirect_uri: REDIRECT,
+    });
+    const text = await instructions("/account/mcp", body.access_token);
+    expect(text).toContain("signed in to the user’s Seed Bible account");
+    expect(text).not.toContain("isn’t signed in");
   });
 });
 

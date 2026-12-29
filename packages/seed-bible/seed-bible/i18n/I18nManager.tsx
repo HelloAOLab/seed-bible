@@ -17,6 +17,7 @@ import {
 } from "../managers/ReadingUrlPath";
 import { parseStaticPagePath } from "../managers/StaticPagePath";
 import { parseSharedPagePath } from "../managers/SharedPagePath";
+import { parseShowcasePath } from "../managers/ShowcasePath";
 import { parseComparePagePath } from "../managers/ComparePagePath";
 import type { BrandingConfig } from "../app/appConfig";
 import { isRightToLeftLanguage } from "./I18nContext";
@@ -196,6 +197,11 @@ export function getUrlLanguage(url: URL, basePath: string): string | null {
   const sharedPage = parseSharedPagePath(url.pathname, basePath);
   if (sharedPage) {
     return sharedPage.language;
+  }
+
+  const showcasePage = parseShowcasePath(url.pathname, basePath);
+  if (showcasePage) {
+    return showcasePage.language;
   }
 
   const comparePage = parseComparePagePath(url.pathname, basePath);

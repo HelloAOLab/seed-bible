@@ -3,7 +3,7 @@ import { defineConfig, searchForWorkspaceRoot } from "vite";
 import preact from "@preact/preset-vite";
 import path from "path";
 import { execSync } from "child_process";
-import { existsSync, readFileSync } from "fs";
+import { existsSync, readdirSync, readFileSync } from "fs";
 import { analyzer } from "vite-bundle-analyzer";
 import { VitePWA } from "vite-plugin-pwa";
 import { patternPlugin } from "./script/lib/vite-plugin-patterns";
@@ -20,6 +20,12 @@ import {
 import { htmlMetaAssetsPlugin } from "./script/lib/vite-plugin-html-meta-assets";
 import { inlineCriticalCssPlugin } from "./script/lib/vite-plugin-inline-critical-css";
 import { nativeShellPlugin } from "./script/lib/vite-plugin-native-shell";
+import { registerSwErrorsPlugin } from "./script/lib/vite-plugin-register-sw-errors";
+import {
+  alphaBuildPlugin,
+  alphaManifest,
+} from "./script/lib/vite-plugin-alpha-build";
+import { BRANCH_MANIFEST_PATH } from "./server/branchAppFiles";
 
 // Directories outside `packages/` that hold an out-of-tree extension under
 // active development (see `seed-bible-extension-scripts dev`). Empty by
@@ -50,10 +56,13 @@ const assetBaseUrl =
 // The service worker is versioned-base-hostile: VitePWA bakes `base` into the
 // SW scope and registration URLs, so a per-build base would change the SW's
 // scope every deploy and break `autoUpdate`. We therefore only emit a service
-// worker for the root deployment (the `main` build, or local dev where no
-// deploy branch is set), and pin its files/scope to the site root regardless of
-// where the versioned chunks live.
+// worker for builds served at a site's root, and pin its files/scope to the
+// site root regardless of where the versioned chunks live. Those are the
+// `main` build (or local dev, where no deploy branch is set) and `develop`,
+// the root of alpha.seedbible.org. Alpha's worker and manifest have their own
+// addresses; see `server/branchAppFiles.ts`.
 const isRootBuild = !deployBranch || deployBranch === "main";
+const isAlphaBuild = deployBranch === "develop";
 
 const brandingConfig = existsSync(
   path.resolve(__dirname, "seed-bible.branding.json")
@@ -147,6 +156,51 @@ function resolveGitCommit(): string {
 }
 const gitCommit = resolveGitCommit();
 
+/**
+ * Browser test files that can't run in the jsdom sandbox the rest share (see
+ * `test.projects`), each with the reason. These get a process of their own.
+ */
+const UNSANDBOXED_DOM_TESTS = [
+  // Replaces `window.location` to see where the app navigates. A real jsdom
+  // window doesn't allow that, and can't follow the navigation either.
+  "test/unit/seed-bible/components/DiscoverContentPanel.test.tsx",
+  // Replaces `document`, which a real jsdom window doesn't allow either.
+  "test/unit/seed-bible/app/ssrEnv.test.ts",
+];
+
+/** Folders no test is collected from, wherever in the repo they sit. */
+const TEST_EXCLUDED_FOLDERS = ["node_modules", ".git", "obsolete"];
+
+/**
+ * The `.test.ts` files that ask for a browser with `// @vitest-environment
+ * jsdom` on their first line. Vitest can pick a file's environment from that
+ * comment but not its pool, so the files are found here and listed by name.
+ * The search covers what the test file patterns do: the whole repo outside
+ * `TEST_EXCLUDED_FOLDERS`.
+ */
+function findBrowserTsTests(folder = ""): string[] {
+  return readdirSync(path.resolve(__dirname, folder), {
+    withFileTypes: true,
+  }).flatMap((entry) => {
+    const file = folder ? `${folder}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) {
+      return TEST_EXCLUDED_FOLDERS.includes(entry.name)
+        ? []
+        : findBrowserTsTests(file);
+    }
+    const asksForBrowser =
+      file.endsWith(".test.ts") &&
+      readFileSync(path.resolve(__dirname, file), "utf8")
+        .slice(0, 200)
+        .split("\n", 1)[0]!
+        .includes("@vitest-environment jsdom");
+    return asksForBrowser ? [file] : [];
+  });
+}
+
+// Only Vitest needs the list; a build skips the search.
+const BROWSER_TS_TESTS = process.env.VITEST ? findBrowserTsTests() : [];
+
 export default defineConfig(({ isSsrBuild, mode }) => ({
   // SSR builds must not treat index.html as an input; only the client build
   // is an HTML/SPA build.
@@ -178,11 +232,18 @@ export default defineConfig(({ isSsrBuild, mode }) => ({
     htmlMetaAssetsPlugin(),
     ...inlineCriticalCssPlugin(),
     ...(mode === NATIVE_MODE ? nativeShellPlugin() : []),
-    // Only the root build ships a service worker (see `isRootBuild` above).
-    ...(isRootBuild && mode !== NATIVE_MODE
+    // Only root builds ship a service worker (see `isRootBuild` above).
+    ...(isAlphaBuild && mode !== NATIVE_MODE ? [alphaBuildPlugin()] : []),
+    ...((isRootBuild || isAlphaBuild) && mode !== NATIVE_MODE
       ? [
           VitePWA({
             registerType: "autoUpdate",
+            // Deferred because the default, a plain script in the head, holds up
+            // the first paint for a whole round trip just to register the worker.
+            injectRegister: isAlphaBuild ? false : "script-defer",
+            ...(isAlphaBuild
+              ? { manifestFilename: BRANCH_MANIFEST_PATH.slice(1) }
+              : {}),
             // A hand-written worker (`standalone/sw.ts`) rather than a
             // generated one: the offline behaviour this deployment needs —
             // per-URL HTML pages (a saved copy, or a content-free shell for
@@ -316,8 +377,11 @@ export default defineConfig(({ isSsrBuild, mode }) => ({
                     "Search results for 'for God so loved' showing a result for John 3:16",
                 },
               ],
+              ...(isAlphaBuild ? alphaManifest(assetBaseUrl) : {}),
             },
           }),
+          // Only a root client build has the script this changes.
+          ...(isAlphaBuild || isSsrBuild ? [] : [registerSwErrorsPlugin()]),
         ]
       : []),
     // The report would otherwise be written into the native output and
@@ -500,11 +564,61 @@ export default defineConfig(({ isSsrBuild, mode }) => ({
   },
 
   test: {
-    environment: "jsdom",
+    // The environment follows the file extension: a `.test.tsx` file gets a
+    // jsdom browser, a `.test.ts` file runs in plain Node. Creating jsdom
+    // costs most of a second per file, which is more than many logic-only
+    // files spend running their tests. A `.test.ts` file that does need
+    // `window` or `document` opts in with `// @vitest-environment jsdom` on
+    // its first line.
+    //
+    // The browser test files share long-lived workers, each file in its own
+    // sandbox with its own window and its own copies of the app's modules.
+    // That loads Vitest and jsdom once per worker instead of once per file.
+    // In a sandbox the global object is the jsdom window itself, so a test
+    // there can't do what a real window forbids; see
+    // `UNSANDBOXED_DOM_TESTS`. Plain Node test files keep a process each:
+    // they are the ones that change `process.env`, start servers and run
+    // build tools, and a process is what keeps those from reaching the next
+    // file.
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: "dom",
+          include: ["**/*.test.tsx", ...BROWSER_TS_TESTS],
+          exclude: UNSANDBOXED_DOM_TESTS,
+          environment: "jsdom",
+          pool: "vmThreads",
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "dom-own-process",
+          include: UNSANDBOXED_DOM_TESTS,
+          environment: "jsdom",
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "node",
+          include: ["**/*.test.ts"],
+          exclude: [...BROWSER_TS_TESTS, ...UNSANDBOXED_DOM_TESTS],
+          environment: "node",
+        },
+      },
+    ],
     globals: true,
+    // A sandbox worker is replaced once it holds this much. The default (total
+    // memory divided by cores) lets one run long enough that coverage gets
+    // slow: each file's coverage report covers every module copy still in the
+    // worker's memory, the earlier files' included. Read from here only; a
+    // project's own value is ignored.
+    vmMemoryLimit: "1GB",
     // Blocks real WebSocket connections, so a test that reaches the network
     // fails in its own file instead of as an unattributed async error.
-    setupFiles: ["./test/setup/blockRealSockets.ts"],
+    setupFiles: ["./test/setup/blockRealSockets.ts", "./test/setup/sandbox.ts"],
     // Inline react-i18next so the use-sync-external-store alias above applies
     // to its imports (aliases don't reach externalized modules, which are
     // loaded directly by Node).
@@ -513,7 +627,7 @@ export default defineConfig(({ isSsrBuild, mode }) => ({
         inline: [/react-i18next/],
       },
     },
-    exclude: ["**/node_modules/**", "**/.git/**", "**/obsolete/**"],
+    exclude: TEST_EXCLUDED_FOLDERS.map((folder) => `**/${folder}/**`),
     // Suites that bootstrap the full SeedBibleState pay a one-time ~6s
     // dynamic import of the entire app graph in their first test. Both limits
     // need the allowance: a suite that builds the state in `beforeEach` is

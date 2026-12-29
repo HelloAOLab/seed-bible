@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { createSandboxClient } from "@packages/seed-bible/seed-bible/extensions";
 import {
   SANDBOX_PROTOCOL_VERSION,

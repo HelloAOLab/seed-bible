@@ -1499,8 +1499,35 @@ export interface DatasetVersesHoliday {
 export const FREE_USE_BIBLE_API_ENDPOINT = "https://bible.helloao.org/";
 const PRIVATE_API_ENDPOINT = "https://vmfnri.helloao.org/";
 
-export function getDefaultAPIEndpoint(url: URL): string {
-  return url.searchParams.has("useFreeBibleAPI")
+/**
+ * Translations only the private API serves. A Custom Branding's own domain
+ * reads from the Free Use Bible API, so these can't be shown there. Neither
+ * API marks them (plenty of free translations carry a license notice too), so
+ * the list is kept by hand: compare the two `available_translations.json`
+ * catalogs when a translation is added to the private API.
+ */
+const PRIVATE_ONLY_TRANSLATION_IDS: ReadonlySet<string> = new Set([
+  "AMP",
+  "NASB2020",
+  "NASB95",
+  "NBLA",
+]);
+
+/** Whether a translation is missing on a Custom Branding's own domain. */
+export function isUnavailableOnCustomDomain(translationId: string): boolean {
+  return PRIVATE_ONLY_TRANSLATION_IDS.has(translationId);
+}
+
+/**
+ * Where Bible text comes from. A Custom Branding's own domain always uses the
+ * Free Use Bible API, which answers any site; the private API only answers
+ * Seed Bible's own.
+ */
+export function getDefaultAPIEndpoint(
+  url: URL,
+  options: { onCustomDomain?: boolean } = {}
+): string {
+  return options.onCustomDomain || url.searchParams.has("useFreeBibleAPI")
     ? FREE_USE_BIBLE_API_ENDPOINT
     : PRIVATE_API_ENDPOINT;
 }

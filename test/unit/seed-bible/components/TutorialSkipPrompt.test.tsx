@@ -61,6 +61,12 @@ describe("TutorialSkipPrompt", () => {
     expect(dialog()?.contains(document.activeElement)).toBe(true);
   });
 
+  it("puts focus on the first button, Just this one, when it opens", async () => {
+    await show();
+
+    expect(document.activeElement?.textContent).toBe("Just this one");
+  });
+
   it("skips just this one on Escape", async () => {
     const { keepTutorials, optOut } = await show();
 

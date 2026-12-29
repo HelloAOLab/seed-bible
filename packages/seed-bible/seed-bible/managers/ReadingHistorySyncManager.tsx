@@ -215,11 +215,12 @@ export function createReadingHistorySyncManager(
             rows.map(toReadingEvent)
           );
           if (!synced) {
-            // Written into a document with nothing under it. The rows keep
-            // their `pendingOp` so the next pass sends them again, which
-            // extends what is already there rather than duplicating it.
+            // The document wasn't connected, so nothing was written (or the
+            // connection went during the write). The rows keep their
+            // `pendingOp` so the next pass sends them again, which extends
+            // what is already there rather than duplicating it.
             console.warn(
-              `Replayed reading history for ${year} into a document that was not connected. It stays queued.`
+              `Couldn't replay reading history for ${year}: the document isn't connected, so nothing was written. It stays queued.`
             );
             return {
               year,

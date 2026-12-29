@@ -1,3 +1,8 @@
+---
+name: commit
+description: Commit all currently staged git changes using a Conventional Commits message matching repository style. Only commits already-staged changes and stops if nothing is staged.
+---
+
 Commit all staged changes.
 
 1. Run `git diff --staged` to review what is staged.

@@ -7,7 +7,7 @@ import "./CustomizationEditPane.css";
 import "../BibleSelector/BibleSelector.css";
 import { useSignal } from "@preact/signals";
 import { createPortal, lazy, Suspense } from "preact/compat";
-import { useLayoutEffect, useMemo, useRef } from "preact/hooks";
+import { useLayoutEffect, useRef } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import type { ModalManager } from "../../managers/ModalManager";
@@ -21,7 +21,7 @@ import {
 import { LoadingStatus } from "../LoadingStatus/LoadingStatus";
 import {
   CUSTOMIZATION_COLOR_GROUPS,
-  CUSTOMIZATION_CONTRAST_PAIRS,
+  findContrastIssues,
   CUSTOMIZATION_FONT_FIELDS,
   CUSTOMIZATION_ICON_IDS,
   EXTENSION_AVAILABILITY_VALUES,
@@ -54,27 +54,14 @@ import {
   type ThemeFontFamilyKey,
 } from "../../managers/ThemeManager";
 import type { TutorialStep } from "../../managers/TutorialManager";
-import {
-  groupTranslationsByLanguage,
-  filterTranslationGroups,
-  type TranslationViewMode,
-} from "../../managers/translationGrouping";
-import { UI_TO_BIBLE_LANGUAGE_CODES } from "../../managers/BibleReadingManager";
-import type { Translation } from "../../managers/FreeUseBibleAPI";
+import { isUnavailableOnCustomDomain } from "../../managers/FreeUseBibleAPI";
 import { i18n } from "../../i18n";
 import { useI18n, type I18nHook } from "../../i18n/I18nManager";
-import {
-  FiltersIcon,
-  MaterialIcon,
-  SeedBibleIcon,
-  TickIcon,
-  TodayIcon,
-} from "../icons";
+import { MaterialIcon, SeedBibleIcon, TodayIcon } from "../icons";
 import { CustomIconImage } from "../CustomizableIcon/CustomizableIcon";
 import { IconButton } from "../IconButton/IconButton";
 import { ExtensionSettingsForm } from "../ExtensionSettingsForm/ExtensionSettingsForm";
 import { SensitiveSettingsForm } from "../ExtensionSettingsForm/SensitiveSettingsForm";
-import { SearchBar } from "../SearchBar/SearchBar";
 import {
   CUSTOMIZATION_EDIT_PANE_ID,
   confirmDeleteCustomization,
@@ -94,12 +81,10 @@ import { LazyColorPicker } from "../ColorPicker/LazyColorPicker";
 import { isColorPickerOpen } from "../ColorPicker/colorPickerLayer";
 import { normalizeHex } from "../ColorPicker/color";
 import {
-  closeContextMenus,
   ContextMenuItem,
   ContextMenuWithButton,
 } from "../ContextMenu/ContextMenu";
-import { TranslationList } from "../TranslationList/TranslationList";
-import { TranslationViewModeMenu } from "../TranslationList/TranslationViewModeMenu";
+import { TranslationPickerMenuContent } from "./TranslationPickerMenu";
 import { localizedThemeName } from "../SettingsPage/localizedThemeName";
 import {
   getDefaultTranslationLabel,
@@ -112,8 +97,15 @@ import {
   CustomizationPeopleView,
   studioRoleLabel,
 } from "./CustomizationPeopleView";
+import {
+  CustomizationDomainView,
+  canSetUpCustomDomain,
+} from "./CustomizationDomainView";
+import { CustomizationGettingStartedView } from "./CustomizationGettingStartedView";
+import { WelcomeKitDialog } from "../GettingStarted/WelcomeKitDialog";
 import { CustomizationAnalyticsView } from "./CustomizationAnalyticsView";
 import { CustomizationAboutFields } from "./CustomizationAboutFields";
+import { TodayLayoutEditor, todayLayoutSummary } from "./TodayLayoutEditor";
 import { TextField, TextInput } from "../TextField/TextField";
 import "../Field/Field.css";
 
@@ -133,34 +125,21 @@ const CustomizationContentView = lazy(() =>
 );
 
 /**
- * Whether `foregroundKey` (e.g. `primaryFontColor`) has a known reading
- * pair (e.g. `primaryColor`) in `CUSTOMIZATION_CONTRAST_PAIRS`, and if so,
- * whether its resolved color falls short of `MIN_READABLE_CONTRAST_RATIO`
- * against that pair's background. `null` when the field has no such pair,
- * or its contrast is already sufficient.
+ * The worst of `foregroundKey`'s (e.g. `primaryFontColor`) reading pairs
+ * in `CUSTOMIZATION_CONTRAST_PAIRS` (e.g. on `primaryColor`) whose resolved
+ * colors fall short of `MIN_READABLE_CONTRAST_RATIO`. Pairs whose colors are
+ * both `baseTheme`'s own are skipped: that's how Seed Bible itself looks,
+ * and there's nothing in the theme to fix. `null` when no pair falls short.
  */
 function getContrastWarning(
   foregroundKey: ThemeColorKey,
-  resolvedTheme: BibleTheme
+  resolvedTheme: BibleTheme,
+  baseTheme: BibleTheme
 ): { ratio: number; label: string } | null {
-  const pair = CUSTOMIZATION_CONTRAST_PAIRS.find(
-    (p) => p.foreground === foregroundKey
+  const worst = findContrastIssues(resolvedTheme, baseTheme).find(
+    (issue) => issue.foreground === foregroundKey
   );
-  if (!pair) {
-    return null;
-  }
-  const foreground = resolvedTheme.variables[pair.foreground];
-  const background = resolvedTheme.variables[pair.background];
-  // `inherit`/`transparent` take their color from elsewhere on the page, so
-  // there's no fixed pair of colors here to measure.
-  if (!isPaintableColor(foreground) || !isPaintableColor(background)) {
-    return null;
-  }
-  const ratio = getContrastRatio(foreground, background);
-  if (ratio >= MIN_READABLE_CONTRAST_RATIO) {
-    return null;
-  }
-  return { ratio, label: pair.label };
+  return worst ? { ratio: worst.ratio, label: worst.label } : null;
 }
 
 /** Low-contrast badge on a color tile, e.g. "3.0:1", with the full warning as its tooltip. */
@@ -385,32 +364,58 @@ const SECTION_LIST: {
   section: Exclude<CustomizationEditorSection, "theme">;
   icon: string;
 }[] = [
+  { section: "start", icon: "flag" },
   { section: "general", icon: "tune" },
   { section: "themes", icon: "palette" },
   { section: "icons", icon: "category" },
+  { section: "today", icon: "dashboard_customize" },
   { section: "extensions", icon: "extension" },
   { section: "content", icon: "video_library" },
   { section: "people", icon: "group" },
+  { section: "domain", icon: "language" },
   { section: "analytics", icon: "bar_chart" },
 ];
+
+/** The sections this viewer gets for this Custom Branding. */
+function sectionsFor(
+  state: SeedBibleState,
+  record: SeedBibleCustomization
+): typeof SECTION_LIST {
+  return SECTION_LIST.filter((item) => {
+    switch (item.section) {
+      case "domain":
+        return canSetUpCustomDomain(state, record);
+      case "start":
+        return !state.gettingStarted.isHidden(record.id);
+      default:
+        return true;
+    }
+  });
+}
 
 function sectionLabel(
   t: I18nHook["t"],
   section: Exclude<CustomizationEditorSection, "theme">
 ): string {
   switch (section) {
+    case "start":
+      return t("getting-started", { defaultValue: "Getting started" });
     case "general":
       return t("customization-general", { defaultValue: "General" });
     case "themes":
       return t("variants", { defaultValue: "Themes" });
     case "icons":
       return t("customization-icons", { defaultValue: "Icons" });
+    case "today":
+      return t("customization-today", { defaultValue: "Today screen" });
     case "extensions":
       return t("customization-extensions", { defaultValue: "Extensions" });
     case "content":
       return t("custom-content-library", { defaultValue: "Content library" });
     case "people":
       return t("customization-people", { defaultValue: "People" });
+    case "domain":
+      return t("customization-domain", { defaultValue: "Domain" });
     case "analytics":
       return t("customization-analytics", { defaultValue: "Analytics" });
   }
@@ -418,12 +423,18 @@ function sectionLabel(
 
 /**
  * The section showing. On a phone nothing is chosen until a section is
- * picked from the list; on a wider screen General shows until then.
+ * picked from the list; on a wider screen General shows until then. A
+ * hidden Getting started counts as nothing chosen, even from a link.
  */
 function shownSection(
   state: SeedBibleState
 ): CustomizationEditorSection | null {
-  const section = state.customizationEditorSection.value;
+  const chosen = state.customizationEditorSection.value;
+  const record = state.customizations.editingCustomization.value;
+  const section =
+    chosen === "start" && record && state.gettingStarted.isHidden(record.id)
+      ? null
+      : chosen;
   if (section === null && !state.app.isMobile.value) {
     return "general";
   }
@@ -816,9 +827,20 @@ export function CustomizationEditPane(props: { state: SeedBibleState }) {
     return <CustomizationNotFound />;
   }
 
+  const welcomeKit = state.gettingStarted.welcomeKitFor.value === record.id && (
+    <WelcomeKitDialog
+      state={state}
+      record={record}
+      onGoToBible={() =>
+        whenEditsSettled(state, () => closeCustomizationEditor(state))
+      }
+    />
+  );
+
   if (state.app.isMobile.value) {
     return (
       <>
+        {welcomeKit}
         <SaveConflictBanner state={state} />
         {section === null ? (
           <CustomizationSectionList state={state} customization={record} />
@@ -839,7 +861,7 @@ export function CustomizationEditPane(props: { state: SeedBibleState }) {
       mainClassName="sb-cz-editor-main"
       nav={
         <>
-          {SECTION_LIST.map((item) => (
+          {sectionsFor(state, record).map((item) => (
             <SectionNavItem
               key={item.section}
               icon={item.icon}
@@ -856,6 +878,7 @@ export function CustomizationEditPane(props: { state: SeedBibleState }) {
         </>
       }
     >
+      {welcomeKit}
       <SaveConflictBanner state={state} />
       <h2 className="sb-cz-editor-heading" dir="auto">
         {section === "theme"
@@ -901,6 +924,8 @@ function CustomizationSectionView(props: {
 }) {
   const { state } = props;
   switch (props.section) {
+    case "start":
+      return <CustomizationGettingStartedView state={state} />;
     case "general":
       return <CustomizationGeneralView state={state} />;
     case "themes":
@@ -909,6 +934,8 @@ function CustomizationSectionView(props: {
       return <CustomizationEditVariantView state={state} />;
     case "icons":
       return <CustomizationEditIconsView state={state} />;
+    case "today":
+      return <TodayLayoutEditor state={state} />;
     case "extensions":
       return <CustomizationEditExtensionsView state={state} />;
     case "content":
@@ -919,6 +946,8 @@ function CustomizationSectionView(props: {
       );
     case "people":
       return <CustomizationPeopleView state={state} />;
+    case "domain":
+      return <CustomizationDomainView state={state} />;
     case "analytics":
       return <CustomizationAnalyticsView state={state} />;
   }
@@ -945,6 +974,9 @@ function CustomizationSectionList(props: {
   }
 
   const hints: Record<(typeof SECTION_LIST)[number]["section"], string> = {
+    start: t("getting-started-row-hint", {
+      defaultValue: "Your welcome kit and next steps",
+    }),
     general: getDefaultTranslationLabel(
       t,
       record,
@@ -956,6 +988,7 @@ function CustomizationSectionList(props: {
       total: CUSTOMIZATION_ICON_IDS.length,
       defaultValue: "{{count}} of {{total}} customized",
     }),
+    today: todayLayoutSummary(t, record),
     extensions: t("customization-extensions-summary", {
       available: availabilityCounts.available,
       auto: availabilityCounts["auto-installed"],
@@ -978,6 +1011,11 @@ function CustomizationSectionList(props: {
       : t("customization-people-row-hint-private", {
           defaultValue: "Only you can edit this",
         }),
+    domain: record.customDomain
+      ? record.customDomain
+      : t("customization-domain-row-hint", {
+          defaultValue: "Give it its own web address",
+        }),
     analytics: t("customization-analytics-row-hint", {
       defaultValue: "Page views, visitors and time spent",
     }),
@@ -986,7 +1024,7 @@ function CustomizationSectionList(props: {
   return (
     <div className="sb-settings-page sb-cz-page">
       <section className="sb-settings-section sb-cz-body">
-        {SECTION_LIST.map((item) => (
+        {sectionsFor(state, record).map((item) => (
           <button
             key={item.section}
             type="button"
@@ -1081,16 +1119,31 @@ function SaveConflictBanner(props: { state: SeedBibleState }) {
   );
 }
 
-/** The Custom Branding's name, logo and default translation. */
-function CustomizationGeneralView(props: { state: SeedBibleState }) {
-  const { state } = props;
-  const { customizations, bibleData } = state;
+/**
+ * A Custom Branding's default logo, or given a `variant`, that theme's own
+ * logo, which replaces the default one while the theme is on. A theme's
+ * logo is shown on the theme's background, so the author can see whether
+ * it reads well there.
+ */
+function CustomizationLogoField(props: {
+  state: SeedBibleState;
+  variant?: CustomizationThemeVariant;
+}) {
+  const { state, variant } = props;
+  const { customizations } = state;
   const { t } = useI18n();
-  const isUploadingLogo = useSignal(false);
-
+  const isUploading = useSignal(false);
   const record = customizations.editingCustomization.value;
+  if (!record) {
+    return null;
+  }
+  const logoUrl = variant ? variant.logoUrl : record.logoUrl;
+  const label = t("logo", { defaultValue: "Logo" });
+  const backdrop = variant
+    ? customizations.resolveEditingVariantTheme(variant).variables.background
+    : undefined;
 
-  const handleUploadLogo = () => {
+  const handleUpload = () => {
     const modalId = state.modals.openModal({
       title: { key: "upload-logo", defaultValue: "Upload logo" },
       content: () => (
@@ -1112,14 +1165,14 @@ function CustomizationGeneralView(props: { state: SeedBibleState }) {
           <LogoCropModalContent
             onClose={() => state.modals.closeModal(modalId)}
             onUpload={async (file) => {
-              isUploadingLogo.value = true;
+              isUploading.value = true;
               try {
-                await customizations.uploadLogo(file);
+                await customizations.uploadLogo(file, variant?.id);
               } catch (error) {
                 console.error("Failed to upload logo.", error);
                 throw error;
               } finally {
-                isUploadingLogo.value = false;
+                isUploading.value = false;
               }
             }}
           />
@@ -1127,6 +1180,77 @@ function CustomizationGeneralView(props: { state: SeedBibleState }) {
       ),
     });
   };
+
+  return (
+    <div
+      className="sb-settings-field-row"
+      data-tutorial={variant ? undefined : "customization-logo"}
+    >
+      <span className="sb-field-label">{label}</span>
+      {logoUrl ? (
+        <div className="sb-cz-logo sb-cz-logo-filled">
+          <img
+            className="sb-cz-logo-image"
+            src={logoUrl}
+            alt={label}
+            style={backdrop ? { background: backdrop } : undefined}
+          />
+          <div className="sb-cz-logo-actions">
+            <Button onClick={handleUpload} disabled={isUploading.value}>
+              {t("replace-logo", { defaultValue: "Replace" })}
+            </Button>
+            <Button
+              onClick={() => void customizations.removeEditingLogo(variant?.id)}
+              disabled={isUploading.value}
+            >
+              {variant
+                ? t("use-default-logo", { defaultValue: "Use default logo" })
+                : t("remove-logo", { defaultValue: "Remove logo" })}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <button
+          type="button"
+          className="sb-cz-logo"
+          onClick={handleUpload}
+          disabled={isUploading.value}
+        >
+          <span className="sb-cz-logo-icon">
+            <span className="material-symbols-outlined">upload</span>
+          </span>
+          <span className="sb-cz-logo-text">
+            <span className="sb-cz-logo-title">
+              {variant
+                ? t("upload-theme-logo", {
+                    defaultValue: "Use a different logo for this theme",
+                  })
+                : t("upload-a-logo", { defaultValue: "Upload a logo" })}
+            </span>
+            <span className="sb-cz-logo-hint">
+              {variant
+                ? t("upload-theme-logo-hint", {
+                    defaultValue:
+                      "Optional. Without one, this theme shows the logo from General.",
+                  })
+                : t("upload-logo-hint", {
+                    defaultValue: "Square PNG or SVG, at least 256px",
+                  })}
+            </span>
+          </span>
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** The Custom Branding's name, default logo and default translation. */
+function CustomizationGeneralView(props: { state: SeedBibleState }) {
+  const { state } = props;
+  const { customizations, bibleData } = state;
+  const { t } = useI18n();
+
+  const record = customizations.editingCustomization.value;
 
   if (!record) {
     return <CustomizationNotFound />;
@@ -1158,58 +1282,7 @@ function CustomizationGeneralView(props: { state: SeedBibleState }) {
           />
         </div>
 
-        <div
-          className="sb-settings-field-row"
-          data-tutorial="customization-logo"
-        >
-          <span className="sb-field-label">
-            {t("logo", { defaultValue: "Logo" })}
-          </span>
-          {record.logoUrl ? (
-            <div className="sb-cz-logo sb-cz-logo-filled">
-              <img
-                className="sb-cz-logo-image"
-                src={record.logoUrl}
-                alt={t("logo", { defaultValue: "Logo" })}
-              />
-              <div className="sb-cz-logo-actions">
-                <Button
-                  onClick={handleUploadLogo}
-                  disabled={isUploadingLogo.value}
-                >
-                  {t("replace-logo", { defaultValue: "Replace" })}
-                </Button>
-                <Button
-                  onClick={() => void customizations.removeEditingLogo()}
-                  disabled={isUploadingLogo.value}
-                >
-                  {t("remove-logo", { defaultValue: "Remove logo" })}
-                </Button>
-              </div>
-            </div>
-          ) : (
-            <button
-              type="button"
-              className="sb-cz-logo"
-              onClick={handleUploadLogo}
-              disabled={isUploadingLogo.value}
-            >
-              <span className="sb-cz-logo-icon">
-                <span className="material-symbols-outlined">upload</span>
-              </span>
-              <span className="sb-cz-logo-text">
-                <span className="sb-cz-logo-title">
-                  {t("upload-a-logo", { defaultValue: "Upload a logo" })}
-                </span>
-                <span className="sb-cz-logo-hint">
-                  {t("upload-logo-hint", {
-                    defaultValue: "Square PNG or SVG, at least 256px",
-                  })}
-                </span>
-              </span>
-            </button>
-          )}
-        </div>
+        <CustomizationLogoField state={state} />
 
         <CustomizationWebsiteField
           key={`${record.id}:${customizations.draftReplacedCount.value}`}
@@ -1235,11 +1308,45 @@ function CustomizationGeneralView(props: { state: SeedBibleState }) {
         >
           <DefaultTranslationPickerMenuContent state={state} />
         </ContextMenuWithButton>
+        {record.defaultTranslationId &&
+          isUnavailableOnCustomDomain(record.defaultTranslationId) && (
+            <p className="sb-cz-hint sb-cz-translation-domain-note">
+              {t("customization-translation-not-on-custom-domain-hint", {
+                defaultValue:
+                  "This translation isn't available on a branding's own domain, which reads Bible text from the Free Use Bible API. If this branding has its own domain, choose another translation.",
+              })}
+            </p>
+          )}
 
         <CustomizationAboutFields
           key={`${record.id}:${customizations.draftReplacedCount.value}`}
           state={state}
         />
+
+        {state.gettingStarted.isHidden(record.id) && (
+          <button
+            type="button"
+            className="sb-cz-row"
+            onClick={() => {
+              state.gettingStarted.setHidden(record.id, false);
+              state.showCustomizationEditorSection("start");
+            }}
+          >
+            <span className="sb-cz-row-label">
+              {t("getting-started-show", {
+                defaultValue: "Show Getting started",
+              })}
+            </span>
+            <span className="sb-cz-row-value">
+              {t("getting-started-row-hint", {
+                defaultValue: "Your welcome kit and next steps",
+              })}
+            </span>
+            <span className="material-symbols-outlined" aria-hidden="true">
+              chevron_right
+            </span>
+          </button>
+        )}
       </section>
     </div>
   );
@@ -2058,72 +2165,11 @@ function ExtensionAvailabilityHint(props: {
   }
 }
 
-/** How many more language groups each "load more" reveals. */
-const TRANSLATION_PAGE_SIZE = 50;
-
-/**
- * Popover body for picking a customization's default translation — reuses
- * the same searchable, grouped-by-language `TranslationList` the reader's
- * own translation picker and the Compare pane use, so translations are
- * searched and grouped identically everywhere. Local-only
- * search/view-mode/page-size state, deliberately not shared with the
- * reader's own picker: this pane has no "current reader" preference to
- * speak for, just this one customization's setting. Single-select — picking
- * a translation (or "Seed Bible's default") applies it immediately and
- * closes the popover, unlike the Compare pane's multi-select picker which
- * needs an explicit "Done".
- */
+/** Popover body for picking a customization's default translation. */
 function DefaultTranslationPickerMenuContent(props: { state: SeedBibleState }) {
-  const { state } = props;
-  const { customizations, bibleData } = state;
-  const { t, language: uiLanguage } = useI18n();
-  const query = useSignal("");
-  const viewMode = useSignal<TranslationViewMode>("complete");
-  const limit = useSignal(TRANSLATION_PAGE_SIZE);
-  const showFilters = useSignal(false);
-
+  const { customizations, bibleData } = props.state;
+  const { t } = useI18n();
   const record = customizations.editingCustomization.value;
-  const translations = bibleData.availableTranslations.value;
-  const selectedTranslation = record?.defaultTranslationId
-    ? (translations.find((tr) => tr.id === record.defaultTranslationId) ?? null)
-    : null;
-
-  // Memoized so a keystroke in search (or an unrelated re-render) doesn't
-  // redo the grouping/filtering pass over the whole catalog every time.
-  const allGroups = useMemo(
-    () => groupTranslationsByLanguage(translations),
-    [translations]
-  );
-  const { groups, totalMatching } = useMemo(() => {
-    // The UI language's own translations are the ones most viewers of this
-    // customization are likely to want, so they sort to the top by default
-    // — unless a translation in a different language is already selected,
-    // in which case that one leads (it's the current pick, and always
-    // outranks `priorityLanguages` inside `filterTranslationGroups`) with
-    // the UI language's group right behind it, rather than buried
-    // alphabetically. Passed straight into `filterTranslationGroups` so the
-    // priority sort runs *before* the list is cut down to `limit` — sorting
-    // an already-sliced page can't recover a language that didn't make the
-    // cut in the first place.
-    const uiBibleLanguages = UI_TO_BIBLE_LANGUAGE_CODES[uiLanguage] ?? [];
-
-    return filterTranslationGroups({
-      groups: allGroups,
-      query: query.value,
-      viewMode: viewMode.value,
-      limit: limit.value,
-      selectedTranslation,
-      priorityLanguages: uiBibleLanguages,
-    });
-  }, [
-    allGroups,
-    query.value,
-    viewMode.value,
-    limit.value,
-    selectedTranslation,
-    uiLanguage,
-  ]);
-
   if (!record) {
     return (
       <EmptyState className="sb-settings-empty-state">
@@ -2133,116 +2179,28 @@ function DefaultTranslationPickerMenuContent(props: { state: SeedBibleState }) {
       </EmptyState>
     );
   }
-
-  const pick = (translation: Translation | null) => {
-    customizations.updateEditingDefaultTranslationId(translation?.id ?? null);
-    closeContextMenus();
-  };
-
   return (
-    <div
-      className="sb-customization-translation-picker"
-      // Arrow keys and Home/End are handled by the popover's own
-      // vertical-list keyboard nav (`ContextMenu.tsx`), which would
-      // otherwise hijack them from the search input below (e.g. Home/End
-      // moving DOM focus to the first/last translation row instead of the
-      // text cursor).
-      onKeyDown={(event) => {
-        if (
-          event.key === "ArrowUp" ||
-          event.key === "ArrowDown" ||
-          event.key === "Home" ||
-          event.key === "End"
-        ) {
-          event.stopPropagation();
-        }
+    <TranslationPickerMenuContent
+      translations={bibleData.availableTranslations.value}
+      selectedId={record.defaultTranslationId ?? null}
+      noneLabel={t("customization-default-translation-none", {
+        defaultValue: "Seed Bible's default",
+      })}
+      onPick={(translation) => {
+        customizations.updateEditingDefaultTranslationId(
+          translation?.id ?? null
+        );
       }}
-    >
-      <div className="sb-customization-translation-search-row">
-        <SearchBar
-          dir="auto"
-          value={query.value}
-          onInput={(value) => {
-            query.value = value;
-          }}
-          placeholder={t("search-translation", {
-            defaultValue: "Search translations...",
-          })}
-        />
-        <button
-          type="button"
-          className="filters-icon"
-          // `.filters-icon` (BibleSelector.css) styles a bare `<span>` in
-          // the reader's own picker, so it doesn't reset a real button's
-          // native border — do that here instead of copying the `<span>`
-          // (which would lose keyboard/focus semantics `<button>` gets for
-          // free).
-          style={{ border: "none" }}
-          aria-label={t("filter-translations", {
-            defaultValue: "Filter translations",
-          })}
-          title={t("filter-translations", {
-            defaultValue: "Filter translations",
-          })}
-          aria-expanded={showFilters.value}
-          onClick={() => {
-            showFilters.value = !showFilters.value;
-          }}
-        >
-          <FiltersIcon />
-        </button>
-      </div>
-      {showFilters.value && (
-        <TranslationViewModeMenu
-          viewMode={viewMode.value}
-          onChange={(mode) => {
-            viewMode.value = mode;
-            showFilters.value = false;
-            // A narrower or wider catalog is a different list; start it
-            // from the first page rather than mid-way through the old one.
-            limit.value = TRANSLATION_PAGE_SIZE;
-          }}
-        />
-      )}
-
-      <TranslationList
-        groups={groups}
-        query={query.value}
-        viewMode={viewMode.value}
-        selectedTranslationIds={
-          record.defaultTranslationId ? [record.defaultTranslationId] : []
-        }
-        expandedLanguage={selectedTranslation?.language?.toLowerCase() ?? null}
-        onPick={pick}
-        onShowAllTranslations={() => {
-          viewMode.value = "all";
-        }}
-        canLoadMore={limit.value < totalMatching}
-        totalGroupCount={totalMatching}
-        onLoadMore={() => {
-          limit.value += TRANSLATION_PAGE_SIZE;
-        }}
-        leadingItem={
-          <div
-            className="translation-option flex-between-center-gap-md"
-            onClick={() => pick(null)}
-          >
-            <span className="translation-title inline-flex-start-center-gap-sm">
-              {record.defaultTranslationId ? (
-                <span className="emptyCircle" aria-hidden="true" />
-              ) : (
-                <TickIcon height={15} width={15} />
-              )}
-              <span className="translation-description">
-                {t("customization-default-translation-none", {
-                  defaultValue: "Seed Bible's default",
-                })}
-              </span>
-            </span>
-          </div>
-        }
-      />
-    </div>
+      renderActions={(translation) =>
+        isUnavailableOnCustomDomain(translation.id) ? (
+          <span className="sb-cz-translation-domain-tag">
+            {t("customization-translation-not-on-custom-domain", {
+              defaultValue: "Not on custom domain",
+            })}
+          </span>
+        ) : null
+      }
+    />
   );
 }
 
@@ -2327,6 +2285,7 @@ function CustomizationEditVariantView(props: { state: SeedBibleState }) {
   const isDefault = isDefaultVariant(record, variant);
   const canDelete = record.variants.length > 1;
   const resolvedTheme = customizations.resolveEditingVariantTheme(variant);
+  const baseTheme = customizations.resolveVariantBaseTheme(variant);
   const isMobile = state.app.isMobile.value;
   const preview = (
     <PreviewAbovePicker>
@@ -2409,6 +2368,8 @@ function CustomizationEditVariantView(props: { state: SeedBibleState }) {
             </p>
           </div>
 
+          <CustomizationLogoField state={state} variant={variant} />
+
           {CUSTOMIZATION_COLOR_GROUPS.map((group) => (
             <div
               key={group.id}
@@ -2430,7 +2391,8 @@ function CustomizationEditVariantView(props: { state: SeedBibleState }) {
                       isOverridden={variant.themes[field.key] !== undefined}
                       contrastWarning={getContrastWarning(
                         field.key,
-                        resolvedTheme
+                        resolvedTheme,
+                        baseTheme
                       )}
                       onChange={(color) =>
                         customizations.setEditingVariantColor(

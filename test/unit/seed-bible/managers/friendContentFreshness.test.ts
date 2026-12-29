@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { effect } from "@preact/signals";
 import { stubPageVisibility } from "../testUtils/pageVisibility";
 import {

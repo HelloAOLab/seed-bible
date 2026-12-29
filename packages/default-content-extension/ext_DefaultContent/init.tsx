@@ -47,6 +47,7 @@ export default function initDefaultContentExtension() {
               author: "Bible Project",
               image: item.video.images.medium,
               media: { url: item.video.paths.mp4 },
+              durationSeconds: item.video.duration_seconds,
             })
           );
         },

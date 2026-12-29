@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * End-to-end cover for reading a reading-plan session through the reader.
  *
@@ -210,6 +211,7 @@ function planPlaylist(id: string, items: any[]) {
   return readingPlanDayPlaylist(
     {
       address: id,
+      recordName: "record-1",
       title: "My Plan",
       description: null,
       heroImageUrl: null,

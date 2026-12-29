@@ -1,6 +1,7 @@
 import { readInjectedConfig, type AppConfig } from "./appConfig";
 
 export const SEED_BIBLE_DOCS_URL = "https://bible.helloao.org/docs/seed-bible/";
+export const SEED_BIBLE_EXTENSION_DOCS_URL = `${SEED_BIBLE_DOCS_URL}extensions/`;
 
 /**
  * The same page under a different origin. Built from the path rather than by

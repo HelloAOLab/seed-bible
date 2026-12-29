@@ -26,7 +26,7 @@ import {
 import { UnusedSensitiveSettingsList } from "../ExtensionSettingsForm/SensitiveSettingsForm";
 import { Button } from "../Button/Button";
 import { IconButton } from "../IconButton/IconButton";
-import { SEED_BIBLE_DOCS_URL } from "../../app/publicLinks";
+import { SEED_BIBLE_EXTENSION_DOCS_URL } from "../../app/publicLinks";
 import {
   SectionNavDivider,
   SectionNavHeading,
@@ -292,7 +292,7 @@ export function ExtensionsPage(props: { state: SeedBibleState }) {
               size="lg"
               shape="pill"
               icon="menu_book"
-              href={SEED_BIBLE_DOCS_URL}
+              href={SEED_BIBLE_EXTENSION_DOCS_URL}
               target="_blank"
             >
               {t("docs-link-label", { defaultValue: "Docs" })}

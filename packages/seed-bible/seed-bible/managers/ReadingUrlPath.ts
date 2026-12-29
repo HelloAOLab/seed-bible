@@ -28,6 +28,13 @@ export const SHARED_PAGE_PATH_SEGMENTS: Record<SharedPageKind, string> = {
 };
 
 /**
+ * Second path segment of a sample's showcase page, `/{lang}/showcase/{token}`
+ * (see `ShowcasePath.ts`). Here for the same reason: that path has a reading
+ * path's 3-segment shape.
+ */
+export const SHOWCASE_PATH_SEGMENT = "showcase";
+
+/**
  * Second path segment of the Compare page,
  * `/{lang}/compare/{translation}[/{references}]` (see `ComparePagePath.ts`).
  * Lives here because `parseReadingPath` has to reject it: the page's path has
@@ -133,7 +140,11 @@ export function parseReadingPath(
   } else if (segments.length === 3) {
     language = null;
     [translationId, bookSeg, chapterSeg] = segments;
-    if (bookSeg?.toLowerCase() === COMPARE_PAGE_PATH_SEGMENT) {
+    if (
+      [SHOWCASE_PATH_SEGMENT, COMPARE_PAGE_PATH_SEGMENT].includes(
+        bookSeg?.toLowerCase() ?? ""
+      )
+    ) {
       return null;
     }
   } else {

@@ -1,0 +1,21 @@
+.sb-sample-claim-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.sb-sample-claim-text {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.sb-sample-claim-error {
+  margin: 0;
+  color: var(--sb-danger-color);
+}
+
+.sb-sample-claim-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}

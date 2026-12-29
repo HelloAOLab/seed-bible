@@ -152,3 +152,35 @@
   align-self: center;
   font-weight: 600;
 }
+
+/* The followed person's avatar wears their cursor colour, matching the ring
+ * around them in the participants list. */
+.sb-session-group-bar-followed {
+  flex-shrink: 0;
+}
+
+.sb-session-group-bar-followed .sb-tab-user-icon {
+  box-shadow:
+    0 0 0 1.5px var(--sb-reader-toolbar-background),
+    0 0 0 3px var(--sb-followed-color, var(--sb-primary-color));
+}
+
+.sb-session-group-bar-stop,
+.sb-session-group-bar-resume {
+  flex-shrink: 0;
+}
+
+.sb-session-group-bar-follow-paused {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.3;
+}
+
+.sb-session-group-bar-follow-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sb-session-group-bar-follow-paused .sb-session-group-bar-request-subtitle {
+  font-weight: 400;
+}

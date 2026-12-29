@@ -1,3 +1,4 @@
+import { TODAY_PANE_ID } from "@packages/seed-bible/seed-bible/managers/TodayManager";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
@@ -670,6 +671,102 @@ describe("tab options menu", () => {
     vi.useRealTimers();
   });
 
+  it('ends a session with "Don\'t show this again" ticked when browser storage is full', async () => {
+    window.innerWidth = 1280;
+    const state = await createTestSeedBibleState();
+    const tab = state.tabs.tabs.value[0]!;
+    const updateOptions = vi.fn();
+    tab.sharedSession = {
+      id: "session-1",
+      connectedUsers: signal([
+        {
+          connectionId: "guest",
+          userId: "guest",
+          isSelf: false,
+          visual: { defaultIcon: "pets", color: "#60A5FA", colorName: "blue" },
+        },
+      ]),
+      options: signal({
+        hostUserId: state.os.connectionId,
+        coHostUserIds: null,
+        endedAt: null,
+      }),
+      updateOptions,
+      dispose: vi.fn(),
+      participantPositions: signal(new Map()),
+    } as unknown as NonNullable<typeof tab.sharedSession>;
+    state.sidebar.isSidebarCollapsed.value = false;
+    act(() => {
+      render(
+        <TestHost state={state}>
+          <Sidebar state={state} />
+        </TestHost>,
+        container
+      );
+    });
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>(
+          ".sb-tab-row [aria-label='Open tab menu']"
+        )!
+        .click()
+    );
+    act(() =>
+      Array.from(document.querySelectorAll<HTMLElement>(".sb-tab-menu-item"))
+        .find((item) => item.textContent?.endsWith("Close"))!
+        .click()
+    );
+
+    const modal = state.modals.modals.value.find((m) =>
+      m.id.startsWith("session-close-confirm")
+    )!;
+    const Content = modal.content as () => preact.JSX.Element;
+    act(() => {
+      render(
+        <TestHost state={state}>
+          <Content />
+        </TestHost>,
+        container
+      );
+    });
+    act(() =>
+      container
+        .querySelector<HTMLElement>(
+          ".sb-session-close-confirm-dontshow input, .sb-session-close-confirm-dontshow [role='checkbox'], button.sb-session-close-confirm-dontshow"
+        )!
+        .click()
+    );
+    const saves = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(() => {
+        throw new DOMException("Storage is full", "QuotaExceededError");
+      });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    try {
+      act(() =>
+        container
+          .querySelector<HTMLButtonElement>(".sb-session-settings-end")!
+          .click()
+      );
+      expect(saves).toHaveBeenCalledWith(
+        "sb-session-close-confirm-dismissed",
+        "true"
+      );
+    } finally {
+      saves.mockRestore();
+      warn.mockRestore();
+    }
+
+    expect(updateOptions).toHaveBeenCalledWith({
+      endedAt: expect.any(Number),
+    });
+    expect(state.tabs.tabs.value).not.toContain(tab);
+    expect(state.modals.modals.value.some((m) => m.id === modal.id)).toBe(
+      false
+    );
+  });
+
   /** Renders the sidebar at `width` and returns the first tab's menu labels. */
   async function tabMenuLabels(width: number) {
     window.innerWidth = width;
@@ -704,6 +801,65 @@ describe("tab options menu", () => {
       (item) => item.textContent ?? ""
     );
   }
+
+  it.each([
+    ["desktop", 1280],
+    ["mobile", 400],
+  ])(
+    "shows Today when the last tab is closed on %s, and lets it be closed again",
+    async (_name, width) => {
+      window.innerWidth = width;
+      const state = await createTestSeedBibleState();
+      act(() => {
+        window.dispatchEvent(new Event("resize"));
+      });
+      state.sidebar.isSidebarCollapsed.value = false;
+      state.sidebar.isMobileOpen.value = width <= 480;
+      act(() => {
+        state.tabs.addTab();
+      });
+      act(() => {
+        render(
+          <TestHost state={state}>
+            <Sidebar state={state} />
+          </TestHost>,
+          container
+        );
+      });
+      const closeFirstTab = () => {
+        act(() =>
+          container
+            .querySelector<HTMLButtonElement>(
+              ".sb-tab-row [aria-label='Open tab menu']"
+            )!
+            .click()
+        );
+        act(() =>
+          Array.from(
+            document.querySelectorAll<HTMLElement>(".sb-tab-menu-item")
+          )
+            .find((item) => item.textContent?.endsWith("Close"))!
+            .click()
+        );
+      };
+
+      closeFirstTab();
+      expect(state.tabs.tabs.value).toHaveLength(1);
+      expect(state.today.isOpen.value).toBe(false);
+
+      closeFirstTab();
+      expect(state.tabs.tabs.value).toEqual([]);
+      expect(state.today.isOpen.value).toBe(true);
+      expect(state.panes.panes.value.map((pane) => pane.id)).toEqual([
+        TODAY_PANE_ID,
+      ]);
+      expect(state.sidebar.isMobileOpen.value).toBe(false);
+
+      act(() => state.today.close());
+      expect(state.today.isOpen.value).toBe(false);
+      expect(state.panes.panes.value).toEqual([]);
+    }
+  );
 
   // Mobile shows one reader at a time, so there's no other panel to open in.
   it("doesn't offer Open in new panel on mobile", async () => {
@@ -906,6 +1062,7 @@ describe("Sidebar customization logo", () => {
         name: "Lion church",
         logoUrl,
       }),
+      activeLogoUrl: signal(logoUrl),
     } as unknown as typeof state.customizations;
     const stateWithLogo = { ...state, customizations };
 
@@ -934,6 +1091,7 @@ describe("Sidebar customization logo", () => {
         logoUrl: "https://example.com/lion.png",
         websiteUrl: "https://lion.example.org/",
       }),
+      activeLogoUrl: signal("https://example.com/lion.png"),
     } as unknown as typeof state.customizations;
     const stateWithLogo = { ...state, customizations };
 

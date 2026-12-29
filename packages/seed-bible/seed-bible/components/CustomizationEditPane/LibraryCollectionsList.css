@@ -1,0 +1,97 @@
+.sb-ccl-collections-error {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.sb-ccl-collections {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sb-ccl-collection {
+  padding-block: 0.625rem;
+  border-block-end: 1px solid var(--sb-divider-color);
+}
+
+.sb-ccl-collection-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+/* Says where Discover shows it, and opens the form to change that. */
+.sb-ccl-collection-passages {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  align-self: flex-start;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--sb-link-color);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+
+  &:hover {
+    text-decoration: underline;
+  }
+
+  & .material-symbols-outlined {
+    /* stylelint-disable-next-line seed-bible/use-design-tokens -- icon size, matched to the line's text */
+    font-size: 1rem;
+  }
+}
+
+.sb-ccl-collection-passages-form {
+  margin-block-start: 0.75rem;
+  margin-inline-start: 2.25rem;
+}
+
+.sb-ccl-collection-icon {
+  flex: none;
+  color: color-mix(in srgb, var(--sb-font-color), transparent 35%);
+}
+
+.sb-ccl-collection-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+/* The title opens the editor, so it's a button that reads as the title. */
+.sb-ccl-collection-title {
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+.sb-ccl-collection-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.sb-ccl-collections-group {
+  display: flex;
+  flex-direction: column;
+}
