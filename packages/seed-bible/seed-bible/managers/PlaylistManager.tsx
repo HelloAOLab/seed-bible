@@ -4327,39 +4327,32 @@ export function createPlaylistManager(
     if (loaded) {
       playlistPageLoader.show(getPlaylistLocator(playlist), loaded);
     }
-    navigation.push(getPlaylistUrl(playlist));
+    navigation.pushOpenedInApp(getPlaylistUrl(playlist));
     playlistPageOpenedFrom = {
-      pageHref: navigation.currentUrl.peek().href,
       backHref: addressBefore,
       discoverOpen: discoverOpenBefore,
     };
   };
 
   /**
-   * Where a playlist page was opened from within the app (My content,
-   * Discover): its address, the address to go back to, and whether Discover
-   * was open then. Kept while the reader is elsewhere, such as reading from the
-   * page, so its Back still works once they return to it. Null when the page
-   * was opened from its link, or when the history entry before it is no longer
-   * where it was opened from.
+   * The address the last playlist page opened within the app (from My content,
+   * Discover) was opened from, and whether Discover was open then. Kept until
+   * that address shows again, even while the reader is elsewhere, such as
+   * reading from the page.
    */
   let playlistPageOpenedFrom: {
-    pageHref: string;
     backHref: string;
     discoverOpen: boolean;
   } | null = null;
 
   /**
    * The playlist page's Back: goes back to where in the app it was opened
-   * from, as the browser's Back would. False, and nothing done, when it wasn't
-   * opened from within the app, or the address has moved on since.
+   * from, as the browser's Back would. False, and nothing done, when the history
+   * entry before it isn't that place: it was opened from its link, or something
+   * opened over it (a popup, the editor) has since been closed.
    */
   const backFromPlaylistPage = (): boolean => {
-    const openedFrom = playlistPageOpenedFrom;
-    if (
-      !openedFrom ||
-      navigation.currentUrl.peek().href !== openedFrom.pageHref
-    ) {
+    if (!navigation.isCurrentEntryOpenedInApp()) {
       return false;
     }
     navigation.go(-1);
@@ -4869,9 +4862,6 @@ export function createPlaylistManager(
           const before = urlBeforeEditor;
           urlBeforeEditor = null;
           const page = closingToPage;
-          // Both ways below can add the playlist's page to the history again,
-          // with the editor before it instead of where it was opened from.
-          playlistPageOpenedFrom = null;
           if (page) {
             // Shown as it now stands rather than as any earlier load had it.
             playlistPageLoader.show(getPlaylistLocator(page), page);

@@ -5667,10 +5667,46 @@ describe("editors opened from Profile and Your content", () => {
     click(container.querySelector('[aria-label="Back"]'));
 
     await waitFor(() => state.playlists.playlistPage.value === null);
-    await new Promise((resolve) => setTimeout(resolve, 50));
     expect(state.playlists.editingPlaylist.value).toBeNull();
     expect(state.navigation.currentUrl.value.pathname).not.toContain("/edit");
   });
+
+  it.each([
+    {
+      popup: "Discover",
+      open: (state: SeedBibleState) => state.sidebar.openSearchPanel(),
+      close: (state: SeedBibleState) => state.sidebar.closeSearchPanel(),
+      isOpen: (state: SeedBibleState) => state.sidebar.isSearchPanelOpen.value,
+    },
+    {
+      popup: "Settings",
+      open: (state: SeedBibleState) => state.sidebar.openSettings(),
+      close: (state: SeedBibleState) => state.sidebar.closeSettings(),
+      isOpen: (state: SeedBibleState) => state.sidebar.isSettingsOpen.value,
+    },
+  ])(
+    "leaves the playlist page on Back after $popup was opened and closed over it",
+    async ({ open, close, isOpen }) => {
+      const state = await signedInDesktopState();
+      state.openYourContent();
+      await waitFor(() => state.isYourContentOpen.value);
+      state.playlists.openPlaylistPage(htmlPlaylist());
+      await renderPane(state, PLAYLIST_PAGE_PANE_ID);
+      const pageUrl = state.navigation.currentUrl.value.href;
+
+      open(state);
+      await waitFor(
+        () =>
+          isOpen(state) && state.navigation.currentUrl.value.href !== pageUrl
+      );
+      close(state);
+      await waitFor(() => state.navigation.currentUrl.value.href === pageUrl);
+      click(container.querySelector('[aria-label="Back"]'));
+
+      await waitFor(() => state.playlists.playlistPage.value === null);
+      expect(isOpen(state)).toBe(false);
+    }
+  );
 
   // One never saved has no page, so it goes back to where it was started.
   it("returns to Your content when backing out of a new playlist started there", async () => {
