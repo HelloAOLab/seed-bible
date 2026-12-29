@@ -4983,26 +4983,24 @@ describe("the full-screen Custom Branding editor", () => {
   it("titles the browser tab with the Custom Branding, following its name as it's typed", async () => {
     const state = await createEditingState();
     // The editor previews the Custom Branding, so the app goes by its name too.
-    expect(state.app.title.value).toBe(
-      "Branding Editor - Our church | Our church"
-    );
+    expect(state.app.title.value).toBe("Branding Editor | Our church");
 
     state.customizations.editingCustomization.value = {
       ...state.customizations.editingCustomization.value!,
       name: "Grace",
     };
-    expect(state.app.title.value).toBe("Branding Editor - Grace | Grace");
+    expect(state.app.title.value).toBe("Branding Editor | Grace");
 
     state.panes.closePane(CUSTOMIZATION_EDIT_PANE_ID);
     expect(state.app.title.value).not.toContain("Branding Editor");
   });
 
-  it("titles the browser tab Custom Branding while there's none to name", async () => {
+  it("titles the browser tab before the Custom Branding has loaded", async () => {
     const state = await createState();
 
     state.openCustomizationEditor("not-loaded");
 
-    expect(state.app.title.value).toBe("Custom Branding | Seed Bible");
+    expect(state.app.title.value).toBe("Branding Editor | Seed Bible");
   });
 
   it("loads the signed-in person's Custom Brandings when a reload lands on the editor", async () => {

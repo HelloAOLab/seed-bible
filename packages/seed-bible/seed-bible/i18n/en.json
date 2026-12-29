@@ -118,7 +118,7 @@
   "customize-colors": "Customize colors",
   "highlight-colors": "Highlight colors",
   "custom-branding": "Custom Branding",
-  "branding-editor-page-title": "Branding Editor - {{name}}",
+  "branding-editor-page-title": "Branding Editor",
   "customization-not-found": "This Custom Branding could not be found.",
   "customization-name": "Name",
   "customization-primaryColor": "Primary",

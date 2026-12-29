@@ -3041,16 +3041,10 @@ export function createSeedBibleState(
       return friendProfileTitle(friends, friendProfileUserId.value, t);
     }
     if (customizationEditorId.value) {
-      // The draft, so the title follows its name as it's typed.
-      const editing = customizations.editingCustomization.value;
-      const name =
-        editing?.id === customizationEditorId.value ? editing.name.trim() : "";
-      return name
-        ? t("branding-editor-page-title", {
-            name,
-            defaultValue: "Branding Editor - {{name}}",
-          })
-        : t("custom-branding", { defaultValue: "Custom Branding" });
+      // Unnamed here: the app previews the draft, so it already goes by its name.
+      return t("branding-editor-page-title", {
+        defaultValue: "Branding Editor",
+      });
     }
     if (isAdminOpen.value) {
       return t("admin-title", { defaultValue: "Admin" });
