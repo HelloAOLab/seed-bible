@@ -323,7 +323,7 @@ describe("NotificationsFeed", () => {
     expect(button(container, "Log in")).toBeUndefined();
   });
 
-  it("tells a signed-out visitor that friend requests need an account", async () => {
+  it("tells a signed-out visitor to sign in to see their notifications", async () => {
     harness.userId.value = null;
 
     await openFeed();

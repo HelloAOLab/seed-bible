@@ -118,6 +118,9 @@ describe("PushNotificationsCard", () => {
       show();
 
       expect(text()).toContain("Notifications are on for this device");
+      expect(text()).toContain(
+        "Notifications reach you here even when Seed Bible is closed."
+      );
       expect(button("Turn on")).toBeUndefined();
       act(() => button("Turn off")!.click());
 
