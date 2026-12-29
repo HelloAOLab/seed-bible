@@ -6,7 +6,7 @@ import { useMemo } from "preact/hooks";
 import { useTimeContext } from "./TimeContext";
 import { trimmedOrNull } from "../../managers/Utils";
 import { CloseButton } from "../CloseButton/CloseButton";
-import { NotificationsButton } from "./NotificationsButton";
+import { NotificationsButton } from "../NotificationsButton/NotificationsButton";
 
 /**
  * Stands in for the name while the greeting is translated, so the finished
@@ -95,7 +95,10 @@ export const Header = (props: {
         {afterName}
       </h1>
       {props.notifications && (
-        <NotificationsButton notifications={props.notifications} />
+        <NotificationsButton
+          className="sb-today-notifications-button"
+          notifications={props.notifications}
+        />
       )}
       {/* Today's pane has no header bar, so this is the way out. */}
       {props.onClose && (

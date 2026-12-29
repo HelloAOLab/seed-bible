@@ -5488,6 +5488,23 @@ describe("editors opened from Profile and Your content", () => {
     return container.querySelector(".sb-pe-panel-header .sb-pe-back");
   }
 
+  // Profile draws its own close button, so a header bar would be a second one.
+  it("leaves Profile for the reader from its own close button", async () => {
+    const state = await signedInDesktopState();
+    state.openProfile();
+    await renderPane(state, PROFILE_PANE_ID);
+
+    const pane = state.panes.panes.value.find(
+      (item) => item.id === PROFILE_PANE_ID
+    );
+    expect(pane?.showHeader).toBe(false);
+
+    click(container.querySelector('button[aria-label="Close"]'));
+
+    expect(state.isProfileOpen.value).toBe(false);
+    expect(state.panes.panes.value).toEqual([]);
+  });
+
   // Docked rather than fullscreen, so a plan being built can take verses
   // picked in the reader, the way the playlist editor can.
   it("docks the plans pane beside the reader on desktop", async () => {

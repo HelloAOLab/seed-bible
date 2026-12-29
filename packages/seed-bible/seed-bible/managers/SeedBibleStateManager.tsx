@@ -5471,7 +5471,7 @@ export function createSeedBibleState(
     }
   });
 
-  // The notifications list, opened from Today's bell, is a modal over whatever
+  // The notifications list, opened from the bell on Today or Profile, is a modal over whatever
   // is showing, mirrored from `notifications.isFeedOpen` (and so from
   // `?notifications=open`). It waits for the first render (`tabsRestored`):
   // the server never shows the list, so a client whose first render did would
@@ -5597,6 +5597,7 @@ export function createSeedBibleState(
   const renderProfilePane = () => (
     <ProfilePane
       state={state}
+      onClose={closeProfile}
       onEditProfile={openEditProfile}
       onOpenReadingPlans={openReadingPlansFromProfile}
       onOpenPlaylistHistory={openPlaylistHistory}
@@ -5615,6 +5616,8 @@ export function createSeedBibleState(
         placement: "fullscreen",
         title: renderProfilePaneTitle,
         component: renderProfilePane,
+        // Profile draws its own heading, bell and close button.
+        showHeader: false,
       });
     } else {
       panes.closePane(PROFILE_PANE_ID); // no-op when already closed

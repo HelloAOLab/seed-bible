@@ -21,7 +21,7 @@ import { PushNotificationsCard } from "./PushNotificationsCard";
 export const NOTIFICATIONS_MODAL_ID = "notifications";
 
 /**
- * The notifications list, opened from the bell on Today and shown in a modal
+ * The notifications list, opened from the bell on Today or Profile and shown in a modal
  * (see docs/notifications.md). Newest first; what was unread when it opened
  * stays marked as new until it's closed.
  */

@@ -29,6 +29,8 @@ interface StateOptions {
   isAdmin?: boolean;
   /** How many friend requests are waiting for an answer. */
   incomingRequestCount?: number;
+  /** How many notifications the bell counts as unread. */
+  unreadCount?: number;
   /** Plan metadata, full plans and progress, as the manager would hold them. */
   plans?: {
     metas: ReadingPlanMetadata[];
@@ -157,6 +159,7 @@ function createState(options: StateOptions = {}) {
 
   const logout = vi.fn(async () => {});
   const login = vi.fn(async () => null);
+  const openFeed = vi.fn(() => {});
 
   const state = {
     login: {
@@ -179,6 +182,10 @@ function createState(options: StateOptions = {}) {
     playlists: {
       userPlaylistHistory: signal(options.playlistHistory ?? []),
     },
+    notifications: {
+      unreadCount: signal(options.unreadCount ?? 0),
+      openFeed,
+    },
     os: { connectionId: "conn-1" },
     app: { toast: vi.fn() },
     admin: { hasAccess: signal(options.isAdmin ?? false) },
@@ -193,11 +200,12 @@ function createState(options: StateOptions = {}) {
     },
   } as unknown as SeedBibleState;
 
-  return { state, logout, login };
+  return { state, logout, login, openFeed };
 }
 
 describe("ProfilePane", () => {
   let container: HTMLDivElement;
+  let onClose: Mock<() => void>;
   let onEditProfile: Mock<() => void>;
   let onOpenReadingPlans: Mock<() => void>;
   let onOpenPlaylistHistory: Mock<() => void>;
@@ -211,6 +219,7 @@ describe("ProfilePane", () => {
   beforeEach(() => {
     container = document.createElement("div");
     document.body.appendChild(container);
+    onClose = vi.fn(() => {});
     onEditProfile = vi.fn(() => {});
     onOpenReadingPlans = vi.fn(() => {});
     onOpenPlaylistHistory = vi.fn(() => {});
@@ -230,6 +239,7 @@ describe("ProfilePane", () => {
       render(
         <ProfilePane
           state={state}
+          onClose={onClose}
           onEditProfile={onEditProfile}
           onOpenReadingPlans={onOpenReadingPlans}
           onOpenPlaylistHistory={onOpenPlaylistHistory}
@@ -242,6 +252,42 @@ describe("ProfilePane", () => {
       );
     });
   }
+
+  describe.each([
+    { who: "signed in", userId: "user-1" },
+    { who: "signed out", userId: null },
+  ])("the header, $who", ({ userId }) => {
+    const button = (label: string) =>
+      container.querySelector<HTMLButtonElement>(
+        `button[aria-label="${label}"]`
+      )!;
+
+    it("names the screen", () => {
+      renderPane(createState({ userId }).state);
+
+      expect(container.querySelector("h1")?.textContent).toBe("Profile");
+    });
+
+    it("opens notifications from the bell, which counts the unread ones", () => {
+      const { state, openFeed } = createState({ userId, unreadCount: 3 });
+      renderPane(state);
+
+      const bell = button("Notifications, 3 unread");
+      expect(bell.textContent).toContain("3");
+      act(() => bell.click());
+
+      expect(openFeed).toHaveBeenCalledTimes(1);
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it("closes from its close button", () => {
+      renderPane(createState({ userId }).state);
+
+      act(() => button("Close").click());
+
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+  });
 
   it("shows the signed-in user's name", () => {
     const { state } = createState({ name: "Craig Anders" });

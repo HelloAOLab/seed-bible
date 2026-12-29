@@ -33,7 +33,7 @@ import {
   resolveTodayLayout,
   type PersonalTodaySectionType,
 } from "../../managers/todayLayout";
-import { NotificationsButton } from "./NotificationsButton";
+import { NotificationsButton } from "../NotificationsButton/NotificationsButton";
 import "./TodayPane.inline.css";
 import "./TodayPane.css";
 

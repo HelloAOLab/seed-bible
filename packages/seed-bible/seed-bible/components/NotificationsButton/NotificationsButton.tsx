@@ -1,3 +1,4 @@
+import "./NotificationsButton.css";
 import { useI18n } from "../../i18n";
 import type { NotificationsManager } from "../../managers/NotificationsManager";
 import { MaterialIcon } from "../icons";
@@ -7,17 +8,19 @@ import { IconButton } from "../IconButton/IconButton";
 const MAX_BADGE_COUNT = 99;
 
 /**
- * The bell on Today. Opens the notifications list; its badge counts what's
- * arrived since the list was last opened.
+ * The bell on Today and Profile. Opens the notifications list; its badge
+ * counts what's arrived since the list was last opened.
  */
 export function NotificationsButton(props: {
   notifications: Pick<NotificationsManager, "unreadCount" | "openFeed">;
+  /** Extra classes, for placement. */
+  className?: string;
 }) {
   const { t } = useI18n();
   const count = props.notifications.unreadCount.value;
   return (
     <IconButton
-      className="sb-today-notifications-button"
+      className={props.className}
       size="lg"
       look="tinted"
       onClick={() => props.notifications.openFeed()}
@@ -34,7 +37,7 @@ export function NotificationsButton(props: {
         <>
           <MaterialIcon>notifications</MaterialIcon>
           {count > 0 ? (
-            <span className="sb-today-notifications-badge">
+            <span className="sb-notifications-badge">
               {count > MAX_BADGE_COUNT ? `${MAX_BADGE_COUNT}+` : count}
             </span>
           ) : null}

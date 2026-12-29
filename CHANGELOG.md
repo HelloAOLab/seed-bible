@@ -13,6 +13,7 @@
 
 ### 🔧 Changed
 
+- Open notifications from your profile too: the bell from Today is now at the top of the profile page, beside a round close button. Before, the page had a header bar with only a small close button.
 - On a wide screen, a video playing beside the passage now plays in a theater layout: it fills most of the reader's width and the Bible text moves over to the left (to the right for a right-to-left Bible) to make room. Before, it played in a narrow column the width of the Discover panel. ([#2483](https://github.com/HelloAOLab/seed-bible/pull/2483))
   - The video and the Discover panel under it scroll together, separately from the text: scroll down beside the text to move the video out of the way and see everything Discover found. Before, the Discover panel was squeezed under the video and scrolled inside itself.
 
