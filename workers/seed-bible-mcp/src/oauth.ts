@@ -21,9 +21,12 @@ import {
   RecordsClient,
   DEFAULT_SEED_BIBLE_RECORDS_ENDPOINT,
 } from "./seed-bible-records";
+import { NO_STORE, page } from "./pages";
 import { base64UrlEncode, seal, unseal } from "./sealed";
 
-export const SCOPE = "brandings";
+const IMAGES_SCOPE = "images";
+/** Everything the sign-in page asks for, whatever the app asked for. */
+export const SCOPE = `brandings ${IMAGES_SCOPE}`;
 
 const AUTHORIZE_REQUEST_TTL = 30 * 60 * 1000;
 const LOGIN_TTL = 15 * 60 * 1000;
@@ -51,6 +54,11 @@ export interface OAuthOptions {
 export interface AccountSession {
   userId: string;
   sessionKey: string;
+  /**
+   * Whether the person agreed to share their images. People who connected
+   * before the sign-in page asked for that never did.
+   */
+  canUseImages: boolean;
 }
 
 interface RegisteredClient {
@@ -66,7 +74,8 @@ interface AuthorizeRequest {
   redirectUri: string;
   codeChallenge: string;
   state?: string;
-  scope?: string;
+  /** What the page asks the person to agree to. */
+  scope: string;
   resource?: string;
 }
 
@@ -89,6 +98,8 @@ interface CodeData {
 interface AccessData {
   u: string;
   k: string;
+  /** Scope. Missing from tokens made before there was more than one. */
+  s?: string;
 }
 
 interface RefreshData {
@@ -98,20 +109,6 @@ interface RefreshData {
   x: number | null;
   s: string;
 }
-
-const NO_STORE = {
-  "Cache-Control": "no-store",
-  Pragma: "no-cache",
-};
-
-const PAGE_SECURITY_HEADERS = {
-  "Content-Type": "text/html; charset=utf-8",
-  "X-Frame-Options": "DENY",
-  "Content-Security-Policy":
-    "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
-  "Referrer-Policy": "no-referrer",
-  ...NO_STORE,
-};
 
 function jsonResponse(body: unknown, status = 200, headers = {}) {
   return Response.json(body, { status, headers: { ...headers } });
@@ -181,7 +178,12 @@ export async function authenticate(
     match[1],
     options.now?.()
   );
-  return data ? { userId: data.u, sessionKey: data.k } : null;
+  if (!data) return null;
+  return {
+    userId: data.u,
+    sessionKey: data.k,
+    canUseImages: (data.s ?? "").split(" ").includes(IMAGES_SCOPE),
+  };
 }
 
 function authorizationServerMetadata(origin: string) {
@@ -195,7 +197,7 @@ function authorizationServerMetadata(origin: string) {
     grant_types_supported: ["authorization_code", "refresh_token"],
     token_endpoint_auth_methods_supported: ["none"],
     code_challenge_methods_supported: ["S256"],
-    scopes_supported: [SCOPE],
+    scopes_supported: SCOPE.split(" "),
     service_documentation:
       "https://github.com/HelloAOLab/seed-bible/tree/develop/workers/seed-bible-mcp",
   };
@@ -220,7 +222,7 @@ export async function handleOAuthRequest(
     return jsonResponse({
       resource: resourceUrl(origin, options),
       authorization_servers: [origin],
-      scopes_supported: [SCOPE],
+      scopes_supported: SCOPE.split(" "),
       bearer_methods_supported: ["header"],
       resource_name: "Seed Bible",
       resource_documentation:
@@ -395,7 +397,7 @@ async function startAuthorize(
     return page(
       "This app isn’t registered",
       "<p>The app that sent you here isn’t registered with this server, or registered with an older version of it. Go back to the app and connect Seed Bible again.</p>",
-      400
+      { status: 400 }
     );
   }
   const requested = params.get("redirect_uri");
@@ -405,7 +407,7 @@ async function startAuthorize(
     return page(
       "Something’s wrong with this sign-in link",
       "<p>The app sent you here with a return address it didn’t register. Go back to the app and connect Seed Bible again.</p>",
-      400
+      { status: 400 }
     );
   }
   const state = params.get("state") ?? undefined;
@@ -434,7 +436,7 @@ async function startAuthorize(
     redirectUri,
     codeChallenge,
     state,
-    scope: params.get("scope") ?? undefined,
+    scope: SCOPE,
     resource: params.get("resource") ?? undefined,
   };
   const token = await seal(
@@ -452,7 +454,9 @@ async function continueAuthorize(
   options: OAuthOptions
 ): Promise<Response> {
   const form = await readParams(request);
-  if (!form) return page("Something went wrong", "<p>Try again.</p>", 400);
+  if (!form) {
+    return page("Something went wrong", "<p>Try again.</p>", { status: 400 });
+  }
   const field = (name: string) =>
     typeof form[name] === "string" ? (form[name] as string) : "";
   const now = options.now?.();
@@ -466,7 +470,7 @@ async function continueAuthorize(
     page(
       "This sign-in expired",
       "<p>Signing in took too long. Go back to the app and connect Seed Bible again.</p>",
-      400
+      { status: 400 }
     );
 
   if (field("step") === "email") {
@@ -560,7 +564,7 @@ async function continueAuthorize(
       clientId: login.clientId,
       redirectUri: login.redirectUri,
       codeChallenge: login.codeChallenge,
-      scope: SCOPE,
+      scope: login.scope,
       userId: result.userId,
       sessionKey: result.sessionKey,
       sessionExpireTimeMs: result.expireTimeMs ?? null,
@@ -578,7 +582,7 @@ async function continueAuthorize(
     });
   }
 
-  return page("Something went wrong", "<p>Try again.</p>", 400);
+  return page("Something went wrong", "<p>Try again.</p>", { status: 400 });
 }
 
 // Tokens -----------------------------------------------------------------------
@@ -614,7 +618,11 @@ async function issueTokens(
   }
   const accessTtl = Math.min(ACCESS_TOKEN_TTL, sessionLeft);
   const refreshTtl = Math.min(MAX_REFRESH_TTL, sessionLeft);
-  const access: AccessData = { u: data.userId, k: data.sessionKey };
+  const access: AccessData = {
+    u: data.userId,
+    k: data.sessionKey,
+    s: data.scope,
+  };
   const refresh: RefreshData = {
     c: data.clientId,
     u: data.userId,
@@ -773,6 +781,7 @@ function consentIntro(request: AuthorizeRequest): string {
   <li>See your Custom Brandings and the ones shared with you</li>
   <li>Create Custom Brandings, and change their names, logos, icons, themes and default translations</li>
   <li>See, add, change, publish and delete content in your brandings’ content libraries</li>
+  <li>See the images saved in your account, private ones too, and add more</li>
 </ul>
 <p class="muted">After you sign in, you’ll go back to <strong>${escapeHtml(returnHost(request))}</strong>. Only continue if you started connecting Seed Bible there.</p>`;
 }
@@ -798,7 +807,7 @@ function emailPage(
     <button type="submit" name="action" value="cancel" class="secondary" formnovalidate>Cancel</button>
   </div>
 </form>`,
-    errorMessage ? 400 : 200
+    { status: errorMessage ? 400 : 200 }
   );
 }
 
@@ -833,63 +842,6 @@ ${
 </form>`
     : ""
 }`,
-    errorMessage ? 400 : 200
+    { status: errorMessage ? 400 : 200 }
   );
-}
-
-function page(title: string, body: string, status = 200): Response {
-  const html = `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex">
-<title>${escapeHtml(title)} · Seed Bible</title>
-<style>
-:root {
-  --bg: #fdfaf6; --surface: #ffffff; --text: #1f1a17; --muted: #6b625c;
-  --border: #e8e0d8; --accent: #c8602f; --accent-text: #ffffff; --error: #b42318;
-  color-scheme: light dark;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #171412; --surface: #211d1a; --text: #f2ece6; --muted: #a89e96;
-    --border: #3a332e; --accent: #f0905f; --accent-text: #1f1a17; --error: #ff8a80;
-  }
-}
-* { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
-main { max-width: 440px; margin: 0 auto; padding: 48px 16px; }
-.card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 28px 24px; }
-.eyebrow { color: var(--accent); font-weight: 600; font-size: 14px; letter-spacing: .02em; }
-h1 { font-size: 24px; line-height: 1.25; margin: 4px 0 16px; }
-.lead { margin: 0 0 12px; }
-.muted { color: var(--muted); font-size: 14px; }
-.perms { margin: 0 0 12px; padding-left: 20px; }
-.perms li { margin: 4px 0; }
-label { display: block; font-weight: 600; margin: 16px 0 6px; }
-input[type=email], input:not([type]), input[inputmode] { width: 100%; font: inherit; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--text); }
-input:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.actions { display: flex; gap: 8px; margin-top: 20px; flex-wrap: wrap; }
-button { font: inherit; font-weight: 600; padding: 10px 18px; border-radius: 10px; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-text); cursor: pointer; }
-button.secondary { background: transparent; color: var(--text); border-color: var(--border); }
-button.link { background: none; border: none; padding: 0; color: var(--accent); font-weight: 500; text-decoration: underline; }
-.alt { margin-top: 16px; }
-.error { color: var(--error); margin: 8px 0 0; }
-footer { margin-top: 20px; text-align: center; }
-footer a { color: var(--muted); }
-</style>
-</head>
-<body>
-<main>
-  <div class="card">
-    <div class="eyebrow">Seed Bible</div>
-    <h1>${escapeHtml(title)}</h1>
-    ${body}
-  </div>
-  <footer class="muted"><a href="https://seedbible.org">seedbible.org</a></footer>
-</main>
-</body>
-</html>`;
-  return new Response(html, { status, headers: PAGE_SECURITY_HEADERS });
 }

@@ -121,7 +121,11 @@ beforeEach(async () => {
   );
   const server = createBibleMcpServer(
     { recordsEndpoint: records.endpoint, fetch: records.fetch },
-    { userId: USER, sessionKey: records.createSession(USER) }
+    {
+      userId: USER,
+      sessionKey: records.createSession(USER),
+      canUseImages: true,
+    }
   );
   const [clientTransport, serverTransport] =
     InMemoryTransport.createLinkedPair();

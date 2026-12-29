@@ -99,7 +99,8 @@ export function isPrivateHost(hostname: string): boolean {
   return false;
 }
 
-async function readLimited(
+/** A response's body, refused once it's longer than `maxBytes`. */
+export async function readLimited(
   response: Response,
   maxBytes: number,
   noun: string
@@ -236,6 +237,15 @@ export function decodeBase64(data: string): Uint8Array<ArrayBuffer> {
   }
 }
 
+export function encodeBase64(bytes: Uint8Array<ArrayBuffer>): string {
+  // In pieces, since a call can only take so many arguments.
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+}
+
 /**
  * Loads an image from exactly one of a URL, base64 data or SVG markup, and
  * checks its real type is one of `allowedTypes`.
@@ -268,6 +278,14 @@ export async function loadImage(
   } else {
     bytes = new TextEncoder().encode(input.svg!);
   }
+  return checkImage(bytes, options);
+}
+
+/** Refuses an image that's empty, too large, or not one of `allowedTypes`. */
+export function checkImage(
+  bytes: Uint8Array<ArrayBuffer>,
+  options: { maxBytes: number; allowedTypes: readonly string[] }
+): LoadedImage {
   if (bytes.byteLength === 0) {
     throw new ImageInputError("The image is empty.");
   }

@@ -1,12 +1,18 @@
 import "./VerseImageEditor.css";
 import type { ComponentChildren } from "preact";
-import { useSignal } from "@preact/signals";
+import { signal, useSignal } from "@preact/signals";
 import { useEffect, useId, useMemo, useRef } from "preact/hooks";
 import { toShareableUrl } from "../../app/publicLinks";
 import { translateTitle } from "../../app/utils";
 import { useI18n } from "../../i18n/I18nManager";
 import type { ModalManager } from "../../managers/ModalManager";
 import type { AppState } from "../../managers/SeedBibleStateManager";
+import {
+  MAX_RECENT_GALLERY_PHOTOS,
+  mergeGalleryPhotos,
+  type GalleryPhoto as SavedPhoto,
+  type PhotoLibrary,
+} from "../../managers/UserGalleryManager";
 import { Button } from "../Button/Button";
 // Not LazyColorPicker: the editor is itself loaded on demand, and this way a
 // picker that fails to load is reported along with it, and can be retried.
@@ -16,6 +22,10 @@ import { MaterialIcon } from "../icons";
 import { SettingRow } from "../SettingRow/SettingRow";
 import { Spinner } from "../Spinner/Spinner";
 import { Switch } from "../Switch/Switch";
+import { DeletePhotoButton } from "../DeletePhotoModal/DeletePhotoModal";
+import { PrivatePhotosFailed } from "../UserPhoto/PrivatePhotosFailed";
+import { NOT_RECORDED_CLASS, UserPhoto } from "../UserPhoto/UserPhoto";
+import { useOnAccountChange } from "../UserPhoto/useOnAccountChange";
 import {
   drawVerseImage,
   loadVerseImageFonts,
@@ -35,6 +45,7 @@ import {
   copyImage,
   loadPhoto,
   loadUploadedPhoto,
+  photoToSave,
   saveImage,
   shareImage,
 } from "./verseImageFiles";
@@ -48,7 +59,10 @@ import {
 } from "./verseImageLayout";
 import { hexToRgb } from "../ColorPicker/color";
 
-/** Which swatch is picked: `photo:<id>`, `color:<id>`, `custom` or `upload`. */
+/**
+ * Which swatch is picked: `photo:<id>`, `color:<id>`, `custom`, `upload`, or
+ * `saved:<id>` for one of the person's saved photos.
+ */
 type BackgroundChoice = string;
 
 /** How long after a change the finished image is prepared, ready to share. */
@@ -58,6 +72,7 @@ const FONT_TIMEOUT_MS = 4000;
 
 const photoChoice = (photo: GalleryPhoto) => `photo:${photo.id}`;
 const colorChoice = (color: ColorBackground) => `color:${color.id}`;
+const savedChoice = (photo: Pick<SavedPhoto, "id">) => `saved:${photo.id}`;
 
 /** The text color that needs the least help to be read on a plain color. */
 function toneForColor(hex: string): VerseImageTone {
@@ -80,42 +95,72 @@ function Section(props: { title: string; children: ComponentChildren }) {
   );
 }
 
+/**
+ * What the person has chosen so far. Apart from the editor because the dialog
+ * and the bottom sheet each make their own: narrowing the window swaps one for
+ * the other, and the design has to outlast that.
+ */
+export function createVerseImageDesign() {
+  const [color] = COLOR_BACKGROUNDS;
+  return {
+    shape: signal<VerseImageShape>("square"),
+    fontId: signal(VERSE_IMAGE_FONTS[0]!.id),
+    textSize: signal<VerseImageTextSize>("medium"),
+    align: signal<VerseImageAlign>("center"),
+    tone: signal<VerseImageTone>("light"),
+    /** Whether the text color was picked by hand, not set by a background. */
+    tonePicked: false,
+    showSite: signal(true),
+    customColor: signal("#4a5a8a"),
+    // A color until the first photo has loaded, so there's always a preview.
+    background: signal<VerseImageBackground>({
+      kind: "color",
+      colors: color!.colors,
+    }),
+    choice: signal<BackgroundChoice>(colorChoice(color!)),
+    /** The photo being loaded, if any. */
+    loadingChoice: signal<BackgroundChoice | null>(null),
+    photoError: signal<string | null>(null),
+    /** Counts what's been picked, so only the latest photo to load is used. */
+    latestLoad: 0,
+    /** Whether the first photo has been asked for. */
+    started: false,
+    savingPhoto: signal(false),
+    /** The saved photo that was picked last, to mark as used at the end. */
+    lastPicked: null as SavedPhoto | null,
+  };
+}
+
+export type VerseImageDesign = ReturnType<typeof createVerseImageDesign>;
+
 /** Sets a passage over a picture, to share, copy or download as an image. */
 export function VerseImageEditor(props: {
   passage: VerseImagePassage;
+  design: VerseImageDesign;
   app: Pick<AppState, "toast" | "isMobile">;
+  /** The person's photos, offered while they're signed in. */
+  library?: PhotoLibrary;
+  /** Asks to delete one of them. Without it there's no delete button. */
+  onDeletePhoto?: (photo: SavedPhoto) => void;
 }) {
-  const { passage, app } = props;
-  const { t } = useI18n();
+  const { passage, design, app, onDeletePhoto } = props;
+  const library = props.library?.userId?.value ? props.library : undefined;
+  const { t, language } = useI18n();
 
-  const shape = useSignal<VerseImageShape>("square");
-  const fontId = useSignal(VERSE_IMAGE_FONTS[0]!.id);
-  const textSize = useSignal<VerseImageTextSize>("medium");
-  const align = useSignal<VerseImageAlign>("center");
-  const tone = useSignal<VerseImageTone>("light");
-  const showSite = useSignal(true);
-  const customColor = useSignal("#4a5a8a");
-  // A color until the first photo has loaded, so there's always a preview.
-  const background = useSignal<VerseImageBackground>({
-    kind: "color",
-    colors: COLOR_BACKGROUNDS[0]!.colors,
-  });
-  const choice = useSignal<BackgroundChoice>(
-    colorChoice(COLOR_BACKGROUNDS[0]!)
-  );
-  /** The photo being loaded, if any. */
-  const loadingChoice = useSignal<BackgroundChoice | null>(null);
-  const photoError = useSignal<string | null>(null);
+  const { shape, fontId, textSize, align, tone, showSite, customColor } =
+    design;
+  const { background, choice, loadingChoice, photoError, savingPhoto } = design;
   const tooLong = useSignal(false);
   const drawFailed = useSignal(false);
   const fontsLoaded = useSignal(0);
   const working = useSignal<"share" | "copy" | "save" | null>(null);
+  /** The saved photo whose button takes over focus from the Save button. */
+  const focusOn = useSignal<string | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const uploadRef = useRef<HTMLInputElement>(null);
-  const latestLoad = useRef(0);
-  /** Whether the text color was picked by hand, not set by a background. */
-  const tonePicked = useRef(false);
+  const saveRowRef = useRef<HTMLDivElement>(null);
+  const savedRowRef = useRef<HTMLDivElement>(null);
   const fontsReady = useRef<Promise<void>>(Promise.resolve());
   /** The finished image for the current design, once something asked for it. */
   const preparedFile = useRef<Promise<File> | null>(null);
@@ -208,33 +253,36 @@ export function VerseImageEditor(props: {
     load: () => Promise<VerseImageBackground>,
     failedMessage: string
   ) => {
-    const thisLoad = ++latestLoad.current;
+    const thisLoad = ++design.latestLoad;
     loadingChoice.value = next;
     photoError.value = null;
     try {
       const loaded = await load();
-      if (thisLoad !== latestLoad.current) return;
+      if (thisLoad !== design.latestLoad) return;
       // Photos are dimmed for whichever text color is chosen, but a color
       // may have switched it to dark, and light is what suits most photos.
-      if (!tonePicked.current) tone.value = "light";
+      if (!design.tonePicked) tone.value = "light";
       background.value = loaded;
       choice.value = next;
     } catch (error) {
-      if (thisLoad !== latestLoad.current) return;
+      if (thisLoad !== design.latestLoad) return;
       console.error("Failed to load a verse image background.", error);
       photoError.value = failedMessage;
     }
     loadingChoice.value = null;
   };
 
+  const photoFailedMessage = () =>
+    t("verse-image-photo-failed", {
+      defaultValue:
+        "Couldn't load that photo. Check your connection and try again.",
+    });
+
   const pickPhoto = (photo: GalleryPhoto) =>
     usePhoto(
       photoChoice(photo),
       () => loadPhoto(photo.url),
-      t("verse-image-photo-failed", {
-        defaultValue:
-          "Couldn't load that photo. Check your connection and try again.",
-      })
+      photoFailedMessage()
     );
 
   const pickColor = (
@@ -243,13 +291,13 @@ export function VerseImageEditor(props: {
     nextTone: VerseImageTone
   ) => {
     // Also drops a photo that's still loading, which would replace this.
-    latestLoad.current++;
+    design.latestLoad++;
     loadingChoice.value = null;
     photoError.value = null;
     background.value = { kind: "color", colors };
     choice.value = next;
     tone.value = nextTone;
-    tonePicked.current = false;
+    design.tonePicked = false;
   };
 
   const handleUpload = (event: Event) => {
@@ -268,11 +316,108 @@ export function VerseImageEditor(props: {
     );
   };
 
+  const readPhoto = library?.readPhoto;
+  const savedPhotos = readPhoto
+    ? mergeGalleryPhotos(
+        library?.privatePhotos?.value ?? [],
+        library?.photos.value ?? []
+      ).slice(0, MAX_RECENT_GALLERY_PHOTOS)
+    : [];
+
+  /** The person's own photo behind the text, if it can be saved and isn't. */
+  const uploadToSave =
+    library?.savePrivatePhoto &&
+    choice.value === "upload" &&
+    loadingChoice.value === null &&
+    background.value.kind === "photo" &&
+    background.value.image instanceof HTMLCanvasElement
+      ? background.value.image
+      : null;
+
+  const pickSavedPhoto = (photo: SavedPhoto) => {
+    if (!readPhoto) return;
+    void usePhoto(
+      savedChoice(photo),
+      async () => {
+        const loaded = await loadUploadedPhoto(await readPhoto(photo));
+        design.lastPicked = photo;
+        return loaded;
+      },
+      photoFailedMessage()
+    );
+  };
+
+  const savePhoto = async () => {
+    const shown = background.peek();
+    const hadFocus = saveRowRef.current?.contains(document.activeElement);
+    const owner = library?.userId?.peek();
+    if (!uploadToSave || !library?.savePrivatePhoto || savingPhoto.peek()) {
+      return;
+    }
+    savingPhoto.value = true;
+    try {
+      const { file, thumbnail } = await photoToSave(uploadToSave);
+      const saved = await library.savePrivatePhoto(file, thumbnail);
+      if (library.userId?.peek() !== owner) return;
+      // Unless another background was picked meanwhile.
+      if (background.peek() === shown) {
+        choice.value = savedChoice(saved);
+        if (hadFocus) focusOn.value = saved.id;
+      }
+      app.toast(
+        t("verse-image-photo-saved", { defaultValue: "Saved to your images" })
+      );
+    } catch (error) {
+      console.error("Failed to save the photo.", error);
+      app.toast(
+        t("verse-image-photo-save-failed", {
+          defaultValue: "Couldn't save your photo.",
+        })
+      );
+    } finally {
+      savingPhoto.value = false;
+    }
+  };
+
   useEffect(() => {
+    const target = focusOn.value;
+    if (!target) return;
+    focusOn.value = null;
+    // Only if focus was lost with the Save button, not moved by the person.
+    if (saveRowRef.current || document.activeElement !== document.body) return;
+    const buttons = savedRowRef.current?.querySelectorAll("button") ?? [];
+    [...buttons].find((item) => item.dataset.photoId === target)?.focus();
+  }, [focusOn.value]);
+
+  useEffect(() => {
+    void library?.syncPrivatePhotos?.();
+  }, [library]);
+
+  useOnAccountChange(props.library?.userId, () => {
+    // The next person mustn't see a photo from the last one's account.
+    const isSaved = (value: BackgroundChoice | null) =>
+      value?.startsWith(savedChoice({ id: "" }));
+    if (!isSaved(choice.peek()) && !isSaved(loadingChoice.peek())) return;
+    design.lastPicked = null;
+    const [color] = COLOR_BACKGROUNDS;
+    pickColor(colorChoice(color!), color!.colors, color!.tone);
+  });
+
+  useEffect(
+    () => () => {
+      // At the end, so that the photos don't trade places while in use.
+      if (design.lastPicked) {
+        void props.library?.markPhotoUsed?.(design.lastPicked);
+      }
+      design.lastPicked = null;
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (design.started) return;
+    design.started = true;
     void pickPhoto(GALLERY_PHOTOS[0]!);
-    return () => {
-      latestLoad.current++;
-    };
   }, []);
 
   const run = async (
@@ -358,7 +503,7 @@ export function VerseImageEditor(props: {
         <div className="sb-verse-image-preview">
           <canvas
             ref={canvasRef}
-            className="sb-verse-image-canvas"
+            className={`sb-verse-image-canvas ${NOT_RECORDED_CLASS}`}
             role="img"
             aria-label={t("verse-image-preview", {
               defaultValue: "Preview of the image: {{reference}}",
@@ -447,6 +592,72 @@ export function VerseImageEditor(props: {
               ))}
             </div>
           </Section>
+
+          {uploadToSave && (
+            <div ref={saveRowRef} className="sb-verse-image-save-photo">
+              <Button
+                icon="lock"
+                size="sm"
+                loading={savingPhoto.value}
+                onClick={() => void savePhoto()}
+              >
+                {t("verse-image-save-photo", {
+                  defaultValue: "Save to your images",
+                })}
+              </Button>
+              <p className="sb-verse-image-hint">
+                {t("verse-image-save-photo-hint", {
+                  defaultValue:
+                    "Keeps this photo in your account to use again. Only you can see it.",
+                })}
+              </p>
+            </div>
+          )}
+
+          {savedPhotos.length > 0 && (
+            <Section
+              title={t("verse-image-your-images", {
+                defaultValue: "Your images",
+              })}
+            >
+              <div ref={savedRowRef} className="sb-verse-image-photos">
+                {savedPhotos.map((photo) => (
+                  <div key={photo.id} className="sb-verse-image-saved">
+                    <button
+                      data-photo-id={photo.id}
+                      {...swatchProps(
+                        savedChoice(photo),
+                        t("verse-image-your-photo", {
+                          defaultValue: "Your image from {{date}}",
+                          date: new Date(photo.createdAtMs).toLocaleString(
+                            language,
+                            { dateStyle: "medium", timeStyle: "short" }
+                          ),
+                        })
+                      )}
+                      className="sb-verse-image-photo"
+                      onClick={() => pickSavedPhoto(photo)}
+                    >
+                      <UserPhoto photo={photo} readPhoto={readPhoto} />
+                    </button>
+                    {onDeletePhoto && (
+                      <DeletePhotoButton
+                        photo={photo}
+                        onDelete={onDeletePhoto}
+                      />
+                    )}
+                  </div>
+                ))}
+              </div>
+            </Section>
+          )}
+
+          {library?.privatePhotosStatus?.value === "failed" &&
+            library.privatePhotos?.value.length === 0 && (
+              <PrivatePhotosFailed
+                onRetry={() => void library.syncPrivatePhotos?.()}
+              />
+            )}
 
           <Section
             title={t("verse-image-colors", {
@@ -604,7 +815,7 @@ export function VerseImageEditor(props: {
               aria-label={t("verse-image-tone", { defaultValue: "Text color" })}
               value={tone.value}
               onChange={(value) => {
-                tonePicked.current = true;
+                design.tonePicked = true;
                 tone.value = value;
               }}
               options={[
@@ -680,12 +891,23 @@ export function openVerseImageEditor(options: {
   modals: ModalManager;
   app: AppState;
   passage: VerseImagePassage;
+  library?: PhotoLibrary;
+  onDeletePhoto?: (photo: SavedPhoto) => void;
 }) {
-  const { modals, app, passage } = options;
+  const { modals, app, passage, library, onDeletePhoto } = options;
+  const design = createVerseImageDesign();
   modals.openModal({
     id: "verse-image-editor",
     title: { key: "share-as-image", defaultValue: "Share as image" },
     mobileSheet: true,
-    content: () => <VerseImageEditor passage={passage} app={app} />,
+    content: () => (
+      <VerseImageEditor
+        passage={passage}
+        design={design}
+        app={app}
+        library={library}
+        onDeletePhoto={onDeletePhoto}
+      />
+    ),
   });
 }

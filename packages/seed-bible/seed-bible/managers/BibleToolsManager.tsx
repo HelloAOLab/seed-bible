@@ -60,7 +60,7 @@ import {
 import type { AnnotationsManager } from "./AnnotationsManager";
 import type { CasualOSManager } from "./OsManager";
 import type { LoginManager } from "./LoginManager";
-import type { UserGalleryManager } from "./UserGalleryManager";
+import type { PhotoLibrary } from "./UserGalleryManager";
 import { i18n, useI18n } from "../i18n";
 import type { FeaturesManager } from "./FeaturesManager";
 import type { FriendsManager } from "./FriendsManager";
@@ -70,6 +70,7 @@ import type { VerseImagePassage } from "../components/VerseImageEditor/verseImag
 import type { SettingsManager } from "./SettingsManager";
 import type { ScriptureChapterLoader } from "../components/PlaylistItemInlinePreview/PlaylistItemInlinePreview";
 import { toShareableUrl } from "../app/publicLinks";
+import { photoDeleter } from "../components/DeletePhotoModal/DeletePhotoModal";
 
 type BibleToolIcon<TContext> = (context: TContext) => JSX.Element | VNode;
 type ResolvedBibleToolIcon = () => JSX.Element | VNode;
@@ -216,7 +217,7 @@ export interface BibleToolContext {
 
   os?: Pick<CasualOSManager, "recordFile" | "recordData">;
   login?: Pick<LoginManager, "userId">;
-  gallery?: Pick<UserGalleryManager, "photos" | "savePhoto" | "rememberPhoto">;
+  gallery?: PhotoLibrary;
 
   /** Annotations manager, for creating/editing notes on selected verses. */
   annotations?: AnnotationsManager;
@@ -981,7 +982,7 @@ export interface OpenReadingPlansPaneOptions {
    */
   os?: Pick<CasualOSManager, "recordFile" | "recordData">;
   login?: Pick<LoginManager, "userId" | "login">;
-  gallery?: Pick<UserGalleryManager, "photos" | "savePhoto" | "rememberPhoto">;
+  gallery?: PhotoLibrary;
   toast?: (message: string) => void;
   /** Lets a plan's Share open the share sheet rather than only copy its link. */
   app?: AppState;
@@ -1054,6 +1055,7 @@ export function openReadingPlansPane(options: OpenReadingPlansPaneOptions) {
         os={os}
         login={login}
         gallery={gallery}
+        onDeletePhoto={photoDeleter(options)}
         // Tapping a scripture reading takes the user to it. Without this
         // a plan can only be ticked off, never actually read from.
         onOpenScripture={async (ref, translationId) => {
@@ -1623,6 +1625,10 @@ type ShareSheetContext = {
    * `recordName.id` of the customization on screen, kept on the embed URL.
    */
   customizationLocator?: { readonly value: string | null };
+  /** The photos "Share as image" offers, and what deleting one touches. */
+  gallery?: PhotoLibrary;
+  playlists?: PlaylistManager;
+  readingPlans?: ReadingPlansManager;
 };
 
 function buildCopyText(shareText: string, url: string) {
@@ -1714,7 +1720,13 @@ export function openShareModal(
                     await import("../components/VerseImageEditor/VerseImageEditor");
                   if (!isOpen()) return;
                   modals.closeModal(modalId);
-                  openVerseImageEditor({ modals, app, passage: imagePassage });
+                  openVerseImageEditor({
+                    modals,
+                    app,
+                    passage: imagePassage,
+                    library: context.gallery,
+                    onDeletePhoto: photoDeleter(context),
+                  });
                 } catch (error) {
                   console.error("Failed to load the image editor.", error);
                   if (!isOpen()) return;

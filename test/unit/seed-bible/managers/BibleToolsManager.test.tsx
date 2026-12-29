@@ -1038,6 +1038,47 @@ describe("createBibleToolsManager", () => {
       });
     });
 
+    it("gives the image editor the person's images, and a way to delete them", async () => {
+      const modals = createModalManager();
+      const gallery = {
+        userId: signal("user-1"),
+        photos: signal([]),
+        savePhoto: vi.fn(),
+        rememberPhoto: vi.fn(),
+        readPhoto: vi.fn(),
+        deletePhoto: vi.fn(),
+      };
+      const covers = { clearHeroImage: vi.fn() };
+      const context = {
+        ...createVerseContext(),
+        modals,
+        gallery,
+        playlists: {
+          ...covers,
+          userPlaylists: signal([]),
+          editingPlaylist: signal(null),
+        } as never,
+        readingPlans: {
+          ...covers,
+          userReadingPlans: signal([]),
+          editingReadingPlan: signal(null),
+        } as never,
+      };
+      createBibleToolsManager(testBranding)
+        .getVerseToolbarTools(context)
+        .find((t) => t.id === "share-verse")
+        ?.onSelect();
+      const sheet = modals.modals.value[0]!.content({} as never) as any;
+      await sheet.props.onShareAsImage();
+
+      const editor = modals.modals.value[0]!.content({} as never) as any;
+      expect(editor.props.library).toBe(gallery);
+      editor.props.onDeletePhoto({ id: "photo_1", url: "u", createdAtMs: 1 });
+      expect(modals.modals.value.at(-1)!.id).toBe(
+        "delete-image-confirm-photo_1"
+      );
+    });
+
     it("names a single verse on Copy", () => {
       const sheet = openVerseShareSheet(createVerseContext());
 

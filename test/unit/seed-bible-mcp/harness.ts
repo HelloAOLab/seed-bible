@@ -31,6 +31,8 @@ export class FakeRecordsServer {
   readonly studios = new Map<string, Map<string, "admin" | "member">>();
   readonly studioNames = new Map<string, string>();
   readonly files = new Map<string, { bytes: Uint8Array; type: string }>();
+  /** Who may open each file, by URL. Kept from its first upload, as storage does. */
+  readonly fileMarkers = new Map<string, string[]>();
   readonly sessions = new Map<
     string,
     { userId: string; expireTimeMs: number | null }
@@ -108,6 +110,20 @@ export class FakeRecordsServer {
           : input.url
     );
     if (url.origin === "https://files.test") {
+      if ((init?.method ?? "GET") === "GET") {
+        const signed = url.searchParams.has("signed");
+        url.search = "";
+        const file = this.files.get(url.toString());
+        const isPublic = this.fileMarkers
+          .get(url.toString())
+          ?.includes("publicRead");
+        if (!file || !(isPublic || signed)) {
+          return new Response("Forbidden", { status: 403 });
+        }
+        return new Response(new Uint8Array(file.bytes), {
+          headers: { "Content-Type": file.type },
+        });
+      }
       const bytes = new Uint8Array(
         await new Response(init?.body as BodyInit).arrayBuffer()
       );
@@ -394,6 +410,7 @@ export class FakeRecordsServer {
             existingFileUrl: url,
           };
         }
+        this.fileMarkers.set(url, input.markers);
         return {
           success: true,
           uploadUrl: url,
@@ -405,6 +422,34 @@ export class FakeRecordsServer {
           fileName: `${input.fileSha256Hex}.${ext}`,
           markers: input.markers,
         };
+      }
+      case "getFile": {
+        const url = String(input.fileUrl);
+        const recordName = new URL(url).pathname.split("/")[1]!;
+        if (!this.files.has(url)) {
+          return {
+            success: false,
+            errorCode: "file_not_found",
+            errorMessage: "The file was not found.",
+          };
+        }
+        if (
+          !this.fileMarkers.get(url)?.includes("publicRead") &&
+          !this.canWrite(recordName, userId)
+        ) {
+          return notAuthorized;
+        }
+        return {
+          success: true,
+          requestUrl: `${url}?signed=1`,
+          requestMethod: "GET",
+          requestHeaders: { host: "files.test" },
+        };
+      }
+      case "eraseFile": {
+        if (!this.canWrite(input.recordKey, userId)) return notAuthorized;
+        this.files.delete(input.fileUrl);
+        return { success: true };
       }
       case "listCustomDomains": {
         if (!userId) return notLoggedIn;

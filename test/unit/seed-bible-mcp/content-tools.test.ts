@@ -50,7 +50,11 @@ async function connect(options: BibleMcpOptions = {}) {
       fetch: records.fetch,
       ...options,
     },
-    { userId: USER, sessionKey: records.createSession(USER) }
+    {
+      userId: USER,
+      sessionKey: records.createSession(USER),
+      canUseImages: true,
+    }
   );
   const [clientTransport, serverTransport] =
     InMemoryTransport.createLinkedPair();

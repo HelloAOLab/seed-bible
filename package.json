@@ -109,6 +109,7 @@
     "esbuild": "^0.25.10",
     "eslint": "^9.32.0",
     "express": "^5.3.0",
+    "fake-indexeddb": "6.2.5",
     "globals": "^16.3.0",
     "hash.js": "^1.1.7",
     "html-entities": "2.6.0",

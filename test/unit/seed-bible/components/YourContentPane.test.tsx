@@ -213,6 +213,8 @@ interface StateOptions {
   bookmarkWriteError?: Error;
   playlists?: Playlist[];
   photos?: GalleryPhoto[];
+  privatePhotos?: GalleryPhoto[];
+  privatePhotosStatus?: "loading" | "ready" | "failed";
   customizations?: SeedBibleCustomization[];
   /** `null` for a signed-out reader. */
   userId?: string | null;
@@ -442,6 +444,7 @@ function createState(options: StateOptions = {}) {
     if (options.publishedListError) throw options.publishedListError;
     return options.publishedSets ?? [];
   });
+  const syncPrivatePhotos = vi.fn(async () => {});
   const eraseData = vi.fn(async () =>
     options.publishedEraseError
       ? { success: false, errorCode: options.publishedEraseError }
@@ -478,7 +481,13 @@ function createState(options: StateOptions = {}) {
     },
     highlights: { unhighlightVerse },
     login,
-    gallery: { photos: signal(options.photos ?? []), syncPhotos },
+    gallery: {
+      photos: signal(options.photos ?? []),
+      syncPhotos,
+      privatePhotos: signal(options.privatePhotos ?? []),
+      privatePhotosStatus: signal(options.privatePhotosStatus ?? "ready"),
+      syncPrivatePhotos,
+    },
     customizations: {
       customizations: signal(options.customizations ?? []),
       load: loadCustomizations,
@@ -580,6 +589,7 @@ function createState(options: StateOptions = {}) {
     query,
     filter,
     syncPhotos,
+    syncPrivatePhotos,
     listDataWithPrefix,
     releasePublishedList: () => releasePublishedList(),
     eraseData,
@@ -1412,10 +1422,42 @@ describe("YourContentPane", () => {
       ).map((img) => img.src);
 
     it("refreshes the uploaded images when it opens", () => {
-      const { state, syncPhotos } = createState();
+      const { state, syncPhotos, syncPrivatePhotos } = createState();
       renderPane(state);
 
       expect(syncPhotos).toHaveBeenCalledTimes(1);
+      expect(syncPrivatePhotos).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(["images", "all"] as const)(
+      "says private images couldn't be loaded, not that there are none, under %s",
+      (section) => {
+        const { state, filter, syncPrivatePhotos } = createState({
+          privatePhotosStatus: "failed",
+        });
+        filter.value = section;
+        renderPane(state);
+        expect(container.textContent).toContain("Couldn't load your private");
+        expect(container.textContent).not.toContain("will show up here");
+
+        act(() => {
+          container
+            .querySelector<HTMLButtonElement>(
+              ".sb-private-photos-failed button"
+            )!
+            .click();
+        });
+        expect(syncPrivatePhotos).toHaveBeenCalledTimes(2);
+      }
+    );
+
+    it("waits for the private images before saying there are none", () => {
+      const { state, filter } = createState({ privatePhotosStatus: "loading" });
+      filter.value = "images";
+      renderPane(state);
+
+      expect(container.querySelector(".sb-content-loading")).not.toBeNull();
+      expect(container.textContent).not.toContain("will show up here");
     });
 
     it("does not fetch or show images for a signed-out reader", () => {
@@ -1448,6 +1490,25 @@ describe("YourContentPane", () => {
       ]);
     });
 
+    it("lists private images among the others, by date", () => {
+      const { state } = createState({
+        photos: [photo("cover", { createdAtMs: 2_000 })],
+        privatePhotos: [
+          photo("family", {
+            createdAtMs: 3_000,
+            visibility: "private",
+            thumbnail: "data:image/jpeg;base64,AAAA",
+          }),
+        ],
+      });
+      renderPane(state);
+
+      expect(tileSrcs()).toEqual([
+        "data:image/jpeg;base64,AAAA",
+        "https://example.com/cover.jpg",
+      ]);
+    });
+
     it("previews the first few images until See all", () => {
       const { state, filter } = createState({
         photos: [photo("i1"), photo("i2"), photo("i3"), photo("i4")],
@@ -1477,7 +1538,7 @@ describe("YourContentPane", () => {
 
       expect(
         container.querySelector(".sb-content-status")?.textContent
-      ).toContain("Images you upload");
+      ).toContain("Images you save");
     });
 
     it("hides images during a search, since they have no text to match", () => {

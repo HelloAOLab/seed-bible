@@ -75,6 +75,24 @@ describe("wrapText()", () => {
     ]);
   });
 
+  it("breaks after a long dash that joins two words, never before it", () => {
+    expect(wrapText("steadfastness—righteousness", 16, count)).toEqual([
+      "steadfastness—",
+      "righteousness",
+    ]);
+    expect(wrapText("he said—“come now”", 10, count)).toEqual([
+      "he said—",
+      "“come now”",
+    ]);
+    // Not a closing mark, which would start the next line.
+    expect(wrapText("and then—” she", 9, count)).toEqual([
+      "and",
+      "then—”",
+      "she",
+    ]);
+    expect(wrapText("grace—and truth", 20, count)).toEqual(["grace—and truth"]);
+  });
+
   it("wraps Chinese, which has no spaces, and never starts a line with a full stop", () => {
     const text = "耶和華是我的牧者，我必不致缺乏。";
     for (let width = 3; width < 16; width++) {
@@ -165,6 +183,30 @@ describe("fitText()", () => {
     const bigger = fitted.fontSize + 1;
     const lines = wrapText(text, 800, (part) => measure(part, bigger));
     expect(lines.length * bigger * 1.4).toBeGreaterThan(600);
+  });
+
+  it("shrinks text rather than cut a long word in two", () => {
+    const text = "the name of Maher-shalal-hash-baz;";
+    const box = { maxWidth: 300, maxHeight: 2000, minSize: 20, measure };
+    const fitted = fitText(text, { ...box, maxSize: 88 });
+
+    expect(fitted.fits).toBe(true);
+    expect(fitted.lines.at(-1)).toBe("Maher-shalal-hash-baz;");
+    // 22 letters, each half as wide as the text size.
+    expect(fitted.fontSize).toBe(27);
+  });
+
+  it("only cuts a word that is too wide at every size", () => {
+    const fitted = fitText("a".repeat(100), {
+      maxWidth: 300,
+      maxHeight: 2000,
+      maxSize: 40,
+      minSize: 20,
+      measure,
+    });
+
+    expect(fitted).toMatchObject({ fits: true, fontSize: 40 });
+    expect(fitted.lines.join("")).toBe("a".repeat(100));
   });
 
   it("cuts text that can't fit, ending in an ellipsis inside the box", () => {
@@ -272,6 +314,29 @@ describe("layoutVerseImage()", () => {
     // The notice itself is English, so its full stop belongs on the right.
     expect(result.credit!.direction).toBe("ltr");
     expect(result.siteMark!.align).toBe("left");
+  });
+
+  it("never cuts a long copyright notice: the verse makes room", () => {
+    const credit = Array.from({ length: 160 }, (_, i) => `word${i}`).join(" ");
+    const long = layout({
+      passage: { ...passage, text: "The LORD ".repeat(24).trim(), credit },
+    });
+    const short = layout({
+      passage: { ...passage, text: "The LORD ".repeat(24).trim() },
+    });
+
+    expect(long.credit!.lines.map((line) => line.text).join(" ")).toBe(credit);
+    expect(long.fits).toBe(true);
+    expect(long.text.fontSize).toBeLessThan(short.text.fontSize);
+    expect(bounds(long.reference).bottom).toBeLessThan(
+      bounds(long.credit!).top
+    );
+  });
+
+  it("says the verse doesn't fit when a notice leaves it no room", () => {
+    const credit = "All rights reserved. ".repeat(200).trim();
+
+    expect(layout({ passage: { ...passage, credit } }).fits).toBe(false);
   });
 
   it("leaves out the credit and the site name when there are none", () => {

@@ -10,7 +10,8 @@ export type TokenPurpose =
   | "login"
   | "code"
   | "access"
-  | "refresh";
+  | "refresh"
+  | "upload";
 
 interface Envelope<T> {
   /** What the token is for, so one kind can't be used as another. */

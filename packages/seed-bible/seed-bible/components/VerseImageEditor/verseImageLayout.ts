@@ -65,6 +65,10 @@ const SPACELESS_SCRIPT =
 const OPENING_PUNCTUATION = /^[\p{Ps}\p{Pi}]+$/u;
 const CLOSING_PUNCTUATION = /^[\p{Pe}\p{Pf}\p{Po}]+$/u;
 const PUNCTUATION = /^\p{P}+$/u;
+/** A long dash that joins two words, as in "steadfastness—righteousness". */
+const JOINING_DASH = /(.\u2014)(?=[\p{L}\p{N}\p{Pi}\p{Ps}])/gu;
+/** Unicode's invisible mark for "a line can break here". */
+const ZERO_WIDTH_SPACE = "\u200b";
 /** Any space except the ones that forbid a line break. */
 const BREAKING_SPACES = /[^\S\u00a0\u2007\u202f\ufeff]+/;
 
@@ -88,7 +92,18 @@ function splitPieces(text: string): Piece[] {
       } else if (CLOSING_PUNCTUATION.test(word) && !openingWord && previous) {
         previous.text += ` ${word}`;
       } else {
-        pieces.push({ text: openingWord + word, spaceBefore: true });
+        // Marked first because older Safari can't split after a match.
+        const parts = word
+          .replace(JOINING_DASH, `$1${ZERO_WIDTH_SPACE}`)
+          .split(ZERO_WIDTH_SPACE)
+          .filter(Boolean);
+        parts.forEach((part, index) => {
+          pieces.push(
+            index === 0
+              ? { text: openingWord + part, spaceBefore: true }
+              : { text: part, spaceBefore: false }
+          );
+        });
         openingWord = "";
       }
       continue;
@@ -177,8 +192,14 @@ export function fitText(
   const { maxWidth, maxHeight, maxSize, minSize, measure } = box;
   const wrapAt = (size: number) =>
     wrapText(text, maxWidth, (part) => measure(part, size));
+  const pieces = splitPieces(text);
+  const hasWholeWords = (size: number) =>
+    pieces.every((piece) => measure(piece.text, size) <= maxWidth);
+  // Smaller text beats a word cut in two, unless a word is too wide at any size.
+  const keepsWords = hasWholeWords(minSize);
   const fitsAt = (size: number, lines: string[]) =>
-    lines.length * size * LINE_HEIGHT <= maxHeight;
+    lines.length * size * LINE_HEIGHT <= maxHeight &&
+    (!keepsWords || hasWholeWords(size));
 
   let best: FittedText | null = null;
   let low = minSize;
@@ -212,6 +233,29 @@ export function fitText(
   }
   lines[Math.max(0, lines.length - 1)] = last.join("").trimEnd() + ELLIPSIS;
   return { fontSize: minSize, lines, fits: false };
+}
+
+/**
+ * The credit in up to `FOOTER_MAX_LINES` lines, or as many as it takes. It's
+ * never cut short, since a license can ask for all of it: the verse makes room.
+ */
+function fitCredit(
+  credit: string,
+  maxWidth: number,
+  measure: MeasureText
+): Pick<FittedText, "fontSize" | "lines"> {
+  const fitted = fitText(credit, {
+    maxWidth,
+    maxHeight: FOOTER_SIZE * LINE_HEIGHT * FOOTER_MAX_LINES,
+    maxSize: FOOTER_SIZE,
+    minSize: MIN_FOOTER_SIZE,
+    measure,
+  });
+  if (fitted.fits) return fitted;
+  return {
+    fontSize: MIN_FOOTER_SIZE,
+    lines: wrapText(credit, maxWidth, (part) => measure(part, MIN_FOOTER_SIZE)),
+  };
 }
 
 export interface VerseImageBox {
@@ -310,13 +354,11 @@ export function layoutVerseImage(options: {
     : null;
   const markWidth = mark ? measureFooter(mark.lines[0]!, mark.fontSize) : 0;
   const credit = passage.credit
-    ? fitText(passage.credit, {
-        maxWidth: innerWidth - (mark ? markWidth + FOOTER_GAP : 0),
-        maxHeight: FOOTER_SIZE * LINE_HEIGHT * FOOTER_MAX_LINES,
-        maxSize: FOOTER_SIZE,
-        minSize: MIN_FOOTER_SIZE,
-        measure: measureFooter,
-      })
+    ? fitCredit(
+        passage.credit,
+        innerWidth - (mark ? markWidth + FOOTER_GAP : 0),
+        measureFooter
+      )
     : null;
   const footerHeight = Math.max(
     mark ? heightOf(mark) : 0,

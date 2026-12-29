@@ -4,6 +4,10 @@ import type { VerseImageBackground } from "./drawVerseImage";
 import { VERSE_IMAGE_SIZES } from "./verseImageLayout";
 
 const IMAGE_TYPE = "image/png";
+const PHOTO_TYPE = "image/jpeg";
+const PHOTO_QUALITY = 0.9;
+/** The longest side of the small copy kept with a saved photo. */
+const THUMBNAIL_SIDE = 360;
 
 function loadImage(url: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -15,6 +19,11 @@ function loadImage(url: string): Promise<HTMLImageElement> {
     image.onerror = () => reject(new Error(`Could not load image: ${url}`));
     image.src = url;
   });
+}
+
+interface PhotoSize {
+  width: number;
+  height: number;
 }
 
 /** Loads a gallery photo to draw behind the text. */
@@ -29,12 +38,12 @@ export async function loadPhoto(url: string): Promise<VerseImageBackground> {
 }
 
 /**
- * Reads a picture the person picked. Rejects when it isn't one this browser
- * can open. It stays on the device.
+ * Reads a picture the person picked, or one they saved before. Rejects when it
+ * isn't one this browser can open. Reading it doesn't send it anywhere.
  */
 export async function loadUploadedPhoto(
-  file: File
-): Promise<VerseImageBackground> {
+  file: Blob
+): Promise<{ kind: "photo"; image: HTMLCanvasElement } & PhotoSize> {
   const url = URL.createObjectURL(file);
   try {
     const image = await loadImage(url);
@@ -66,19 +75,63 @@ export async function loadUploadedPhoto(
   }
 }
 
-export function canvasToFile(
+function encodeCanvas(
+  canvas: HTMLCanvasElement,
+  type: string,
+  quality?: number
+): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(
+      (blob) =>
+        blob ? resolve(blob) : reject(new Error("Could not encode the image.")),
+      type,
+      quality
+    );
+  });
+}
+
+export async function canvasToFile(
   canvas: HTMLCanvasElement,
   name: string
 ): Promise<File> {
-  return new Promise((resolve, reject) => {
-    canvas.toBlob((blob) => {
-      if (!blob) {
-        reject(new Error("Could not encode the image."));
-        return;
-      }
-      resolve(new File([blob], `${name}.png`, { type: IMAGE_TYPE }));
-    }, IMAGE_TYPE);
-  });
+  const blob = await encodeCanvas(canvas, IMAGE_TYPE);
+  return new File([blob], `${name}.png`, { type: IMAGE_TYPE });
+}
+
+/** The photo at `scale`, on white, since a JPEG can't be see-through. */
+function copyPhoto(photo: HTMLCanvasElement, scale: number): HTMLCanvasElement {
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(photo.width * scale));
+  canvas.height = Math.max(1, Math.round(photo.height * scale));
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("This browser can't draw images.");
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(photo, 0, 0, canvas.width, canvas.height);
+  return canvas;
+}
+
+/**
+ * An uploaded photo as it's saved to the person's account. It's made from the
+ * picture on screen rather than their file, which leaves out what the camera
+ * noted in it, such as where it was taken.
+ */
+export async function photoToSave(
+  photo: HTMLCanvasElement
+): Promise<{ file: File; thumbnail: string }> {
+  const blob = await encodeCanvas(
+    copyPhoto(photo, 1),
+    PHOTO_TYPE,
+    PHOTO_QUALITY
+  );
+  const scale = Math.min(
+    1,
+    THUMBNAIL_SIDE / Math.max(photo.width, photo.height)
+  );
+  return {
+    file: new File([blob], "photo.jpg", { type: PHOTO_TYPE }),
+    thumbnail: copyPhoto(photo, scale).toDataURL(PHOTO_TYPE, 0.7),
+  };
 }
 
 /** Whether Share can send an image, rather than only text and links. */

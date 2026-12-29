@@ -34,6 +34,7 @@ import {
   playlistTotalMinutes,
 } from "./playlistSteps";
 import { Button } from "../Button/Button";
+import { photoDeleter } from "../DeletePhotoModal/DeletePhotoModal";
 import { BottomSheet } from "../BottomSheet/BottomSheet";
 import { TextInput } from "../TextField/TextField";
 import { isContentLibraryRecord } from "../../managers/customContent/schema";
@@ -244,6 +245,7 @@ function PlaylistDetailsFields(props: {
           modals={modals}
           gallery={gallery}
           photos={gallery?.photos}
+          onDeletePhoto={photoDeleter({ ...state, toast: state.app.toast })}
           onUpload={async (file) => {
             const url = await uploadPhotoToGallery(file, {
               gallery,

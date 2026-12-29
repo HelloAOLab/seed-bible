@@ -184,11 +184,13 @@ describe("PhotoChooserContent", () => {
           url: "https://example.com/uploaded.jpg",
         }),
         recordData: vi.fn().mockResolvedValue(undefined),
+        getData: vi.fn().mockResolvedValue({ success: true }),
         eraseData: vi.fn().mockResolvedValue({ success: true }),
         eraseFile: vi.fn().mockResolvedValue({ success: true }),
         listAllDataByMarker: vi
           .fn()
           .mockResolvedValue({ success: true, items: [] }),
+        readFile: vi.fn().mockResolvedValue(null),
       },
       { userId: signal("user-1") }
     );
@@ -215,8 +217,11 @@ describe("PhotoChooserContent", () => {
         ) as HTMLButtonElement
       ).click();
     });
-    expect(container.querySelector(".sb-empty-state")?.textContent).toContain(
-      "No photos yet"
+    // Once the list of private photos has loaded, with none in it.
+    await vi.waitFor(() =>
+      expect(container.querySelector(".sb-empty-state")?.textContent).toContain(
+        "No photos yet"
+      )
     );
 
     await act(async () => {
@@ -234,6 +239,216 @@ describe("PhotoChooserContent", () => {
       ).src
     ).toBe("https://example.com/uploaded.jpg");
     localStorage.clear();
+  });
+});
+
+describe("private photos in the picker", () => {
+  let container: HTMLDivElement;
+
+  beforeEach(() => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+  });
+
+  afterEach(() => {
+    render(null, container);
+    container.remove();
+    vi.restoreAllMocks();
+  });
+
+  const privatePhoto = {
+    id: "photo_private",
+    url: "https://files.test/private.jpg",
+    createdAtMs: 2,
+    visibility: "private" as const,
+    thumbnail: "data:image/jpeg;base64,AAAA",
+  };
+
+  type Status = "idle" | "loading" | "ready" | "failed";
+
+  function openGallery(
+    readPhoto: (photo: { id: string }) => Promise<Blob>,
+    options: { photos?: (typeof privatePhoto)[]; status?: Status } = {}
+  ) {
+    const onSelectPhoto = vi.fn();
+    const onFileChosen = vi.fn();
+    const onDeletePhoto = vi.fn();
+    const markPhotoUsed = vi.fn(async () => {});
+    const userId = signal<string | null>("user-1");
+    const status = signal<Status>(options.status ?? "ready");
+    const privatePhotos = signal(options.photos ?? [privatePhoto]);
+    const syncPrivatePhotos = vi.fn(async () => {});
+    act(() => {
+      render(
+        <PhotoChooserContent
+          gallery={{
+            userId,
+            photos: signal([]),
+            privatePhotos,
+            privatePhotosStatus: status,
+            syncPrivatePhotos,
+            readPhoto,
+            markPhotoUsed,
+          }}
+          onDeletePhoto={onDeletePhoto}
+          onSelectPhoto={onSelectPhoto}
+          onFileChosen={onFileChosen}
+        />,
+        container
+      );
+    });
+    act(() => container.querySelector("button")!.click());
+    return {
+      onSelectPhoto,
+      onFileChosen,
+      onDeletePhoto,
+      markPhotoUsed,
+      userId,
+      privatePhotos,
+      status,
+      syncPrivatePhotos,
+    };
+  }
+
+  const choose = (index = 0) =>
+    act(async () => {
+      const choices = container.querySelectorAll<HTMLButtonElement>(
+        '[aria-label="Choose a private image"]'
+      );
+      choices[index]!.click();
+    });
+
+  const button = (label: string) =>
+    Array.from(container.querySelectorAll("button")).find((candidate) =>
+      candidate.textContent?.includes(label)
+    )!;
+
+  it("asks for the private photos when it opens", () => {
+    const { syncPrivatePhotos } = openGallery(async () => new Blob());
+
+    expect(syncPrivatePhotos).toHaveBeenCalledTimes(1);
+  });
+
+  it("says the list couldn't be loaded, not that there are no photos", () => {
+    const { status, syncPrivatePhotos } = openGallery(async () => new Blob(), {
+      photos: [],
+      status: "loading",
+    });
+    expect(container.textContent).not.toContain("No photos yet");
+
+    act(() => {
+      status.value = "failed";
+    });
+    expect(container.textContent).not.toContain("No photos yet");
+    expect(container.textContent).toContain("Couldn't load your private");
+    act(() => button("Try again").click());
+    expect(syncPrivatePhotos).toHaveBeenCalledTimes(2);
+
+    act(() => {
+      status.value = "ready";
+    });
+    expect(container.textContent).toContain("No photos yet");
+  });
+
+  it("has a bin on each photo, which doesn't choose it", async () => {
+    const { onDeletePhoto, onFileChosen } = openGallery(async () => new Blob());
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('[aria-label^="Delete image"]')!
+        .click();
+    });
+
+    expect(onDeletePhoto).toHaveBeenCalledWith(privatePhoto);
+    expect(onFileChosen).not.toHaveBeenCalled();
+  });
+
+  describe("while a chosen photo is still loading", () => {
+    const answers = new Map<string, (file: Blob) => void>();
+    const slow = (photo: { id: string }) =>
+      new Promise<Blob>((resolve) => answers.set(photo.id, resolve));
+    const arrive = (id = privatePhoto.id, text = "family") =>
+      act(async () => answers.get(id)!(new Blob([text])));
+
+    beforeEach(() => answers.clear());
+
+    it("forgets it when the picker is closed", async () => {
+      const { onFileChosen } = openGallery(slow);
+      await choose();
+      act(() => render(null, container));
+      await arrive();
+
+      expect(onFileChosen).not.toHaveBeenCalled();
+    });
+
+    it("forgets it when the person goes back", async () => {
+      const { onFileChosen } = openGallery(slow);
+      await choose();
+      act(() => button("Back").click());
+      await arrive();
+
+      expect(onFileChosen).not.toHaveBeenCalled();
+    });
+
+    it("forgets it when the person signs out", async () => {
+      const { onFileChosen, userId } = openGallery(slow);
+      await choose();
+      act(() => {
+        userId.value = null;
+      });
+      await arrive();
+
+      expect(onFileChosen).not.toHaveBeenCalled();
+    });
+
+    it("opens only the last one chosen, and keeps focus on it", async () => {
+      const second = { ...privatePhoto, id: "photo_2", url: "https://b.test" };
+      const { onFileChosen, markPhotoUsed } = openGallery(slow, {
+        photos: [{ ...privatePhoto, createdAtMs: 3 }, second],
+      });
+      await choose(0);
+      const button = container.querySelectorAll<HTMLButtonElement>(
+        '[aria-label="Choose a private image"]'
+      )[1]!;
+      button.focus();
+      await choose(1);
+      expect(button.disabled).toBe(false);
+      expect(document.activeElement).toBe(button);
+      await arrive(privatePhoto.id, "first");
+      await arrive("photo_2", "the second");
+
+      expect(onFileChosen).toHaveBeenCalledTimes(1);
+      expect(onFileChosen.mock.calls[0]![0].size).toBe("the second".length);
+      expect(markPhotoUsed.mock.calls).toEqual([[second]]);
+    });
+  });
+
+  it("hands over a copy of the file, never the private link", async () => {
+    const { onSelectPhoto, onFileChosen } = openGallery(
+      async () => new Blob(["family"], { type: "image/jpeg" })
+    );
+    expect(container.textContent).toContain("other people can see");
+    expect(container.querySelector("img")!.src).toBe(privatePhoto.thumbnail);
+
+    await choose();
+
+    expect(onSelectPhoto).not.toHaveBeenCalled();
+    const file = onFileChosen.mock.calls[0]![0] as File;
+    expect(file.type).toBe("image/jpeg");
+    expect(file.size).toBe("family".length);
+  });
+
+  it("says so when the photo can't be read", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { onFileChosen } = openGallery(() =>
+      Promise.reject(new Error("offline"))
+    );
+
+    await choose();
+
+    expect(onFileChosen).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="alert"]')!.textContent).toContain(
+      "Couldn't load this image"
+    );
   });
 });
 

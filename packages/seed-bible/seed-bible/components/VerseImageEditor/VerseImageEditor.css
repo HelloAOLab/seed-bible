@@ -119,6 +119,27 @@
   object-fit: cover;
 }
 
+.sb-verse-image-saved {
+  position: relative;
+}
+
+.sb-verse-image-saved .sb-verse-image-photo {
+  display: block;
+  width: 100%;
+}
+
+.sb-verse-image-save-photo {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.375rem;
+}
+
+.sb-verse-image-hint {
+  margin: 0;
+  font-size: var(--sb-font-size-12);
+}
+
 .sb-verse-image-upload {
   display: flex;
   align-items: center;
@@ -179,6 +200,20 @@
   height: min(32rem, calc(100dvh - 14rem));
 }
 
+/* A phone held sideways: a preview above the options would leave them only a
+ * sliver to scroll in. */
+@media (max-height: 30rem) {
+  .sb-bottom-sheet .sb-verse-image-main {
+    flex-direction: row;
+  }
+
+  .sb-bottom-sheet .sb-verse-image-preview {
+    flex: 0 1 40%;
+    height: auto;
+    min-height: 0;
+  }
+}
+
 /* On a phone the photos are one row to swipe through, so the other options
  * aren't a long scroll away, and the buttons share one row. */
 .sb-bottom-sheet .sb-verse-image-photos {
@@ -190,7 +225,7 @@
   scrollbar-width: none;
 }
 
-.sb-bottom-sheet .sb-verse-image-photo {
+.sb-bottom-sheet .sb-verse-image-photos > * {
   flex: none;
   width: 4.5rem;
 }

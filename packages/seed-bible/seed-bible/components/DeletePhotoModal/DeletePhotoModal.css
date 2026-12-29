@@ -1,0 +1,31 @@
+/* A solid circle, so the bin can be seen on any picture. Both classes, or the
+ * shared button's own rules could win. */
+.sb-icon-button.sb-delete-photo-button {
+  --sb-icon-button-background: var(--sb-reader-background);
+  --sb-icon-button-hover-background: var(--sb-reader-background);
+
+  position: absolute;
+  inset-block-start: 2px;
+  inset-inline-end: 2px;
+  scale: 0.8;
+}
+
+@media (hover: hover) {
+  .sb-icon-button.sb-delete-photo-button:hover {
+    --sb-icon-button-color: var(--sb-danger-color);
+  }
+}
+
+.sb-delete-photo-thumb {
+  display: block;
+  width: 96px;
+  height: 96px;
+  margin: 0 auto 12px;
+  border-radius: var(--sb-radius-lg);
+  object-fit: cover;
+}
+
+.sb-delete-photo-covers {
+  margin: 0 0 12px;
+  padding-inline-start: 20px;
+}

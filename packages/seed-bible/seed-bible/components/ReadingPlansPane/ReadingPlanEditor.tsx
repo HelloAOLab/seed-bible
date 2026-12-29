@@ -21,7 +21,8 @@ import type { CasualOSManager } from "../../managers/OsManager";
 import type { LoginManager } from "../../managers/LoginManager";
 import {
   uploadPhotoToGallery,
-  type UserGalleryManager,
+  type GalleryPhoto,
+  type PhotoLibrary,
 } from "../../managers/UserGalleryManager";
 import {
   PlaylistItemInput,
@@ -54,7 +55,9 @@ interface ReadingPlanEditorProps {
   loadChapter?: ScriptureChapterLoader;
   os?: Pick<CasualOSManager, "recordFile" | "recordData">;
   login?: Pick<LoginManager, "userId">;
-  gallery?: Pick<UserGalleryManager, "photos" | "savePhoto" | "rememberPhoto">;
+  gallery?: PhotoLibrary;
+  /** Asks to delete a photo in the cover picker. */
+  onDeletePhoto?: (photo: GalleryPhoto) => void;
   /** Called when the user backs out of (or discards) the plan. */
   onCancel: () => void;
   /** Called after the plan is successfully saved. */
@@ -96,6 +99,7 @@ export function ReadingPlanEditor(props: ReadingPlanEditorProps) {
     os,
     login,
     gallery,
+    onDeletePhoto,
     onCancel,
     onSaved,
   } = props;
@@ -250,6 +254,7 @@ export function ReadingPlanEditor(props: ReadingPlanEditorProps) {
                 modals={modals}
                 gallery={gallery}
                 photos={gallery?.photos}
+                onDeletePhoto={onDeletePhoto}
                 onUpload={async (file) => {
                   const url = await uploadPhotoToGallery(file, {
                     gallery,

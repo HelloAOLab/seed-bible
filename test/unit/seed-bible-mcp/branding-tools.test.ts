@@ -52,7 +52,11 @@ function stored(recordName: string, id: string, overrides = {}) {
 async function connect(fetchImpl: typeof fetch, contentImportUrl?: string) {
   const server = createBibleMcpServer(
     { recordsEndpoint: records.endpoint, fetch: fetchImpl, contentImportUrl },
-    { userId: USER, sessionKey: records.createSession(USER) }
+    {
+      userId: USER,
+      sessionKey: records.createSession(USER),
+      canUseImages: true,
+    }
   );
   const [clientTransport, serverTransport] =
     InMemoryTransport.createLinkedPair();

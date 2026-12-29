@@ -1,10 +1,21 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { VerseImageEditor } from "@packages/seed-bible/seed-bible/components/VerseImageEditor/VerseImageEditor";
+import {
+  createVerseImageDesign,
+  openVerseImageEditor,
+  VerseImageEditor,
+} from "@packages/seed-bible/seed-bible/components/VerseImageEditor/VerseImageEditor";
 import type { VerseImagePassage } from "@packages/seed-bible/seed-bible/components/VerseImageEditor/verseImageLayout";
+import { signal } from "@preact/signals";
+import {
+  MAX_RECENT_GALLERY_PHOTOS,
+  type GalleryPhoto,
+  type PhotoLibrary,
+} from "@packages/seed-bible/seed-bible/managers/UserGalleryManager";
 import { nativeFiles } from "@packages/seed-bible/seed-bible/app/nativeFiles";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import { createTestSeedBibleState } from "../../testUtils/createTestSeedBibleState";
+import { ModalHost } from "@packages/seed-bible/seed-bible/components/ModalHost/ModalHost";
 import { TestHost } from "../TestHost";
 
 const passage: VerseImagePassage = {
@@ -149,13 +160,21 @@ describe("VerseImageEditor", () => {
     }
   }
 
-  async function open(overrides: Partial<VerseImagePassage> = {}) {
+  async function open(
+    overrides: Partial<VerseImagePassage> = {},
+    library?: PhotoLibrary,
+    onDeletePhoto?: (photo: GalleryPhoto) => void
+  ) {
+    const design = createVerseImageDesign();
     await act(async () => {
       render(
         <TestHost state={state}>
           <VerseImageEditor
             passage={{ ...passage, ...overrides }}
+            design={design}
             app={state.app}
+            library={library}
+            onDeletePhoto={onDeletePhoto}
           />
         </TestHost>,
         container
@@ -163,8 +182,12 @@ describe("VerseImageEditor", () => {
     });
   }
 
-  async function openReady(overrides?: Partial<VerseImagePassage>) {
-    await open(overrides);
+  async function openReady(
+    overrides?: Partial<VerseImagePassage>,
+    library?: PhotoLibrary,
+    onDeletePhoto?: (photo: GalleryPhoto) => void
+  ) {
+    await open(overrides, library, onDeletePhoto);
     await waitForCondition(() => picked() === "Rocky shore");
     await waitForCondition(() => !button("Download")!.disabled);
   }
@@ -211,6 +234,52 @@ describe("VerseImageEditor", () => {
     expect(words).toContain("The LORD is my shepherd;");
     expect(words).toContain("Psalms 23:1 BSB");
     expect(words).toContain(window.location.host);
+  });
+
+  it("keeps the design when the window is narrowed to phone width", async () => {
+    const isMobile = signal(false);
+    await act(async () => {
+      render(
+        <TestHost state={state}>
+          <ModalHost manager={state.modals} isMobile={isMobile} />
+        </TestHost>,
+        container
+      );
+    });
+    await act(async () =>
+      openVerseImageEditor({ modals: state.modals, app: state.app, passage })
+    );
+    const inWindow = (label: string) =>
+      [...document.body.querySelectorAll("button")].find(
+        (item) =>
+          item.getAttribute("aria-label") === label ||
+          (item.getAttribute("role") === "tab" && item.textContent === label)
+      )!;
+    const isPicked = (label: string) =>
+      inWindow(label).getAttribute("aria-pressed") === "true";
+    await waitForCondition(() => isPicked("Rocky shore"));
+    await act(async () => inWindow("Story").click());
+    await act(async () => inWindow("White").click());
+    // Still loading when the window changes.
+    heldImages = new Map();
+    await act(async () => inWindow("Starry sky").click());
+
+    await act(async () => {
+      isMobile.value = true;
+    });
+
+    expect(document.body.querySelector(".sb-bottom-sheet")).not.toBeNull();
+    const preview = () => document.body.querySelector("canvas")!;
+    expect(preview().height).toBe(1920);
+    const [[, finishLoading]] = [...heldImages].filter(
+      ([url]) => !url.startsWith("blob:") && /starry/.test(url)
+    ) as [[string, () => void]];
+    await act(async () => finishLoading());
+    await waitForCondition(
+      () => !document.body.querySelector(".sb-verse-image-spinner")
+    );
+    expect(isPicked("Starry sky")).toBe(true);
+    expect(isPicked("Rocky shore")).toBe(false);
   });
 
   it("credits the translation when it has to be", async () => {
@@ -497,6 +566,256 @@ describe("VerseImageEditor", () => {
 
     await waitForCondition(() => downloads.length === 1);
     await waitForCondition(() => !!toast()?.includes("downloaded instead"));
+  });
+
+  describe("the person's own images", () => {
+    const saved: GalleryPhoto = {
+      id: "photo_saved",
+      url: "https://files.test/saved.jpg",
+      createdAtMs: Date.UTC(2026, 10, 2, 12),
+      visibility: "private",
+      thumbnail: "data:image/jpeg;base64,AAAA",
+    };
+    const beach = () => new File(["x"], "beach.jpg", { type: "image/jpeg" });
+
+    beforeEach(() => {
+      vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue(
+        "data:image/jpeg;base64,BBBB"
+      );
+    });
+
+    function createLibrary(existing: GalleryPhoto[] = []) {
+      const privatePhotos = signal(existing);
+      const savePrivatePhoto = vi.fn(async (_: File, thumbnail?: string) => {
+        const photo = {
+          ...saved,
+          id: "photo_new",
+          createdAtMs: 9e12,
+          thumbnail,
+        };
+        privatePhotos.value = [photo, ...privatePhotos.value];
+        return photo;
+      });
+      const readPhoto = vi.fn(async (_: GalleryPhoto) => beach() as Blob);
+      const userId = signal<string | null>("user-1");
+      const privatePhotosStatus = signal<"ready" | "failed">("ready");
+      const markPhotoUsed = vi.fn(async (_: GalleryPhoto) => {});
+      const library = {
+        userId,
+        privatePhotosStatus,
+        markPhotoUsed,
+        photos: signal<GalleryPhoto[]>([]),
+        savePhoto: vi.fn(),
+        rememberPhoto: vi.fn(),
+        privatePhotos,
+        syncPrivatePhotos: vi.fn(async () => {}),
+        savePrivatePhoto,
+        readPhoto,
+      } satisfies PhotoLibrary;
+      return { library, userId, savePrivatePhoto, readPhoto };
+    }
+
+    const ownPhotos = () =>
+      [...container.querySelectorAll("button")].filter((candidate) =>
+        candidate.getAttribute("aria-label")?.startsWith("Your image from")
+      );
+
+    it("doesn't offer to save, or save anything, while signed out", async () => {
+      const { library, userId } = createLibrary([saved]);
+      userId.value = null;
+      await openReady({}, library);
+      await upload(beach());
+      await waitForCondition(() => picked() === "Use your own photo");
+
+      expect(button("Save to your images")).toBeUndefined();
+      expect(ownPhotos()).toEqual([]);
+    });
+
+    it("asks for the saved images when it opens", async () => {
+      const { library } = createLibrary();
+      await openReady({}, library);
+
+      expect(library.syncPrivatePhotos).toHaveBeenCalledTimes(1);
+    });
+
+    it("offers another try when the saved images can't be listed", async () => {
+      const { library } = createLibrary();
+      library.privatePhotosStatus.value = "failed";
+      await openReady({}, library);
+      expect(container.textContent).toContain("Couldn't load your private");
+      await press("Try again");
+
+      expect(library.syncPrivatePhotos).toHaveBeenCalledTimes(2);
+    });
+
+    it("shows the most recently used ones only", async () => {
+      const many = Array.from({ length: 30 }, (_, i) => ({
+        ...saved,
+        id: `photo_${i}`,
+        url: `https://files.test/${i}.jpg`,
+      }));
+      await openReady({}, createLibrary(many).library);
+
+      expect(ownPhotos()).toHaveLength(MAX_RECENT_GALLERY_PHOTOS);
+    });
+
+    it("has a bin on each image, which doesn't pick it", async () => {
+      const onDeletePhoto = vi.fn();
+      const { library } = createLibrary([saved]);
+      await openReady({}, library, onDeletePhoto);
+      const bin = container.querySelector<HTMLButtonElement>(
+        '[aria-label^="Delete image"]'
+      )!;
+      await act(async () => bin.click());
+
+      expect(onDeletePhoto).toHaveBeenCalledWith(saved);
+      expect(picked()).toBe("Rocky shore");
+    });
+
+    it("takes a saved image out of the picture when the person signs out", async () => {
+      const { library, userId } = createLibrary([saved]);
+      await openReady({}, library);
+      await act(async () => ownPhotos()[0]!.click());
+      await waitForCondition(() => !!picked()?.startsWith("Your image from"));
+
+      await act(async () => {
+        userId.value = null;
+      });
+
+      expect(ownPhotos()).toEqual([]);
+      expect(picked()).toBe("Dusk");
+    });
+
+    it("keeps the background when signing out if it isn't a saved image", async () => {
+      const { library, userId } = createLibrary([saved]);
+      await openReady({}, library);
+      await act(async () => {
+        userId.value = null;
+      });
+
+      expect(picked()).toBe("Rocky shore");
+    });
+
+    it("keeps a background picked while a photo was being saved", async () => {
+      const { library, savePrivatePhoto } = createLibrary();
+      let finish = () => {};
+      const save = savePrivatePhoto.getMockImplementation()!;
+      savePrivatePhoto.mockImplementationOnce(async (...args) => {
+        await new Promise<void>((resolve) => (finish = resolve));
+        return save(...args);
+      });
+      await openReady({}, library);
+      await upload(beach());
+      await waitForCondition(() => !!button("Save to your images"));
+      await press("Save to your images");
+      await waitForCondition(() => savePrivatePhoto.mock.calls.length === 1);
+      await press("Cross at sunset");
+      await waitForCondition(() => !button("Download")!.disabled);
+      finish();
+      await waitForCondition(() => toast() === "Saved to your images");
+
+      expect(picked()).toBe("Cross at sunset");
+    });
+
+    it("moves keyboard focus to the saved image when the button goes", async () => {
+      const { library } = createLibrary();
+      await openReady({}, library);
+      await upload(beach());
+      await waitForCondition(() => !!button("Save to your images"));
+      button("Save to your images")!.focus();
+      await press("Save to your images");
+
+      await waitForCondition(
+        () => !!ownPhotos()[0] && document.activeElement === ownPhotos()[0]
+      );
+    });
+
+    it("counts a picked image as used once the editor closes", async () => {
+      const { library } = createLibrary([saved]);
+      await openReady({}, library);
+      await act(async () => ownPhotos()[0]!.click());
+      await waitForCondition(() => !button("Download")!.disabled);
+      expect(library.markPhotoUsed).not.toHaveBeenCalled();
+      act(() => render(null, container));
+
+      expect(library.markPhotoUsed.mock.calls).toEqual([[saved]]);
+    });
+
+    it("keeps the picture out of session recordings", async () => {
+      await openReady();
+
+      expect(container.querySelector("canvas")!.classList).toContain(
+        "ph-no-capture"
+      );
+    });
+
+    it("saves an upload only when asked, then shows it with the others", async () => {
+      const { library, savePrivatePhoto } = createLibrary();
+      await openReady({}, library);
+      expect(button("Save to your images")).toBeUndefined();
+      await upload(beach());
+      await waitForCondition(() => !!button("Save to your images"));
+      expect(container.textContent).toContain("Only you can see it");
+      expect(savePrivatePhoto).not.toHaveBeenCalled();
+
+      await press("Save to your images");
+      await waitForCondition(() => toast() === "Saved to your images");
+
+      const [file, thumbnail] = savePrivatePhoto.mock.calls[0]!;
+      expect(file.type).toBe("image/jpeg");
+      expect(thumbnail).toBe("data:image/jpeg;base64,BBBB");
+      expect(ownPhotos()).toHaveLength(1);
+      expect(picked()).toMatch(/^Your image from/);
+      expect(button("Save to your images")).toBeUndefined();
+    });
+
+    it("never saves the finished verse image", async () => {
+      const { library, savePrivatePhoto } = createLibrary();
+      await openReady({}, library);
+      await upload(beach());
+      await waitForCondition(() => !button("Download")!.disabled);
+      await press("Download");
+      await waitForCondition(() => downloads.length === 1);
+
+      expect(savePrivatePhoto).not.toHaveBeenCalled();
+      expect(library.savePhoto).not.toHaveBeenCalled();
+    });
+
+    it("says so when saving fails, and lets the person try again", async () => {
+      const { library, savePrivatePhoto } = createLibrary();
+      savePrivatePhoto.mockRejectedValueOnce(new Error("offline"));
+      await openReady({}, library);
+      await upload(beach());
+      await waitForCondition(() => !!button("Save to your images"));
+
+      await press("Save to your images");
+      await waitForCondition(() => toast() === "Couldn't save your photo.");
+      await press("Save to your images");
+      await waitForCondition(() => toast() === "Saved to your images");
+    });
+
+    it("puts a saved image behind the verse", async () => {
+      const { library, readPhoto } = createLibrary([saved]);
+      await openReady({}, library);
+      await act(async () => ownPhotos()[0]!.click());
+      await waitForCondition(() => !button("Download")!.disabled);
+
+      expect(readPhoto).toHaveBeenCalledWith(saved);
+      expect(picked()).toMatch(/^Your image from/);
+    });
+
+    it("keeps the background when a saved image can't be opened", async () => {
+      const { library, readPhoto } = createLibrary([saved]);
+      readPhoto.mockRejectedValue(new Error("offline"));
+      await openReady({}, library);
+
+      await act(async () => ownPhotos()[0]!.click());
+      await waitForCondition(() =>
+        container.textContent!.includes("Couldn't load that photo")
+      );
+
+      expect(picked()).toBe("Rocky shore");
+    });
   });
 
   describe("copying", () => {

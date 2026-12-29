@@ -4,7 +4,12 @@ import { useSignal } from "@preact/signals";
 import { useI18n } from "../../i18n/I18nManager";
 import type { ModalManager } from "../../managers/ModalManager";
 import { MaterialIcon } from "../icons";
-import type { UserGalleryManager } from "../../managers/UserGalleryManager";
+import type {
+  GalleryPhoto,
+  PhotoLibrary,
+} from "../../managers/UserGalleryManager";
+import { NOT_RECORDED_CLASS } from "../UserPhoto/UserPhoto";
+import { useOnAccountChange } from "../UserPhoto/useOnAccountChange";
 import {
   openPhotoChooser,
   type PhotoChooserPhotos,
@@ -101,6 +106,28 @@ export function HeroImageBanner(props: {
   );
 }
 
+/** The crop step, which closes on sign-out: the photo may be a private one. */
+function CropCover(
+  props: Pick<
+    Parameters<typeof PhotoCropModalContent>[0],
+    "image" | "onUpload" | "onClose"
+  > & { userId: PhotoLibrary["userId"] }
+) {
+  const { userId, ...rest } = props;
+  const { t } = useI18n();
+  useOnAccountChange(userId, props.onClose);
+  return (
+    <div className={NOT_RECORDED_CLASS}>
+      <PhotoCropModalContent
+        {...rest}
+        target={COVER_IMAGE_TARGET}
+        title={t("crop-hero-image", { defaultValue: "Crop your image" })}
+        confirmLabel={t("set-hero-image", { defaultValue: "Set cover image" })}
+      />
+    </div>
+  );
+}
+
 /**
  * Add / change / remove a cover. Clicking the image opens Recent uploads
  * (shared across features) or a new upload. A new file still goes through
@@ -113,8 +140,10 @@ export function HeroImageField(props: {
   onRemove: () => void;
   onSelectPhoto?: (url: string) => void;
   photos?: PhotoChooserPhotos;
-  gallery?: Pick<UserGalleryManager, "photos" | "rememberPhoto">;
+  gallery?: Omit<PhotoLibrary, "savePhoto" | "savePrivatePhoto">;
   modals: ModalManager;
+  /** Asks to delete a photo in the picker. */
+  onDeletePhoto?: (photo: GalleryPhoto) => void;
   disabled?: boolean;
 }) {
   const {
@@ -124,6 +153,7 @@ export function HeroImageField(props: {
     onSelectPhoto,
     gallery,
     modals,
+    onDeletePhoto,
     disabled,
   } = props;
   const photos = gallery?.photos ?? props.photos;
@@ -150,13 +180,9 @@ export function HeroImageField(props: {
             </SkeletonContainer>
           }
         >
-          <PhotoCropModalContent
+          <CropCover
+            userId={gallery?.userId}
             image={file}
-            target={COVER_IMAGE_TARGET}
-            title={t("crop-hero-image", { defaultValue: "Crop your image" })}
-            confirmLabel={t("set-hero-image", {
-              defaultValue: "Set cover image",
-            })}
             onClose={() => modals.closeModal(modalId)}
             onUpload={async (cropped) => {
               isUploading.value = true;
@@ -188,6 +214,7 @@ export function HeroImageField(props: {
       currentUrl: imageUrl,
       onSelectPhoto,
       onFileChosen: openCropModal,
+      onDeletePhoto,
       title: { key: "recent-uploads", defaultValue: "Recent uploads" },
     });
   };
