@@ -5536,6 +5536,8 @@ describe("editors opened from Profile and Your content", () => {
 
   it("shows Discover again when Back leaves a playlist page opened from it", async () => {
     const state = await signedInDesktopState();
+    // Only a phone has Discover as a pane; desktop shows it in the popup.
+    (state.app.viewportWidth as unknown as { value: number }).value = 390;
     state.playlists.view.value = "discover";
     await waitFor(() =>
       state.panes.panes.value.some((pane) => pane.id === DISCOVER_PANE_ID)
@@ -5558,6 +5560,8 @@ describe("editors opened from Profile and Your content", () => {
       success: true,
       data: htmlPlaylist(),
     } as never);
+    // Only a phone has Discover as a pane; desktop shows it in the popup.
+    (state.app.viewportWidth as unknown as { value: number }).value = 390;
     state.playlists.view.value = "discover";
     await waitFor(() =>
       state.panes.panes.value.some((pane) => pane.id === DISCOVER_PANE_ID)
