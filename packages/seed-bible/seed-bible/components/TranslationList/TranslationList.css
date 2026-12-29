@@ -14,6 +14,10 @@
   overflow-y: auto;
   scrollbar-width: none;
   font-family: system-ui, sans-serif;
+  /* Set by a surface that draws something over the bottom of the list (the
+     reader's custom translations footer): the last rows scroll clear of it. */
+  padding-bottom: var(--sb-translation-footer-covered, 0px);
+  scroll-padding-bottom: var(--sb-translation-footer-covered, 0px);
 }
 
 /* Collapsible language header row. */
@@ -76,6 +80,11 @@
   color: var(--sb-primary-font-color);
   width: max-content;
   cursor: pointer;
+}
+
+.sb-translation-list-expand-button:focus-visible {
+  outline: 2px solid var(--sb-primary-color);
+  outline-offset: 2px;
 }
 
 .sb-translation-list-load-more {
@@ -221,4 +230,25 @@
 
 .sb-translation-view-mode-bullet {
   border: 1px solid var(--sb-divider-color);
+}
+
+/* The pick and info controls are buttons for the keyboard; they should look
+   like the plain text and icon they replaced. */
+.sb-translation-pick,
+.sb-translation-info-button {
+  background: none;
+  border: none;
+  padding: 0;
+  margin: 0;
+  color: inherit;
+  cursor: pointer;
+  appearance: none;
+}
+
+.sb-translation-pick {
+  text-align: start;
+}
+
+.sb-translation-info-button {
+  display: flex;
 }
