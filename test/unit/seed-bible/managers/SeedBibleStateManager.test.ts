@@ -171,7 +171,12 @@ function anySpanFor(bookId: string, chapter: number) {
 const mockHighlightsManager = {
   getChapterHighlights: vi.fn().mockReturnValue(signal({ highlights: [] })),
   saveChapterHighlights: vi.fn(),
-  sync: { refusals: signal(0), stalled: signal(false) },
+  sync: {
+    adoptions: signal(0),
+    isOnline: signal(true),
+    refusals: signal(0),
+    stalled: signal(false),
+  },
 };
 const mockSessionsManager = {
   createSession: vi.fn(),

@@ -194,6 +194,7 @@ describe("BookmarksManager", () => {
       };
       return {
         listForCollection: fail,
+        listForOwner: fail,
         get: fail,
         put: fail,
         delete: fail,
