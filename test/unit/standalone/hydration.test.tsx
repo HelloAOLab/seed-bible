@@ -24,6 +24,8 @@ import {
   hasServerRenderedContent,
   decideStartupHydration,
 } from "@packages/seed-bible/seed-bible/app/hydrationGate";
+import { writePlaylistDraft } from "@packages/seed-bible/seed-bible/managers/PlaylistDrafts";
+import { PlaylistSchema } from "@packages/seed-bible/seed-bible/managers/PlaylistManager";
 import { waitForInitialChapterLoads } from "@packages/seed-bible/seed-bible/app/initialChapterLoadWait";
 import {
   aabBooks,
@@ -740,6 +742,7 @@ describe("client hydration", () => {
       decideStartupHydration({
         config,
         navigation: state.navigation,
+        playlists: state.playlists,
         container,
         clientCommit: __GIT_COMMIT__,
         clientLanguage: state.i18n.language.peek(),
@@ -762,10 +765,96 @@ describe("client hydration", () => {
       decideStartupHydration({
         config,
         navigation: state.navigation,
+        playlists: state.playlists,
         container,
         clientCommit: __GIT_COMMIT__,
       })
     ).toEqual({ hydrate: false, reason: "url-mismatch" });
+  });
+
+  describe("reloading the playlist editor", () => {
+    const EDITOR_PATH =
+      "/en/playlist/user-1.playlist_new/-/edit/step/1?useFreeBibleAPI=true";
+
+    function keepNeverSavedDraft() {
+      const baseline = PlaylistSchema.parse({
+        id: "playlist_new",
+        recordName: "user-1",
+        authorUserId: "user-1",
+        title: null,
+        description: null,
+        heroImageUrl: null,
+        items: [],
+        createdAtMs: 1,
+        updatedAtMs: 1,
+      });
+      writePlaylistDraft("user-1.playlist_new", {
+        baseline,
+        draft: PlaylistSchema.parse({
+          ...baseline,
+          items: [{ type: "html", title: "Step", html: "<p>A kept note</p>" }],
+        }),
+        saved: false,
+      });
+    }
+
+    function decide(
+      config: AppConfig,
+      state: SeedBibleState,
+      container: Element
+    ) {
+      return decideStartupHydration({
+        config,
+        navigation: state.navigation,
+        playlists: state.playlists,
+        container,
+        clientCommit: __GIT_COMMIT__,
+        clientLanguage: state.i18n.language.peek(),
+      });
+    }
+
+    function elementClasses(container: Element): string[] {
+      return Array.from(
+        container.querySelectorAll("*"),
+        (el) => `${el.localName}.${el.getAttribute("class") ?? ""}`
+      );
+    }
+
+    it("draws the editor with its own styles when a never-saved draft is restored", async () => {
+      const { container } = await installSsrDocument(EDITOR_PATH);
+      keepNeverSavedDraft();
+      const { config, state } = await createClientState();
+      expect(state.playlists.editingPlaylist.value?.items).toHaveLength(1);
+
+      const decision = decide(config, state, container);
+      const app = <Main initialState={state} config={config} />;
+      const mount = decision.hydrate ? hydrate : render;
+      hydratedApps.push({ container, state });
+      mount(app, container);
+      const mounted = elementClasses(container);
+      render(null, container);
+
+      const fresh = document.createElement("div");
+      document.body.append(fresh);
+      hydratedApps.push({ container: fresh, state });
+      render(app, fresh);
+
+      expect(mounted).toEqual(elementClasses(fresh));
+      expect(decision).toEqual({ hydrate: false, reason: "editor-open" });
+    });
+
+    it("still hydrates while the playlist to edit is loading", async () => {
+      const { container } = await installSsrDocument(EDITOR_PATH);
+      const answer = globalThis.fetch;
+      globalThis.fetch = ((url: string, init?: RequestInit) =>
+        init?.method === "POST"
+          ? new Promise<Response>(() => {})
+          : answer(url, init)) as typeof globalThis.fetch;
+      const { config, state } = await createClientState();
+
+      expect(state.playlists.editingPlaylist.value).toBeNull();
+      expect(decide(config, state, container)).toEqual({ hydrate: true });
+    });
   });
 
   describe("UI language check", () => {
@@ -783,6 +872,7 @@ describe("client hydration", () => {
         decision: decideStartupHydration({
           config: marked,
           navigation: state.navigation,
+          playlists: state.playlists,
           container,
           clientCommit: __GIT_COMMIT__,
           clientLanguage: state.i18n.language.peek(),
