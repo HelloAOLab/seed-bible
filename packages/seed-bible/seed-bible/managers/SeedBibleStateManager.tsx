@@ -630,6 +630,15 @@ export interface AppState {
    * so when it can't.
    */
   joinBrandingLiveSession: (sessionId: string) => Promise<void>;
+  /**
+   * Plays a running branding session's stream in the reader's video player
+   * from outside the reader (Today, the branding's logo), closing Today so
+   * it can be seen. Doesn't join the session.
+   */
+  watchBrandingLiveStream: (stream: {
+    title: string;
+    streamUrl: string;
+  }) => void;
   /** True while one or more shared sessions are being joined. */
   isJoiningSession: ReadonlySignal<boolean>;
 
@@ -5449,6 +5458,16 @@ export function createSeedBibleState(
       );
     }
   };
+  const watchBrandingLiveStream = (stream: {
+    title: string;
+    streamUrl: string;
+  }) => {
+    today.close();
+    discover.openMedia({
+      title: stream.title,
+      media: { url: stream.streamUrl },
+    });
+  };
   const state: SeedBibleState = {
     os,
     bibleData: data,
@@ -5577,6 +5596,7 @@ export function createSeedBibleState(
       startBrandingLiveSession,
       updateBrandingLiveSession,
       joinBrandingLiveSession,
+      watchBrandingLiveStream,
       isJoiningSession,
       panelsEnabled,
       selectedTab,
@@ -5787,6 +5807,7 @@ export function createSeedBibleState(
     contentLibrary: customContent.activeLibrary,
     liveSessions: activeBrandingLiveNow,
     onJoinLiveSession: joinBrandingLiveSession,
+    onWatchLiveStream: watchBrandingLiveStream,
     getReadingPlan: (locator) => {
       const parsed = parseRecordLocator(locator);
       return parsed

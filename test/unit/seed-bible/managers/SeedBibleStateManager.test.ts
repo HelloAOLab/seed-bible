@@ -947,6 +947,23 @@ describe("createSeedBibleState", () => {
       expect(state.today.isOpen.value).toBe(false);
     });
 
+    it("plays a session's stream from the Today screen in the reader's video player, without joining", async () => {
+      const state = await createState();
+      state.today.open();
+
+      state.getTodayScreenProps().church.onWatchLiveStream({
+        title: "Sunday service",
+        streamUrl: "https://youtube.com/live/abc",
+      });
+
+      expect(state.today.isOpen.value).toBe(false);
+      expect(state.discover.inlineVideo.value).toMatchObject({
+        title: "Sunday service",
+        url: "https://youtube.com/live/abc",
+      });
+      expect(mockSessionsManager.joinSession).not.toHaveBeenCalled();
+    });
+
     it("keeps the session going, and says members won't see it, when it can't be listed", async () => {
       const state = await createState();
       const toasts = recordShownToasts(state);

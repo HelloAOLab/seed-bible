@@ -1,6 +1,7 @@
 import {
   isPlayableVideo,
   resolveLinkMedia,
+  videoThumbnailUrl,
 } from "@packages/seed-bible/seed-bible/managers/resolveLinkMedia";
 
 describe("resolveLinkMedia", () => {
@@ -94,5 +95,28 @@ describe("isPlayableVideo", () => {
     expect(isPlayableVideo("https://vimeo.com/12345")).toBe(true);
     expect(isPlayableVideo("https://example.com/article")).toBe(false);
     expect(isPlayableVideo("not a url")).toBe(false);
+  });
+});
+
+describe("videoThumbnailUrl", () => {
+  it("gives YouTube's picture for any of its links to one video, live streams included", () => {
+    for (const link of [
+      "https://www.youtube.com/live/abc_123",
+      "https://youtube.com/watch?v=abc_123&t=30",
+      "https://youtu.be/abc_123",
+      "https://m.youtube.com/shorts/abc_123",
+    ]) {
+      expect(videoThumbnailUrl(link)).toBe(
+        "https://i.ytimg.com/vi/abc_123/hqdefault.jpg"
+      );
+    }
+  });
+
+  it("gives nothing for a link without a picture to work out", () => {
+    expect(videoThumbnailUrl("https://www.youtube.com/@ourchurch")).toBeNull();
+    expect(videoThumbnailUrl("https://youtube.com/watch")).toBeNull();
+    expect(videoThumbnailUrl("https://vimeo.com/12345")).toBeNull();
+    expect(videoThumbnailUrl("https://facebook.com/x/live")).toBeNull();
+    expect(videoThumbnailUrl("not a url")).toBeNull();
   });
 });

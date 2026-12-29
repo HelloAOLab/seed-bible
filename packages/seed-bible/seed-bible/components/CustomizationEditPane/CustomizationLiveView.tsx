@@ -13,6 +13,7 @@ import {
   MAX_LIVE_SESSION_TITLE_LENGTH,
   type BrandingLiveSession,
   type BrandingLiveSessionDetails,
+  liveSessionThumbnail,
 } from "../../managers/BrandingLiveSessionsManager";
 import { useI18n } from "../../i18n/I18nManager";
 import { Button } from "../Button/Button";
@@ -240,13 +241,11 @@ export function CustomizationLiveView(props: {
 
   const renderSession = (entry: BrandingLiveSession) => {
     const sessionId = entry.status === "live" ? entry.sessionId : null;
+    const thumbnail = liveSessionThumbnail(entry);
     return (
       <li key={entry.id} className="sb-cz-sessions-session">
-        {entry.thumbnailUrl && (
-          <HeroImageThumb
-            url={entry.thumbnailUrl}
-            className="sb-cz-sessions-thumb"
-          />
+        {thumbnail && (
+          <HeroImageThumb url={thumbnail} className="sb-cz-sessions-thumb" />
         )}
         <span className="sb-cz-row-text">
           <span className="sb-cz-row-label" dir="auto">

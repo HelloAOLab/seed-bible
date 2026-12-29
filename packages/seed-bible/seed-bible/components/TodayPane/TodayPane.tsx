@@ -205,6 +205,7 @@ function brandLiveNow(props: TodayScreenProps): BrandLiveNow {
   return {
     sessions: props.church.liveSessions.value,
     onJoin: (sessionId) => void props.church.onJoinLiveSession(sessionId),
+    onWatch: props.church.onWatchLiveStream,
   };
 }
 

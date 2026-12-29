@@ -593,14 +593,23 @@ describe("Church sections on Today", () => {
       expect(text()).not.toContain("Cedar Hill");
     });
 
+    const button = (label: string) =>
+      [...container.querySelectorAll("button")].find((element) =>
+        element.textContent?.includes(label)
+      );
+
     it("shows a running session with a way to join it and its stream", () => {
       const props = setup(liveLayout, { liveSessions: signal([sunday]) });
 
       expect(q(".sb-today-live-now h5")!.textContent).toBe("Live now");
       expect(text()).toContain("Sunday service");
-      expect(q(".sb-today-live-now a")!.getAttribute("href")).toBe(
-        "https://youtube.com/live/abc"
-      );
+      // Played in the reader's video player, not a new tab.
+      expect(q(".sb-today-live-now a")).toBeNull();
+      act(() => button("Watch the stream")!.click());
+      expect(props.church.onWatchLiveStream).toHaveBeenCalledWith({
+        title: "Sunday service",
+        streamUrl: "https://youtube.com/live/abc",
+      });
       const join = [...container.querySelectorAll("button")].find((button) =>
         button.textContent?.includes("Join")
       )!;
@@ -620,7 +629,7 @@ describe("Church sections on Today", () => {
       });
       expect(text()).toContain("Sunday service");
       // No stream link, no stream button.
-      expect(q(".sb-today-live-now a")).toBeNull();
+      expect(text()).not.toContain("Watch the stream");
 
       act(() => {
         liveSessions.value = [];
@@ -653,6 +662,42 @@ describe("Church sections on Today", () => {
       expect(q(".sb-today-live-now-image")!.getAttribute("src")).toBe(
         "https://files.example/sunday.jpg"
       );
+    });
+
+    it("opens a stream the reader's player can't show in a new tab", () => {
+      const props = setup(liveLayout, {
+        liveSessions: signal([
+          { ...sunday, streamUrl: "https://facebook.com/cedarhill/live" },
+        ]),
+      });
+
+      const link = q(".sb-today-live-now a")!;
+      expect(link.textContent).toContain("Watch the stream");
+      expect(link.getAttribute("href")).toBe(
+        "https://facebook.com/cedarhill/live"
+      );
+      expect(link.getAttribute("target")).toBe("_blank");
+      expect(button("Watch the stream")).toBeUndefined();
+      expect(props.church.onWatchLiveStream).not.toHaveBeenCalled();
+    });
+
+    it("shows a YouTube stream's own picture when the session has none", () => {
+      setup(liveLayout, { liveSessions: signal([sunday]) });
+
+      expect(q(".sb-today-live-now-image")!.getAttribute("src")).toBe(
+        "https://i.ytimg.com/vi/abc/hqdefault.jpg"
+      );
+    });
+
+    it("shows no picture when the session has none and its stream gives none", () => {
+      setup(liveLayout, {
+        liveSessions: signal([
+          { ...sunday, streamUrl: "https://facebook.com/cedarhill/live" },
+          { ...sunday, id: "b", streamUrl: null },
+        ]),
+      });
+
+      expect(q(".sb-today-live-now-image")).toBeNull();
     });
 
     it("uses the branding's own heading", () => {

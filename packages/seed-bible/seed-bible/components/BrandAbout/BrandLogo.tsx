@@ -79,6 +79,12 @@ export function BrandLogo(props: {
             close();
             props.live?.onJoin(sessionId);
           },
+          onWatch: props.live.onWatch
+            ? (stream) => {
+                close();
+                props.live?.onWatch?.(stream);
+              }
+            : undefined,
         }
       : undefined;
   const card = (

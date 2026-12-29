@@ -93,6 +93,7 @@ export function churchSourcesStub(
     onOpenReadingPlan: vi.fn(),
     liveSessions: signal([]),
     onJoinLiveSession: vi.fn(),
+    onWatchLiveStream: vi.fn(),
     onOpenFeatured: vi.fn(),
     ...overrides,
   };

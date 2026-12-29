@@ -488,6 +488,38 @@ describe("CustomizationLiveView", () => {
     expect(editingLiveSession.value).toBeNull();
   });
 
+  it("pictures a session by its stream when it has no image of its own", async () => {
+    const view = await renderLive({
+      view: "live",
+      sessions: [
+        makeSession({
+          sessionId: "session-yt",
+          title: "Sunday service",
+          streamUrl: "https://youtube.com/live/abc",
+        }),
+        makeSession({
+          sessionId: "session-own",
+          title: "Prayer night",
+          streamUrl: "https://youtube.com/live/abc",
+          thumbnailUrl: "https://files.example/prayer.jpg",
+        }),
+        makeSession({ sessionId: "session-none", title: "Bible study" }),
+      ],
+    });
+    cleanup = view.cleanup;
+
+    const thumbOf = (title: string) =>
+      Array.from(view.container.querySelectorAll(".sb-cz-sessions-session"))
+        .find((row) => row.textContent?.includes(title))
+        ?.querySelector(".sb-cz-sessions-thumb")
+        ?.getAttribute("src");
+    expect(thumbOf("Sunday service")).toBe(
+      "https://i.ytimg.com/vi/abc/hqdefault.jpg"
+    );
+    expect(thumbOf("Prayer night")).toBe("https://files.example/prayer.jpg");
+    expect(thumbOf("Bible study")).toBeUndefined();
+  });
+
   it("lists drafts apart, where they can't be joined but can be edited or started", async () => {
     const draft = makeDraft({
       thumbnailUrl: "https://files.example/easter.jpg",

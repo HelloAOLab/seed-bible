@@ -1,5 +1,6 @@
 import "./BrandAboutCard.css";
 import { useI18n } from "../../i18n/I18nManager";
+import { WatchStreamButton } from "../SessionLiveStream/SessionLiveStream";
 import type { SeedBibleCustomization } from "../../managers/CustomizationsManager";
 import type { LiveNowSession } from "../../managers/BrandingLiveSessionsManager";
 import { Button } from "../Button/Button";
@@ -14,6 +15,11 @@ import {
 export type BrandLiveNow = {
   sessions: readonly LiveNowSession[];
   onJoin: (sessionId: string) => void;
+  /**
+   * Plays a session's stream in the reader's video player. Without it,
+   * Watch the stream opens the link in a new tab.
+   */
+  onWatch?: (stream: { title: string; streamUrl: string }) => void;
 };
 
 export type BrandAboutCardProps = {
@@ -94,20 +100,11 @@ function LiveSessions(props: { live: BrandLiveNow }) {
               >
                 {t("today-live-now-join", { defaultValue: "Join" })}
               </Button>
-              {session.streamUrl && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  icon="live_tv"
-                  href={session.streamUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  {t("session-watch-stream", {
-                    defaultValue: "Watch the stream",
-                  })}
-                </Button>
-              )}
+              <WatchStreamButton
+                session={session}
+                variant="secondary"
+                onWatch={live.onWatch}
+              />
             </div>
           </li>
         ))}

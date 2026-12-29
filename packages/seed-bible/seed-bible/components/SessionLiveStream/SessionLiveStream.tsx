@@ -2,6 +2,7 @@ import "./SessionLiveStream.css";
 import { useI18n } from "../../i18n/I18nManager";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import type { BibleReadingSession } from "../../managers/SessionsManager";
+import { liveSessionThumbnail } from "../../managers/BrandingLiveSessionsManager";
 import { isPlayableVideo } from "../../managers/resolveLinkMedia";
 import { Button } from "../Button/Button";
 import { MaterialIcon } from "../icons";
@@ -32,28 +33,27 @@ function streamPlayback(
 }
 
 /**
- * The button that watches the livestream the host linked to the session,
- * when there is one: in the reader's video player when it can play there,
- * otherwise in a new tab.
+ * "Watch the stream" for a stream link: `onWatch` plays it in the reader's
+ * video player, when that player can show it. A link it can't show (or with
+ * no `onWatch`) opens in a new tab instead. Nothing without a link.
  */
-export function SessionStreamButton(props: {
-  state: SeedBibleState;
-  session: BibleReadingSession;
+export function WatchStreamButton(props: {
+  session: { title: string | null; streamUrl: string | null };
+  onWatch?: (session: { title: string; streamUrl: string }) => void;
+  variant?: "ghost" | "secondary";
   className?: string;
-  /** Runs when the stream starts playing in the reader. */
-  onPlay?: () => void;
 }) {
-  const { state, session, className, onPlay } = props;
+  const { session, onWatch, variant = "ghost", className } = props;
   const { t } = useI18n();
-  const { streamUrl, title } = session.options.value;
+  const { streamUrl } = session;
   if (!streamUrl) {
     return null;
   }
   const label = t("session-watch-stream", { defaultValue: "Watch the stream" });
-  if (!isPlayableVideo(streamUrl)) {
+  if (!onWatch || !isPlayableVideo(streamUrl)) {
     return (
       <Button
-        variant="ghost"
+        variant={variant}
         size="sm"
         icon="live_tv"
         className={className}
@@ -67,21 +67,46 @@ export function SessionStreamButton(props: {
   }
   return (
     <Button
-      variant="ghost"
+      variant={variant}
       size="sm"
       icon="live_tv"
       className={className}
-      onClick={() => {
-        playStream(
-          state,
+      onClick={() =>
+        onWatch({
+          title:
+            session.title ||
+            t("session-live-stream", { defaultValue: "Live stream" }),
           streamUrl,
-          title ?? t("session-live-stream", { defaultValue: "Live stream" })
-        );
-        onPlay?.();
-      }}
+        })
+      }
     >
       {label}
     </Button>
+  );
+}
+
+/**
+ * The button that watches the livestream the host linked to the session,
+ * when there is one: in the reader's video player when it can play there,
+ * otherwise in a new tab.
+ */
+export function SessionStreamButton(props: {
+  state: SeedBibleState;
+  session: BibleReadingSession;
+  className?: string;
+  /** Runs when the stream starts playing in the reader. */
+  onPlay?: () => void;
+}) {
+  const { state, session, className, onPlay } = props;
+  return (
+    <WatchStreamButton
+      session={session.options.value}
+      className={className}
+      onWatch={({ title, streamUrl }) => {
+        playStream(state, streamUrl, title);
+        onPlay?.();
+      }}
+    />
   );
 }
 
@@ -98,10 +123,11 @@ export function SessionLiveStreamFeature(props: {
 }) {
   const { state, session, className } = props;
   const { t } = useI18n();
-  const { streamUrl, title, thumbnailUrl } = session.options.value;
+  const { streamUrl, title } = session.options.value;
   if (!streamUrl) {
     return null;
   }
+  const thumbnailUrl = liveSessionThumbnail(session.options.value);
   const heading = t("session-live-stream", { defaultValue: "Live stream" });
   const name = title ?? heading;
   const playsHere = isPlayableVideo(streamUrl);

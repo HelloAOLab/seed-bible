@@ -48,36 +48,12 @@ export function resolveLinkMedia(rawUrl: string): LinkMedia {
  * returns `null` when the URL isn't a recognized video page.
  */
 function toEmbedUrl(url: URL): string | null {
+  const youTube = youTubeVideoId(url);
+  if (youTube !== undefined) {
+    return youTubeEmbed(youTube, url);
+  }
+
   const host = url.hostname.replace(/^www\./, "").toLowerCase();
-
-  if (
-    host === "youtube.com" ||
-    host === "m.youtube.com" ||
-    host === "music.youtube.com"
-  ) {
-    // Standard watch page: youtube.com/watch?v=ID
-    if (url.pathname === "/watch") {
-      return youTubeEmbed(url.searchParams.get("v"), url);
-    }
-    // Path-style ids: /shorts/ID, /live/ID, /embed/ID, /v/ID
-    const [prefix, id] = url.pathname.split("/").filter(Boolean);
-    if (
-      id &&
-      (prefix === "shorts" ||
-        prefix === "live" ||
-        prefix === "embed" ||
-        prefix === "v")
-    ) {
-      return youTubeEmbed(id, url);
-    }
-    return null;
-  }
-
-  if (host === "youtu.be") {
-    const [id] = url.pathname.split("/").filter(Boolean);
-    return youTubeEmbed(id ?? null, url);
-  }
-
   if (host === "vimeo.com") {
     const [id] = url.pathname.split("/").filter(Boolean);
     return id && /^\d+$/.test(id)
@@ -90,6 +66,56 @@ function toEmbedUrl(url: URL): string | null {
   }
 
   return null;
+}
+
+/**
+ * The video id in a YouTube link: `null` for a YouTube page that isn't one
+ * video (a channel, a search), and `undefined` for a link to another site.
+ */
+function youTubeVideoId(url: URL): string | null | undefined {
+  const host = url.hostname.replace(/^www\./, "").toLowerCase();
+  if (
+    host === "youtube.com" ||
+    host === "m.youtube.com" ||
+    host === "music.youtube.com"
+  ) {
+    // Standard watch page: youtube.com/watch?v=ID
+    if (url.pathname === "/watch") {
+      return url.searchParams.get("v");
+    }
+    // Path-style ids: /shorts/ID, /live/ID, /embed/ID, /v/ID
+    const [prefix, id] = url.pathname.split("/").filter(Boolean);
+    return id &&
+      (prefix === "shorts" ||
+        prefix === "live" ||
+        prefix === "embed" ||
+        prefix === "v")
+      ? id
+      : null;
+  }
+  if (host === "youtu.be") {
+    const [id] = url.pathname.split("/").filter(Boolean);
+    return id ?? null;
+  }
+  return undefined;
+}
+
+/**
+ * The picture a video site shows for a video, when it gives one at an
+ * address worked out from the link alone: YouTube does, for live streams
+ * too. Null for any other link.
+ */
+export function videoThumbnailUrl(rawUrl: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    return null;
+  }
+  const id = youTubeVideoId(url);
+  return id && YOUTUBE_ID.test(id)
+    ? `https://i.ytimg.com/vi/${id}/hqdefault.jpg`
+    : null;
 }
 
 /**

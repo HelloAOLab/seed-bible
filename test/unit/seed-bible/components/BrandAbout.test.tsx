@@ -386,12 +386,6 @@ describe("BrandLogo", () => {
         card()!.querySelector(".sb-brand-about-description")!
       ) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
-    const stream = Array.from(live.querySelectorAll("a")).find((link) =>
-      link.textContent?.includes("Watch the stream")
-    );
-    expect(stream?.getAttribute("href")).toBe("https://youtube.com/live/abc");
-    expect(stream?.getAttribute("target")).toBe("_blank");
-
     press(
       Array.from(live.querySelectorAll("button")).find((button) =>
         button.textContent?.includes("Join")
@@ -400,6 +394,55 @@ describe("BrandLogo", () => {
 
     expect(onJoin).toHaveBeenCalledWith("session-sunday");
     expect(card()).toBeNull();
+  });
+
+  it("plays the stream in the reader's video player from the card, closing it", () => {
+    const onWatch = vi.fn();
+    renderLogo(brand(), false, {
+      sessions: [SUNDAY],
+      onJoin: vi.fn(),
+      onWatch,
+    });
+
+    press(container.querySelector("button.sb-sidebar-logo"));
+    const live = card()!.querySelector(".sb-brand-about-live")!;
+    expect(
+      Array.from(live.querySelectorAll("a")).some((link) =>
+        link.textContent?.includes("Watch the stream")
+      )
+    ).toBe(false);
+    press(
+      Array.from(live.querySelectorAll("button")).find((button) =>
+        button.textContent?.includes("Watch the stream")
+      )!
+    );
+
+    expect(onWatch).toHaveBeenCalledWith({
+      title: "Sunday service",
+      streamUrl: "https://youtube.com/live/abc",
+    });
+    expect(card()).toBeNull();
+  });
+
+  it("opens a stream the reader's player can't show in a new tab", () => {
+    const onWatch = vi.fn();
+    renderLogo(brand(), false, {
+      sessions: [
+        { ...SUNDAY, streamUrl: "https://facebook.com/riverside/live" },
+      ],
+      onJoin: vi.fn(),
+      onWatch,
+    });
+
+    press(container.querySelector("button.sb-sidebar-logo"));
+    const stream = Array.from(
+      card()!.querySelectorAll(".sb-brand-about-live a")
+    ).find((link) => link.textContent?.includes("Watch the stream"));
+    expect(stream?.getAttribute("href")).toBe(
+      "https://facebook.com/riverside/live"
+    );
+    expect(stream?.getAttribute("target")).toBe("_blank");
+    expect(onWatch).not.toHaveBeenCalled();
   });
 
   it("leaves out the stream button for a session without a stream link", () => {

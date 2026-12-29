@@ -79,6 +79,21 @@ describe("a shared session's livestream", () => {
     ).toBe("https://example.com/sunday.jpg");
   });
 
+  it("pictures a YouTube stream by its own picture when the host gave none", () => {
+    const { state, session } = setup({ streamUrl: YOUTUBE_LIVE });
+    act(() =>
+      render(
+        <SessionLiveStreamFeature state={state} session={session} />,
+        container
+      )
+    );
+    expect(
+      container
+        .querySelector(".sb-session-live-stream-image")
+        ?.getAttribute("src")
+    ).toBe("https://i.ytimg.com/vi/abc123/hqdefault.jpg");
+  });
+
   it("plays in the reader's video player when pressed, and says it's playing", () => {
     const { state, session, discover } = setup({
       title: "Sunday",

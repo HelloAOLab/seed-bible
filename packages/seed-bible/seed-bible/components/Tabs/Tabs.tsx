@@ -1056,6 +1056,7 @@ export function TabsHeader(props: TabsHeaderProps) {
               sessions: state.activeBrandingLiveNow.value,
               onJoin: (sessionId) =>
                 void state.app.joinBrandingLiveSession(sessionId),
+              onWatch: state.app.watchBrandingLiveStream,
             }}
             className="sb-sidebar-logo sb-tab-user-icon sb-tab-user-icon-has-image"
             imageClassName="sb-tab-user-icon-image"

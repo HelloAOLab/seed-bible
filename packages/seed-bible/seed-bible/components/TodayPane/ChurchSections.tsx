@@ -19,7 +19,11 @@ import {
 } from "../../managers/ReadingPlansManager";
 import { parseRecordLocator } from "../../managers/SharedPagePath";
 import type { TodayPassageTarget } from "../../managers/TodayManager";
-import type { LiveNowSession } from "../../managers/BrandingLiveSessionsManager";
+import {
+  liveSessionThumbnail,
+  type LiveNowSession,
+} from "../../managers/BrandingLiveSessionsManager";
+import { WatchStreamButton } from "../SessionLiveStream/SessionLiveStream";
 import {
   isAnnouncementCurrent,
   localDateKey,
@@ -48,6 +52,8 @@ export interface TodayChurchSources {
   liveSessions: ReadonlySignal<readonly LiveNowSession[]>;
   /** Leaves Today for a running session, joining it if this reader isn't in it yet. */
   onJoinLiveSession: (sessionId: string) => void;
+  /** Leaves Today to play a running session's stream in the reader. */
+  onWatchLiveStream: (stream: { title: string; streamUrl: string }) => void;
   /**
    * Opens something the library features: a playlist or reading plan's page,
    * or an item beside its passage, playing its video there.
@@ -628,10 +634,10 @@ export function LiveNowSection(props: {
         <ul className="sb-today-live-now-list">
           {sessions.map((session) => (
             <li key={session.id} className="sb-today-live-now-card">
-              {session.thumbnailUrl && (
+              {liveSessionThumbnail(session) && (
                 <img
                   className="sb-today-live-now-image"
-                  src={session.thumbnailUrl}
+                  src={liveSessionThumbnail(session)!}
                   alt=""
                 />
               )}
@@ -656,20 +662,11 @@ export function LiveNowSection(props: {
                 >
                   {t("today-live-now-join", { defaultValue: "Join" })}
                 </Button>
-                {session.streamUrl && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    icon="live_tv"
-                    href={session.streamUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    {t("session-watch-stream", {
-                      defaultValue: "Watch the stream",
-                    })}
-                  </Button>
-                )}
+                <WatchStreamButton
+                  session={session}
+                  variant="ghost"
+                  onWatch={context.sources.onWatchLiveStream}
+                />
               </div>
             </li>
           ))}

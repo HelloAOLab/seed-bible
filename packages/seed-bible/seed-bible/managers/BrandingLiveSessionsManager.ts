@@ -8,6 +8,7 @@ import {
   type SeedBibleCustomization,
 } from "./CustomizationsManager";
 import { parseRecordLocator } from "./SharedPagePath";
+import { videoThumbnailUrl } from "./resolveLinkMedia";
 
 /** The longest title a live session can have. */
 export const MAX_LIVE_SESSION_TITLE_LENGTH = 100;
@@ -51,6 +52,21 @@ const liveNowSchema = z.object({
 
 /** A branding's running session, as visitors to its Today screen see it. */
 export type LiveNowSession = z.infer<typeof liveNowSchema>;
+
+/**
+ * The picture to show for a session: its own, or else the one the video
+ * site shows for its stream (see `videoThumbnailUrl`). Null when it has
+ * neither.
+ */
+export function liveSessionThumbnail(session: {
+  thumbnailUrl: string | null;
+  streamUrl: string | null;
+}): string | null {
+  return (
+    session.thumbnailUrl ??
+    (session.streamUrl ? videoThumbnailUrl(session.streamUrl) : null)
+  );
+}
 
 /**
  * Where a branding's session is: being prepared (`draft`, seen only by
