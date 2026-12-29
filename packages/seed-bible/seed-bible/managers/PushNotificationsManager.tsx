@@ -499,7 +499,10 @@ export function createPushNotificationsManager(
       if (login.userId.peek() !== userId) {
         return "signed in as someone else";
       }
-      if (!result.success) {
+      // CasualOS refuses to grant a permission twice. The notifier keeps its
+      // permission when a device turns push off, so it's already there when
+      // push is turned on again, or on another of the account's devices.
+      if (!result.success && result.errorCode !== "permission_already_exists") {
         return `${name} (${address}): ${result.errorCode}`;
       }
     }
