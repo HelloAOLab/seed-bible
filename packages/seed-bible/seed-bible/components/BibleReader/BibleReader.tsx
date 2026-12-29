@@ -93,7 +93,12 @@ import { VerseReferenceText } from "../../app/verseReferenceLink";
 import { flingSafeTapHandlers } from "../../app/flingSafeTap";
 import { DiscoverContentPanel } from "../Discover/DiscoverContentPanel";
 import { InlineVideoPanel } from "../Discover/InlineVideoPanel";
-import { FeaturedContent } from "../FeaturedContent/FeaturedContent";
+import {
+  FeaturedContent,
+  type FeaturedLiveStream,
+} from "../FeaturedContent/FeaturedContent";
+import { liveSessionThumbnail } from "../../managers/BrandingLiveSessionsManager";
+import { isPlayableVideo } from "../../managers/resolveLinkMedia";
 import { usePublishPaneHeight } from "./usePublishPaneHeight";
 import { usePublishSlotHeight } from "./usePublishSlotHeight";
 import { useWidthAtLeast } from "./useWidthAtLeast";
@@ -4737,18 +4742,44 @@ export function BibleReader(props: BibleReaderProps) {
   // beside it, and otherwise above the chapter heading. Whether it sits
   // beside depends on the window's width as well as the reader's, which only
   // CSS knows in time for the first paint.
-  const featuredResults = readingState.featuredContent.value;
+  const featuredResults = showsLibrary
+    ? readingState.featuredContent.value
+    : [];
+  // The session's livestream is featured first, for everyone in it, so it's
+  // easy to find and watch beside the text.
+  const sessionOptions = sharedSession?.options.value;
+  const featuredLive: FeaturedLiveStream | null =
+    state && !isMinimalEmbed && sessionOptions?.streamUrl
+      ? (() => {
+          const streamUrl = sessionOptions.streamUrl;
+          const title =
+            sessionOptions.title ||
+            t("session-live-stream", { defaultValue: "Live stream" });
+          return {
+            title,
+            streamUrl,
+            image: liveSessionThumbnail(sessionOptions),
+            onPlay: isPlayableVideo(streamUrl)
+              ? () =>
+                  state.discover.openMedia({
+                    title,
+                    media: { url: streamUrl },
+                  })
+              : undefined,
+          };
+        })()
+      : null;
   const showFeatured =
     !!state &&
-    showsLibrary &&
     !stepPage &&
     !comparePage &&
     !inlineVideo &&
-    featuredResults.length > 0;
+    (featuredResults.length > 0 || !!featuredLive);
   const renderFeatured = (placement: "compact" | "top" | "side") =>
     state && showFeatured ? (
       <FeaturedContent
         results={featuredResults}
+        live={featuredLive}
         from={state.customizations.activeCustomization.value?.name}
         className={`sb-featured-content--${placement}`}
       />

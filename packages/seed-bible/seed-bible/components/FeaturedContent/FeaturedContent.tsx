@@ -14,6 +14,18 @@ function itemIcon(result: DiscoverContentResult): string {
   return playsInline(result.media) ? "play_circle" : "open_in_new";
 }
 
+/** A shared session's livestream, featured first. */
+export interface FeaturedLiveStream {
+  title: string;
+  streamUrl: string;
+  image: string | null;
+  /**
+   * Plays it in the reader's video player. Without it the stream opens in a
+   * new tab, for a link that player can't show.
+   */
+  onPlay?: () => void;
+}
+
 /**
  * The active Custom Branding's featured content for the chapter on screen,
  * shown at the top of the reader above the chapter heading. Clicking an item
@@ -23,19 +35,24 @@ function itemIcon(result: DiscoverContentResult): string {
  */
 export function FeaturedContent(props: {
   results: readonly DiscoverContentResult[];
+  /** The shared session's livestream, shown before everything else. */
+  live?: FeaturedLiveStream | null;
   /** The branding's name, for the "From …" heading. */
   from: string | null | undefined;
   className?: string;
 }) {
-  const { results, from, className } = props;
+  const { results, from, live, className } = props;
   const { t } = useI18n();
-  if (results.length === 0) {
+  if (results.length === 0 && !live) {
     return null;
   }
   const name = from?.trim();
-  const heading = name
-    ? t("featured-content-from", { name, defaultValue: "From {{name}}" })
-    : t("featured-content", { defaultValue: "Featured" });
+  const heading =
+    results.length === 0
+      ? t("session-live-stream", { defaultValue: "Live stream" })
+      : name
+        ? t("featured-content-from", { name, defaultValue: "From {{name}}" })
+        : t("featured-content", { defaultValue: "Featured" });
 
   return (
     <section
@@ -46,6 +63,7 @@ export function FeaturedContent(props: {
         {heading}
       </p>
       <ul className="sb-featured-content-list">
+        {live ? <LiveStreamItem live={live} /> : null}
         {results.map((result, index) => {
           const icon = itemIcon(result);
           const author = result.author?.trim();
@@ -101,5 +119,73 @@ export function FeaturedContent(props: {
         })}
       </ul>
     </section>
+  );
+}
+
+function LiveStreamItem(props: { live: FeaturedLiveStream }) {
+  const { live } = props;
+  const { t } = useI18n();
+  const content = (
+    <>
+      <span className="sb-featured-content-media" aria-hidden="true">
+        {live.image ? (
+          <img className="sb-featured-content-image" src={live.image} alt="" />
+        ) : null}
+        <MaterialIcon
+          className={`sb-featured-content-icon${
+            live.image ? " sb-featured-content-icon--over" : ""
+          }`}
+        >
+          {live.onPlay ? "play_circle" : "open_in_new"}
+        </MaterialIcon>
+        <span className="sb-featured-content-live-badge">
+          {t("session-live-stream-badge", { defaultValue: "Live" })}
+        </span>
+      </span>
+      <span className="sb-featured-content-text">
+        <span className="sb-featured-content-title" dir="auto">
+          {live.title}
+        </span>
+        <span className="sb-featured-content-author">
+          {live.onPlay
+            ? t("session-live-stream-hint", {
+                defaultValue: "Watch alongside your reading",
+              })
+            : t("session-live-stream-hint-new-tab", {
+                defaultValue: "Opens in a new tab",
+              })}
+        </span>
+      </span>
+    </>
+  );
+  return (
+    <li>
+      {live.onPlay ? (
+        <button
+          type="button"
+          className="sb-featured-content-item sb-featured-content-item--live"
+          aria-label={t("session-live-stream-play", {
+            defaultValue: "Play {{title}}",
+            title: live.title,
+          })}
+          onClick={live.onPlay}
+        >
+          {content}
+        </button>
+      ) : (
+        <a
+          className="sb-featured-content-item sb-featured-content-item--live"
+          href={live.streamUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={t("session-live-stream-open", {
+            defaultValue: "Open {{title}} in a new tab",
+            title: live.title,
+          })}
+        >
+          {content}
+        </a>
+      )}
+    </li>
   );
 }

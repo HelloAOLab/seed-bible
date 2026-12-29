@@ -3983,8 +3983,25 @@ describe("BibleReader", () => {
     isShared?: boolean;
     /** Inside a partner site's embed, or a showcase page's reader frame. */
     embed?: "minimal" | "showcase";
+    /** The reader is in a shared session with these details. */
+    session?: {
+      title: string | null;
+      streamUrl: string | null;
+      thumbnailUrl: string | null;
+    };
   }) {
     const { selectorState, readingState } = createFixture();
+    const sharedSession = options.session
+      ? ({
+          connectedUsers: signal([]),
+          participantPositions: signal(new Map()),
+          options: signal({
+            hostUserId: null,
+            allowedNavigators: [],
+            ...options.session,
+          }),
+        } as any as BibleReadingSession)
+      : undefined;
     // An embed always has the compact reader.
     const isCompactReader = signal(options.compact || !!options.embed);
     const discover = createDiscoverManager({
@@ -4050,6 +4067,7 @@ describe("BibleReader", () => {
           selectorState={selectorState}
           readingState={readingState}
           state={state}
+          sharedSession={sharedSession}
         />,
         container
       );
@@ -4183,6 +4201,101 @@ describe("BibleReader", () => {
       featured.value = [featuredVideo(discover)];
     });
     expect(section()).not.toBeNull();
+  });
+
+  describe("a shared session's livestream", () => {
+    const SUNDAY = {
+      title: "Sunday service",
+      streamUrl: "https://www.youtube.com/live/abc123",
+      thumbnailUrl: null,
+    };
+    const liveItem = () =>
+      container.querySelector<HTMLElement>(".sb-featured-content-item--live");
+
+    it("is featured first, with its stream's picture and a Live badge, in every layout", () => {
+      for (const compact of [false, true]) {
+        const { section } = renderReaderWithFeaturedContent({
+          compact,
+          session: SUNDAY,
+          featured: (discover) => [featuredVideo(discover)],
+        });
+
+        const items = section()!.querySelectorAll(".sb-featured-content-item");
+        expect(items[0]).toBe(liveItem());
+        expect(items[0]!.textContent).toContain("Sunday service");
+        expect(items[0]!.textContent).toContain("Live");
+        expect(items[1]!.textContent).toContain("The Good Shepherd");
+        expect(
+          liveItem()!
+            .querySelector(".sb-featured-content-image")
+            ?.getAttribute("src")
+        ).toBe("https://i.ytimg.com/vi/abc123/hqdefault.jpg");
+        act(() => render(null, container));
+      }
+    });
+
+    it("is featured on its own when the branding features nothing for the chapter", () => {
+      const { section } = renderReaderWithFeaturedContent({
+        compact: false,
+        brandingName: null,
+        session: { ...SUNDAY, thumbnailUrl: "https://files.example/sun.jpg" },
+      });
+
+      expect(section()!.getAttribute("aria-label")).toBe("Live stream");
+      expect(
+        liveItem()!
+          .querySelector(".sb-featured-content-image")
+          ?.getAttribute("src")
+      ).toBe("https://files.example/sun.jpg");
+    });
+
+    it("plays beside the scripture when pressed, stepping aside while it plays", () => {
+      const { section, discover } = renderReaderWithFeaturedContent({
+        compact: false,
+        session: SUNDAY,
+      });
+
+      act(() => liveItem()!.click());
+
+      const player = container.querySelector(
+        ".sb-bible-reader-side-column .sb-inline-video"
+      );
+      expect(player!.textContent).toContain("Sunday service");
+      expect(new URL(player!.querySelector("iframe")!.src).pathname).toBe(
+        "/embed/abc123"
+      );
+      expect(section()).toBeNull();
+
+      act(() => discover.closeInlineVideo());
+      expect(liveItem()).not.toBeNull();
+    });
+
+    it("opens a stream the reader's player can't show in a new tab", () => {
+      const { discover } = renderReaderWithFeaturedContent({
+        compact: false,
+        session: { ...SUNDAY, streamUrl: "https://facebook.com/grace/live" },
+      });
+
+      const link = liveItem()!;
+      expect(link.tagName).toBe("A");
+      expect(link.getAttribute("href")).toBe("https://facebook.com/grace/live");
+      expect(link.getAttribute("target")).toBe("_blank");
+      expect(link.textContent).toContain("Opens in a new tab");
+      expect(link.querySelector(".sb-featured-content-image")).toBeNull();
+      expect(discover.inlineVideo.value).toBeNull();
+    });
+
+    it("isn't featured without a stream link, nor outside a session", () => {
+      const { section } = renderReaderWithFeaturedContent({
+        compact: false,
+        session: { ...SUNDAY, streamUrl: null },
+      });
+      expect(section()).toBeNull();
+      act(() => render(null, container));
+
+      renderReaderWithFeaturedContent({ compact: false });
+      expect(liveItem()).toBeNull();
+    });
   });
 
   it("leaves featured content out of a partner site's embed", () => {
