@@ -6,9 +6,11 @@ import type { NavigationManager } from "./NavigationManager";
 import type {
   DiscoverManager,
   DiscoverProviderSearchResults,
+  DiscoverScrollTarget,
 } from "./DiscoverManager";
 import type { BibleDataManager } from "./BibleDataManager";
 import type { ReaderTab } from "./TabsManager";
+import { findReusableTab, showReusedTab } from "./readerTabReuse";
 import type { SeedBibleState } from "./SeedBibleStateManager";
 import {
   getReadingHistoryEvents,
@@ -50,6 +52,8 @@ import {
   type Timespan,
 } from "./TodayReadingHistory";
 import { PERSON_PARAM } from "../components/FriendsPane/friendLinks";
+import { buildSharedPagePath } from "./SharedPagePath";
+import type { ContentFeaturedEntry } from "./customContent/schema";
 
 /**
  * Id of the Today pane. Exported because `readerVisible` and the toolbar both
@@ -707,12 +711,17 @@ export interface TodayPassageTarget {
   bookId: string;
   chapter: number;
   verse?: number;
-  /** Defaults to the reader's default translation when omitted. */
+  /**
+   * Left out, an open tab on the chapter is reused in whatever translation it
+   * is in (one in the reader's default translation first), and a new tab
+   * opens in the default translation.
+   */
   translationId?: string;
 }
 
 /**
- * Opens a passage in the reader and leaves Today.
+ * Opens a passage in the reader and leaves Today, switching to an open tab
+ * already on that chapter (see `findReusableTab`) rather than opening another.
  *
  * Every Today card that navigates wants both halves, so they are one action —
  * a card that opened a chapter without closing Today would leave the reader
@@ -729,12 +738,21 @@ export function openTodayPassage(
   // First, so leaving Today pushes a history entry that selecting the new tab
   // below then rewrites in place: Back returns to Today instead of skipping it.
   today.close();
-  const tab = state.tabs.addTab(undefined, {
-    initialBookId: bookId,
-    initialChapterNumber: chapter,
-    initialTranslationId: translationId ?? today.getDefaultTranslation(),
-    scrollToVerse: verse,
+  const defaultTranslationId = today.getDefaultTranslation();
+  const existing = findReusableTab(state, {
+    translationId,
+    preferredTranslationId: defaultTranslationId,
+    bookId,
+    chapterNumber: chapter,
   });
+  const tab =
+    existing ??
+    state.tabs.addTab(undefined, {
+      initialBookId: bookId,
+      initialChapterNumber: chapter,
+      initialTranslationId: translationId ?? defaultTranslationId,
+      scrollToVerse: verse,
+    });
   // `scrollToVerse` only scrolls; the highlight is a separate decoration
   // (same pattern as the reader's search panel).
   if (verse !== undefined) {
@@ -743,6 +761,10 @@ export function openTodayPassage(
       containerClassName: "sb-chapter-decoration-diminish",
       removeAfterMs: 3000,
     });
+  }
+  if (existing) {
+    showReusedTab(state, existing, verse);
+    return tab;
   }
   const slotId = state.tabsLayout.selectedSlotId.value;
   if (slotId) {
@@ -753,10 +775,47 @@ export function openTodayPassage(
 }
 
 /**
+ * Opens something a branding's library features, from Today. A playlist or
+ * reading plan opens its own page. A link or video opens beside the passage
+ * it's about, as in the reader's featured block: a video plays there, and
+ * anything else opens in a pop-up over it.
+ */
+export function openTodayFeatured(
+  state: SeedBibleState,
+  today: TodayManager,
+  entry: ContentFeaturedEntry
+): void {
+  if (entry.collection) {
+    today.close();
+    state.navigation.push(
+      buildSharedPagePath({
+        kind: entry.collection.kind,
+        language: state.i18n.language.peek(),
+        locator: entry.collection.locator,
+        title: entry.title,
+      })
+    );
+    return;
+  }
+  if (entry.reference) {
+    openTodayPassage(state, today, {
+      bookId: entry.reference.book,
+      chapter: entry.reference.chapter,
+      verse: entry.reference.verse,
+    });
+  }
+  state.discover.openMedia({
+    title: entry.title,
+    author: entry.author,
+    media: { url: entry.mediaUrl ?? entry.url, playInline: entry.playInline },
+  });
+}
+
+/**
  * Opens the passage a note is on, like `openTodayPassage`, in the note's
  * translation when it has one, and shows the note in Discover: its thread
- * unfolded, and its verse group scrolled to and flashed the way clicking an
- * annotated verse number does in the reader.
+ * unfolded, scrolled to and flashed. Works the same for notes and replies, on
+ * a verse or on the whole chapter.
  */
 export function openTodayAnnotationThread(
   state: SeedBibleState,
@@ -764,11 +823,10 @@ export function openTodayAnnotationThread(
   annotation: Annotation
 ): void {
   const { bookId, chapterNumber, translationId } = annotation;
-  const verseNumber = annotationVerseNumbers(annotation)[0];
   const tab = openTodayPassage(state, today, {
     bookId,
     chapter: chapterNumber,
-    verse: verseNumber,
+    verse: annotationVerseNumbers(annotation)[0],
     ...(translationId ? { translationId } : {}),
   });
 
@@ -788,12 +846,29 @@ export function openTodayAnnotationThread(
     // the note is saved or cancelled and Discover returns to its notes.
     state.discover.view.value = "discover";
   }
-  if (verseNumber !== undefined) {
-    state.discover.scrollToVerse.value = {
-      bookId,
-      chapterNumber,
-      verseNumber,
-      tabId: tab.id,
-    };
-  }
+  const target: DiscoverScrollTarget = {
+    bookId,
+    chapterNumber,
+    annotationId: annotation.id,
+    tabId: tab.id,
+  };
+  state.discover.scrollToAnnotation.value = target;
+  // The target waits for the chapter's text and notes, which can take a while.
+  // If the tab moves to another chapter meanwhile, the note is no longer
+  // wanted, and would otherwise flash whenever the tab came back. Watched here
+  // rather than in Discover's notes list, which isn't drawn until the
+  // chapter's notes have loaded.
+  effect(function () {
+    if (state.discover.scrollToAnnotation.value !== target) {
+      this.dispose();
+      return;
+    }
+    const { readingState } = tab;
+    if (
+      readingState.bookId.value !== bookId ||
+      readingState.chapterNumber.value !== chapterNumber
+    ) {
+      state.discover.scrollToAnnotation.value = null;
+    }
+  });
 }

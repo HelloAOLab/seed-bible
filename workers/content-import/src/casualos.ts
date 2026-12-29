@@ -99,7 +99,8 @@ export async function parseProcedureResponse(
  */
 export function createCasualOSClient(
   env: Pick<Env, "CASUALOS_ENDPOINT" | "CASUALOS_ORIGIN">,
-  sessionKey: string,
+  /** Null for the calls made signed out: signing in. */
+  sessionKey: string | null,
   fetchImpl: typeof fetch = (...args) => fetch(...args)
 ) {
   const root = env.CASUALOS_ENDPOINT.replace(/\/+$/, "");
@@ -115,7 +116,7 @@ export function createCasualOSClient(
         headers: {
           "Content-Type": "application/json;charset=UTF-8",
           Accept: "application/json",
-          Authorization: `Bearer ${sessionKey}`,
+          ...(sessionKey ? { Authorization: `Bearer ${sessionKey}` } : {}),
           Origin: env.CASUALOS_ORIGIN,
         },
         body: JSON.stringify({ procedure, input }),
@@ -214,6 +215,18 @@ export function createCasualOSClient(
       userId: string,
       role: "admin" | "member"
     ) => call("addStudioMember", { studioId, addedUserId: userId, role }),
+    /** Only a studio admin may, and not to themselves. */
+    removeStudioMember: (studioId: string, userId: string) =>
+      call("removeStudioMember", { studioId, removedUserId: userId }),
+    /** Emails a sign-in code to `email`, as the app's sign-in does. */
+    requestLogin: (email: string) =>
+      call("requestLogin", {
+        address: email,
+        addressType: "email",
+        comId: "seed-bible",
+      }),
+    completeLogin: (userId: string, requestId: string, code: string) =>
+      call("completeLogin", { userId, requestId, code }),
     getLinkPreview: async (url: string): Promise<LinkPreview | null> => {
       const result = await call("getLinkPreview", { url });
       if (!result.success) {

@@ -64,9 +64,9 @@ export interface DiscoverContentTypeDefinition {
   title: TranslatableTitle;
 
   /**
-   * Keeps this type out of the compact panel's "All" view until the reader
-   * picks its chip, and starts its section folded in the full Discover pane.
-   * For large datasets that would otherwise bury the reader's own notes.
+   * Keeps this type out of the "All" view, so it only shows once the reader
+   * picks its chip. A type that merely has a lot of results should use a high
+   * `priority` instead, so readers still find it under "All".
    */
   hiddenByDefault?: boolean;
 
@@ -125,8 +125,21 @@ export interface DiscoverContentResult {
    * {@link DiscoverMedia}) and `onClick` is ignored.
    */
   media?: DiscoverMedia;
+  /**
+   * How long the video runs, shown in a corner of its preview image. Ignored
+   * unless the item is a video (its `media` is one, or its `contentType` is
+   * the shared `"video"` type) with an `image`.
+   */
+  durationSeconds?: number;
   /** Called when the item's card is clicked, unless it has `media`. */
   onClick?: () => void;
+  /**
+   * Shown at the top of the reader, above the chapter heading, instead of
+   * among the Discover results. Only the active Custom Branding's content
+   * library sets it, for the items its owner featured; the reader titles them
+   * "From" the branding's name.
+   */
+  featured?: boolean;
   /**
    * Overrides the type's {@link DiscoverContentTypeDefinition.layout} for
    * this result, so a provider whose `content` is already the whole card can
@@ -229,11 +242,21 @@ export interface DiscoverProviderSearchResults {
   error?: unknown;
 }
 
-/** A verse to scroll the Discover pane's annotations list to once it's open. */
+/**
+ * A note, or the notes on a verse, to scroll the Discover pane's annotations
+ * list to once it's open.
+ */
 export interface DiscoverScrollTarget {
   bookId: string;
   chapterNumber: number;
-  verseNumber: number;
+  /**
+   * The note to show: its thread (the note it answers, when it's a reply) is
+   * scrolled to and flashed. Works for notes on the whole chapter too, which
+   * have no verse. Takes precedence over `verseNumber`.
+   */
+  annotationId?: string;
+  /** The verse whose group of notes is scrolled to and flashed. */
+  verseNumber?: number;
   /**
    * The tab whose panel should act on the target. Set when the target is
    * raised together with a switch to a new tab: the panel is mounted per
@@ -334,10 +357,11 @@ export interface DiscoverManager {
    */
   resolveActualView: (isPlaying: boolean) => DiscoverView;
   /**
-   * Set when an annotated verse number is clicked on desktop; consumed once
-   * by the annotations section to scroll to that verse's group, then cleared.
+   * Set when an annotated verse number is clicked on desktop, or a note is
+   * opened from another screen; consumed once by the annotations section to
+   * scroll to that note or verse group, then cleared.
    */
-  scrollToVerse: Signal<DiscoverScrollTarget | null>;
+  scrollToAnnotation: Signal<DiscoverScrollTarget | null>;
 
   /**
    * The video playing in the reader's inline player, or null when none is.
@@ -354,8 +378,9 @@ export interface DiscoverManager {
    * Plays a video in the reader instead of a modal: beside the scripture on
    * wide screens and phones held sideways, above it on phones held upright.
    * Replaces whatever video was playing there. Playing the video that's
-   * already open from another tab moves it to that tab. On a phone it also
-   * closes the Discover pane, which would otherwise cover the player.
+   * already open from another tab moves it to that tab. It also closes the
+   * Discover popup, and on a phone the Discover pane, which would otherwise
+   * cover the player.
    */
   playInline: (video: DiscoverInlineVideo) => void;
   /** Closes the inline player. */
@@ -457,6 +482,8 @@ function registerById<T extends { id: string }>(
 export interface DiscoverManagerOptions {
   selectedTabId?: () => string | null;
   isCompactReader?: () => boolean;
+  /** Closes the desktop Discover popup, if it's open. */
+  closeDiscoverPopup?: () => void;
   /** Where media that doesn't play inline opens. */
   modals: Pick<ModalManager, "openModal">;
 }
@@ -480,7 +507,7 @@ export function createDiscoverManager(
   const view = signal<DiscoverView>(null);
   const isDiscoverOpen = computed(() => !!view.value);
   const focusSearch = signal(false);
-  const scrollToVerse = signal<DiscoverScrollTarget | null>(null);
+  const scrollToAnnotation = signal<DiscoverScrollTarget | null>(null);
   const inlineVideo = signal<DiscoverInlineVideo | null>(null);
   const inlineVideoTabId = signal<string | null>(null);
   const inlineVideoPaused = signal(false);
@@ -570,6 +597,7 @@ export function createDiscoverManager(
       if (options.isCompactReader?.()) {
         view.value = null;
       }
+      options.closeDiscoverPopup?.();
       const tabId = options.selectedTabId?.() ?? null;
       const current = inlineVideo.peek();
       if (current?.id === video.id) {
@@ -738,7 +766,7 @@ export function createDiscoverManager(
     isDiscoverOpen,
     focusSearch,
     resolveActualView,
-    scrollToVerse,
+    scrollToAnnotation,
 
     inlineVideo,
     inlineVideoTabId,

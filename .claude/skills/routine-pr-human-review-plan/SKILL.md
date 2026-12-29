@@ -20,17 +20,21 @@ Take no other GitHub action. Don't approve, request changes, label, edit or push
 
 ## 1. Find the PR
 
+Before anything else, note which branch this checkout is on (`git status`), for the check at the end of step 9.
+
 Use the PR number passed as an argument if there is one. Otherwise take it from the GitHub event context the routine provided. If neither gives you a PR number, stop without posting anything. Never guess a PR.
 
 Read the PR with `gh api repos/HelloAOLab/seed-bible/pulls/<n>`. The **head commit** is `head.sha`; its first 7 characters are the **short commit**. The branch is `head.ref`. If `head.repo.full_name` isn't `HelloAOLab/seed-bible`, the PR comes from a fork.
 
 ## 2. Get the test plans repo, and stop early if there's nothing to do
 
-Use an existing checkout of `HelloAOLab/pr-test-plans` if the routine already has one (update it with `git pull --ff-only`). Otherwise clone it next to this repo:
+Clone `HelloAOLab/pr-test-plans` fresh into a folder only the routine skills use, `../pr-test-plans-routine`. If that folder is already there, it's left over from an earlier routine run, so delete it first (`rm -rf ../pr-test-plans-routine`). Never work in a `../pr-test-plans` folder: that may be a person's own checkout, on a branch whose unmerged work the push in step 6 would send to `main`.
 
 ```bash
-git clone --depth 1 https://github.com/HelloAOLab/pr-test-plans.git ../pr-test-plans
+git clone --depth 1 https://github.com/HelloAOLab/pr-test-plans.git ../pr-test-plans-routine
 ```
+
+From here on, "the `pr-test-plans` checkout" means this folder.
 
 If you can't clone it, carry on anyway. Step 7 explains how to post without the site.
 
@@ -51,7 +55,13 @@ If there's more than one (older runs posted new comments), update the newest and
 
 - PR discussion: its description and comments (`gh api repos/HelloAOLab/seed-bible/issues/<n>/comments --paginate`).
 - Linked issues: issues the PR body refers to (`Fixes`/`Closes`/`Resolves` and plain references), plus issues linked in its timeline (see `GITHUB.md`). Read each issue and its comments. Acceptance criteria and repro steps in issues are the best source of tests, and what the issue asks for is what each test should expect (see step 4).
-- The change itself: the diff (`gh api repos/HelloAOLab/seed-bible/pulls/<n> -H "Accept: application/vnd.github.diff"`), and read the changed files in full where you need to understand what the user will actually see. Read them from a separate folder holding the PR's code: reuse `../seed-bible-pr-<n>` if the code review already made it, or create it with `git fetch origin pull/<n>/head && git worktree add --detach ../seed-bible-pr-<n> FETCH_HEAD`. **Don't switch this checkout to the PR branch.** The routine's skills are read from it, so it must stay on the default branch. To learn which buttons, labels, and menu names a tester will see, use the English strings in `packages/seed-bible/seed-bible/i18n/en.json`, not component or function names.
+- The change itself: the diff (`gh api repos/HelloAOLab/seed-bible/pulls/<n> -H "Accept: application/vnd.github.diff"`), and read the changed files in full where you need to understand what the user will actually see. Read them from a separate folder holding the PR's code at the head commit (the **PR folder**). **Don't switch this checkout to the PR branch.** The routine's skills are read from it, so it must stay on the default branch. To learn which buttons, labels, and menu names a tester will see, use the English strings in `packages/seed-bible/seed-bible/i18n/en.json`, not component or function names.
+
+  The PR folder is `../seed-bible-routine-pr-<n>`, a name only the routine skills use, so it never holds a person's work:
+  - **It exists and is at the head commit** (`git -C ../seed-bible-routine-pr-<n> rev-parse HEAD` prints `head.sha`): reuse it.
+  - **It exists but isn't at the head commit** (or `rev-parse` fails, because git no longer tracks it): it's left over from an earlier routine run. Remove it (`git worktree remove --force ../seed-bible-routine-pr-<n>`) and create it again. If that removal fails, delete the folder (`rm -rf ../seed-bible-routine-pr-<n>`) and run `git worktree prune`.
+  - **To create it** (if `git worktree add` says the folder is missing but already registered, run `git worktree prune` and try again): `git fetch origin pull/<n>/head && git worktree add --detach ../seed-bible-routine-pr-<n> FETCH_HEAD`.
+
 - Earlier discussion: if a reviewer already reported a bug, or a comment explains how to reach a hidden feature, use it.
 - Earlier plans for this PR: other files in `plans/seed-bible/<n>/`. If there are any, read "Building on earlier plans" in step 4 before deciding what to test.
 
@@ -194,17 +204,17 @@ Go straight on to the comment once the push succeeds; don't wait for the site to
 
 ## 7. If the site can't be used
 
-If cloning, committing, or pushing fails, don't retry in other ways (no other repos, no file hosts, no artifacts). Post or update the comment without the link: keep the heading, note, marker and the plain checklist, and say in one line that the interactive page couldn't be published and why (the error, in plain words). If you couldn't clone the repo, write the checklist by hand in the same shape as `tools/plan.mjs checklist` produces.
+If cloning, committing, or pushing fails, don't retry in other ways (no other repos, no file hosts, no artifacts). Post or update the comment without the link: keep the heading, note, marker and the plain checklist, and say in one line that the interactive page couldn't be published and why (the error, in plain words). If you couldn't clone the repo, write the checklist by hand in the same shape as `tools/plan.mjs checklist` produces. Either way, write the files into the scratch folder step 8 describes.
 
 ## 8. Post or update the comment
 
-Each PR has **one** test plan comment, kept up to date like the deployment comment. Make the plain checklist from the `pr-test-plans` checkout:
+Each PR has **one** test plan comment, kept up to date like the deployment comment. Write this step's files into a **scratch folder** made for this run, so nothing is left in either checkout. Make a new empty folder inside your session's scratchpad folder if your environment gives you one, or else with `mktemp -d`. Use its absolute path in the form your file tools accept: on Windows, turn a Git Bash path like `/tmp/…` into `C:/…` with `cygpath -m <path>`. Note the path for step 9. Make the plain checklist from the `pr-test-plans` checkout:
 
 ```bash
-node tools/plan.mjs checklist plans/seed-bible/<n>/<short commit>.json > checklist.md
+node tools/plan.mjs checklist plans/seed-bible/<n>/<short commit>.json > <scratch folder>/checklist.md
 ```
 
-Write the whole comment to a file, in this format with the placeholders filled in:
+Write the whole comment to `<scratch folder>/comment.md`, in this format with the placeholders filled in:
 
 ```markdown
 > [!NOTE]
@@ -231,8 +241,8 @@ Name the actual agent/tool and model that produced the test plan in the note box
 Then post it, or update the existing comment from step 2 in place (both read the body from the file, which avoids shell-quoting problems):
 
 ```bash
-gh api repos/HelloAOLab/seed-bible/issues/<n>/comments -F body=@comment.md                # no comment yet
-gh api -X PATCH repos/HelloAOLab/seed-bible/issues/comments/<id> -F body=@comment.md      # update the existing one
+gh api repos/HelloAOLab/seed-bible/issues/<n>/comments -F body=@<scratch folder>/comment.md                # no comment yet
+gh api -X PATCH repos/HelloAOLab/seed-bible/issues/comments/<id> -F body=@<scratch folder>/comment.md      # update the existing one
 ```
 
 - The main link always points at **this exact commit's plan**, so it's the newest plan for as long as this comment shows it.
@@ -255,3 +265,15 @@ gh api -X PATCH repos/HelloAOLab/seed-bible/issues/comments/<id> -F body=@commen
 
 - GitHub turns `#` followed by a number into a link to that issue or PR. Never write `#1` to mean "item 1". Test IDs are `T1`, `T2`, and plain items are "No. 1".
 - A GitHub comment can be at most 65,536 characters. If the checklist would push it over, drop the `<details>` checklist and keep the link.
+
+## 9. Clean up
+
+Do this however the skill ends, including the early stops in steps 2 and 4 and the fallback in step 7.
+
+- **Always:** delete the scratch folder from step 8, if you made one: `rm -rf <scratch folder>`.
+- **If you're following this skill as a step of `routine-pr-review`:** leave the PR folder and the `pr-test-plans` checkout in place. The code review runs next and reads both, and the entry skill removes them when it finishes.
+- **Otherwise (you were run on your own):** also remove the routine's own folders, so nothing piles up across runs. Only the routine skills use these names, so they hold nobody's work.
+  - the PR folder, if it exists: `git worktree remove --force ../seed-bible-routine-pr-<n>`, run from this checkout. If that removal fails, delete the folder (`rm -rf ../seed-bible-routine-pr-<n>`) and run `git worktree prune`.
+  - the `pr-test-plans` checkout, if it exists: `rm -rf ../pr-test-plans-routine`
+
+Then check that this run didn't change this checkout: it's on the branch you noted in step 1, and nothing this run wrote is left in it (`git status`). If something is off, say so in your output. Don't switch branches, stash or discard changes yourself.

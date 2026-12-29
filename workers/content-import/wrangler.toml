@@ -49,6 +49,7 @@ ALLOWED_ORIGINS = "https://alpha.seedbible.org"
 DEAD_LETTER_QUEUE = "seed-bible-content-import-alpha-dlq"
 # SESSION_KEY_SECRET is a secret: `wrangler secret put SESSION_KEY_SECRET --env alpha`.
 # Optional secrets SERVICE_KEY_ID and SERVICE_PRIVATE_KEY: studio service accounts, see README.md.
+# Optional secret SAMPLE_CLAIMED_WEBHOOK_URL: a Discord webhook told when a sample is claimed or removed, see README.md.
 
 [[env.alpha.d1_databases]]
 binding = "DB"
@@ -91,6 +92,7 @@ ALLOWED_ORIGINS = "https://seedbible.org,https://prod.seedbible.org"
 DEAD_LETTER_QUEUE = "seed-bible-content-import-dlq"
 # SESSION_KEY_SECRET is a secret: `wrangler secret put SESSION_KEY_SECRET --env production`.
 # Optional secrets SERVICE_KEY_ID and SERVICE_PRIVATE_KEY: studio service accounts, see README.md.
+# Optional secret SAMPLE_CLAIMED_WEBHOOK_URL: a Discord webhook told when a sample is claimed or removed, see README.md.
 
 [[env.production.d1_databases]]
 binding = "DB"

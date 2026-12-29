@@ -1,3 +1,5 @@
+import escapeHtml from "escape-html";
+
 /**
  * Extensions read and write the user's formatted writing (notes, playlist
  * steps) as plain text; these convert between that and the app's HTML.
@@ -13,14 +15,6 @@ export function htmlToText(html: string): string {
     return (doc.body.textContent ?? "").replace(/\n{3,}/g, "\n\n").trim();
   }
   return html.replace(/<[^>]*>/g, "").trim();
-}
-
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
 }
 
 /** Plain text as the note editor's HTML: a paragraph per blank-line block. */

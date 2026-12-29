@@ -171,7 +171,8 @@ async function importOne(
       author: input.author,
     };
     // Passages found from the playlist's titles can depend on the
-    // playlist's own title, which the editor won't have later to redo them.
+    // playlist's own title, and those from a description on the part of it
+    // past what's kept; the editor won't have either later to redo them.
     if (references?.length) {
       classification = { status: "done", at: now };
     }
@@ -193,6 +194,8 @@ async function importOne(
     filter: input.filter ?? (input.translation ? "translation" : undefined),
     translation: input.translation,
   });
+  // Only a playlist's videos come with their length.
+  const durationSeconds = input.playlist ? input.durationSeconds : undefined;
   const image = safeImageUrl(details?.image);
   const mediaUrl = safeImageUrl(details?.mediaUrl);
   const item: ContentItem = contentItemSchema.parse({
@@ -223,13 +226,14 @@ async function importOne(
     ...(image ? { image } : {}),
     ...(author ? { author } : {}),
     ...(mediaUrl ? { mediaUrl } : {}),
-    ...(language || audience.translation
+    ...(language || audience.translation || durationSeconds
       ? {
           metadata: {
             ...(language ? { language } : {}),
             ...(audience.translation
               ? { translation: audience.translation }
               : {}),
+            ...(durationSeconds ? { durationSeconds } : {}),
           },
         }
       : {}),

@@ -15,10 +15,7 @@ import type { TimeSample } from "@casual-simulation/timesync";
 import { PartitionAuthSource } from "@casual-simulation/aux-common/partitions/PartitionAuthSource";
 import { AuthenticatedConnectionClient } from "@casual-simulation/aux-common/websockets/AuthenticatedConnectionClient";
 import { computed, effect, signal } from "@preact/signals";
-import {
-  parseSessionKey,
-  generateV1ConnectionToken,
-} from "@casual-simulation/aux-common";
+import { parseSessionKey } from "@casual-simulation/aux-common";
 import type { SharedMarkerPermission } from "@casual-simulation/aux-common";
 import { sha256 } from "hash.js";
 import { first, firstValueFrom, timeout } from "rxjs";
@@ -28,6 +25,7 @@ import type {
   SessionReplacementResolver,
 } from "./SessionGuard";
 import { toLinkPreview, type LinkPreview } from "./linkPreview";
+import { watchWebsocketAuth } from "./websocketAuth";
 
 export type CasualOSManager = ReturnType<typeof CasualOSManager>;
 
@@ -40,6 +38,13 @@ export { FATAL_SESSION_ERROR_CODES } from "./SessionGuard";
 export interface UserInfo {
   id: string;
   email: string;
+}
+
+/** A browser's push subscription, as `PushSubscription.toJSON()` gives it. */
+export interface PushSubscriptionInfo {
+  endpoint: string;
+  expirationTime?: number | null;
+  keys: Record<string, string>;
 }
 
 /**
@@ -467,72 +472,22 @@ export function CasualOSManager(
 
   function getAuthSource(): PartitionAuthSource {
     if (!authSource) {
-      const source = (authSource = new PartitionAuthSource());
-      source.onAuthMessage.subscribe((message) => {
-        const provideIndicator = (recordName: string | null, inst: string) => {
-          const key = connectionKey.value;
-          // Send response back asynchronously so that we can ensure the requester is listening for the response
-          setTimeout(() => {
-            let token: string | null = null;
-            if (key) {
-              token = generateV1ConnectionToken(
-                key,
-                connectionId,
-                recordName,
-                inst
-              );
-            }
-
-            source.sendAuthResponse({
-              type: "response",
-              success: true,
-              origin: message.origin,
-              indicator: token
-                ? {
-                    connectionToken: token,
-                  }
-                : {
-                    connectionId: connectionId,
-                  },
-            });
-          });
-        };
-
-        // TODO: handle other message types and error cases
-        if (message.type === "request") {
-          if (
-            message.kind === "need_indicator" ||
-            message.kind === "invalid_indicator"
-          ) {
-            provideIndicator(null, "seed-bible");
-          } else if (message.kind === "not_authorized") {
-            console.log("Handling not_authorized message:", message);
-            if (message.reason?.type === "invalid_token") {
-              const recordName = message.resource?.recordName;
-              const inst = message.resource?.inst;
-              const branch = message.resource?.branch;
-
-              if (!recordName || !inst || !branch) {
-                console.log(
-                  `[AuthCoordinator] Invalid token request missing recordName, inst, or branch`
-                );
-                return;
-              }
-
-              // Only allow automatically loading branches that start with 'doc/'
-              // This is a temporary solution to prevent loading actual existing inst data and instead only allow loading
-              // shared documents from other records
-              if (!branch.startsWith("doc/")) {
-                console.error(
-                  `[AuthCoordinator] Invalid token request branch does not start with 'doc/'`
-                );
-                return;
-              }
-
-              provideIndicator(recordName, inst);
-            }
-          }
-        }
+      authSource = new PartitionAuthSource();
+      watchWebsocketAuth({
+        authSource,
+        connectionKey,
+        connectionId,
+        getSessionKey: () => sessionKey.peek(),
+        getSessionReplacement: (key) =>
+          resolveSessionReplacement?.(key) ?? null,
+        onSessionRejected: (errorCode, errorMessage) => {
+          sessionInvalidated.value = {
+            errorCode,
+            method: "websocketLogin",
+            errorMessage,
+            id: ++sessionInvalidatedCount,
+          };
+        },
       });
     }
 
@@ -1117,6 +1072,69 @@ export function CasualOSManager(
               totalCount: result.totalCount,
             }
           : result;
+      }),
+
+    /** The records server's VAPID public key, for subscribing to push. */
+    getPushApplicationServerKey: () =>
+      client.getNotificationsApplicationServerKey(),
+
+    /**
+     * Creates or replaces a notification devices can subscribe to. Its marker
+     * decides who may subscribe: `private` means only the record's owner.
+     */
+    recordNotification: (
+      recordName: string,
+      address: string,
+      options: { description: string; marker: string }
+    ) =>
+      client.recordNotification({
+        recordName,
+        item: {
+          address,
+          description: options.description,
+          markers: [options.marker],
+        },
+      }),
+
+    /**
+     * Subscribes the signed-in user to a notification and links this device
+     * to them; every device linked to the user receives it. Subscribing again
+     * just links the device.
+     */
+    subscribeToNotification: (
+      recordName: string,
+      address: string,
+      pushSubscription: PushSubscriptionInfo
+    ) =>
+      client.subscribeToNotification({
+        recordName,
+        address,
+        pushSubscription,
+      }),
+
+    /** Links this device's push subscription to the signed-in user. */
+    registerPushSubscription: (pushSubscription: PushSubscriptionInfo) =>
+      client.registerPushSubscription({ pushSubscription }),
+
+    /**
+     * Lets `userId` send the notification at `address` in `recordName` (the
+     * signed-in user's own record), and do nothing else there.
+     */
+    grantNotificationSendPermission: (
+      recordName: string,
+      address: string,
+      userId: string
+    ) =>
+      client.grantPermission({
+        recordName,
+        permission: {
+          subjectType: "user",
+          subjectId: userId,
+          resourceKind: "notification",
+          resourceId: address,
+          action: "send",
+          expireTimeMs: null,
+        },
       }),
 
     /**

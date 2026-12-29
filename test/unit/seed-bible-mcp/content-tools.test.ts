@@ -339,6 +339,65 @@ describe("adding and publishing content", () => {
     ).toContain("needs at least one passage");
   });
 
+  it("features an item at the top of the reader and stops featuring it", async () => {
+    const { added } = await callTool("addContent", {
+      branding: "c_lib",
+      url: "https://example.org/a",
+      title: "A",
+      description: "",
+      passages: ["John 3"],
+      featured: true,
+      publish: true,
+    });
+    expect(added.featured).toBe(true);
+    expect(chapter("JHN.3").entries[0]).toMatchObject({ featured: true });
+
+    const unfeatured = await callTool("updateContent", {
+      branding: "c_lib",
+      itemId: added.id,
+      featured: false,
+    });
+    expect(unfeatured.updated.featured).toBeUndefined();
+    expect(chapter("JHN.3").entries[0].featured).toBeUndefined();
+
+    await callTool("updateContent", {
+      branding: "c_lib",
+      itemId: added.id,
+      featured: true,
+    });
+    expect(chapter("JHN.3").entries[0]).toMatchObject({ featured: true });
+  });
+
+  it("features an item on the Today screen apart from the reader", async () => {
+    const { added } = await callTool("addContent", {
+      branding: "c_lib",
+      url: "https://example.org/a",
+      title: "A",
+      description: "",
+      passages: ["John 3"],
+      featuredOnToday: true,
+      publish: true,
+    });
+    expect(added.featuredOnToday).toBe(true);
+    expect(added.featured).toBeUndefined();
+    const today = () =>
+      (records.get(LIBRARY, "featured") as any).entries.map(
+        (entry: { title: string }) => entry.title
+      );
+    expect(today()).toEqual(["A"]);
+    expect(chapter("JHN.3").entries[0].featured).toBeUndefined();
+
+    const { updated } = await callTool("updateContent", {
+      branding: "c_lib",
+      itemId: added.id,
+      featuredOnToday: false,
+      featured: true,
+    });
+    expect(updated.featuredOnToday).toBeUndefined();
+    expect(today()).toEqual([]);
+    expect(chapter("JHN.3").entries[0]).toMatchObject({ featured: true });
+  });
+
   it("changes many items in one call, saving the ones it can", async () => {
     const { items } = await callTool("addContentFromLinks", {
       branding: "c_lib",
@@ -1132,6 +1191,66 @@ describe("with the import service", () => {
         playlist: link,
       })
     ).toMatchObject({ added: 0, alreadyInLibrary: 3 });
+  });
+
+  it("leaves videos matched only from their description for review", async () => {
+    importer.playlists.set("PLsermons0001", {
+      id: "PLsermons0001",
+      title: "Sunday sermons",
+      description: "",
+      channelTitle: "Grace Church",
+      capped: false,
+      videos: [
+        {
+          videoId: "s1",
+          url: "https://www.youtube.com/watch?v=s1",
+          title: "Romans 8 | Life in the Spirit",
+          description: "",
+          position: 0,
+          channelTitle: "Grace Church",
+        },
+        {
+          videoId: "s2",
+          url: "https://www.youtube.com/watch?v=s2",
+          title: "Finding rest when life is loud",
+          description: "Text: Matthew 11:28-30",
+          position: 1,
+          channelTitle: "Grace Church",
+        },
+      ],
+    });
+    const link = "https://www.youtube.com/playlist?list=PLsermons0001";
+    const preview = await callTool("importYouTubePlaylist", {
+      branding: "c_lib",
+      playlist: link,
+      preview: true,
+    });
+    expect(preview.videos).toEqual([
+      {
+        videoId: "s1",
+        title: "Romans 8 | Life in the Spirit",
+        passages: ["Romans 8"],
+      },
+      {
+        videoId: "s2",
+        title: "Finding rest when life is loud",
+        passages: ["Matthew 11:28-30"],
+        fromDescription: true,
+      },
+    ]);
+
+    expect(
+      await callTool("importYouTubePlaylist", {
+        branding: "c_lib",
+        playlist: link,
+        publish: true,
+      })
+    ).toMatchObject({
+      added: 2,
+      published: 1,
+      needPassages: [],
+      publishedPassages: ["Romans 8"],
+    });
   });
 
   it("explains a playlist it can’t find", async () => {
