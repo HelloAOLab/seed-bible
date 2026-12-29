@@ -17,7 +17,7 @@ export const EXACT_BONUS = 100;
  */
 export interface Scoring {
   /** Saved with each result, except by the first rules, from before it was. */
-  version: 2 | 3;
+  version: 2 | 3 | 4;
   /** The most a verse gets for being close, and what its points read out of. */
   closeness: number;
   pointsFor: (answer: PuzzleVerse, guess: PuzzleVerse) => number;
@@ -242,57 +242,96 @@ export const PART_POINTS = {
   verse: 10,
 } as const;
 
-/** How many books, chapters or verses away a part is worth nothing. */
-const REACH = 10;
+type Closeness = Exclude<keyof typeof PART_POINTS, "testament">;
 
-/** What each step away from the right book, chapter or verse costs. */
-export const stepCost = (part: "book" | "chapter" | "verse") =>
-  PART_POINTS[part] / REACH;
+/** How many steps away a book, chapter or verse is worth nothing. */
+type ReachOf = (part: Closeness, answer: PuzzleVerse) => number;
 
-const partPoints = (part: "book" | "chapter" | "verse", stepsAway: number) =>
-  Math.max(0, PART_POINTS[part] - stepCost(part) * stepsAway);
+/** The reach on December 29, 2026, whatever the answer. */
+const FIXED_REACH = 10;
+
+/** What each step away cost on December 29, 2026. */
+export const stepCost = (part: Closeness) => PART_POINTS[part] / FIXED_REACH;
 
 /**
  * Points for each part of a guess, by how near it is. A chapter only counts in
  * the right book, and a verse only in the right chapter, so a guess that got
  * more right always beats one that got less.
  */
-const CURRENT_SCORING: Scoring = {
-  version: 3,
-  closeness: 100,
-  pointsFor: (answer, guess) => {
-    const miss = missOf(answer, guess);
-    const { testament, book, chapter, verse } = PART_POINTS;
-    switch (miss.by) {
-      case "nothing":
-        return testament + book + chapter + verse + EXACT_BONUS;
-      case "verses":
-        return testament + book + chapter + partPoints("verse", miss.count);
-      case "chapters":
-        return testament + book + partPoints("chapter", miss.count);
-      case "books":
-        return (
-          (miss.sameTestament ? testament : 0) + partPoints("book", miss.count)
+function scoringByCloseness(version: 3 | 4, reachOf: ReachOf): Scoring {
+  const { testament, book, chapter, verse } = PART_POINTS;
+  return {
+    version,
+    closeness: testament + book + chapter + verse,
+    pointsFor: (answer, guess) => {
+      const partPoints = (part: Closeness, stepsAway: number) => {
+        const reach = reachOf(part, answer);
+        // Rounded down, so that only the right one gets every point.
+        return Math.floor(
+          (PART_POINTS[part] * Math.max(0, reach - stepsAway)) / reach
         );
-    }
-  },
-  emoji: [
-    [200, "🌟"],
-    [90, "🎯"],
-    [60, "🔥"],
-    [30, "🤔"],
-    [1, "😬"],
-    [0, "🙈"],
-  ],
-};
+      };
+      const miss = missOf(answer, guess);
+      switch (miss.by) {
+        case "nothing":
+          return testament + book + chapter + verse + EXACT_BONUS;
+        case "verses":
+          return testament + book + chapter + partPoints("verse", miss.count);
+        case "chapters":
+          return testament + book + partPoints("chapter", miss.count);
+        case "books":
+          return (
+            (miss.sameTestament ? testament : 0) +
+            partPoints("book", miss.count)
+          );
+      }
+    },
+    emoji: [
+      [200, "🌟"],
+      [90, "🎯"],
+      [60, "🔥"],
+      [30, "🤔"],
+      [1, "😬"],
+      [0, "🙈"],
+    ],
+  };
+}
 
-const CURRENT_SCORING_FROM = "2026-12-29";
+const FIXED_STEP_SCORING = scoringByCloseness(3, () => FIXED_REACH);
+
+/** The most steps anyone could be from `position`, counted from 1. */
+const farthest = (position: number, count: number) =>
+  Math.max(position - 1, count - position);
+
+/**
+ * Measures each part against the farthest it could have been from the answer:
+ * a book within its testament, a chapter within its book, and a verse within
+ * its chapter. Short books and chapters keep the fixed reach, since there the
+ * next chapter along can also be the farthest.
+ */
+const CURRENT_SCORING = scoringByCloseness(4, (part, answer) => {
+  const chapters = BOOK_CHAPTER_VERSE_COUNTS[answer.bookId]!;
+  switch (part) {
+    case "book": {
+      const testament = CANON.filter(
+        (bookId) => isNewTestament(bookId) === isNewTestament(answer.bookId)
+      );
+      return farthest(testament.indexOf(answer.bookId) + 1, testament.length);
+    }
+    case "chapter":
+      return Math.max(FIXED_REACH, farthest(answer.chapter, chapters.length));
+    case "verse":
+      return Math.max(
+        FIXED_REACH,
+        farthest(answer.verse, chapters[answer.chapter - 1]!)
+      );
+  }
+});
 
 /** The rules for a day, or for a round of practice. */
 export function scoringOf(date: string): Scoring {
-  return isPracticeGame(date) || date >= CURRENT_SCORING_FROM
-    ? CURRENT_SCORING
-    : FIRST_SCORING;
+  if (isPracticeGame(date) || date >= "2026-12-30") return CURRENT_SCORING;
+  return date === "2026-12-29" ? FIXED_STEP_SCORING : FIRST_SCORING;
 }
 
 /** A finished day, marked with the rules it was scored by. */

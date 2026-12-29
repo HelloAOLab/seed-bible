@@ -768,13 +768,13 @@ describe("Chapter and Verse Guessing Game", () => {
             [TODAY]: {
               points: [200, 200, 200, 200, 76],
               completedAtMs: Date.now(),
-              scoring: 3,
+              scoring: 4,
             },
             // Days late, so not in the running.
             [LONG_AGO]: {
               points: [200, 200, 200, 200, 200],
               completedAtMs: Date.now(),
-              scoring: 3,
+              scoring: 4,
             },
           },
         },
@@ -819,7 +819,7 @@ describe("Chapter and Verse Guessing Game", () => {
             [LONG_AGO]: {
               points: [0, 0, 0, 0, 0],
               completedAtMs: Date.now(),
-              scoring: 3,
+              scoring: 4,
             },
           },
         })

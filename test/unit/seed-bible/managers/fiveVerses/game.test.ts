@@ -29,8 +29,8 @@ import {
 import { BOOK_CHAPTER_VERSE_COUNTS } from "@packages/seed-bible/seed-bible/managers/bookChapterVerseCounts";
 
 const DAY = "2026-12-26";
-/** The first day scored out of 100 a verse. */
-const NEW_DAY = "2026-12-29";
+/** The first day scored by the current rules. */
+const NEW_DAY = "2026-12-30";
 const PUZZLE = puzzleFor(DAY);
 const NOW = 1_000;
 const PERFECT = Array<number>(VERSES_PER_DAY).fill(300);
@@ -124,6 +124,7 @@ describe("guessing", () => {
   it.each([
     [DAY, 1500],
     ["2026-12-28", 1500],
+    ["2026-12-29", 1000],
     [NEW_DAY, 1000],
     ["practice-42", 1000],
   ])("gives five exact verses on %s %i points", (date, best) => {
@@ -146,6 +147,52 @@ describe("points", () => {
 
   it.each([
     ["the exact verse", "JHN.3:16", "JHN.3:16", 200],
+    ["the verse beside it", "PSA.119:1", "PSA.119:2", 99],
+    ["halfway through a long chapter", "PSA.119:1", "PSA.119:88", 95],
+    ["the far end of a long chapter", "PSA.119:1", "PSA.119:176", 90],
+    ["a nearby chapter of a long book", "PSA.75:1", "PSA.70:1", 88],
+    ["a middling chapter of a long book", "ISA.60:1", "ISA.23:1", 71],
+    ["the far end of a long book", "PSA.1:1", "PSA.150:1", 60],
+    ["the next chapter of a short book", "HAG.1:5", "HAG.2:4", 87],
+    ["the far end of a short book", "PHP.4:4", "PHP.1:1", 81],
+    ["the next book, whichever chapter", "JHN.3:16", "LUK.3:16", 57],
+    ["the far end of the testament", "MAT.1:1", "REV.1:1", 10],
+    ["the wrong testament, a page away", "MAT.1:1", "MAL.4:6", 48],
+    ["the wrong testament, far off", "JHN.3:16", "GEN.1:1", 0],
+  ])("for %s", (_, answer, guess, expected) => {
+    expect(points(answer, guess)).toBe(expected);
+  });
+
+  it("never fall below what each step cost before", () => {
+    const before = scoringOf("2026-12-29").pointsFor;
+    const now = scoringOf(NEW_DAY).pointsFor;
+    const guesses = Object.entries(BOOK_CHAPTER_VERSE_COUNTS).flatMap(
+      ([bookId, chapters]) =>
+        chapters.map((verses, index) => ({
+          bookId,
+          chapter: index + 1,
+          verse: Math.ceil(verses / 2),
+        }))
+    );
+    for (const answer of PUZZLE) {
+      expect(
+        guesses.filter((guess) => now(answer, guess) < before(answer, guess))
+      ).toEqual([]);
+    }
+  });
+
+  it("tell how much of a score was bonuses", () => {
+    expect(bonusIn([200, 99, 55, 200, 0], scoringOf(NEW_DAY))).toBe(200);
+    expect(bonusIn([99, 90, 60, 10, 0], scoringOf(NEW_DAY))).toBe(0);
+  });
+});
+
+describe("points on December 29, 2026", () => {
+  const points = (answer: string, guess: string) =>
+    scoringOf("2026-12-29").pointsFor(verse(answer), verse(guess));
+
+  it.each([
+    ["the exact verse", "JHN.3:16", "JHN.3:16", 200],
     ["the verse beside it", "JHN.3:16", "JHN.3:17", 99],
     ["the right chapter, far off", "JHN.3:36", "JHN.3:1", 90],
     ["the next chapter, same verse", "JHN.3:16", "JHN.4:16", 87],
@@ -159,11 +206,6 @@ describe("points", () => {
     expect(points(answer, guess)).toBe(expected);
     // The same two verses are as far apart either way round.
     expect(points(guess, answer)).toBe(expected);
-  });
-
-  it("tell how much of a score was bonuses", () => {
-    expect(bonusIn([200, 99, 55, 200, 0], scoringOf(NEW_DAY))).toBe(200);
-    expect(bonusIn([99, 90, 60, 10, 0], scoringOf(NEW_DAY))).toBe(0);
   });
 });
 
@@ -291,10 +333,11 @@ describe("saved results", () => {
         scoring: SCORING_VERSION,
         results: { [date]: result },
       })[date];
-    const today = by(3, [200, 99, 55, 10, 0]);
+    const today = by(4, [200, 99, 55, 10, 0]);
     expect(read(NEW_DAY, today)).toEqual(today);
     expect(read(NEW_DAY, by(undefined, [80, 30, 0, 0, 0]))).toBeUndefined();
-    expect(read(NEW_DAY, by(3, [101, 0, 0, 0, 0]))).toBeUndefined();
+    expect(read(NEW_DAY, by(4, [101, 0, 0, 0, 0]))).toBeUndefined();
+    expect(read(NEW_DAY, by(3, [200, 99, 55, 10, 0]))).toBeUndefined();
     expect(read(DAY, by(3, [80, 30, 0, 0, 0]))).toBeUndefined();
   });
 

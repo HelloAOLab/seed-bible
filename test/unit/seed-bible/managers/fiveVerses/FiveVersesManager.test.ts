@@ -213,7 +213,7 @@ describe("playing", () => {
 
   it("doesn't let a day finished on another device be played again", async () => {
     const results = {
-      [TODAY]: { points: PERFECT, completedAtMs: 1, scoring: 3 },
+      [TODAY]: { points: PERFECT, completedAtMs: 1, scoring: 4 },
     };
     const { game } = setUp({
       userId: "me",
@@ -244,7 +244,7 @@ describe("playing", () => {
   it("adds to the days saved from another device rather than replacing them", async () => {
     const records = fakeRecords({
       me: shared({
-        [YESTERDAY]: { points: PERFECT, completedAtMs: 1, scoring: 3 },
+        [YESTERDAY]: { points: PERFECT, completedAtMs: 1, scoring: 4 },
       }),
     });
     const { game } = setUp({ userId: "me", records });
@@ -318,7 +318,7 @@ describe("sharing", () => {
       userId: "me",
       records: fakeRecords({
         me: shared({
-          [YESTERDAY]: { points: PERFECT, completedAtMs: 1, scoring: 3 },
+          [YESTERDAY]: { points: PERFECT, completedAtMs: 1, scoring: 4 },
         }),
       }),
     });
@@ -366,7 +366,7 @@ describe("sharing", () => {
 });
 
 describe("friends' results", () => {
-  const ada = { [TODAY]: { points: PERFECT, completedAtMs: 1, scoring: 3 } };
+  const ada = { [TODAY]: { points: PERFECT, completedAtMs: 1, scoring: 4 } };
 
   it("are read from their own record", async () => {
     const { game } = setUp({

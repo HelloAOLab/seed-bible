@@ -662,7 +662,8 @@ interface ScoringStep {
   points: string;
 }
 
-function scoringSteps(t: Translate): ScoringStep[] {
+function scoringSteps(t: Translate, scoring: Scoring): ScoringStep[] {
+  const hasFixedSteps = scoring.version === 3;
   const { testament, book, chapter, verse } = PART_POINTS;
   const upTo = (points: number) =>
     t("five-verses-score-up-to", { points, defaultValue: "up to {{points}}" });
@@ -675,30 +676,42 @@ function scoringSteps(t: Translate): ScoringStep[] {
     },
     {
       name: t("five-verses-score-book-part", { defaultValue: "The book" }),
-      detail: t("five-verses-score-book-step", {
-        points: stepCost("book"),
-        defaultValue: "{{points}} less for each book away",
-      }),
+      detail: hasFixedSteps
+        ? t("five-verses-score-book-step", {
+            points: stepCost("book"),
+            defaultValue: "{{points}} less for each book away",
+          })
+        : t("five-verses-score-book-closeness", {
+            defaultValue: "By how close it is in the Bible",
+          }),
       points: upTo(book),
     },
     {
       name: t("five-verses-score-chapter-part", {
         defaultValue: "The chapter",
       }),
-      detail: t("five-verses-score-chapter-step", {
-        points: stepCost("chapter"),
-        defaultValue:
-          "In the right book, {{points}} less for each chapter away",
-      }),
+      detail: hasFixedSteps
+        ? t("five-verses-score-chapter-step", {
+            points: stepCost("chapter"),
+            defaultValue:
+              "In the right book, {{points}} less for each chapter away",
+          })
+        : t("five-verses-score-chapter-closeness", {
+            defaultValue: "In the right book, by how close it is",
+          }),
       points: upTo(chapter),
     },
     {
       name: t("five-verses-score-verse-part", { defaultValue: "The verse" }),
-      detail: t("five-verses-score-verse-step", {
-        points: stepCost("verse"),
-        defaultValue:
-          "In the right chapter, {{points}} less for each verse away",
-      }),
+      detail: hasFixedSteps
+        ? t("five-verses-score-verse-step", {
+            points: stepCost("verse"),
+            defaultValue:
+              "In the right chapter, {{points}} less for each verse away",
+          })
+        : t("five-verses-score-verse-closeness", {
+            defaultValue: "In the right chapter, by how close it is",
+          }),
       points: upTo(verse),
     },
     {
@@ -770,7 +783,9 @@ function ScoringHelp(props: { scoring: Scoring }) {
   const label = t("five-verses-scoring", { defaultValue: "How scoring works" });
   const { closeness } = props.scoring;
   const steps =
-    props.scoring.version === 2 ? firstScoringSteps(t) : scoringSteps(t);
+    props.scoring.version === 2
+      ? firstScoringSteps(t)
+      : scoringSteps(t, props.scoring);
   return (
     <>
       <button
