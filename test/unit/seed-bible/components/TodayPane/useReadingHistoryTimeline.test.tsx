@@ -161,7 +161,9 @@ describe("useReadingHistoryTimeline", () => {
 
   function setup(
     social: Record<string, unknown> = {},
-    today: Record<string, unknown> = {}
+    today: Record<string, unknown> = {},
+    /** Draws an element for the timeline's ref, as the real timeline does. */
+    timeline?: HTMLElement
   ) {
     (useSocialSectionContext as Mock).mockReturnValue(makeSocial(social));
     const result = { current: null as unknown as Result };
@@ -170,6 +172,9 @@ describe("useReadingHistoryTimeline", () => {
         today: makeToday(today),
         theme: THEME,
       });
+      if (timeline) {
+        result.current.timelineRef.current = timeline as HTMLDivElement;
+      }
       return null;
     }
     let nonce = 0;
@@ -828,19 +833,25 @@ describe("useReadingHistoryTimeline", () => {
       );
     });
 
-    it("scrolls the last day into view on mount", () => {
-      const scrollIntoView = vi.fn();
-      const el = document.createElement("div");
-      el.scrollIntoView = scrollIntoView;
-      const getById = vi.spyOn(document, "getElementById").mockReturnValue(el);
+    it("scrolls the timeline sideways to center the last day on mount, and nothing else", () => {
+      const timeline = document.createElement("div");
+      const scrollTo = vi.fn();
+      timeline.scrollTo = scrollTo as typeof timeline.scrollTo;
+      Object.defineProperty(timeline, "clientWidth", { value: 300 });
+      timeline.getBoundingClientRect = () => ({ left: 100 }) as DOMRect;
+      const day = document.createElement("div");
+      day.scrollIntoView = vi.fn();
+      Object.defineProperty(day, "offsetWidth", { value: 20 });
+      day.getBoundingClientRect = () => ({ left: 900 }) as DOMRect;
+      const getById = vi.spyOn(document, "getElementById").mockReturnValue(day);
 
-      setup();
+      setup({}, {}, timeline);
 
       expect(getById).toHaveBeenCalledWith("0-6"); // last day key (Saturday)
-      expect(scrollIntoView).toHaveBeenCalledWith({
-        behavior: "smooth",
-        block: "center",
-      });
+      // 800px into the timeline, less half of what's left beside the day.
+      expect(scrollTo).toHaveBeenCalledWith({ left: 660, behavior: "smooth" });
+      // Not the page around it.
+      expect(day.scrollIntoView).not.toHaveBeenCalled();
     });
 
     it("does not throw when the last day's element is missing", () => {

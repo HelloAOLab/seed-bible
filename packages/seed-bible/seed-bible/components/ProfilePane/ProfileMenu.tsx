@@ -33,6 +33,9 @@ export function ProfileMenu(props: {
       url: getPersonProfileUrl(state.navigation, userId),
       title: name,
       kind: "profile",
+      copyTitle: t("share-copy-profile-link", {
+        defaultValue: "Copy profile link",
+      }),
       copiedMessage: t("profile-link-copied", {
         defaultValue: "Profile link copied to clipboard",
       }),

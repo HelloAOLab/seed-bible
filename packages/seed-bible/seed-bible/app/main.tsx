@@ -18,6 +18,8 @@ import { closeContextMenus } from "../components/ContextMenu/ContextMenu";
 import type { BibleTheme } from "../managers/ThemeManager";
 import { ModalHost } from "../components/ModalHost/ModalHost";
 import { ToastHost } from "../components/ToastHost/ToastHost";
+import { ChristmasDecorations } from "../components/ChristmasDecorations/ChristmasDecorations";
+import { ChristmasThemePrompt } from "../components/ChristmasDecorations/ChristmasThemePrompt";
 import { LoginModal } from "../components/LoginModal/LoginModal";
 import { LegalDialog } from "../components/LegalDialog/LegalDialog";
 import { useMemo } from "preact/hooks";
@@ -28,11 +30,13 @@ import {
   type AppConfig,
 } from "./appConfig";
 import { isWebKit } from "./ssrEnv";
+import { installWebKitTabNavigation } from "./webkitTabNavigation";
 import { useCustomizationLinkOverrides } from "./customizationLinkOverrides";
 // Foundation stylesheets — must load before any component's co-located CSS.
 // `variables` (the :root tokens) and `base` (html/body reset) come first so
 // every component rule resolves against them.
 import "./styles/base.inline.css";
+import "./styles/earlyIcons.inline.css";
 import "./styles/utilities.inline.css";
 import {
   OnboardingModals,
@@ -46,6 +50,8 @@ import { DisplayNamePrompt } from "../components/DisplayNamePrompt/DisplayNamePr
 import { OfflineDownloadPrompt } from "../components/OfflineDownloadPrompt/OfflineDownloadPrompt";
 import { OfflineUpdatePrompt } from "../components/OfflineDownloadPrompt/OfflineUpdatePrompt";
 import { OfflineRecoveryToast } from "../components/OfflineDownloadPrompt/OfflineRecoveryToast";
+import { SampleClaim } from "../components/SampleClaim/SampleClaim";
+import { ShowcasePage } from "../components/ShowcasePage/ShowcasePage";
 import { customFontStylesheet } from "./fontStylesheets";
 import { JoiningSessionModal } from "../components/JoinSessionModal/JoinSessionModal";
 
@@ -190,6 +196,8 @@ function MainBody({
     (window as unknown as { __seedBible?: typeof state }).__seedBible = state;
   }
 
+  useEffect(() => installWebKitTabNavigation(), []);
+
   useEffect(() => {
     state.extensions.loadDefaultExtensions();
   }, []);
@@ -256,6 +264,7 @@ function MainContent(props: {
   const appDirection = isRtl ? "rtl" : "ltr";
   const { theme, selector } = state;
   const isMinimalEmbed = state.app.isMinimalEmbed.value;
+  const isCompactEmbed = state.app.isCompactEmbed.value;
   const sidePane =
     state.app.effectivePanes.value.find((pane) => pane.placement === "side") ??
     null;
@@ -263,12 +272,37 @@ function MainContent(props: {
     state.app.effectivePanes.value.find(
       (pane) => pane.placement === "fullscreen"
     ) ?? null;
+  const resourceDependencies = (
+    <ExternalResourceDependencies
+      activeCustomizationTheme={state.customizations.activeResolvedTheme}
+      themeCssVariables={theme.themeCssVariables}
+      themeCssClasses={theme.themeCssClasses}
+      googleFontFamilies={theme.googleFontFamiliesToLoad}
+      initialCustomizationLoadPromise={
+        state.customizations.initialCustomizationLoadPromise
+      }
+      initialCustomizationLoadSettled={
+        state.customizations.initialCustomizationLoadSettled
+      }
+    />
+  );
+
+  // A showcase page takes the reader's place; its frames show the reader.
+  const showcase = state.showcase.value;
+  if (showcase && !isMinimalEmbed) {
+    return (
+      <div className={`sb-app-root ${webkitClass}`} dir={appDirection}>
+        {resourceDependencies}
+        <ShowcasePage state={state} showcase={showcase} />
+      </div>
+    );
+  }
 
   return (
     <>
       <div
         className={`sb-app-root ${webkitClass}${
-          isMinimalEmbed ? " sb-embed-minimal" : ""
+          isCompactEmbed ? " sb-embed-minimal" : ""
         }`}
         dir={appDirection}
         onClick={(e) => {
@@ -282,19 +316,15 @@ function MainContent(props: {
           overflow: "hidden",
         }}
       >
-        <ExternalResourceDependencies
-          activeCustomizationTheme={state.customizations.activeResolvedTheme}
-          themeCssVariables={theme.themeCssVariables}
-          themeCssClasses={theme.themeCssClasses}
-          googleFontFamilies={theme.googleFontFamiliesToLoad}
-          initialCustomizationLoadPromise={
-            state.customizations.initialCustomizationLoadPromise
-          }
-          initialCustomizationLoadSettled={
-            state.customizations.initialCustomizationLoadSettled
-          }
-        />
-        {!isMinimalEmbed && <Sidebar state={state} />}
+        {resourceDependencies}
+        {!isCompactEmbed && <Sidebar state={state} />}
+
+        {/* The toolbar is position:fixed so it stays visually at the bottom,
+            but placing it before the Bible text in DOM order means Tab reaches
+            Today/Books/Search/More right after the sidebar — before any verse. */}
+        <Suspense fallback={null}>
+          <BibleReaderToolbar state={state} />
+        </Suspense>
 
         <div className="sb-content-row">
           {/* A fullscreen pane (Today, Profile…) covers the reader without
@@ -313,6 +343,14 @@ function MainContent(props: {
 
         <ToastHost app={state.app} />
 
+        {/* A partner site's embed is too small a frame for lights and snow. */}
+        {!isMinimalEmbed && (
+          <ChristmasDecorations
+            currentTheme={theme.currentTheme}
+            customizationTheme={state.customizations.activeResolvedTheme}
+          />
+        )}
+
         {/* The selector draws its own tour spotlight/popover internally
               (CSS dim toggled off the tutorial signals), since its elements
               live in this portal's shadow root and can't be measured from
@@ -328,13 +366,6 @@ function MainContent(props: {
         />
 
         <FloatingReaderPanels state={state} />
-
-        {/* The toolbar suspends during SSR until the reading position is
-            known, so its chapter links land in the server-rendered HTML.
-            Nothing suspends here on the client. */}
-        <Suspense fallback={null}>
-          <BibleReaderToolbar state={state} />
-        </Suspense>
 
         <SharedSessionsToasts state={state} />
 
@@ -387,6 +418,17 @@ function MainContent(props: {
             state.customizations.activeCustomization.value?.name
           }
         />
+
+        {!isMinimalEmbed && (
+          <ChristmasThemePrompt
+            theme={theme}
+            tutorial={state.tutorial}
+            customizationTheme={state.customizations.activeResolvedTheme}
+            toast={state.app.toast}
+          />
+        )}
+
+        {!isMinimalEmbed && <SampleClaim state={state} />}
 
         <OfflineDownloadPrompt
           offline={state.bibleData.offline}

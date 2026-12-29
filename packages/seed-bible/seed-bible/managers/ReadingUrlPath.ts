@@ -27,6 +27,13 @@ export const SHARED_PAGE_PATH_SEGMENTS: Record<SharedPageKind, string> = {
   readingPlan: "reading-plan",
 };
 
+/**
+ * Second path segment of a sample's showcase page, `/{lang}/showcase/{token}`
+ * (see `ShowcasePath.ts`). Here for the same reason: that path has a reading
+ * path's 3-segment shape.
+ */
+export const SHOWCASE_PATH_SEGMENT = "showcase";
+
 /** How the book segment was resolved to a `BookId`. */
 export type BookMatchKind = "exact" | "fuzzy" | "unresolved";
 
@@ -124,6 +131,9 @@ export function parseReadingPath(
   } else if (segments.length === 3) {
     language = null;
     [translationId, bookSeg, chapterSeg] = segments;
+    if (bookSeg?.toLowerCase() === SHOWCASE_PATH_SEGMENT) {
+      return null;
+    }
   } else {
     return null;
   }

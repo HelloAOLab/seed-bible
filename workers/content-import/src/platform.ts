@@ -126,6 +126,12 @@ export interface Env {
    * with `wrangler secret put`. Without one, playlist import is off.
    */
   YOUTUBE_API_KEY?: string;
+  /**
+   * A Discord webhook address (https) told whenever a sample branding is
+   * claimed. A secret, set with `wrangler secret put`. Without one, claims
+   * aren't announced.
+   */
+  SAMPLE_CLAIMED_WEBHOOK_URL?: string;
   /** Name of the dead-letter queue, so the consumer can tell its batches apart. */
   DEAD_LETTER_QUEUE?: string;
 }

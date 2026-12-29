@@ -4,6 +4,7 @@
  * section list.
  */
 export const CUSTOMIZATION_EDITOR_SECTIONS = [
+  "start",
   "general",
   "themes",
   "theme",
@@ -12,6 +13,7 @@ export const CUSTOMIZATION_EDITOR_SECTIONS = [
   "extensions",
   "content",
   "people",
+  "domain",
   "analytics",
 ] as const;
 

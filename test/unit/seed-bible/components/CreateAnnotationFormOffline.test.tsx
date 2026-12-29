@@ -5,11 +5,12 @@ import { CreateAnnotationForm } from "@packages/seed-bible/seed-bible/components
 import type {
   Annotation,
   AnnotationsManager,
+  LocalSaveReason,
 } from "@packages/seed-bible/seed-bible/managers/AnnotationsManager";
 import type { TabsManager } from "@packages/seed-bible/seed-bible/managers/TabsManager";
 import type { BibleDataManager } from "@packages/seed-bible/seed-bible/managers/BibleDataManager";
 import type { TranslationBooks } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
-import type { LoginManager } from "@packages/seed-bible/seed-bible/managers/LoginManager";
+import { createMockLogin } from "../testUtils/mockLogin";
 
 vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
   const actual = await vi.importActual<
@@ -84,6 +85,7 @@ function createMockAnnotationsManager(editing: Annotation | null) {
   const saveEditingAnnotation = vi.fn().mockResolvedValue(undefined);
   const annotations = {
     editingAnnotation,
+    localSaveReason: signal<LocalSaveReason | null>(null),
     saveEditingAnnotation,
     cancelEditingAnnotation: vi.fn(),
     setAnnotationEditorDirtyCheck: vi.fn(),
@@ -117,13 +119,6 @@ function createMockBibleData(
   } as unknown as BibleDataManager;
 }
 
-function createMockLoginManager(): LoginManager {
-  return {
-    userId: signal<string | null>(null),
-    getUserProfile: vi.fn().mockResolvedValue({}),
-  } as unknown as LoginManager;
-}
-
 describe("CreateAnnotationForm when the rich text editor can't load", () => {
   let container: HTMLDivElement;
 
@@ -148,8 +143,8 @@ describe("CreateAnnotationForm when the rich text editor can't load", () => {
         <CreateAnnotationForm
           onClose={vi.fn()}
           annotations={annotations}
+          login={createMockLogin()}
           tabs={createMockTabsManager()}
-          login={createMockLoginManager()}
           bibleData={createMockBibleData()}
           toast={toast}
         />,

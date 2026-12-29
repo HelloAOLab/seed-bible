@@ -171,7 +171,12 @@ function anySpanFor(bookId: string, chapter: number) {
 const mockHighlightsManager = {
   getChapterHighlights: vi.fn().mockReturnValue(signal({ highlights: [] })),
   saveChapterHighlights: vi.fn(),
-  sync: { refusals: signal(0), stalled: signal(false) },
+  sync: {
+    adoptions: signal(0),
+    isOnline: signal(true),
+    refusals: signal(0),
+    stalled: signal(false),
+  },
 };
 const mockSessionsManager = {
   createSession: vi.fn(),
@@ -1981,6 +1986,31 @@ describe("createSeedBibleState", () => {
       expect(document.documentElement.dataset.sbAppLayout).toBe("mobile");
     });
 
+    // The showcase page shows a computer's screen in this frame, drawn at a
+    // computer's width and shrunk to fit even when that page is on a phone.
+    it("keeps a showcase page's desktop frame in the desktop layout on a phone", async () => {
+      const state = await createTestSeedBibleState({
+        config: { ...DEFAULT_APP_CONFIG, renderedAsMobile: true },
+        embed: "showcase-desktop",
+      });
+      expect(state.app.isMobile.value).toBe(false);
+
+      stubViewport({ ...SIDEWAYS_PHONE, width: 896, height: 560 });
+      state.app.applyViewport();
+
+      expect(state.app.isMobile.value).toBe(false);
+      expect(document.documentElement.dataset.sbAppLayout).toBe("desktop");
+    });
+
+    it("still treats any other embed on a phone as mobile", async () => {
+      const state = await createTestSeedBibleState({ embed: "showcase" });
+
+      stubViewport({ ...SIDEWAYS_PHONE, width: 896, height: 560 });
+      state.app.applyViewport();
+
+      expect(state.app.isMobile.value).toBe(true);
+    });
+
     it("keeps a sideways tablet in the desktop layout", async () => {
       const state = await createTestSeedBibleState();
 
@@ -2410,15 +2440,20 @@ describe("createSeedBibleState", () => {
       expect(mockSaveReadingSpan).not.toHaveBeenCalled();
     });
 
-    it("does not credit reading time in a minimal embed", async () => {
-      const state = await createStateWithOptions({ embed: "minimal" });
-      setSelectedTabChapter(state, "genesis", 1);
-      mockSaveReadingSpan.mockClear();
+    // A showcase page's desktop frame shows the app's sidebar and toolbar,
+    // but is still an embed on the visitor's own origin.
+    it.each(["minimal", "showcase-desktop"])(
+      "does not credit reading time in an embed=%s frame",
+      async (embed) => {
+        const state = await createStateWithOptions({ embed });
+        setSelectedTabChapter(state, "genesis", 1);
+        mockSaveReadingSpan.mockClear();
 
-      vi.advanceTimersByTime(60000);
+        vi.advanceTimersByTime(60000);
 
-      expect(mockSaveReadingSpan).not.toHaveBeenCalled();
-    });
+        expect(mockSaveReadingSpan).not.toHaveBeenCalled();
+      }
+    );
 
     it("does not credit the chapter behind Today while Today covers it", async () => {
       const state = await createStateWithOptions({ todayOpen: true });
@@ -3827,15 +3862,18 @@ describe("createSeedBibleState", () => {
       ).toEqual(readStoredTabs().slotTabIds);
     });
 
-    it("does not write stored tabs from a minimal embed", async () => {
-      const state = await createStateWithOptions({ embed: "minimal" });
-      const readingState = state.tabs.tabs.value[0]!.readingState;
+    it.each(["minimal", "showcase-desktop"])(
+      "does not write stored tabs from an embed=%s frame",
+      async (embed) => {
+        const state = await createStateWithOptions({ embed });
+        const readingState = state.tabs.tabs.value[0]!.readingState;
 
-      await readingState.selectChapter("EXO", 2);
-      await waitForInitialLoad(readingState, 1000);
+        await readingState.selectChapter("EXO", 2);
+        await waitForInitialLoad(readingState, 1000);
 
-      expect(localStorage.getItem("sb-tabs-state")).toBeNull();
-    });
+        expect(localStorage.getItem("sb-tabs-state")).toBeNull();
+      }
+    );
   });
 
   describe("UI language Bible translation switch", () => {
@@ -5695,6 +5733,117 @@ describe("translation suggestions", () => {
     });
     expect(chatA.messages.value).toEqual([]);
     expect(chatB.translationSuggestion.value).toBeNull();
+  });
+});
+
+describe("tapping a push while the app is open", () => {
+  /** Has the worker ask this window to open the list; returns its answers. */
+  async function askToOpen(createIt: () => Promise<SeedBibleState>) {
+    // What `navigator.serviceWorker` is in the production build.
+    const worker = Object.assign(new EventTarget(), {
+      getRegistration: async () => undefined,
+      ready: new Promise(() => {}),
+      startMessages: () => {},
+    });
+    Object.defineProperty(navigator, "serviceWorker", {
+      value: worker,
+      configurable: true,
+    });
+    const state = await createIt();
+    try {
+      state.app.hydrateFromStorage();
+      const answers: unknown[] = [];
+      worker.dispatchEvent(
+        Object.assign(new Event("message"), {
+          data: { type: "sb-open-notifications" },
+          ports: [{ postMessage: (answer: unknown) => answers.push(answer) }],
+        })
+      );
+      return { answers, isFeedOpen: state.notifications.isFeedOpen.value };
+    } finally {
+      state.dispose();
+      delete (navigator as { serviceWorker?: unknown }).serviceWorker;
+    }
+  }
+
+  it("opens the notifications list in this window, and tells the service worker so it doesn't reload it", async () => {
+    expect(await askToOpen(createState)).toEqual({
+      answers: [{ opened: true }],
+      isFeedOpen: true,
+    });
+  });
+
+  it("has the service worker take a showcase page to the list, since that page can't show it", async () => {
+    vi.stubEnv("VITE_CONTENT_IMPORT_URL", "https://import.example.com");
+    jsdom.reconfigure({ url: "https://example.com/en/showcase/abc" });
+    try {
+      const result = await askToOpen(async () => {
+        const state = await createTestSeedBibleState({ todayOpen: "fromUrl" });
+        expect(state.showcase.value).not.toBeNull();
+        return state;
+      });
+
+      expect(result).toEqual({
+        answers: [{ opened: false }],
+        isFeedOpen: false,
+      });
+    } finally {
+      vi.unstubAllEnvs();
+      jsdom.reconfigure({ url: "https://example.com" });
+    }
+  });
+});
+
+describe("announcing new notifications", () => {
+  /** Opens the app at `url`, on a device that last ran an older version. */
+  async function openAfterUpdate(url: string) {
+    vi.stubEnv("VITE_CONTENT_IMPORT_URL", "https://import.example.com");
+    localStorage.setItem(
+      "sb-notifications:signed-out",
+      JSON.stringify({
+        seen: {},
+        dismissed: {},
+        appVersion: {
+          version: "0.0.1",
+          previousVersion: null,
+          sinceMs: Date.now() - 1000,
+        },
+      })
+    );
+    jsdom.reconfigure({ url });
+    const state = await createTestSeedBibleState({ todayOpen: "fromUrl" });
+    try {
+      state.app.hydrateFromStorage();
+      await vi.waitFor(() =>
+        expect(state.notifications.unreadCount.value).toBe(1)
+      );
+      return {
+        toast: state.app.currentToast.value?.message,
+        announced: localStorage.getItem(
+          "sb-notifications-announced:signed-out"
+        ),
+      };
+    } finally {
+      state.dispose();
+    }
+  }
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    localStorage.clear();
+    jsdom.reconfigure({ url: "https://example.com" });
+  });
+
+  it("shows a toast in the reader", async () => {
+    const { toast, announced } = await openAfterUpdate("https://example.com/");
+    expect(toast).toContain("updated");
+    expect(announced).not.toBeNull();
+  });
+
+  it("isn't used up on a showcase page, which draws no toasts", async () => {
+    expect(
+      await openAfterUpdate("https://example.com/en/showcase/abc")
+    ).toEqual({ toast: undefined, announced: null });
   });
 });
 

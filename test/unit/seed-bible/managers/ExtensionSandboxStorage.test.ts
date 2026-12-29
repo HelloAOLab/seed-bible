@@ -336,6 +336,46 @@ describe("sandboxed extension storage sync", () => {
     expect(storage.keys()).toEqual(["toString"]);
   });
 
+  describe("when the browser's storage is full", () => {
+    beforeEach(() => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    const fillStorage = () =>
+      vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+        throw new DOMException("Storage is full", "QuotaExceededError");
+      });
+
+    it("tells a signed-out user's extension, and keeps what was saved", () => {
+      const { storage } = device(null);
+      storage.set("note", "saved");
+      fillStorage();
+
+      expect(() => storage.set("note", "lost on reload")).toThrow(
+        SandboxBrokerError
+      );
+      expect(storage.get("note")).toBe("saved");
+    });
+
+    it("still saves a signed-in user's storage to their account", async () => {
+      const { storage } = device();
+      await storage.sync();
+      fillStorage();
+
+      storage.set("note", "hi");
+      await synced(storage);
+
+      expect(storage.get("note")).toBe("hi");
+      expect(account.stored("user-1", "ext.demo")?.data).toMatchObject({
+        entries: { note: { value: "hi" } },
+      });
+    });
+  });
+
   it("still holds an extension to the size limit", async () => {
     const { storage } = device();
     storage.set("a", "x".repeat(200 * 1024));

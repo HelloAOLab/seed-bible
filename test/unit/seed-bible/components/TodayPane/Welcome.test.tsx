@@ -351,6 +351,40 @@ describe("Welcome", () => {
       expect(getVerseText).toHaveBeenCalledWith("", "JHN", 1, 1);
     });
 
+    it("shows no verse, rather than the last translation's, when the new one can't be loaded", async () => {
+      const warn = vi
+        .spyOn(console, "warn")
+        .mockImplementation(() => undefined);
+      setup();
+      await act(async () => {});
+      expect(q(".sb-today-welcome-screen-verse")!.textContent).toBe(
+        '"raw verse"'
+      );
+
+      getVerseText.mockRejectedValue(new Error("Status: 404"));
+      await act(async () => {
+        lastTranslationId.value = "GONE";
+      });
+      await act(async () => {});
+
+      expect(q(".sb-today-welcome-screen-verse")!.textContent).toBe("");
+      warn.mockRestore();
+    });
+
+    it("still shows a guest the logo when the verse can't be loaded", async () => {
+      const warn = vi
+        .spyOn(console, "warn")
+        .mockImplementation(() => undefined);
+      getVerseText.mockRejectedValue(new Error("Status: 404"));
+      setup();
+      await act(async () => {});
+
+      expect(
+        q(".sb-today-welcome-screen-logo")!.childElementCount
+      ).toBeGreaterThan(0);
+      warn.mockRestore();
+    });
+
     it("treats a missing verse text as an empty string", async () => {
       getVerseText.mockResolvedValue(null);
       setup();
@@ -434,6 +468,9 @@ describe("Welcome", () => {
   describe("Seed Bible logo", () => {
     const logo = () => q(".sb-today-welcome-screen-logo");
     const logoIcon = () => q(".sb-today-welcome-screen-logo svg");
+    // Not in Welcome's own table, so its verse arrives after the first paint and
+    // fades in.
+    const FETCHED_TRANSLATION = "KJV";
     const finishVerseReveal = () =>
       act(() => {
         q(".sb-today-welcome-screen-verse")!.dispatchEvent(
@@ -442,7 +479,7 @@ describe("Welcome", () => {
       });
 
     it("holds the logo's place for a guest, but waits for the verse before showing it", async () => {
-      lastTranslationId.value = "AAB";
+      lastTranslationId.value = FETCHED_TRANSLATION;
       setup({ username: undefined });
       await act(async () => {});
 
@@ -451,7 +488,7 @@ describe("Welcome", () => {
     });
 
     it("plays the logo's intro for a guest once the verse has finished revealing", async () => {
-      lastTranslationId.value = "AAB";
+      lastTranslationId.value = FETCHED_TRANSLATION;
       setup({ username: undefined });
       await act(async () => {});
 
@@ -463,15 +500,23 @@ describe("Welcome", () => {
       ).not.toBeNull();
     });
 
-    it("ignores a reveal that finishes inside the verse rather than on it", async () => {
+    it("shows the logo right away when the verse was there from the first paint", async () => {
       lastTranslationId.value = "AAB";
       setup({ username: undefined });
       await act(async () => {});
 
+      expect(logoIcon()).not.toBeNull();
+    });
+
+    it("ignores a reveal that finishes inside the verse rather than on it", async () => {
+      lastTranslationId.value = FETCHED_TRANSLATION;
+      setup({ username: undefined });
+      await act(async () => {});
+
       act(() => {
-        q(".sb-today-welcome-screen-verse-highlight")!.dispatchEvent(
-          new Event("transitionend", { bubbles: true })
-        );
+        q(
+          ".sb-today-welcome-screen-verse .sb-today-welcome-screen-reveal"
+        )!.dispatchEvent(new Event("transitionend", { bubbles: true }));
       });
 
       expect(logoIcon()).toBeNull();
@@ -491,7 +536,7 @@ describe("Welcome", () => {
 
     it("shows the logo anyway if the verse's reveal never reports finishing", async () => {
       vi.useFakeTimers();
-      lastTranslationId.value = "AAB";
+      lastTranslationId.value = FETCHED_TRANSLATION;
       setup({ username: undefined });
       await act(async () => {});
       expect(logoIcon()).toBeNull();
@@ -505,7 +550,7 @@ describe("Welcome", () => {
 
     it("fades in the active customization's logo instead of the Seed Bible animation", async () => {
       customization.value = brand();
-      lastTranslationId.value = "AAB";
+      lastTranslationId.value = FETCHED_TRANSLATION;
       setup({ username: undefined });
       await act(async () => {});
       expect(q(".sb-today-welcome-screen-logo img")).toBeNull();

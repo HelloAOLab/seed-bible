@@ -26,11 +26,8 @@ import { PlaylistRow } from "../Discover/PlaylistRow";
 import { openRemoveFriendConfirm } from "../FriendsPane/friendActions";
 import { parseUserId } from "../FriendsPane/friendLinks";
 import { ProfileMenu } from "../ProfilePane/ProfileMenu";
-import {
-  ProfileAvatar,
-  pickActivePlan,
-  ReadingPlansCard,
-} from "../ProfilePane/ProfilePane";
+import { ProfileAvatar } from "../ProfileAvatar/ProfileAvatar";
+import { pickActivePlan, ReadingPlansCard } from "../ProfilePane/ProfilePane";
 import {
   findKnownPerson,
   FriendshipActions,
@@ -612,7 +609,6 @@ function FriendContentList(props: {
                 key={annotation.id}
                 state={state}
                 annotation={annotation}
-                onOpenPassage={props.onOpenPassage}
                 onOpenThread={() => props.onOpenAnnotationThread(annotation)}
               />
             ))}
