@@ -4327,55 +4327,52 @@ export function createPlaylistManager(
     if (loaded) {
       playlistPageLoader.show(getPlaylistLocator(playlist), loaded);
     }
-    navigation.push(getPlaylistUrl(playlist));
+    navigation.pushOpenedInApp(getPlaylistUrl(playlist));
     playlistPageOpenedFrom = {
-      pageHref: navigation.currentUrl.peek().href,
       backHref: addressBefore,
       discoverOpen: discoverOpenBefore,
     };
   };
 
   /**
-   * Where a playlist page was opened from within the app (My content,
-   * Discover): its address, the address to go back to, and whether Discover
-   * was open then. Null when the page was opened from its link.
+   * The address the last playlist page opened within the app (from My content,
+   * Discover) was opened from, and whether Discover was open then. Kept until
+   * that address shows again, even while the reader is elsewhere, such as
+   * reading from the page.
    */
   let playlistPageOpenedFrom: {
-    pageHref: string;
     backHref: string;
     discoverOpen: boolean;
   } | null = null;
 
   /**
    * The playlist page's Back: goes back to where in the app it was opened
-   * from, as the browser's Back would. False, and nothing done, when it wasn't
-   * opened from within the app, or the address has moved on since.
+   * from, as the browser's Back would. False, and nothing done, when the history
+   * entry before it isn't that place: it was opened from its link, or something
+   * opened over it (a popup, the editor) has since been closed.
    */
   const backFromPlaylistPage = (): boolean => {
-    const openedFrom = playlistPageOpenedFrom;
-    if (
-      !openedFrom ||
-      navigation.currentUrl.peek().href !== openedFrom.pageHref
-    ) {
+    if (!navigation.isCurrentEntryOpenedInApp()) {
       return false;
     }
     navigation.go(-1);
     return true;
   };
 
-  // Leaving the page for where it was opened from, by Back or the browser's,
-  // reopens Discover if it was open then: its open/closed state is not in the
-  // address, so going back to the address alone doesn't bring it back.
+  // Going back to where the page was opened from, by its Back or the browser's,
+  // reopens Discover if it was open then. The address records that too, but
+  // each layout only acts on its own parameter (`discover` on a phone, `search`
+  // on desktop), so this covers a window that changed layout in between.
   if (!import.meta.env.SSR) {
     effect(() => {
       const href = navigation.currentUrl.value.href;
       untracked(() => {
         const openedFrom = playlistPageOpenedFrom;
-        if (!openedFrom || href === openedFrom.pageHref) {
+        if (!openedFrom || href !== openedFrom.backHref) {
           return;
         }
         playlistPageOpenedFrom = null;
-        if (href === openedFrom.backHref && openedFrom.discoverOpen) {
+        if (openedFrom.discoverOpen) {
           // Deferred: leaving the page also closes the page's pane in this
           // same update, and the pane -> view effect would clear a view set
           // before then, as its pane is still not open.
