@@ -50,6 +50,8 @@ import {
 } from "../components/SharedPageModal/SharedPageModal";
 import { PlaylistPagePane } from "../components/PlaylistPagePane/PlaylistPagePane";
 import { openSaveModalForPlaylist } from "../components/Tabs/Tabs";
+import { playlistItemLabel } from "../components/playlistItemLabel";
+import { playlistStepPageTitle } from "../components/PlaylistStepPage/PlaylistStepPage";
 import { PlaylistFinishedPane } from "../components/PlaylistFinishedPane/PlaylistFinishedPane";
 import {
   openDeletePlaylistConfirm,
@@ -3073,8 +3075,42 @@ export function createSeedBibleState(
     });
   });
 
-  /** The title of the playlist being played, else null. */
-  const playingPlaylistTitle = computed<string | null>(() => {
+  /** A book's name in the selected tab's translation, or its id until known. */
+  const resolveBookName = (bookId: string): string => {
+    const book =
+      selectedTab.value?.readingState.translationBooks.value?.books.find(
+        (b) => b.id === bookId
+      );
+    return book?.name ?? book?.commonName ?? bookId;
+  };
+
+  /**
+   * What the reader shows for the playing step: a note's, question's or
+   * video's title, a compare step's title or passages, else the chapter. Null
+   * for a step with no title of its own.
+   */
+  const playingStepTitle = computed<string | null>(() => {
+    const playing = playlists.playing.value;
+    const item = playing?.currentItem.value;
+    // Away from the step, a link in its note has the reader on a passage.
+    if (item && !playing.awayFromStep.value) {
+      void i18n.language.value;
+      const { t } = i18n;
+      if (item.type !== "bible-verse") {
+        return playlistStepPageTitle(item, t);
+      }
+      if (item.compare) {
+        return playlistItemLabel(item, t, resolveBookName);
+      }
+    }
+    return selectedTab.value?.readingState.title.value || null;
+  });
+
+  /**
+   * "{step} - {title}" for the playlist, or the reading plan, being played;
+   * else null.
+   */
+  const playbackTitle = computed<string | null>(() => {
     const playlist = playlists.playing.value?.playlists.value[0];
     if (!playlist) {
       // Its address already says which playlist it is while playback starts.
@@ -3083,17 +3119,19 @@ export function createSeedBibleState(
         ? sharedPageName.value
         : null;
     }
-    // A reading plan's day plays through the same queue, but the plan sits
-    // beside the reader, so the tab stays named after the chapter.
-    if (playlist.sourceRecordName) {
-      return null;
-    }
     void i18n.language.value;
     const { t } = i18n;
-    return (
+    const name =
       playlist.title ||
-      t("untitled-playlist", { defaultValue: "Untitled playlist" })
-    );
+      // Only a reading plan's day has a source.
+      (playlist.sourceRecordName
+        ? t("untitled-reading-plan", { defaultValue: "Untitled plan" })
+        : t("untitled-playlist", { defaultValue: "Untitled playlist" }));
+    // The finished page covers the last step.
+    const step = playlists.finishedPlaylist.value
+      ? null
+      : playingStepTitle.value;
+    return step ? `${step} - ${name}` : name;
   });
 
   /** "Genesis 1 BSB" for the selected tab, with whatever part is known so far. */
@@ -3151,7 +3189,7 @@ export function createSeedBibleState(
       }
 
       // Only on the shared page itself, not while the playlist plays at its
-      // own path (see `playingPlaylistTitle`).
+      // own path (see `playbackTitle`).
       if (sharedPageTitle.value && sharedPageStep.value == null) {
         return `${sharedPageTitle.value} | ${seedBibleTitle}`;
       }
@@ -3167,7 +3205,7 @@ export function createSeedBibleState(
       const current =
         fullscreenPageTitle.value ??
         playlistEditorTitle.value ??
-        playingPlaylistTitle.value ??
+        playbackTitle.value ??
         readerTitle.value;
       return current ? `${current} | ${seedBibleTitle}` : seedBibleTitle;
     };
@@ -6271,8 +6309,6 @@ export function createSeedBibleState(
     if (!page) {
       return null;
     }
-    const books =
-      selectedTab.value?.readingState.translationBooks.value?.books ?? [];
     const playlist = page.item;
     // Back where it was opened from in the app (My content, say), whose
     // address it replaced; else closing it leaves for the reader.
@@ -6288,10 +6324,7 @@ export function createSeedBibleState(
       <PlaylistPagePane
         playlist={playlist}
         authorName={page.authorName}
-        resolveBookName={(bookId) => {
-          const book = books.find((b) => b.id === bookId);
-          return book?.name ?? book?.commonName ?? bookId;
-        }}
+        resolveBookName={resolveBookName}
         onStart={startSharedPage}
         {...(resume
           ? {

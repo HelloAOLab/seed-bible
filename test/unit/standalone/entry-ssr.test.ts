@@ -2493,7 +2493,7 @@ describe("render() server-rendered meta tags", () => {
 
       expect(notFound).toBeUndefined();
       expect(html).toContain(
-        "<title>Psalms for Hard Days | Seed Bible</title>"
+        "<title>Exodus 2 - Psalms for Hard Days | Seed Bible</title>"
       );
       // The reader is at the step's chapter.
       expect(html).toMatch(/class="sb-tab-main-title"[^>]*>Exodus 2</);

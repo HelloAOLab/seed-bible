@@ -192,22 +192,69 @@ describe("the page title", () => {
   });
 
   describe("while a playlist plays", () => {
-    it("stays the playlist's title through every kind of step", async () => {
-      const state = await createStatePlaying(makePlaylist());
-      expect(title(state)).toBe("Exodus Stories | Seed Bible");
+    it("names the step and the playlist through every kind of step", async () => {
+      const state = await createStatePlaying(
+        makePlaylist({
+          items: [
+            { type: "html", title: "Welcome", html: "<p>Hello</p>" },
+            EXODUS_2,
+            { type: "html", html: "<p>A note with no title</p>" },
+            { type: "html", html: "<p>Why?</p>", question: {} },
+            {
+              type: "link",
+              url: "https://example.com/video",
+              preview: { title: "The Bible Project" },
+            },
+            { ...EXODUS_2, compare: { ref: { bookId: "GEN", chapter: 1 } } },
+          ] as Playlist["items"],
+        })
+      );
+      const playing = state.playlists.playing.value!;
+      const titles = [title(state)];
+      while (playing.hasNext.value) {
+        await playing.next();
+        titles.push(title(state));
+      }
 
-      await state.playlists.playing.value!.next();
-      expect(state.app.currentReadingState.value?.bookId).toBe("EXO");
-      expect(title(state)).toBe("Exodus Stories | Seed Bible");
+      expect(titles).toEqual([
+        "Welcome - Exodus Stories | Seed Bible",
+        "Exodus 2 - Exodus Stories | Seed Bible",
+        "Exodus Stories | Seed Bible",
+        "Question - Exodus Stories | Seed Bible",
+        "The Bible Project - Exodus Stories | Seed Bible",
+        "Compare Exodus 2 to Genesis 1 - Exodus Stories | Seed Bible",
+      ]);
 
       state.playlists.stopPlaying();
       expect(title(state)).toBe("Exodus 2 AAB | Seed Bible");
     });
 
+    it("names the passage a note's link leads to, then the step again", async () => {
+      const state = await createStatePlaying(makePlaylist());
+      const playing = state.playlists.playing.value!;
+
+      await playing.visitReference({ book: "EXO", chapter: 2 });
+      expect(title(state)).toBe("Exodus 2 - Exodus Stories | Seed Bible");
+
+      playing.returnToStep();
+      expect(title(state)).toBe("Welcome - Exodus Stories | Seed Bible");
+    });
+
+    it("names only the playlist on its finished page", async () => {
+      const state = await createStatePlaying(makePlaylist());
+      const playing = state.playlists.playing.value!;
+      await playing.next();
+
+      await playing.next();
+
+      expect(state.playlists.finishedPlaylist.value).not.toBeNull();
+      expect(title(state)).toBe("Exodus Stories | Seed Bible");
+    });
+
     it("says so when the playlist has no title", async () => {
       const state = await createStatePlaying(makePlaylist({ title: null }));
 
-      expect(title(state)).toBe("Untitled playlist | Seed Bible");
+      expect(title(state)).toBe("Welcome - Untitled playlist | Seed Bible");
     });
 
     it("gives way to a full-screen page over it", async () => {
@@ -218,7 +265,7 @@ describe("the page title", () => {
       expect(title(state)).toBe("Profile | Seed Bible");
     });
 
-    it("stays the chapter's for a reading plan's day, which sits beside the reader", async () => {
+    it("names the chapter and the plan for a reading plan's day", async () => {
       const state = await createState();
 
       state.playlists.startPlaying(
@@ -241,7 +288,7 @@ describe("the page title", () => {
         2000
       );
 
-      expect(title(state)).toBe("Exodus 2 AAB | Seed Bible");
+      expect(title(state)).toBe("Exodus 2 - My Plan | Seed Bible");
     });
   });
 

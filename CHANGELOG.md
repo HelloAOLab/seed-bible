@@ -17,7 +17,7 @@
   - The video and the Discover panel under it scroll together, separately from the text: scroll down beside the text to move the video out of the way and see everything Discover found. Before, the Discover panel was squeezed under the video and scrolled inside itself.
 - The browser tab's title now names the page you're on, not just the chapter behind it: Profile, Edit profile, Playlist History, Your content, Friends, Admin, Extensions and each extension's own page.
   - While reading, the title shows the translation's abbreviation instead of its full name: "Genesis 1 BSB" rather than "Genesis 1 - Berean Standard Bible".
-  - While a playlist plays, the title is the playlist's, whichever step you're on. While you edit one, it's "Playlist Editor -" and the playlist's title.
+  - While a playlist plays, the title names the step you're on, notes and videos included, and the playlist: "Exodus 2 - Exodus Stories". Before, it kept naming the last chapter. While you edit one, it's "Playlist Editor -" and the playlist's title.
 
 ### 🐛 Fixed
 
