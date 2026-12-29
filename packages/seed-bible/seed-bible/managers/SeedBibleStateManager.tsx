@@ -977,6 +977,8 @@ export interface SeedBibleState {
 
   /** True when the Profile screen is showing. */
   isProfileOpen: ReadonlySignal<boolean>;
+  /** Opens Settings, over whatever screen is showing. */
+  openSettings: () => void;
   /** Opens the Profile screen (reflected in the URL as `?profile=open`). */
   openProfile: (options?: { fromToday?: boolean }) => void;
   /** Closes the Profile screen (clears `profile` from the URL). */
@@ -4637,6 +4639,16 @@ export function createSeedBibleState(
       });
     });
   };
+  const openSettings = () => {
+    // One history entry, so a single Back leaves Settings.
+    navigation.batchWrites(() => {
+      sidebar.openSettings();
+      // On a phone Settings is drawn in the drawer, which has to open too.
+      if (isMobile.peek()) {
+        sidebar.openSidebar();
+      }
+    });
+  };
   const openTodayScreen = () => {
     sidebar.closeSearchPanel();
     sidebar.closeChatPanel();
@@ -5162,6 +5174,7 @@ export function createSeedBibleState(
     createLibraryReadingPlan,
     editLibraryReadingPlan,
     isProfileOpen,
+    openSettings,
     openProfile,
     closeProfile,
     restoreProfileReturnTarget,
@@ -5440,6 +5453,7 @@ export function createSeedBibleState(
     onOpenProfile: (userId) => openPersonProfile(state, userId),
     onOpenBookSelector: openTodayBookSelector,
     onTakeTour: () => tutorial.acceptPrompt(),
+    onOpenSettings: openSettings,
     onClose: () => today.close(),
     onClaimSample: contentImportService
       ? () => {
@@ -5616,7 +5630,7 @@ export function createSeedBibleState(
         placement: "fullscreen",
         title: renderProfilePaneTitle,
         component: renderProfilePane,
-        // Profile draws its own bell and close button.
+        // Profile draws its own buttons, close included.
         showHeader: false,
       });
     } else {

@@ -61,16 +61,24 @@ export function ProfilePaneTitle() {
 }
 
 /**
- * The top of the Profile screen: the notifications bell and the way out, as
- * on Today. The pane has no header bar, and its name is only for screen
+ * The top of the Profile screen: settings, the notifications bell and the
+ * way out, as on Today. The pane has no header bar, and its name is only for screen
  * readers.
  */
 function ProfileHeader(props: { state: SeedBibleState; onClose: () => void }) {
+  const { t } = useI18n();
   return (
     <div className="sb-profile-header">
       <h1 className="sb-visually-hidden">
         <ProfilePaneTitle />
       </h1>
+      <IconButton
+        icon="settings"
+        label={t("settings", { defaultValue: "Settings" })}
+        size="lg"
+        look="tinted"
+        onClick={() => props.state.openSettings()}
+      />
       <NotificationsButton notifications={props.state.notifications} />
       <CloseButton size="lg" look="tinted" onClose={props.onClose} />
     </div>

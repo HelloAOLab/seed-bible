@@ -53,6 +53,7 @@ describe("Header", () => {
     options: {
       language?: string;
       username?: string | undefined;
+      onOpenSettings?: () => void;
       onClose?: () => void;
       logo?: preact.ComponentChild;
     } = {}
@@ -65,6 +66,7 @@ describe("Header", () => {
           <Header
             login={loginWithName(options.username)}
             notifications={notifications}
+            onOpenSettings={options.onOpenSettings ?? vi.fn()}
             onClose={options.onClose ?? vi.fn()}
             logo={options.logo}
           />
@@ -250,28 +252,36 @@ describe("Header", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it("shows settings, notifications and close, in that order", () => {
+    setup();
+
+    expect(
+      Array.from(header().querySelectorAll("button"), (button) =>
+        button.getAttribute("aria-label")
+      )
+    ).toEqual(["Settings", "Notifications", "Close"]);
+  });
+
+  it("opens Settings from its button, leaving Today open", () => {
+    const onOpenSettings = vi.fn();
+    const onClose = vi.fn();
+    setup({ onOpenSettings, onClose });
+
+    act(() =>
+      header()
+        .querySelector<HTMLButtonElement>('button[aria-label="Settings"]')!
+        .click()
+    );
+
+    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   describe("notifications bell", () => {
     const bell = () =>
       header().querySelector<HTMLButtonElement>(
-        ".sb-today-notifications-button"
+        'button[aria-label="Notifications"]'
       );
-
-    // The header's grid places its buttons by order, with the close button
-    // always last, so the bell has to come before it to sit beside it.
-    it("sits just before the close button", () => {
-      setup();
-
-      const buttons = Array.from(header().querySelectorAll(":scope > button"));
-      expect(
-        buttons.map((button) =>
-          button.classList.contains("sb-today-notifications-button")
-            ? "bell"
-            : button.classList.contains("sb-today-close-button")
-              ? "close"
-              : button.className
-        )
-      ).toEqual(["bell", "close"]);
-    });
 
     // Update notices reach signed-out visitors too.
     it("is there for a signed-out visitor", () => {

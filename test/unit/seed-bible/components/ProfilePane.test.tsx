@@ -160,6 +160,7 @@ function createState(options: StateOptions = {}) {
   const logout = vi.fn(async () => {});
   const login = vi.fn(async () => null);
   const openFeed = vi.fn(() => {});
+  const openSettings = vi.fn(() => {});
 
   const state = {
     login: {
@@ -186,6 +187,7 @@ function createState(options: StateOptions = {}) {
       unreadCount: signal(options.unreadCount ?? 0),
       openFeed,
     },
+    openSettings,
     os: { connectionId: "conn-1" },
     app: { toast: vi.fn() },
     admin: { hasAccess: signal(options.isAdmin ?? false) },
@@ -200,7 +202,7 @@ function createState(options: StateOptions = {}) {
     },
   } as unknown as SeedBibleState;
 
-  return { state, logout, login, openFeed };
+  return { state, logout, login, openFeed, openSettings };
 }
 
 describe("ProfilePane", () => {
@@ -279,6 +281,16 @@ describe("ProfilePane", () => {
       act(() => bell.click());
 
       expect(openFeed).toHaveBeenCalledTimes(1);
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it("opens Settings from its button", () => {
+      const { state, openSettings } = createState({ userId });
+      renderPane(state);
+
+      act(() => button("Settings").click());
+
+      expect(openSettings).toHaveBeenCalledTimes(1);
       expect(onClose).not.toHaveBeenCalled();
     });
 

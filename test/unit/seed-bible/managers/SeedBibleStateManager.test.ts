@@ -5505,6 +5505,27 @@ describe("editors opened from Profile and Your content", () => {
     expect(state.panes.panes.value).toEqual([]);
   });
 
+  it.each([
+    { layout: "phone", width: 390, usesDrawer: true },
+    { layout: "desktop", width: 1200, usesDrawer: false },
+  ])(
+    "opens Settings over Profile on a $layout, in one step back",
+    async ({ width, usesDrawer }) => {
+      const state = await signedInDesktopState();
+      (state.app.viewportWidth as unknown as { value: number }).value = width;
+      state.openProfile();
+      await renderPane(state, PROFILE_PANE_ID);
+      const entries = window.history.length;
+
+      click(container.querySelector('button[aria-label="Settings"]'));
+
+      expect(state.sidebar.isSettingsOpen.value).toBe(true);
+      expect(state.sidebar.isMobileOpen.value).toBe(usesDrawer);
+      expect(state.isProfileOpen.value).toBe(true);
+      expect(window.history.length).toBe(entries + 1);
+    }
+  );
+
   // Docked rather than fullscreen, so a plan being built can take verses
   // picked in the reader, the way the playlist editor can.
   it("docks the plans pane beside the reader on desktop", async () => {

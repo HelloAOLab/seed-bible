@@ -81,6 +81,8 @@ export interface TodayScreenProps {
   onOpenBookSelector: () => void;
   /** Closes Today and starts the onboarding tour. */
   onTakeTour: () => void;
+  /** Opens Settings over Today. Without it there's no settings button. */
+  onOpenSettings?: () => void;
   /** Closes Today, back to the reader. Without it there's no close button. */
   onClose?: () => void;
   /**
@@ -216,6 +218,7 @@ function TodayContent(props: TodayScreenProps) {
       <Header
         login={props.login}
         notifications={props.notifications}
+        onOpenSettings={props.onOpenSettings}
         onClose={props.onClose}
         logo={logo}
       />

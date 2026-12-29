@@ -310,7 +310,7 @@ describe("TodayPane", () => {
     it("shows Welcome without a close button", () => {
       setup({ status: "empty" });
 
-      expect(container.querySelector(".sb-today-close-button")).toBeNull();
+      expect(container.querySelector('button[aria-label="Close"]')).toBeNull();
     });
 
     // The bell is in the personalized layout's header row, which Welcome
