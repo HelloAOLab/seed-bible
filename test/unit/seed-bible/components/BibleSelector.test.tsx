@@ -550,6 +550,18 @@ describe("BibleSelector", () => {
 
       expect(tabStops()).toEqual(["booktab-MAT"]);
     });
+
+    it("puts the tab stop back on the open book when the picker is closed and reopened", async () => {
+      const selectorState = await openPicker();
+      act(() => container.querySelector<HTMLElement>("#booktab-MAT")!.focus());
+
+      await act(() => selectorState.setOpen(false));
+      await act(() => selectorState.setOpen(true));
+
+      expect(tabStops()).toEqual([
+        `booktab-${selectorState.bookData.value!.id}`,
+      ]);
+    });
   });
 
   describe("arrow keys between testaments", () => {
@@ -1148,6 +1160,10 @@ describe("BibleSelector", () => {
         if (this.classList.contains("books-item")) return box(0, 400);
         if (this.id === "chapter-btn-2") return box(chapterTop, 40);
         if (this.id === "booktab-EXO") return box(100, 40);
+        // Another book's chapters, tapped open at the bottom of the scroller.
+        if (this.classList.contains("show-sidebar-chapter")) {
+          return box(380, 100);
+        }
         return box(0, 0);
       });
 
@@ -1205,6 +1221,22 @@ describe("BibleSelector", () => {
 
       // Chapter centre 920, scroller centre 200.
       expect(scrollTo).toHaveBeenCalledWith({ top: 720, behavior: "instant" });
+    });
+
+    it("keeps the list's smooth scroll when another book is tapped open", async () => {
+      const scrollTo = await openAt(150);
+
+      act(() => {
+        container
+          .querySelector<HTMLElement>("#booktab-GEN")!
+          .dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+      });
+      await waitFor(() => scrollTo.mock.calls.length > 0);
+
+      // "auto" follows the list's `scroll-behavior: smooth`.
+      expect(scrollTo.mock.calls.map(([options]) => options.behavior)).toEqual([
+        "auto",
+      ]);
     });
   });
 

@@ -19,7 +19,7 @@ import {
 import type { Translation } from "../../managers/FreeUseBibleAPI";
 import { TranslationList } from "../TranslationList/TranslationList";
 import { TranslationViewModeMenu } from "../TranslationList/TranslationViewModeMenu";
-import { computed, signal } from "@preact/signals";
+import { computed, signal, useSignalEffect } from "@preact/signals";
 import {
   computePopover,
   TutorialPopoverContent,
@@ -887,6 +887,11 @@ const SideBarBooks = (props: {
   );
   if (!tabStopRef.current) tabStopRef.current = signal<string | null>(null);
   const lastFocusedBook = tabStopRef.current;
+  // The list stays mounted while the picker is closed, so without this the
+  // next open would start with the tab stop of the last one.
+  useSignalEffect(() => {
+    if (!bibleSelectorState.isOpen.value) lastFocusedBook.value = null;
+  });
 
   const RenderBooksByTestament = computed(() => {
     const ws = viewportWidth.value;
@@ -1588,12 +1593,14 @@ const SideBarChapters = (props: {
           delta = targetRect.bottom - scrollerRect.bottom + 8;
         }
         if (Math.abs(delta) > 1) {
-          // `behavior: "instant"` overrides `.sidebar-results {
-          // scroll-behavior: smooth }` ("auto" would follow it), so nested
-          // ancestor scrolls measure stable rects.
+          // On the book being read, which is where the picker opens, "instant"
+          // overrides `.sidebar-results { scroll-behavior: smooth }` so
+          // opening never shows a scroll. Tapping another book keeps the
+          // smooth scroll ("auto" follows the CSS), so the tapped book is easy
+          // to follow as it moves.
           scroller.scrollTo({
             top: scroller.scrollTop + delta,
-            behavior: "instant",
+            behavior: activeChapter != null ? "instant" : "auto",
           });
         }
       };
