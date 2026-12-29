@@ -2507,6 +2507,9 @@ export function createSeedBibleState(
   const disposeInlineVideoAutoPause = startInlineVideoAutoPause({
     discover,
     audioPlayback,
+    // Not the shared `readerCovered`: on desktop a video keeps playing under a
+    // fullscreen pane, and on a phone the sidebar, chat and chapter picker
+    // cover the reader too.
     readerCovered: computed(
       () =>
         isCompactReader.value &&
