@@ -22,6 +22,12 @@ export interface Env {
    * and publishing goes through its single writer.
    */
   CONTENT_IMPORT_URL?: string;
+  /**
+   * The host name Custom Branding domains point their CNAME record at, the
+   * same as the app server's CUSTOM_DOMAIN_TARGET. Without it, the domain
+   * tools can't add a domain.
+   */
+  CUSTOM_DOMAIN_TARGET?: string;
 }
 
 export default {
@@ -32,6 +38,7 @@ export default {
       recordsEndpoint: env.SEED_BIBLE_RECORDS_ENDPOINT,
       seedBibleOrigin: env.SEED_BIBLE_ORIGIN,
       contentImportUrl: env.CONTENT_IMPORT_URL,
+      customDomainTarget: env.CUSTOM_DOMAIN_TARGET,
     });
   },
 };

@@ -177,7 +177,10 @@ export function PlainTextAnnotationEditor(props: AnnotationEditorProps) {
 
   return (
     <>
-      <p className="sb-annotation-editor-offline-notice" role="status">
+      <p
+        className="sb-annotation-notice sb-annotation-editor-offline-notice"
+        role="status"
+      >
         {readOnly
           ? t("annotation-editor-unavailable-read-only", {
               defaultValue:

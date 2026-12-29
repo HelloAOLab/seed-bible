@@ -90,7 +90,9 @@ export function PlayPlaylistView(props: PlayPlaylistViewProps) {
               className={`sb-playlist-page-back sb-playlist-page-save${
                 isSaved ? " sb-playlist-page-save-saved" : ""
               }`}
-              icon={<SaveStarIcon isSaved={isSaved} size={24} />}
+              icon={
+                <SaveStarIcon isSaved={isSaved} size={24} dashedWhenEmpty />
+              }
               label={savePlaylistLabel(t, isSaved)}
               onClick={() => openSaveModalForPlaylist(state, saveTarget)}
             />

@@ -1,5 +1,8 @@
 import { publishedChapterKeys } from "../../../packages/seed-bible/seed-bible/managers/customContent/chapterIndex";
-import { importItemInputSchema } from "../../../packages/seed-bible/seed-bible/managers/customContent/importApi";
+import {
+  audienceFields,
+  importItemInputSchema,
+} from "../../../packages/seed-bible/seed-bible/managers/customContent/importApi";
 import {
   MAX_CONTENT_DESCRIPTION_LENGTH,
   MAX_CONTENT_TITLE_LENGTH,
@@ -12,7 +15,6 @@ import {
 import {
   CasualOSError,
   createCasualOSClient,
-  isFatalSessionError,
   isTransientError,
   type CasualOSClient,
 } from "./casualos";
@@ -34,6 +36,10 @@ import {
 import { ArchiveError, fetchArchivedPage } from "./commonCrawl/warc";
 import { trimSiteName } from "../../../packages/seed-bible/seed-bible/managers/customContent/titles";
 import { extractPage } from "./commonCrawl/extract";
+import {
+  normalizeContentLanguage,
+  parseLanguage,
+} from "../../../packages/seed-bible/seed-bible/managers/customContent/language";
 import { findPageReferences } from "../../../packages/seed-bible/seed-bible/managers/customContent/explicitReferences";
 import type {
   Env,
@@ -44,7 +50,12 @@ import type {
 import { processLookupDeadLetter, processLookupMessage } from "./siteImports";
 import { finishFeedImport, processFeedMessage } from "./feeds/feeds";
 import { pauseFeedForSignIn } from "./feeds/feedStore";
-import { decryptSessionKey } from "./sessionKeys";
+import {
+  credentialFailure,
+  credentialSessionKey,
+  hasCredential,
+  keyForFinishing,
+} from "./serviceAccounts";
 import type { WorkerDeps } from "./deps";
 
 export type MessageOutcome =
@@ -117,6 +128,7 @@ async function importOne(
     image?: string;
     author?: string;
     mediaUrl?: string;
+    language?: string;
   } | null;
   let references = input.references;
   let classification: ContentItem["classification"];
@@ -132,6 +144,7 @@ async function importOne(
       image: page.image,
       author: page.author,
       mediaUrl: page.mediaUrl,
+      language: page.language,
     };
     // The full text names passages the short description doesn't. It's
     // read here and thrown away; only the passages are kept, as step 1's
@@ -158,7 +171,8 @@ async function importOne(
       author: input.author,
     };
     // Passages found from the playlist's titles can depend on the
-    // playlist's own title, which the editor won't have later to redo them.
+    // playlist's own title, and those from a description on the part of it
+    // past what's kept; the editor won't have either later to redo them.
     if (references?.length) {
       classification = { status: "done", at: now };
     }
@@ -170,6 +184,18 @@ async function importOne(
     input.author ?? details?.author ?? job.default_author ?? undefined,
     200
   );
+  // Common Crawl's reading of the text comes before the page's own tag,
+  // which is often a theme's `lang="en"` whatever the page is written in.
+  const language =
+    (input.language ? parseLanguage(input.language) : null) ??
+    normalizeContentLanguage(input.site?.languages) ??
+    (details?.language ? parseLanguage(details.language) : null);
+  const audience = audienceFields({
+    filter: input.filter ?? (input.translation ? "translation" : undefined),
+    translation: input.translation,
+  });
+  // Only a playlist's videos come with their length.
+  const durationSeconds = input.playlist ? input.durationSeconds : undefined;
   const image = safeImageUrl(details?.image);
   const mediaUrl = safeImageUrl(details?.mediaUrl);
   const item: ContentItem = contentItemSchema.parse({
@@ -200,6 +226,18 @@ async function importOne(
     ...(image ? { image } : {}),
     ...(author ? { author } : {}),
     ...(mediaUrl ? { mediaUrl } : {}),
+    ...(language || audience.translation || durationSeconds
+      ? {
+          metadata: {
+            ...(language ? { language } : {}),
+            ...(audience.translation
+              ? { translation: audience.translation }
+              : {}),
+            ...(durationSeconds ? { durationSeconds } : {}),
+          },
+        }
+      : {}),
+    ...(audience.filter ? { filter: audience.filter } : {}),
     categoryIds: input.categoryIds ?? [],
     references: references ?? [],
     ...(input.playlist
@@ -240,28 +278,34 @@ async function importOne(
   return item;
 }
 
+/** How long a link waits when CasualOS can't give its studio a session. */
+const SESSION_WAIT_SECONDS = 60;
+
 async function finishJob(
   env: Env,
-  client: CasualOSClient,
-  sessionKey: string,
+  deps: WorkerDeps,
+  sessionKey: string | null,
   job: JobRow,
   now: number
 ): Promise<void> {
-  if (await finishIfComplete(env.DB, job.id, now)) {
-    if (job.feed_id) {
-      // A feed's imports aren't the owner's: they leave the library's
-      // import summary alone, and report on the feed instead.
-      await finishFeedImport(env, sessionKey, job.id, now);
-      return;
-    }
-    const finished = await getJob(env.DB, job.id);
-    if (finished) {
-      await writeImportStatus(
-        client.store,
-        await jobProgress(env.DB, finished),
-        now
-      );
-    }
+  // A last link that failed before it had a key leaves finding one to here.
+  const key = sessionKey ?? (await keyForFinishing(env, deps, job));
+  if (key === "later" || !(await finishIfComplete(env.DB, job.id, now))) {
+    return;
+  }
+  if (job.feed_id) {
+    // A feed's imports aren't the owner's: they leave the library's
+    // import summary alone, and report on the feed instead.
+    await finishFeedImport(env, key, job.id, now);
+    return;
+  }
+  const finished = await getJob(env.DB, job.id);
+  if (finished && key) {
+    await writeImportStatus(
+      createCasualOSClient(env, key, deps.fetch).store,
+      await jobProgress(env.DB, finished),
+      now
+    );
   }
 }
 
@@ -284,7 +328,7 @@ export async function processImportMessage(
   const job = await getJob(env.DB, message.jobId);
   // Paused imports start new messages when they resume; cancelled and
   // expired ones are over. Either way this message has nothing to do.
-  if (!job || job.status !== "running" || !job.session_key_enc) {
+  if (!job || job.status !== "running" || !hasCredential(job)) {
     return ACK;
   }
   const claim = await claimNextItem(env.DB, job.id, now);
@@ -299,13 +343,29 @@ export async function processImportMessage(
   }
   const row = claim.item;
 
-  const sessionKey = await decryptSessionKey(
-    job.session_key_enc,
-    env.SESSION_KEY_SECRET
-  );
-  const client = createCasualOSClient(env, sessionKey, deps.fetch);
-
+  let sessionKey: string | null = null;
   try {
+    try {
+      sessionKey = await credentialSessionKey(env, deps, job);
+    } catch (error) {
+      if (error instanceof CasualOSError && isTransientError(error.code)) {
+        // The link was never tried, so waiting for a session doesn't use
+        // up its tries.
+        await releaseItem(env.DB, job.id, row.item_id, {
+          notATry: true,
+          lastError: error.code,
+          retryAt: now + SESSION_WAIT_SECONDS * 1000,
+        });
+        return { kind: "later", delaySeconds: SESSION_WAIT_SECONDS };
+      }
+      throw error;
+    }
+    if (!sessionKey) {
+      // It ended or paused since it was read; the link waits for it.
+      await releaseItem(env.DB, job.id, row.item_id, { notATry: true });
+      return ACK;
+    }
+    const client = createCasualOSClient(env, sessionKey, deps.fetch);
     const item = await importOne(client, deps.fetch, job, row, now);
     await settleItem(env.DB, job.id, row.item_id, {
       state: "done",
@@ -318,11 +378,16 @@ export async function processImportMessage(
         : error instanceof SyntaxError || (error as Error)?.name === "ZodError"
           ? "invalid_item"
           : "server_error";
-    if (isFatalSessionError(code)) {
+    const failure = await credentialFailure(env, deps, job, code, sessionKey);
+    if (failure === "retry") {
+      await releaseItem(env.DB, job.id, row.item_id, { notATry: true });
+      return { kind: "later", delaySeconds: 0 };
+    }
+    if (failure === "pause") {
       // Never retry with a dead key: pause, and let the owner sign in again.
       await releaseItem(env.DB, job.id, row.item_id, { notATry: true });
       await setJobStatus(env.DB, job.id, ["running"], "paused_signin", now, {
-        clearKey: true,
+        forgetSessionKey: true,
       });
       if (job.feed_id) {
         await pauseFeedForSignIn(env.DB, job.feed_id, now);
@@ -348,7 +413,7 @@ export async function processImportMessage(
     }
   }
 
-  await finishJob(env, client, sessionKey, job, now);
+  await finishJob(env, deps, sessionKey, job, now);
   return (await countQueued(env.DB, job.id)) > 0
     ? { kind: "later", delaySeconds: 0 }
     : ACK;

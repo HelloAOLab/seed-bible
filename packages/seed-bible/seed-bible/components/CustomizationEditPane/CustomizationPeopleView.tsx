@@ -12,6 +12,7 @@ import { Button } from "../Button/Button";
 import { IconButton } from "../IconButton/IconButton";
 import { TextInput } from "../TextField/TextField";
 import { parseUserId } from "../FriendsPane/friendLinks";
+import { ImporterRemovedBanner } from "./ImporterRemovedBanner";
 
 type Translate = ReturnType<typeof useI18n>["t"];
 
@@ -236,6 +237,12 @@ function SharedPeople(props: {
             "Everyone here can edit this Custom Branding. Managers can also add and remove people.",
         })}
       </p>
+
+      <ImporterRemovedBanner
+        state={state}
+        record={record}
+        onRestored={() => void reload()}
+      />
 
       {keyCount > 0 && (
         <p className="sb-cz-people-note">

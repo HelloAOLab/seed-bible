@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { seal, unseal } from "../../../workers/seed-bible-mcp/src/sealed";
 
 describe("sealed tokens", () => {

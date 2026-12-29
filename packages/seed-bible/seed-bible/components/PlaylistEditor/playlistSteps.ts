@@ -152,12 +152,3 @@ export function formatVerseRef(
     ? `${book} ${ref.chapter}:${ref.verse}–${ref.endVerse}`
     : `${book} ${ref.chapter}:${ref.verse}`;
 }
-
-/** Escapes plain text for an HTML snippet. */
-export function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}

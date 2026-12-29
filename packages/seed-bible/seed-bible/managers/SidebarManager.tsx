@@ -1,6 +1,7 @@
 import { computed, signal } from "@preact/signals";
 import type { NavigationManager } from "./NavigationManager";
 import type { ChatsManager } from "./ChatsManager";
+import { safeLocalStorage } from "../app/localStorage";
 
 /**
  * Which settings subpage the SettingsPage should jump to on its next mount.
@@ -24,10 +25,7 @@ export type RequestedSettingsView =
 export const SIDEBAR_COLLAPSED_STORAGE_KEY = "sb-sidebar-collapsed";
 
 function readStoredSidebarCollapsed(): boolean | null {
-  if (typeof window === "undefined") {
-    return null;
-  }
-  const stored = window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY);
+  const stored = safeLocalStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY);
   if (stored === "true") {
     return true;
   }
@@ -52,12 +50,23 @@ export function clearEarlySidebarCollapsed() {
 }
 
 function writeStoredSidebarCollapsed(collapsed: boolean) {
-  if (typeof window === "undefined") {
-    return;
-  }
-  window.localStorage.setItem(
+  safeLocalStorage.setItem(
     SIDEBAR_COLLAPSED_STORAGE_KEY,
     collapsed ? "true" : "false"
+  );
+}
+
+/** Whether the desktop chat panel is shown at its larger size; per device. */
+export const CHAT_PANEL_EXPANDED_STORAGE_KEY = "sb-chat-panel-expanded";
+
+function readStoredChatPanelExpanded(): boolean {
+  return safeLocalStorage.getItem(CHAT_PANEL_EXPANDED_STORAGE_KEY) === "true";
+}
+
+function writeStoredChatPanelExpanded(expanded: boolean) {
+  safeLocalStorage.setItem(
+    CHAT_PANEL_EXPANDED_STORAGE_KEY,
+    expanded ? "true" : "false"
   );
 }
 
@@ -71,6 +80,8 @@ export interface CreateSidebarOptions {
   chatsManager: ChatsManager;
   navigation: NavigationManager;
   onOpenChatPanel?: () => void;
+  /** What `openSearch` does instead of opening the search popup. */
+  openSearch?: () => void;
 }
 
 export function createSidebar(options: CreateSidebarOptions) {
@@ -98,9 +109,9 @@ export function createSidebar(options: CreateSidebarOptions) {
   const requestedSettingsView = signal<RequestedSettingsView>(initialView);
   const isSettingsOpen = computed(() => requestedSettingsView.value !== null);
 
-  // Floating reader panels (anchored above the reader toolbar) — separate
-  // from the sidebar drawer. Only one can be open at a time so clicking
-  // one closes the other.
+  // The Discover popup (where search lives on desktop) and the floating chat
+  // panel — separate from the sidebar drawer. Only one can be open at a time
+  // so opening one closes the other.
   //
   // Two-way bound to the `?search=open` query param below so the mobile Back
   // button/gesture closes the panel: opening pushes a history entry, and
@@ -109,6 +120,9 @@ export function createSidebar(options: CreateSidebarOptions) {
     navigation.currentUrl.value.searchParams.get("search") === "open"
   );
   const isChatPanelOpen = options.chatsManager.isOpen;
+  // Read at creation rather than hydrated later: the chat panel only renders
+  // once opened, which never happens during the server render.
+  const isChatPanelExpanded = signal(readStoredChatPanelExpanded());
 
   const openSearchPanel = () => {
     isChatPanelOpen.value = false;
@@ -145,11 +159,21 @@ export function createSidebar(options: CreateSidebarOptions) {
     }
   };
 
-  // Existing tools call `openSearch()` expecting the search UI to surface.
-  // We redirect to the new floating panel so the toolbar's Search button
-  // opens it instead of the sidebar drawer.
+  const toggleChatPanelExpanded = () => {
+    const expanded = !isChatPanelExpanded.value;
+    isChatPanelExpanded.value = expanded;
+    writeStoredChatPanelExpanded(expanded);
+  };
+
+  // Extensions and keyboard shortcuts call `openSearch()` expecting the
+  // search UI to surface: the Discover popup on desktop, unless the app
+  // routes it elsewhere (the Discover pane on mobile).
   const openSearch = () => {
-    openSearchPanel();
+    if (options.openSearch) {
+      options.openSearch();
+    } else {
+      openSearchPanel();
+    }
   };
 
   const openSettings = () => {
@@ -281,5 +305,7 @@ export function createSidebar(options: CreateSidebarOptions) {
     openChatPanel,
     closeChatPanel,
     toggleChatPanel,
+    isChatPanelExpanded,
+    toggleChatPanelExpanded,
   };
 }

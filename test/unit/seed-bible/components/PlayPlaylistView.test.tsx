@@ -68,7 +68,7 @@ function createMockPlaylists(
       isMobile: signal(isMobile),
       goBackFromPlayingView,
       openQueueItem,
-      getPlaylistUrl: (playlist: Playlist) =>
+      getPlaylistShareUrl: (playlist: Playlist) =>
         `https://example.com/${playlist.recordName}.${playlist.id}`,
     } as unknown as PlaylistManager,
     goBackFromPlayingView,
@@ -283,6 +283,7 @@ describe("PlayPlaylistView", () => {
       const day = readingPlanDayPlaylist(
         {
           address: "plan-1",
+          recordName: "record-1",
           title: "Through the Gospels",
           description: null,
           heroImageUrl: null,

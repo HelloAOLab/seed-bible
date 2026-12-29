@@ -3,8 +3,8 @@ import {
   bibleLanguageCodesForUi,
   bibleLanguageToUiLocale,
   DEFAULT_TRANSLATIONS_BY_LANGUAGE,
-  resolveChapterInBook,
 } from "./BibleReadingManager";
+import { catalogContainsPassage } from "./bookChapters";
 
 /** A downloaded translation's metadata, as needed to pick a load-failure fallback. */
 export interface OfflineFallbackCandidate {
@@ -93,29 +93,6 @@ export function findOfflineTranslationFallbacks(params: {
     return left.translation.id.localeCompare(right.translation.id);
   });
   return containing.map((entry) => entry.translation);
-}
-
-/**
- * Whether this catalog can open `bookId` at `chapterNumber` without
- * `resolveChapterInBook` substituting a different chapter.
- */
-function catalogContainsPassage(
-  books: readonly TranslationBook[] | null,
-  bookId: string | null | undefined,
-  chapterNumber: number | null | undefined
-): boolean {
-  const requestedBookId = bookId?.trim();
-  if (!requestedBookId || !books) {
-    return false;
-  }
-  const book = books.find((entry) => entry.id === requestedBookId);
-  if (!book) {
-    return false;
-  }
-  if (chapterNumber == null || !Number.isFinite(chapterNumber)) {
-    return true;
-  }
-  return resolveChapterInBook(book, chapterNumber) === chapterNumber;
 }
 
 function nonemptyLanguage(value: string | null | undefined): string | null {

@@ -5,6 +5,8 @@
 /* eslint-disable no-var */
 import { POSTHOG_API_HOST, POSTHOG_API_KEY } from "./posthogConfig";
 
+import { dropErrorNoise } from "./errorNoise";
+
 if (
   import.meta.env.SSR ||
   (import.meta.env.DEV && !import.meta.env.VITE_ENABLE_POSTHOG)
@@ -90,6 +92,7 @@ if (
     api_host: POSTHOG_API_HOST,
     ui_host: "https://us.posthog.com",
     defaults: "2026-05-30",
+    before_send: dropErrorNoise,
   });
 
   posthog.register({});

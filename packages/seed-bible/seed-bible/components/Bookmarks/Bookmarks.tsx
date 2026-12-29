@@ -30,9 +30,15 @@ import { IconButton } from "../IconButton/IconButton";
 
 type Translate = ReturnType<typeof useI18n>["t"];
 
-/** The bookmark ribbon, in a 24×24 box spanning x 6–18 and y 3–21. */
+/**
+ * The bookmark ribbon, in a 24×24 box spanning x 5.5–18.5 and y 1.5–22.5.
+ * Drawn nearly as tall as the box so it holds its own beside the header's
+ * other icons, which fill most of theirs.
+ */
 const BOOKMARK_PATH =
-  "M18 7V21L12 17L6 21V7C6 5.93913 6.42143 4.92172 7.17157 4.17157C7.92172 3.42143 8.93913 3 10 3H14C15.0609 3 16.0783 3.42143 16.8284 4.17157C17.5786 4.92172 18 5.93913 18 7Z";
+  "M18.5 5.5V22.5L12 18.5L5.5 22.5V5.5A4 4 0 0 1 9.5 1.5H14.5A4 4 0 0 1 18.5 5.5Z";
+/** The ribbon's bottom center, which each stacked ribbon turns about. */
+const BOOKMARK_BOTTOM = 22.5;
 
 /**
  * More than three offset ribbons inside a 24px target turn to mush, so a
@@ -48,20 +54,23 @@ const MAX_STACKED_GLYPHS = 3;
  *
  * The offsets center the group by its visible outline, tilt included, in the
  * 24×24 box. Centering the untilted ribbons instead left a full fan of three
- * hanging off the right edge of its button.
+ * hanging off the right edge of its button. A fan of three still reaches a
+ * little past each side of the box, which the button's padding absorbs.
+ *
+ * Stacked ribbons are drawn full size: shrinking them made a chapter's icon
+ * get smaller as soon as it held a second bookmark.
  */
 const STACK_LAYOUTS: Record<number, { x: number; y: number }[]> = {
   2: [
-    { x: -2.11, y: 0.94 },
-    { x: 1.39, y: 0.44 },
+    { x: -3.64, y: -0.1 },
+    { x: 0.16, y: -0.6 },
   ],
   3: [
-    { x: -5.08, y: 0.65 },
-    { x: -1.58, y: 0.15 },
-    { x: 1.92, y: -0.35 },
+    { x: -7.15, y: -0.5 },
+    { x: -3.35, y: -1 },
+    { x: 0.46, y: -1.5 },
   ],
 };
-const STACK_SCALE = 0.92;
 /** Degrees each ribbon behind the front one turns, about its bottom center. */
 const STACK_TILT = 12;
 
@@ -72,6 +81,77 @@ const BOOKMARK_VIEWBOX = 24;
  * defines the visible edge the inside outline is measured from.
  */
 const BOOKMARK_EDGE_STROKE = 1.5;
+
+/**
+ * Line width and strength of a dashed "nothing here yet" outline, on the empty
+ * bookmark and the unsaved star alike, so the two dashed icons match side by
+ * side. Drawn fainter than the header's other icons, the empty icon recedes, so
+ * even a White bookmark (or a Black one in the dark theme) stands out from it
+ * at a glance. Much fainter and the light theme's dashes fall below 3:1
+ * contrast with the page.
+ */
+export const DASHED_OUTLINE_STROKE = 1.4;
+export const DASHED_OUTLINE_OPACITY = 0.7;
+
+/**
+ * The woven look of a filled ribbon: fine diagonal ribs like grosgrain. It
+ * keeps a white bookmark in the light theme (or a black one in the dark theme)
+ * from reading as an outline. The rib spacing is in screen pixels so the weave
+ * looks the same at every icon size; below `minSize` it turns to noise, so
+ * smaller ribbons stay plain.
+ */
+const RIBBON_TEXTURE = {
+  minSize: 16,
+  ribPitchPx: 2.25,
+  ribAngle: 30,
+  /** Each rib is a dark stripe then a light one, so it shows on any color. */
+  ribDarkOpacity: 0.16,
+  ribLightOpacity: 0.112,
+} as const;
+
+function RibbonRibPattern(props: { id: string; unitsPerPx: number }) {
+  const pitch = RIBBON_TEXTURE.ribPitchPx * props.unitsPerPx;
+  return (
+    <pattern
+      id={props.id}
+      patternUnits="userSpaceOnUse"
+      width={BOOKMARK_VIEWBOX}
+      height={pitch}
+      patternTransform={`rotate(${RIBBON_TEXTURE.ribAngle} 12 12)`}
+    >
+      <rect
+        width={BOOKMARK_VIEWBOX}
+        height={pitch / 2}
+        fill="black"
+        fill-opacity={RIBBON_TEXTURE.ribDarkOpacity}
+      />
+      <rect
+        y={pitch / 2}
+        width={BOOKMARK_VIEWBOX}
+        height={pitch / 2}
+        fill="white"
+        fill-opacity={RIBBON_TEXTURE.ribLightOpacity}
+      />
+    </pattern>
+  );
+}
+
+/**
+ * The texture layer, in the ribbon's own coordinates. The caller clips it to
+ * the ribbon's fill.
+ */
+function RibbonTexture(props: { patternId: string }) {
+  return (
+    <rect
+      className="sb-bookmark-texture"
+      x="-6"
+      y="-6"
+      width="36"
+      height="36"
+      fill={`url(#${props.patternId})`}
+    />
+  );
+}
 
 /** Safe fragment for SVG url(#…) ids from Preact's useId(). */
 function svgIdFragment(id: string): string {
@@ -140,8 +220,8 @@ function BookmarkRibbonGradients(props: {
 
 /**
  * A single bookmark ribbon filled in a bookmark color, with the shared 1px
- * inside outline and 135° gradient. Pass `color="currentColor"` (Tabs toggle
- * when open) to keep the flat primary-color style from #2039.
+ * inside outline, 135° gradient and woven texture. Pass `color="currentColor"`
+ * (Tabs toggle when open) to keep the flat primary-color style from #2039.
  */
 export function BookmarkGlyph(props: {
   colorId: string;
@@ -158,8 +238,10 @@ export function BookmarkGlyph(props: {
   const outlineGradId = `sb-bm-out-${uid}`;
   const insetFilterId = `sb-bm-inset-${uid}`;
   const insetMaskId = `sb-bm-inset-mask-${uid}`;
+  const ribsId = `sb-bm-ribs-${uid}`;
   // 1 screen px in viewBox units at this display size.
   const outlineUnits = BOOKMARK_VIEWBOX / size;
+  const textured = size >= RIBBON_TEXTURE.minSize;
 
   if (flat) {
     return (
@@ -234,6 +316,7 @@ export function BookmarkGlyph(props: {
             />
           </g>
         </mask>
+        {textured && <RibbonRibPattern id={ribsId} unitsPerPx={outlineUnits} />}
       </defs>
       {/* Outline-colored full glyph; fill layer covers all but the outer 1px. */}
       <path
@@ -252,21 +335,46 @@ export function BookmarkGlyph(props: {
         stroke-linejoin="round"
         mask={`url(#${insetMaskId})`}
       />
+      {textured && (
+        <g mask={`url(#${insetMaskId})`}>
+          <RibbonTexture patternId={ribsId} />
+        </g>
+      )}
     </svg>
   );
 }
 
-/**
- * An unfilled ribbon in the text color. `scale` is the size the ribbon is
- * drawn at; the stroke is widened to undo it, so a shrunk ribbon in a stack
- * is outlined as heavily as a lone one.
- */
-function outlinePaint(scale = 1) {
+/** An unfilled ribbon in the text color. */
+function outlinePaint() {
   return {
     fill: "none",
     stroke: "currentColor",
-    "stroke-width": 1.5 / scale,
+    "stroke-width": 1.5,
     "stroke-linejoin": "round",
+  } as const;
+}
+
+/**
+ * `outlinePaint` broken into dashes, for "nothing bookmarked here". A solid
+ * outline can't say that: a white bookmark in the light theme (or a black one
+ * in the dark theme) is drawn as a pale fill with a thin outline, which reads
+ * as the same empty ribbon.
+ *
+ * `pathLength` makes the outline 16 units long, so the dashes repeat a whole
+ * number of times and meet evenly where the path closes. The offset centers a
+ * dash on the notch, which with this count also lands dashes on the two bottom
+ * corners and the top middle. The dash ends stay flat (the default `butt`
+ * cap): a `round` or `square` cap extends each dash into the gaps, and at 1x
+ * pixel density the outline then blurs back to solid.
+ */
+function dashedOutlinePaint() {
+  return {
+    ...outlinePaint(),
+    "stroke-width": DASHED_OUTLINE_STROKE,
+    "stroke-opacity": DASHED_OUTLINE_OPACITY,
+    pathLength: 16,
+    "stroke-dasharray": "0.65 0.35",
+    "stroke-dashoffset": 0.428,
   } as const;
 }
 
@@ -285,6 +393,12 @@ export function BookmarkStackIcon(props: {
   size?: number;
   /** For a toggle: "outline" while it is off, "current" while it is on. */
   paint?: "outline" | "current";
+  /**
+   * Dashes the empty outline, for a button that shows whether something is
+   * bookmarked (rather than one that opens the bookmarks list), so an empty
+   * button can't be mistaken for a pale white or black bookmark.
+   */
+  dashedWhenEmpty?: boolean;
 }) {
   const size = props.size ?? 22;
   const shown = props.bookmarks.slice(0, MAX_STACKED_GLYPHS);
@@ -297,6 +411,7 @@ export function BookmarkStackIcon(props: {
       : bookmarkColorValue(bookmark.colorId);
 
   if (shown.length === 0 || (props.paint === "outline" && shown.length === 1)) {
+    const isDashed = !!props.dashedWhenEmpty && shown.length === 0;
     return (
       <svg
         width={size}
@@ -305,7 +420,10 @@ export function BookmarkStackIcon(props: {
         fill="none"
         aria-hidden="true"
       >
-        <path d={BOOKMARK_PATH} {...outlinePaint()} />
+        <path
+          d={BOOKMARK_PATH}
+          {...(isDashed ? dashedOutlinePaint() : outlinePaint())}
+        />
       </svg>
     );
   }
@@ -321,9 +439,10 @@ export function BookmarkStackIcon(props: {
   }
 
   const layout = STACK_LAYOUTS[shown.length]!;
-  // Stroke widths on a scaled ribbon are scaled with it; inflate so the
-  // clipped half still reads as 1 screen px after STACK_SCALE.
-  const outlineStroke = (2 * BOOKMARK_VIEWBOX) / (size * STACK_SCALE);
+  // Clipped to the ribbon, only the inside half of this shows: 1 screen px.
+  const outlineStroke = (2 * BOOKMARK_VIEWBOX) / size;
+  const textured = !flatPaint && size >= RIBBON_TEXTURE.minSize;
+  const ribsId = `${idPrefix}-ribs`;
   const ribbons = shown.map((bookmark, index) => {
     const offset = layout[index]!;
     return {
@@ -332,7 +451,7 @@ export function BookmarkStackIcon(props: {
       clipId: `${idPrefix}-clip-${index}`,
       fillGradId: `${idPrefix}-fill-${index}`,
       outlineGradId: `${idPrefix}-out-${index}`,
-      transform: `translate(${offset.x} ${offset.y}) scale(${STACK_SCALE}) rotate(${index * STACK_TILT} 12 21)`,
+      transform: `translate(${offset.x} ${offset.y}) rotate(${index * STACK_TILT} 12 ${BOOKMARK_BOTTOM})`,
     };
   });
   // Each ribbon behind the front one is masked by a slightly fattened copy of
@@ -388,6 +507,11 @@ export function BookmarkStackIcon(props: {
               </clipPath>
             </g>
           ))}
+        {/* One pattern serves every ribbon: it's read in the coordinates of
+            the ribbon drawing it, so each ribbon's ribs tilt with it. */}
+        {textured && (
+          <RibbonRibPattern id={ribsId} unitsPerPx={BOOKMARK_VIEWBOX / size} />
+        )}
       </defs>
       {/* Painted back to front so the most recently moved ribbon is on top. */}
       {/* The mask sits on an untransformed group: on the path itself it would
@@ -407,7 +531,7 @@ export function BookmarkStackIcon(props: {
               className="sb-bookmark-stack-ribbon"
               d={BOOKMARK_PATH}
               transform={ribbon.transform}
-              {...outlinePaint(STACK_SCALE)}
+              {...outlinePaint()}
             />
           ) : flatPaint ? (
             <path
@@ -428,6 +552,11 @@ export function BookmarkStackIcon(props: {
               {/* Clip on an untransformed group so the path's own transform
                   isn't applied a second time against the clip region. */}
               <g clip-path={`url(#${ribbon.clipId})`}>
+                {textured && (
+                  <g transform={ribbon.transform}>
+                    <RibbonTexture patternId={ribsId} />
+                  </g>
+                )}
                 <path
                   d={BOOKMARK_PATH}
                   transform={ribbon.transform}

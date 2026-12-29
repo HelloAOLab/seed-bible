@@ -1,5 +1,7 @@
 import {
   MAX_SITE_PAGES,
+  audienceFields,
+  type ImportAudience,
   type ImportItemInput,
 } from "../../../../packages/seed-bible/seed-bible/managers/customContent/importApi";
 import { normalizeContentUrl } from "../../../../packages/seed-bible/seed-bible/managers/customContent/normalizeUrl";
@@ -267,6 +269,8 @@ export interface Capture {
   filename: string;
   offset: number;
   length: number;
+  /** The languages Common Crawl detected in the text, main one first (`"spa,eng"`). */
+  languages?: string;
 }
 
 const FILENAME_PATTERN = /^crawl-data\/[\w.\-/]+\.warc\.gz$/;
@@ -307,6 +311,7 @@ export function parseCaptures(body: string): Capture[] {
     ) {
       continue;
     }
+    const languages = text("languages").toLowerCase();
     captures.push({
       url: text("url"),
       timestamp: text("timestamp"),
@@ -314,6 +319,7 @@ export function parseCaptures(body: string): Capture[] {
       filename: text("filename"),
       offset,
       length,
+      ...(/^[a-z]{3}(,[a-z]{3}){0,9}$/.test(languages) ? { languages } : {}),
     });
   }
   return captures;
@@ -340,8 +346,13 @@ export function selectCandidates(
     sourceId: string;
     include: readonly string[];
     exclude: readonly string[];
+    /** The owner's language for every page; otherwise each page's own is used. */
+    language?: string;
+    /** Who sees every page. Absent: the default. */
+    audience?: ImportAudience;
   }
 ): CandidatePage[] {
+  const audience = audienceFields(options.audience);
   const byKey = new Map<string, CandidatePage>();
   for (const capture of captures) {
     if (!keepSitePage(capture.url, options)) {
@@ -362,6 +373,8 @@ export function selectCandidates(
       digest: capture.digest,
       input: {
         url: capture.url,
+        ...(options.language ? { language: options.language } : {}),
+        ...audience,
         site: {
           sourceId: options.sourceId,
           crawlId: options.crawlId,
@@ -369,6 +382,7 @@ export function selectCandidates(
           filename: capture.filename,
           offset: capture.offset,
           length: capture.length,
+          ...(capture.languages ? { languages: capture.languages } : {}),
         },
       },
     });

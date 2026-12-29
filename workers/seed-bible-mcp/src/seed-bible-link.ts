@@ -8,6 +8,7 @@ import {
   type Passage,
   type PassageSection,
 } from "./bible";
+import escapeHtml from "escape-html";
 
 export const SEED_BIBLE_BASE = "https://seedbible.org";
 
@@ -37,6 +38,8 @@ export interface SeedBibleLinkOptions {
   extensions?: string[];
   /** Where extensions published outside Seed Bible are listed (`extensionSet=`). */
   extensionSet?: string;
+  /** A Custom Branding to open with, as `recordName.id` (`customization=`). */
+  customization?: string;
 }
 
 export interface SeedBibleLink {
@@ -133,6 +136,9 @@ function sectionLink(
   if (options.sessionId) params.push(["sessionId", options.sessionId]);
   if (options.embed) params.push(["embed", "minimal"]);
   if (options.extensionSet) params.push(["extensionSet", options.extensionSet]);
+  if (options.customization) {
+    params.push(["customization", options.customization]);
+  }
   for (const id of options.extensions ?? []) {
     params.push([`autoinstall-${id}`, "true"]);
   }
@@ -147,14 +153,6 @@ function sectionLink(
         }
       : {}),
   };
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/"/g, "&quot;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
 }
 
 /** The `<iframe>` snippet from the integration reference's embedding section. */

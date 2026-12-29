@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import {
   failedChunkUrl,
   reloadFailedStylesheets,
@@ -113,6 +114,16 @@ describe("reloadFailedStylesheets", () => {
       "https://cdn.example.com/a.css",
       "https://cdn.example.com/b.css",
     ]);
+  });
+
+  it("leaves a stylesheet the page is already retrying alone", () => {
+    const failed = addStylesheet("https://cdn.example.com/a.css");
+    failed.dispatchEvent(new Event("error"));
+    failed.setAttribute("data-sb-retry", "");
+
+    reloadFailedStylesheets();
+
+    expect(failed.isConnected).toBe(true);
   });
 
   it("replaces a failed stylesheet only once until it fails again", () => {

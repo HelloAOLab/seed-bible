@@ -5,6 +5,9 @@ const script = document.currentScript;
 if (script instanceof HTMLScriptElement) {
   let storage: Storage | null = null;
   try {
+    // This is the host website's storage. When it's full, safeLocalStorage
+    // deletes keys it doesn't know, which here would be the website's own.
+    // eslint-disable-next-line no-restricted-properties
     storage = window.localStorage;
   } catch {
     // Blocked by the visitor's settings; dismissals just aren't remembered.

@@ -18,6 +18,10 @@ import type { LoginManager } from "@packages/seed-bible/seed-bible/managers/Logi
 import type { SettingsManager } from "@packages/seed-bible/seed-bible/managers/SettingsManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import { createTheme } from "@packages/seed-bible/seed-bible/managers/ThemeManager";
+import { createCustomContentManager } from "@packages/seed-bible/seed-bible/managers/CustomContentManager";
+import { createDiscoverManager } from "@packages/seed-bible/seed-bible/managers/DiscoverManager";
+import { createModalManager } from "@packages/seed-bible/seed-bible/managers/ModalManager";
+import type { ContentImportService } from "@packages/seed-bible/seed-bible/managers/customContent/importClient";
 
 vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
   const { mockI18nManager } = await import("../testUtils/mockI18n");
@@ -94,9 +98,12 @@ async function settle(): Promise<void> {
 async function renderPeople(
   customization: SeedBibleCustomization,
   studios: { studioId: string; role: StudioRole }[] = [],
-  members: StudioMember[] = []
+  members: StudioMember[] = [],
+  /** The import worker; without one there's no importer to warn about. */
+  importService: ContentImportService | null = null
 ) {
   const os = CasualOSManager();
+  os.sessionKey.value = "vSK1.user-1-session";
   const studioMembers = new Map<string, StudioMember[]>();
   for (const studio of studios) {
     studioMembers.set(studio.studioId, [...members]);
@@ -124,10 +131,12 @@ async function renderPeople(
     ]);
     return { success: true, studioId: "studio-new" };
   });
-  vi.spyOn(os, "listStudioMembers").mockImplementation(async (studioId) => ({
-    success: true,
-    members: studioMembers.get(studioId) ?? [],
-  }));
+  const listStudioMembers = vi
+    .spyOn(os, "listStudioMembers")
+    .mockImplementation(async (studioId) => ({
+      success: true,
+      members: studioMembers.get(studioId) ?? [],
+    }));
   const addStudioMember = vi
     .spyOn(os, "addStudioMemberById")
     .mockImplementation(async (studioId, userId, role) => {
@@ -167,9 +176,18 @@ async function renderPeople(
   );
   await customizations.load();
   customizations.startEditing(customization.id);
+  const customContent = createCustomContentManager({
+    os,
+    login,
+    customizations,
+    discover: createDiscoverManager({ modals: createModalManager() }),
+    chats: { providers: signal([]) },
+    importService,
+  });
   const toast = vi.fn();
   const state = {
     customizations,
+    customContent,
     login,
     app: { toast },
   } as unknown as SeedBibleState;
@@ -192,6 +210,7 @@ async function renderPeople(
     customizations,
     toast,
     addStudioMember,
+    listStudioMembers,
     buttonNamed,
     cleanup: () => {
       render(null, container);
@@ -331,5 +350,83 @@ describe("CustomizationPeopleView", () => {
     expect(view.container.textContent).toContain("Bo");
     expect(view.container.querySelector("form")).toBeNull();
     expect(view.buttonNamed("Remove Bo")).toBeUndefined();
+  });
+
+  describe("when the importer was taken out of the team", () => {
+    const REMOVED = "Seed Bible importer was removed from this team";
+
+    /** A worker that says the importer is out until a Manager puts it back. */
+    function importerService() {
+      let status: "active" | "removed" = "removed";
+      return {
+        getStudioImporter: vi.fn(async () => ({ status })),
+        restoreStudioImporter: vi.fn(async () => {
+          status = "active";
+          return { status };
+        }),
+      } as unknown as ContentImportService;
+    }
+
+    it("lets a Manager add it back, then lists the team again", async () => {
+      const service = importerService();
+      const view = await renderPeople(
+        makeCustomization({ studioId: "studio-1" }),
+        [{ studioId: "studio-1", role: "admin" }],
+        [{ userId: "user-1", role: "admin", name: "Ann", email: null }],
+        service
+      );
+      cleanup = view.cleanup;
+      expect(view.container.textContent).toContain(REMOVED);
+      expect(service.getStudioImporter).toHaveBeenCalledWith(
+        "vSK1.user-1-session",
+        "studio-1"
+      );
+      const listedBefore = view.listStudioMembers.mock.calls.length;
+
+      await act(async () => {
+        view.buttonNamed("Add it back")!.click();
+      });
+      await settle();
+
+      expect(service.restoreStudioImporter).toHaveBeenCalledWith(
+        "vSK1.user-1-session",
+        "studio-1"
+      );
+      expect(view.container.textContent).not.toContain(REMOVED);
+      expect(view.toast).toHaveBeenCalledWith(
+        "The importer is back. Paused imports and feeds will carry on."
+      );
+      expect(view.listStudioMembers.mock.calls.length).toBeGreaterThan(
+        listedBefore
+      );
+    });
+
+    it("asks an Editor to get a Manager to add it back, without a button", async () => {
+      const view = await renderPeople(
+        makeCustomization({ studioId: "studio-1" }),
+        [{ studioId: "studio-1", role: "member" }],
+        [
+          { userId: "user-1", role: "member", name: "Ann", email: null },
+          { userId: "user-2", role: "admin", name: "Bo", email: null },
+        ],
+        importerService()
+      );
+      cleanup = view.cleanup;
+
+      expect(view.container.textContent).toContain(REMOVED);
+      expect(view.container.textContent).toContain(
+        "Ask a Manager to add the importer back."
+      );
+      expect(view.buttonNamed("Add it back")).toBeUndefined();
+    });
+
+    it("shows nothing about the importer for a branding that isn't shared", async () => {
+      const service = importerService();
+      const view = await renderPeople(makeCustomization(), [], [], service);
+      cleanup = view.cleanup;
+
+      expect(view.container.textContent).not.toContain(REMOVED);
+      expect(service.getStudioImporter).not.toHaveBeenCalled();
+    });
   });
 });

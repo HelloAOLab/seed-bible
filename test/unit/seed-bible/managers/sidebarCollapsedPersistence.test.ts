@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { DEFAULT_APP_CONFIG } from "@packages/seed-bible/seed-bible/app/appConfig";
 import { SIDEBAR_COLLAPSED_STORAGE_KEY } from "@packages/seed-bible/seed-bible/managers/SidebarManager";
 import { createTestSeedBibleState } from "../testUtils/createTestSeedBibleState";

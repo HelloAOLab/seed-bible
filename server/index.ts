@@ -12,7 +12,13 @@
  *      - GET /?pattern=<name>...          → 302 to ao.bot (legacy deep links)
  *      - GET /healthz                     → liveness probe
  *      - POST /__invalidate?branch=       → drop the cached pointer for a branch
+ *      - /api/notifications/*             → the push relay (`notifications.ts`)
  *      - POST /api/customization-analytics → a Custom Branding's visitor numbers
+ *      - GET /api/tls-allowed?domain=     → on-demand TLS check for the proxy
+ *    A request on a Custom Branding's own domain (see `customDomains.ts`)
+ *    always gets the root branch, with that branding fixed in place; a host
+ *    that is neither Seed Bible's own nor a verified branding domain gets a
+ *    "this site isn't set up" page.
  *    Per request it resolves the branch's live build. Only branches in the
  *    `ALLOWED_SSR_BRANCHES` whitelist are server-side rendered by their own
  *    bundle: for those, the branch's latest SSR bundle is lazily loaded into
@@ -45,13 +51,47 @@ import { pipeline, Readable } from "node:stream";
 import { pipeline as streamPipeline } from "node:stream/promises";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { createGzip } from "node:zlib";
-import { createStore, type ArtifactStore, type BranchPointer } from "./store";
+import {
+  BuildNotFoundError,
+  createStore,
+  type ArtifactStore,
+  type BranchPointer,
+} from "./store";
 import { BuildCache } from "./buildCache";
 import { startBuildWorker, type RenderFn } from "./buildWorker";
 import Bowser from "bowser";
+import escapeHtml from "escape-html";
 import { PointerCache } from "./pointerCache";
+import {
+  BRANCH_MANIFEST_PATH,
+  branchAppFileAssetPath,
+  isBranchAppFile,
+} from "./branchAppFiles";
 import { parseAcceptLanguages } from "./lang.js";
+import {
+  createNotificationsRelay,
+  readNotificationsConfig,
+  serveNotificationsApi,
+  type NotificationsRelay,
+} from "./notifications";
 import { appLinksConfigFromEnv, appLinksFileFor } from "./appLinks";
+import { BRANDING_ICONS_API_PATH } from "../packages/seed-bible/seed-bible/app/brandingIcons";
+import { handleBrandingIconsRequest, logoHostsFromEnv } from "./brandingIcons";
+import {
+  CustomDomains,
+  PRIMARY_SITE,
+  TLS_ALLOWED_PATH,
+  WEB_MANIFEST_PATH,
+  customDomainsConfigFromEnv,
+  handleTlsAllowed,
+  siteNotSetUpPage,
+  type BrandedDomain,
+  siteAppConfig,
+  type SiteAppConfig,
+  type SiteResolution,
+} from "./customDomains";
+import { loadedEnvFiles } from "./envFiles";
+import { isDeploymentName, parseRequestUrl } from "./requestUrl";
 import {
   CUSTOMIZATION_ANALYTICS_PATH,
   createCustomizationAnalyticsService,
@@ -113,6 +153,23 @@ const APP_LINKS = appLinksConfigFromEnv(process.env);
 const customizationAnalytics = createCustomizationAnalyticsService(
   customizationAnalyticsConfigFromEnv(process.env)
 );
+/** Where `POST /api/branding-icons` may download logos from. */
+const LOGO_HOSTS = logoHostsFromEnv(process.env);
+
+const customDomainsConfig = customDomainsConfigFromEnv(process.env, {
+  allowOverrides: !IS_PRODUCTION,
+});
+/** `null` while custom domains are off (no `PRIMARY_HOSTS`): every host is then Seed Bible's own. */
+const customDomains = customDomainsConfig
+  ? new CustomDomains(customDomainsConfig)
+  : null;
+
+/** How a request's host is served; every host is primary while custom domains are off. */
+function resolveSite(req: IncomingMessage): Promise<SiteResolution> {
+  return customDomains
+    ? customDomains.resolveSite(req.headers.host)
+    : Promise.resolve(PRIMARY_SITE);
+}
 
 /**
  * Comma-separated whitelist of branches that are server-side rendered by their
@@ -230,14 +287,32 @@ export function responseFinished(
   });
 }
 
+/** Whether a streaming error only means the client went away mid-response. */
+function isClientDisconnect(err: NodeJS.ErrnoException): boolean {
+  return (
+    err.code === "ERR_STREAM_PREMATURE_CLOSE" ||
+    err.code === "ERR_STREAM_UNABLE_TO_PIPE"
+  );
+}
+
 /** Logs a streaming response failure; `pipeline` has already torn down every stage. */
 function logStreamFailure(
   context: string,
   err: NodeJS.ErrnoException | null
 ): void {
-  if (err && err.code !== "ERR_STREAM_PREMATURE_CLOSE") {
+  if (err && !isClientDisconnect(err)) {
     console.error(`${context}:`, err);
   }
+}
+
+/**
+ * Whether the client already closed the connection, e.g. by reloading or
+ * navigating away during a long render. Under Bun, writing to such a response
+ * throws instead of failing quietly. Bun also leaves `res.destroyed` unset
+ * after a disconnect and only destroys the socket, hence the socket check.
+ */
+function clientGone(res: ServerResponse): boolean {
+  return res.writableEnded || res.destroyed || res.socket?.destroyed === true;
 }
 
 /**
@@ -275,6 +350,15 @@ function serverTimingHeader(req: IncomingMessage): string | undefined {
   return entries.length > 0 ? entries.join(", ") : undefined;
 }
 
+/** The extra headers a rendered page asks for, if any. */
+function pageHeaders(
+  result: Awaited<ReturnType<RenderFn>>
+): Record<string, string> {
+  return typeof result === "object" && "headers" in result && result.headers
+    ? result.headers
+    : {};
+}
+
 /**
  * Writes an HTML response, gzip-compressing it when the client supports it
  * and the body is large enough for compression to be worthwhile. Compression
@@ -288,6 +372,16 @@ function sendHtml(
   html: string,
   extraHeaders: Record<string, string> = {}
 ): void {
+  // A response already started must not get a second one, e.g. from a
+  // caller's error fallback after the first write failed.
+  if (res.headersSent) return;
+  if (clientGone(res)) {
+    // Nothing is written, but the request is still recorded with the status
+    // it would have had rather than the default 200.
+    res.statusCode = statusCode;
+    return;
+  }
+
   const body = Buffer.from(html, "utf8");
   const headers: Record<string, string> = {
     ...extraHeaders,
@@ -300,9 +394,25 @@ function sendHtml(
   if (body.length >= GZIP_THRESHOLD_BYTES && acceptsGzip(req.headers)) {
     headers["content-encoding"] = "gzip";
     res.writeHead(statusCode, headers);
-    pipeline(Readable.from(body), createGzip(), res, (err) =>
-      logStreamFailure("gzip HTML response failed", err)
-    );
+    const source = Readable.from(body);
+    const gzip = createGzip();
+    // The connection can still close between the check above and here; Bun
+    // reports that by throwing rather than through the callback.
+    try {
+      pipeline(source, gzip, res, (err) =>
+        logStreamFailure("gzip HTML response failed", err)
+      );
+    } catch (err) {
+      source.destroy();
+      gzip.destroy();
+      // Headers are already out, so the response can't be answered any other
+      // way. Closing it frees the client and lets `responseFinished` settle.
+      res.destroy(err as Error);
+      logStreamFailure(
+        "gzip HTML response failed",
+        err as NodeJS.ErrnoException
+      );
+    }
     return;
   }
 
@@ -314,6 +424,24 @@ function sendHtml(
 
 // Instantiated by startProdServer(); never created in dev mode.
 let store!: ArtifactStore;
+
+// The push relay (`/api/notifications/*`). Created by whichever server starts.
+let notificationsRelay: NotificationsRelay | null = null;
+
+/**
+ * Answers for Custom Branding domains, where push is off: a push's link opens
+ * the main site, and people there have accounts of their own that the relay's
+ * calls to CasualOS, made in the main site's name, aren't set up for.
+ */
+const brandedSiteRelay = createNotificationsRelay({
+  config: readNotificationsConfig({}),
+});
+
+function notificationsRelayFor(
+  site: SiteResolution
+): NotificationsRelay | null {
+  return site.kind === "primary" ? notificationsRelay : brandedSiteRelay;
+}
 
 // ─── Pointer cache (branch → live buildId), short TTL ────────────────────────
 const pointerCache = new PointerCache<BranchPointer | null>(
@@ -448,34 +576,45 @@ export interface Route {
  * Maps a request URL to a branch deployment. Branch deployments are mounted
  * under a `/b/<branch>` path prefix, optionally pinned to a build via
  * `/b/<branch>/<buildId>`; everything else resolves to the root branch.
+ * Returns `null` for a branch or build name no deployment can have.
  */
-function resolveRoute(rawUrl: string): Route {
+function resolveRoute(rawUrl: string): Route | null {
   const parsed = new URL(rawUrl, "http://localhost");
-  const appUrl = `${parsed.pathname}${parsed.search}`;
   const segments = parsed.pathname.split("/").filter(Boolean);
 
   if (segments[0] === "b" && segments.length >= 2) {
-    const branchSeg = segments[1]!;
-    const versionSeg = segments[2];
-    const patternVersion = versionSeg
-      ? decodeURIComponent(versionSeg)
-      : undefined;
-    const basePath = versionSeg
-      ? `/b/${branchSeg}/${versionSeg}`
-      : `/b/${branchSeg}`;
+    const branch = segments[1]!;
+    const patternVersion = segments[2];
+    if (
+      !isDeploymentName(branch) ||
+      (patternVersion !== undefined && !isDeploymentName(patternVersion))
+    ) {
+      return null;
+    }
 
     return {
-      branch: decodeURIComponent(branchSeg),
-      basePath,
-      appUrl,
+      branch,
+      basePath: patternVersion
+        ? `/b/${branch}/${patternVersion}`
+        : `/b/${branch}`,
+      appUrl: `${parsed.pathname}${parsed.search}`,
       patternVersion,
     };
   }
 
+  return rootRoute(rawUrl);
+}
+
+/**
+ * The root branch, whatever the path. Custom domains always get this, so a
+ * `/b/<branch>` preview can't be opened under a church's address.
+ */
+function rootRoute(rawUrl: string): Route {
+  const parsed = new URL(rawUrl, "http://localhost");
   return {
     branch: ROOT_BRANCH,
     basePath: "",
-    appUrl,
+    appUrl: `${parsed.pathname}${parsed.search}`,
     patternVersion: undefined,
   };
 }
@@ -491,7 +630,8 @@ export async function renderAndRespond(
   res: ServerResponse,
   render: RenderFn,
   route: Route,
-  preRenderedHtml: string
+  preRenderedHtml: string,
+  siteConfig: SiteAppConfig = {}
 ): Promise<void> {
   const { renderedAsMobile, renderedAsWebKit, acceptedLanguages } =
     clientConfigFromHeaders(req.headers);
@@ -517,6 +657,7 @@ export async function renderAndRespond(
             renderedAsMobile,
             renderedAsWebKit,
             acceptedLanguages,
+            ...siteConfig,
           },
           html: preRenderedHtml,
         });
@@ -541,6 +682,10 @@ export async function renderAndRespond(
   }
 
   if (typeof result === "object" && result !== null && "redirectTo" in result) {
+    if (clientGone(res)) {
+      res.statusCode = result.redirectStatus ?? 301;
+      return;
+    }
     res.writeHead(result.redirectStatus ?? 301, {
       location: result.redirectTo,
       ...(result.vary ? { vary: result.vary } : {}),
@@ -559,6 +704,7 @@ export async function renderAndRespond(
   // The HTML is per-build and cheap to regenerate; let the CDN cache it
   // briefly but always revalidate so a pointer flip is picked up fast.
   sendHtml(req, res, notFound ? 404 : 200, html, {
+    ...pageHeaders(result),
     "cache-control": "public, max-age=0, must-revalidate",
   });
 }
@@ -663,35 +809,99 @@ async function proxyAsset(
       const upstreamBody = Readable.fromWeb(
         upstream.body as NodeReadableStream<Uint8Array>
       );
+      const gzip = shouldGzip ? createGzip() : null;
+      // When the asset host fails mid-body, `pipeline` closes the response as
+      // it tears down, so `disconnected` below wins the race and the failure
+      // would pass for a client that left. Watching the stages themselves
+      // catches it. Attached before streaming starts so no error is missed.
+      let stageError: NodeJS.ErrnoException | undefined;
+      const noteStageError = (err: NodeJS.ErrnoException): void => {
+        stageError ??= err;
+      };
+      upstreamBody.on("error", noteStageError);
+      gzip?.on("error", noteStageError);
       // Listeners are attached before streaming starts, so a disconnect that
       // happens immediately is not missed.
       const disconnected = responseFinished(req, res);
-      const streaming = shouldGzip
-        ? streamPipeline(upstreamBody, createGzip(), res)
+      const streaming = gzip
+        ? streamPipeline(upstreamBody, gzip, res)
         : streamPipeline(upstreamBody, res);
       // Under Bun this promise never settles when the client goes away, hence
       // the race below. Marking it handled here keeps a late rejection from
       // surfacing as an unhandled one; `race` still sees the original.
       void streaming.catch(() => {});
+      let failure: NodeJS.ErrnoException | undefined;
       try {
         await Promise.race([streaming, disconnected]);
       } catch (err) {
-        const streamErr = err as NodeJS.ErrnoException;
+        failure = err as NodeJS.ErrnoException;
+      }
+      failure ??= stageError;
+      if (failure) {
         logStreamFailure(
           `Asset proxy${shouldGzip ? " gzip" : ""} failed for ${pathAndQuery}`,
-          streamErr
+          failure
         );
         // A client that navigates away mid-download aborts the stream. That is
         // normal browser behaviour, not a server fault, so it should not mark
         // the span as an error.
-        if (streamErr.code !== "ERR_STREAM_PREMATURE_CLOSE") {
-          recordError(span, err);
+        if (!isClientDisconnect(failure)) {
+          recordError(span, failure);
         }
-      } finally {
-        recordAssetProxy(proxyStart, upstream.status);
       }
+      recordAssetProxy(proxyStart, upstream.status);
     }
   );
+}
+
+/**
+ * Where a root-scoped file is on the asset host. Usually the same path, but a
+ * branch's own app files (see `branchAppFiles.ts`) are found through the same
+ * pointer as its pages. Each build's copy has its own URL there, so the CDN
+ * can't hand out an older build's. Null when the root branch has no live build.
+ */
+async function assetPathFor(pathname: string): Promise<string | null> {
+  if (!isBranchAppFile(pathname)) return pathname;
+  const pointer = await resolvePointer(ROOT_BRANCH);
+  return (
+    pointer && branchAppFileAssetPath(pathname, ROOT_BRANCH, pointer.buildId)
+  );
+}
+
+/**
+ * A branded domain's web app manifest: Seed Bible's own from the asset host,
+ * renamed after the branding (see `CustomDomains.brandedManifest`). Falls
+ * back to proxying the plain manifest when either can't be read, since a
+ * page without a manifest can't be installed at all.
+ */
+async function serveBrandedManifest(
+  req: IncomingMessage,
+  res: ServerResponse,
+  domains: CustomDomains,
+  domain: BrandedDomain,
+  manifestPath: string
+): Promise<void> {
+  try {
+    const upstream = await fetch(`${ASSET_HOST}${manifestPath}`, {
+      signal: AbortSignal.timeout(5_000),
+    });
+    const base: unknown = upstream.ok ? await upstream.json() : null;
+    const manifest =
+      base && typeof base === "object" && !Array.isArray(base)
+        ? await domains.brandedManifest(domain, base as Record<string, unknown>)
+        : null;
+    if (manifest) {
+      res.writeHead(200, {
+        "content-type": "application/manifest+json",
+        "cache-control": "public, max-age=0, must-revalidate",
+      });
+      res.end(JSON.stringify(manifest));
+      return;
+    }
+  } catch (err) {
+    console.error(`Branded manifest failed for ${domain.hostname}:`, err);
+  }
+  await proxyAsset(req, res, manifestPath);
 }
 
 /**
@@ -713,13 +923,28 @@ async function handle(
     return;
   }
 
-  const parsedUrl = new URL(url, "http://localhost");
+  const parsedUrl = parseRequestUrl(url, res);
+  if (!parsedUrl) return;
+
+  // Asked by the reverse proxy, under its own host name rather than the
+  // domain in question, so it comes before anything that depends on the host.
+  if (parsedUrl.pathname === TLS_ALLOWED_PATH) {
+    await handleTlsAllowed(res, parsedUrl, customDomains);
+    return;
+  }
 
   // Also answered untraced: only Apple's and Google's verifiers fetch these.
   // Must come before the asset proxy, which would otherwise claim
   // `assetlinks.json` by its extension and forward it to the CDN.
   const appLinksFile = appLinksFileFor(parsedUrl.pathname, APP_LINKS);
   if (appLinksFile !== null) {
+    // On a custom domain they would let the native apps claim the church's
+    // address and open its links in Seed Bible's own app.
+    if (customDomains && !customDomains.isPrimaryHost(req.headers.host)) {
+      res.writeHead(404, { "content-type": "text/plain" });
+      res.end("Not found");
+      return;
+    }
     res.writeHead(200, {
       "content-type": "application/json",
       "cache-control": "public, max-age=3600",
@@ -736,11 +961,7 @@ async function handle(
   const routeName = isAssetRequest
     ? "asset-proxy"
     : routeLabel(parsedUrl.pathname);
-  // Resolved once here and handed to dispatch, which needs the same value for
-  // actual routing — deriving it twice risks the two copies drifting apart.
-  const route = resolveRoute(url);
-  const metricBranch =
-    isAssetRequest || routeName === "/__invalidate" ? "" : route.branch;
+  let metricBranch = "";
   const start = performance.now();
   recordRequestTiming(req, { start });
 
@@ -766,7 +987,31 @@ async function handle(
     },
     async (span) => {
       try {
-        await dispatch(req, res, url, parsedUrl, route, isAssetRequest, span);
+        // Inside the span, so a slow custom domain lookup shows in the trace.
+        const site = await resolveSite(req);
+        // Resolved once here and handed to dispatch, which needs the same
+        // value for actual routing — deriving it twice risks the two copies
+        // drifting apart.
+        const route =
+          site.kind === "primary" ? resolveRoute(url) : rootRoute(url);
+        if (
+          route &&
+          !isAssetRequest &&
+          routeName !== "/__invalidate" &&
+          !routeName.startsWith("/api/notifications/")
+        ) {
+          metricBranch = route.branch;
+        }
+        await dispatch(
+          req,
+          res,
+          url,
+          parsedUrl,
+          route,
+          site,
+          isAssetRequest,
+          span
+        );
         // Gzipped and proxied responses stream after dispatch returns; wait for
         // the body to be flushed so the recorded duration covers it.
         await responseFinished(req, res);
@@ -788,10 +1033,31 @@ async function dispatch(
   res: ServerResponse,
   url: string,
   parsedUrl: URL,
-  route: Route,
+  route: Route | null,
+  site: SiteResolution,
   isAssetRequest: boolean,
   span: Span
 ): Promise<void> {
+  if (site.kind === "unknown" || site.kind === "unavailable") {
+    const page = siteNotSetUpPage(
+      site,
+      customDomains?.config.publicOrigin ?? ""
+    );
+    sendHtml(req, res, page.status, page.html, page.headers);
+    return;
+  }
+
+  const relay = notificationsRelayFor(site);
+  if (
+    relay &&
+    (await serveNotificationsApi(relay, req, res, parsedUrl.pathname))
+  ) {
+    return;
+  }
+  if (parsedUrl.pathname === BRANDING_ICONS_API_PATH) {
+    await handleBrandingIconsRequest(req, res, { allowedHosts: LOGO_HOSTS });
+    return;
+  }
   if (parsedUrl.pathname === CUSTOMIZATION_ANALYTICS_PATH) {
     await handleCustomizationAnalytics(req, res, customizationAnalytics);
     return;
@@ -805,7 +1071,7 @@ async function dispatch(
     return;
   }
 
-  if (url.startsWith("/__invalidate")) {
+  if (url.startsWith("/__invalidate") && site.kind === "primary") {
     if (
       INVALIDATION_SECRET &&
       req.headers["x-invalidation-secret"] !== INVALIDATION_SECRET
@@ -835,8 +1101,66 @@ async function dispatch(
   // backstops root-scoped same-origin files like the PWA shell (sw.js,
   // registerSW.js, the web manifest). Without an asset host configured there is
   // nowhere to forward them, so let them fall through to the app router (and 404).
+
   if (isAssetRequest) {
-    await proxyAsset(req, res, `${parsedUrl.pathname}${parsedUrl.search}`);
+    let assetPath: string | null;
+    try {
+      assetPath = await assetPathFor(parsedUrl.pathname);
+    } catch (err) {
+      console.error(`Finding ${parsedUrl.pathname} failed:`, err);
+      res.writeHead(502, { "content-type": "text/plain" });
+      res.end("Bad gateway");
+      return;
+    }
+    if (assetPath === null) {
+      res.writeHead(404, { "content-type": "text/plain" });
+      res.end("Not found");
+      return;
+    }
+    if (
+      site.kind === "branded" &&
+      (parsedUrl.pathname === WEB_MANIFEST_PATH ||
+        parsedUrl.pathname === BRANCH_MANIFEST_PATH) &&
+      customDomains
+    ) {
+      await serveBrandedManifest(
+        req,
+        res,
+        customDomains,
+        site.domain,
+        assetPath
+      );
+      return;
+    }
+    await proxyAsset(req, res, `${assetPath}${parsedUrl.search}`);
+    return;
+  }
+
+  if (site.kind === "branded" && customDomains) {
+    const redirectTo = await customDomains.customizationRedirect(
+      site.domain,
+      parsedUrl
+    );
+    if (redirectTo !== null) {
+      res.writeHead(302, { location: redirectTo });
+      res.end();
+      return;
+    }
+  }
+  const siteConfig = siteAppConfig(site, customDomains);
+
+  if (!route) {
+    // Often a real branch's link with something else stuck on the end.
+    const branch = parsedUrl.pathname.split("/").filter(Boolean)[1] ?? "";
+    const latestLink = isDeploymentName(branch)
+      ? `<p><a href="/b/${branch}">Open the latest build</a></p>`
+      : "";
+    sendHtml(
+      req,
+      res,
+      404,
+      `<!doctype html><meta charset=utf-8><h1>404</h1><p>No such deployment.</p>${latestLink}`
+    );
     return;
   }
 
@@ -854,7 +1178,7 @@ async function dispatch(
         req,
         res,
         404,
-        `<!doctype html><meta charset=utf-8><h1>404</h1><p>No deployment for branch <code>${route.branch}</code>.</p>`
+        `<!doctype html><meta charset=utf-8><h1>404</h1><p>No deployment for branch <code>${escapeHtml(route.branch)}</code>.</p>`
       );
       return;
     }
@@ -919,7 +1243,8 @@ async function dispatch(
             res,
             held.build.render,
             route,
-            preRenderedHtml
+            preRenderedHtml,
+            siteConfig
           );
         } finally {
           held.release();
@@ -948,7 +1273,8 @@ async function dispatch(
             res,
             build.render,
             route,
-            preRenderedHtml
+            preRenderedHtml,
+            siteConfig
           );
         } finally {
           release();
@@ -965,6 +1291,16 @@ async function dispatch(
       "cache-control": "public, max-age=0, must-revalidate",
     });
   } catch (err) {
+    if (err instanceof BuildNotFoundError && route.patternVersion) {
+      const branchHref = `/b/${encodeURIComponent(route.branch)}`;
+      sendHtml(
+        req,
+        res,
+        404,
+        `<!doctype html><meta charset=utf-8><h1>404</h1><p>No build <code>${escapeHtml(route.patternVersion)}</code> for branch <code>${escapeHtml(route.branch)}</code>.</p><p><a href="${escapeHtml(branchHref)}">Open the latest build</a></p>`
+      );
+      return;
+    }
     console.error(`Render failed for ${route.branch} (${url}):`, err);
     // Swallowed here so the client still gets a page; record it on the span so
     // it is not swallowed from the trace too.
@@ -997,7 +1333,10 @@ function installShutdownHandlers(server: Server, telemetry: Telemetry): void {
 
   const stop = (signal: NodeJS.Signals): void => {
     console.log(`Received ${signal}; shutting down.`);
-    server.close(() => void finish());
+    // The relay answers before it sends, so a push can outlast its request.
+    server.close(() => {
+      void (notificationsRelay?.idle() ?? Promise.resolve()).finally(finish);
+    });
     // A hung keep-alive connection must not block the flush indefinitely.
     setTimeout(() => void finish(), SHUTDOWN_GRACE_MS).unref();
   };
@@ -1013,15 +1352,29 @@ export function startProdServer(port: number = PORT): Server {
     rootBranch: ROOT_BRANCH,
   });
   store = instrumentStore(createStore(), storeBackend);
+  const relay = (notificationsRelay = createNotificationsRelay({
+    config: readNotificationsConfig(),
+  }));
 
   const server = createServer((req, res) => {
-    void handle(req, res);
+    // An uncaught rejection would exit the process, so a request that hits a
+    // bug must only fail itself.
+    handle(req, res).catch((err: unknown) => {
+      console.error(`Request failed for ${req.url}:`, err);
+      if (res.headersSent) {
+        res.destroy();
+        return;
+      }
+      res.writeHead(500, { "content-type": "text/plain" });
+      res.end("Internal server error");
+    });
   }).listen(port, () => {
     console.log(
-      `Seed Bible host server listening on :${port} (root branch: ${ROOT_BRANCH}, store: ${storeBackend}, SSR branches: ${[...ALLOWED_SSR_BRANCHES].join(", ") || "(none)"}, default SSR branch: ${DEFAULT_SSR_BRANCH || "(none)"}, telemetry: ${telemetry.enabled ? "on" : "off"})`
+      `Seed Bible host server listening on :${port} (root branch: ${ROOT_BRANCH}, store: ${storeBackend}, SSR branches: ${[...ALLOWED_SSR_BRANCHES].join(", ") || "(none)"}, default SSR branch: ${DEFAULT_SSR_BRANCH || "(none)"}, telemetry: ${telemetry.enabled ? "on" : "off"}, push relay: ${relay.isEnabled() ? "on" : "off"})`
     );
   });
 
+  void relay.signIn();
   installShutdownHandlers(server, telemetry);
   return server;
 }
@@ -1048,9 +1401,33 @@ async function startDevServer(): Promise<void> {
     rootBranch: ROOT_BRANCH,
   });
 
+  // Ahead of everything else that parses the address, as in production.
+  app.use((req, res, next) => {
+    if (parseRequestUrl(req.originalUrl, res)) next();
+  });
+
   // Registered ahead of Vite's middleware so it wraps the whole chain. No-op
   // unless an OTLP endpoint is configured.
   app.use(expressSpanMiddleware(ROOT_BRANCH));
+
+  // Ahead of Vite and the SSR catch-all, which would otherwise answer these
+  // paths with a page.
+  const relay = (notificationsRelay = createNotificationsRelay({
+    config: readNotificationsConfig(),
+  }));
+  app.use(async (req, res, next) => {
+    const { pathname } = new URL(req.originalUrl, "http://localhost");
+    if (!relay.handles(pathname)) {
+      next();
+      return;
+    }
+    const siteRelay = notificationsRelayFor(await resolveSite(req)) ?? relay;
+    await serveNotificationsApi(siteRelay, req, res, pathname);
+  });
+
+  app.use(BRANDING_ICONS_API_PATH, (req, res) => {
+    void handleBrandingIconsRequest(req, res, { allowedHosts: LOGO_HOSTS });
+  });
 
   app.use(CUSTOMIZATION_ANALYTICS_PATH, (req, res) => {
     void handleCustomizationAnalytics(req, res, customizationAnalytics);
@@ -1079,6 +1456,27 @@ async function startDevServer(): Promise<void> {
       res.end();
       return;
     }
+
+    const site = await resolveSite(req);
+    if (site.kind === "unknown" || site.kind === "unavailable") {
+      const page = siteNotSetUpPage(
+        site,
+        customDomains?.config.publicOrigin ?? ""
+      );
+      sendHtml(req, res, page.status, page.html, page.headers);
+      return;
+    }
+    if (site.kind === "branded" && customDomains) {
+      const redirectTo = await customDomains.customizationRedirect(
+        site.domain,
+        url
+      );
+      if (redirectTo !== null) {
+        res.redirect(302, redirectTo);
+        return;
+      }
+    }
+    const siteConfig = siteAppConfig(site, customDomains);
 
     // 1. Read index.html. A failure here means there's nothing to fall back
     //    to, so it's a genuine error.
@@ -1133,6 +1531,7 @@ async function startDevServer(): Promise<void> {
                 renderedAsMobile,
                 renderedAsWebKit,
                 acceptedLanguages,
+                ...siteConfig,
               },
               html: transformed,
             });
@@ -1151,6 +1550,7 @@ async function startDevServer(): Promise<void> {
       // URLs being migrated to path-based routes, or a 404 for an
       // unrecognized book that couldn't be corrected).
       if (typeof result === "object" && result && "redirectTo" in result) {
+        if (clientGone(res)) return;
         if (result.vary) {
           res.set("Vary", result.vary);
         }
@@ -1166,7 +1566,7 @@ async function startDevServer(): Promise<void> {
       const html = typeof result === "string" ? result : result.html;
 
       // 5. Send the rendered HTML back.
-      sendHtml(req, res, notFound ? 404 : 200, html);
+      sendHtml(req, res, notFound ? 404 : 200, html, pageHeaders(result));
     } catch (e) {
       if (e instanceof Error) {
         // Let Vite fix the stack trace so it maps back to the actual source.
@@ -1182,9 +1582,15 @@ async function startDevServer(): Promise<void> {
     }
   });
 
+  const envFiles = loadedEnvFiles(process.cwd(), process.env.NODE_ENV);
   const server = app.listen(PORT, () => {
     console.log(
-      `Seed Bible dev server running at http://localhost:${PORT} (telemetry: ${telemetry.enabled ? "on" : "off"})`
+      `Seed Bible dev server running at http://localhost:${PORT} (telemetry: ${telemetry.enabled ? "on" : "off"}, push relay: ${relay.isEnabled() ? "on" : "off"})`
+    );
+    console.log(
+      envFiles.length > 0
+        ? `Settings read from ${envFiles.join(", ")}`
+        : "No .env file found; see .env.example"
     );
   });
 

@@ -33,6 +33,7 @@ import type { AppState } from "./SeedBibleStateManager";
 import type {
   BibleBelowReaderToolContext,
   BibleTool,
+  BibleToolbarToolContext,
   BibleToolContext,
   ManagedBibleToolItem,
   QuickToolContext,
@@ -762,7 +763,7 @@ export function startSandboxSession(
     });
     switch (definition.surface) {
       case "toolbar":
-        context.tools.registerToolbarTool(build<BibleToolContext>());
+        context.tools.registerToolbarTool(build<BibleToolbarToolContext>());
         break;
       case "verse":
         context.tools.registerVerseToolbarTool(build<BibleToolContext>());

@@ -43,7 +43,9 @@ import {
   SbTabsIcon,
   StopIcon,
   TodayIcon,
+  DiscoverSearchIcon,
 } from "../../components/icons";
+import { DISCOVER_PANE_ID } from "../Discover/DiscoverPane";
 import { Fragment, type ComponentChildren, type JSX, type Ref } from "preact";
 import { createPortal } from "preact/compat";
 import { useCallback, useEffect, useLayoutEffect, useRef } from "preact/hooks";
@@ -84,10 +86,14 @@ import {
 } from "../Discover/AnnotationsSection";
 import {
   VerseTaggedResultsSections,
+  type VerseTaggedResultGroup,
   verseTaggedResultsFor,
 } from "../Discover/DiscoveredResultsSections";
 import type { TabsManager } from "../../managers/TabsManager";
-import type { VerseRef } from "../../managers/BibleDataManager";
+import type {
+  BibleDataManager,
+  VerseRef,
+} from "../../managers/BibleDataManager";
 import type { LoginManager } from "../../managers/LoginManager";
 import type { ModalManager } from "../../managers/ModalManager";
 import { DEFAULT_HIGHLIGHT_IDS } from "../../managers/ThemeManager";
@@ -96,6 +102,7 @@ import {
   preloadColorPicker,
 } from "../ColorPicker/LazyColorPicker";
 import { IconButton } from "../IconButton/IconButton";
+import { FilterPills } from "../FilterPills/FilterPills";
 
 /** Shared always-true visibility for Chat when `?chatFirst=true`. */
 const CHAT_FIRST_VISIBLE = signal(true);
@@ -802,6 +809,7 @@ function VerseToolbarAnnotationGroup(props: {
   ownAnnotations: ReadonlySet<Annotation>;
   tabs: TabsManager;
   login: LoginManager;
+  bibleData: BibleDataManager;
   annotations: AnnotationsManager;
   modals: ModalManager;
   toast: SeedBibleState["app"]["toast"];
@@ -815,6 +823,7 @@ function VerseToolbarAnnotationGroup(props: {
     ownAnnotations,
     tabs,
     login,
+    bibleData,
     annotations,
     modals,
     toast,
@@ -861,6 +870,7 @@ function VerseToolbarAnnotationGroup(props: {
               modals={modals}
               toast={toast}
               login={login}
+              bibleData={bibleData}
               onReferenceClick={onReferenceClick}
               otherPeoplePresent={otherPeoplePresent}
               ownAnnotations={ownAnnotations}
@@ -890,13 +900,12 @@ const VERSE_SHEET_PINNED_MIN_NOTE_ROOM_PX = 48;
 /**
  * Registered tools that come right after Highlight and Save on the mobile
  * sheet, in this order, ahead of everything else. With Highlight and Save that
- * makes the collapsed row Highlight, Save, Note, Copy and starts the drawer
- * with Share and Compare, so extension tools (Ask AI, ...) can't
+ * makes the collapsed row Highlight, Save, Note, Share and starts the drawer
+ * with Compare, so extension tools (Ask AI, ...) can't
  * push the core actions off the first row however low their priority.
  */
 const VERSE_SHEET_LEADING_TOOL_IDS = [
   "annotate-verse",
-  "copy-verse",
   "share-verse",
   "compare-verses",
 ];
@@ -982,10 +991,6 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
     () => selectedTab.value?.sharedSession ?? null
   );
 
-  if (!readingState.value) {
-    return null;
-  }
-
   // On desktop the playlist editor keeps this toolbar only over a scripture
   // step's page, where moving chapters can re-point the step; its list and
   // other steps' cards cover the reader.
@@ -1014,7 +1019,11 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
   // `initialLoadSettled`, not `initialChapterLoadSettled`: the catalog is a
   // separate request from the chapter, so the chapter can settle first and
   // leave that narrower latch true while the catalog is still on its way.
-  if (import.meta.env.SSR && !readingState.value.initialLoadSettled.value) {
+  if (
+    import.meta.env.SSR &&
+    readingState.value &&
+    !readingState.value.initialLoadSettled.value
+  ) {
     throw readingState.value.chapterDataPromise;
   }
 
@@ -1035,7 +1044,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
 
   const tools = useComputed(() => {
     const resolved = toolsManager.getToolbarTools({
-      readingState: readingState.value!,
+      readingState: readingState.value,
       sharedSession: sessionState.value,
       selectorState: selector,
       tabs: tabs,
@@ -1054,9 +1063,8 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       chats,
       openSidebar: sidebar.openSidebar,
       openSearch: sidebar.openSearch,
-      toggleSearch: sidebar.toggleSearchPanel,
+      toggleSearch: props.state.app.toggleDiscoverSearch,
       openChat: sidebar.toggleChatPanel,
-      openDiscover: props.state.app.openDiscover,
       toast: props.state.app.toast,
       modals: props.state.modals,
       app: props.state.app,
@@ -1102,9 +1110,10 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
   );
 
   // Controllable tools that keep their own button instead of going into the
-  // More menu. On mobile that's just Search (it has its own bottom tab). Chat
-  // is not kept out even under chat-first: the mobile bar is fixed at five
-  // tabs, so the More menu is chat's only home there. On desktop it's Search
+  // More menu. On mobile that's just Discover (it has its own bottom tab).
+  // Chat is not kept out even under chat-first: the mobile bar is fixed at
+  // five tabs, so the More menu is chat's only home there. On desktop it's
+  // Discover
   // plus Chat under chat-first — Books is not controllable, so it always
   // stays. Everything else, including every extension tool, goes into More on
   // mobile; on desktop it goes into More unless it all fits in the primary
@@ -1113,8 +1122,8 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
     () =>
       new Set(
         !isSmallScreen.value && isChatFirst
-          ? ["open-search", "open-chat"]
-          : ["open-search"]
+          ? ["open-discover", "open-chat"]
+          : ["open-discover"]
       )
   );
 
@@ -1193,8 +1202,11 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
   );
 
   const verseToolbarTools = useComputed(() => {
+    if (!selectionState.value) {
+      return [];
+    }
     const resolved = toolsManager.getVerseToolbarTools({
-      readingState: selectionState.value!,
+      readingState: selectionState.value,
       sharedSession: sessionState.value,
       selectorState: selector,
       tabs: tabs,
@@ -1214,7 +1226,6 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       openSidebar: sidebar.openSidebar,
       openSearch: sidebar.openSearch,
       openChat: sidebar.openChatPanel,
-      openDiscover: props.state.app.openDiscover,
       toast: props.state.app.toast,
       modals: props.state.modals,
       app: props.state.app,
@@ -1237,20 +1248,18 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
   });
 
   const hasVerseSelection = useComputed(
-    () => selectionState.value!.selectedVerses.value.length > 0
+    () => (selectionState.value?.selectedVerses.value.length ?? 0) > 0
   );
   const isMinimalEmbed = useComputed(
     () => props.state.app.isMinimalEmbed?.value ?? false
   );
+  const isCompactEmbed = useComputed(
+    () => props.state.app.isCompactEmbed?.value ?? false
+  );
 
   const selectionDiscoveredContent = useComputed(() => {
     const rs = selectionState.value;
-    if (
-      !rs ||
-      !props.state.app.isMobile.value ||
-      isMinimalEmbed.value ||
-      !settings.settings.value.discoveredContent.showContent
-    ) {
+    if (!rs || !props.state.app.isMobile.value || isMinimalEmbed.value) {
       return [];
     }
     return verseTaggedResultsFor(rs, props.state.discover.contentTypes.value);
@@ -1555,10 +1564,14 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       props.state.isYourContentOpen.value
   );
   const activeMobileTab = useComputed<
-    "today" | "you" | "bible" | "search" | "more" | "none"
+    "today" | "you" | "bible" | "discover" | "more" | "none"
   >(() => {
     if (isMoreMenuOpen.value) return "more";
-    if (sidebar.isSearchPanelOpen.value) return "search";
+    // The Discover pane, not just a Discover view: on a phone the playlist
+    // editor is a Discover view too, but it stands in for the reader.
+    if (panes.panes.value.some((pane) => pane.id === DISCOVER_PANE_ID)) {
+      return "discover";
+    }
     if (isProfileOpen.value) return "you";
     if (sidebar.isSettingsOpen.value) return "none";
     // Chat, Saves and Bookmarks are all reached from More, so More stays lit
@@ -1597,11 +1610,14 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
   // The audio-reader extension's play/pause control, surfaced here instead
   // of the quick toolbar on mobile. `app` is forwarded so `showInEmbedded`
   // can hide the control in a partner-site embed.
-  const audioPlayTool = useComputed(
-    () =>
+  const audioPlayTool = useComputed(() => {
+    if (!readingState.value) {
+      return null;
+    }
+    return (
       toolsManager
         .getQuickTools({
-          readingState: readingState.value!,
+          readingState: readingState.value,
           playlists: props.state.playlists,
           annotations: props.state.annotations,
           features: props.state.features,
@@ -1611,7 +1627,8 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
           readingPlans: props.state.readingPlans,
         })
         .find((tool) => tool.id === "ext_audioReader-play") ?? null
-  );
+    );
+  });
   // The mobile floating nav pill sits above everything, including the
   // fullscreen Discover panel used for playback. While a playlist is
   // playing, its chapter prev/next arrows are replaced with playlist
@@ -1629,7 +1646,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
   );
 
   const floatingAnchor = useComputed(() =>
-    selectionState.value!.selectedVerses.value.reduce<{
+    (selectionState.value?.selectedVerses.value ?? []).reduce<{
       x: number;
       y: number;
       selectedAt: number;
@@ -2123,6 +2140,12 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
    */
   const verseSheetNoteScrollKeyRef = useRef<string | null>(null);
 
+  /** The verse sheet's pill filter: "all", "annotations" or a content group. */
+  const verseSheetFilter = useSignal<string>("all");
+  useEffect(() => {
+    verseSheetFilter.value = "all";
+  }, [verseSheetSelectionKey.value]);
+
   useEffect(() => {
     const placedSelection = verseSheetNoteScrollKeyRef.current;
     verseSheetNoteScrollKeyRef.current = null;
@@ -2157,6 +2180,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       );
       if (!group) return;
 
+      verseSheetFilter.value = "all";
       isVerseSheetExpanded.value = true;
       verseSheetNoteScrollKeyRef.current = verseSheetSelectionKey.peek();
       const groupKey =
@@ -2364,6 +2388,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
     isHighlightPickerOpen.value,
     isSmallScreen.value,
     isMinimalEmbed.value,
+    isCompactEmbed.value,
     activeMobileTab.value,
     sessionState.value?.follow?.value?.connectionId,
     sessionState.value?.follow?.value?.status,
@@ -2521,12 +2546,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       return;
     }
     isMoreMenuOpen.value = false;
-    sidebar.closeSearchPanel();
-    sidebar.closeChatPanel();
-    sidebar.closeSettings();
-    sidebar.closeSidebar();
-    panes.closeAll();
-    props.state.today.open();
+    props.state.app.openTodayScreen();
   };
 
   // The "You" tab. Tapping it again while the Profile screen is up closes it,
@@ -2863,6 +2883,9 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
   };
 
   const getReaderNavLabel = () => {
+    if (!readingState.value) {
+      return <div>{t("books", { defaultValue: "Books" })}</div>;
+    }
     return (
       <>
         <div>{resolveBookName(readingState.value?.bookId.value) || " "}</div>
@@ -2929,13 +2952,53 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
     return getReaderNavLabel();
   };
 
+  // Pills narrow the sheet to one category (Notes, or one kind of content,
+  // named as its section is) once there's more than one to choose from.
+  const contentGroupKey = (group: VerseTaggedResultGroup) =>
+    group.definition ? `type:${group.definition.id}` : "content";
+  const verseSheetCategories = [
+    ...(selectionAnnotations.value.length > 0
+      ? [
+          {
+            value: "annotations",
+            label: t("notes", { defaultValue: "Notes" }),
+          },
+        ]
+      : []),
+    ...selectionDiscoveredContent.value.map((group) => ({
+      value: contentGroupKey(group),
+      label: group.definition
+        ? translateTitle(t, group.definition.title)
+        : t("content", { defaultValue: "Content" }),
+    })),
+  ];
+  const showVerseSheetFilters = verseSheetCategories.length > 1;
+  const verseSheetFilterOptions = showVerseSheetFilters
+    ? [
+        { value: "all", label: t("all", { defaultValue: "All" }) },
+        ...verseSheetCategories,
+      ]
+    : [];
+  // Back to All when the chosen kind is gone (another verse, say).
+  const activeVerseSheetFilter = verseSheetFilterOptions.some(
+    (option) => option.value === verseSheetFilter.value
+  )
+    ? verseSheetFilter.value
+    : "all";
+  const visibleVerseSheetContent =
+    activeVerseSheetFilter === "all"
+      ? selectionDiscoveredContent.value
+      : selectionDiscoveredContent.value.filter(
+          (group) => contentGroupKey(group) === activeVerseSheetFilter
+        );
+
   return (
     <>
       {!shouldReplaceDefaultToolbar.value && (
         <div
           ref={toolbarWrapRef}
           className={`sb-reader-toolbar-wrap${
-            isMinimalEmbed.value ? " sb-reader-toolbar-wrap-embed" : ""
+            isCompactEmbed.value ? " sb-reader-toolbar-wrap-embed" : ""
           }`}
           dir={readingState.value?.translation.value?.textDirection ?? "auto"}
         >
@@ -3149,7 +3212,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
               );
             })()}
 
-          {!isMinimalEmbed.value && (
+          {!isCompactEmbed.value && (
             <div
               className={`sb-reader-toolbar${isSmallScreen.value ? " sb-reader-toolbar-mobile-layout" : " sb-reader-toolbar-labeled"}${
                 !isSmallScreen.value && audioPlayback.value
@@ -3264,22 +3327,24 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
 
                   <MobileBottomTab
                     iconNode={
-                      <CustomizableIcon id="search">
-                        <MaterialIcon>search</MaterialIcon>
+                      <CustomizableIcon id="discover">
+                        <DiscoverSearchIcon />
                       </CustomizableIcon>
                     }
-                    label={t("search", { defaultValue: "Search" })}
-                    active={activeMobileTab.value === "search"}
+                    label={t("discover", { defaultValue: "Discover" })}
+                    active={activeMobileTab.value === "discover"}
                     onClick={() => {
                       isMoreMenuOpen.value = false;
-                      panes.closeAll();
-                      // Dismiss the tabs/saves drawer if it's open.
-                      sidebar.closeSidebar();
-                      if (sidebar.isSearchPanelOpen.value) {
-                        sidebar.closeSearchPanel();
-                      } else {
-                        sidebar.openSearchPanel();
+                      // Dismiss whatever else covers the reader (Today, the
+                      // tabs/saves drawer, chat, settings) before Discover
+                      // fills the screen.
+                      if (activeMobileTab.value !== "discover") {
+                        panes.closeAll();
                       }
+                      sidebar.closeChatPanel();
+                      sidebar.closeSettings();
+                      sidebar.closeSidebar();
+                      props.state.app.toggleDiscoverSearch();
                     }}
                   />
 
@@ -4021,7 +4086,11 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
                       title={saveLabel}
                     >
                       <span className="sb-verse-toolbar-action-icon">
-                        <SaveStarIcon isSaved={isSelectionSaved} size={20} />
+                        <SaveStarIcon
+                          isSaved={isSelectionSaved}
+                          size={20}
+                          dashedWhenEmpty
+                        />
                       </span>
                       <span className="sb-verse-toolbar-action-label">
                         {saveLabel}
@@ -4141,44 +4210,63 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
                               {pinnedCards}
                             </div>
                           )}
-                          {selectionAnnotations.value.length > 0 && (
-                            <div className="sb-verse-toolbar-annotations">
-                              {groupAnnotationsByVerseRange(
-                                selectionAnnotations.value
-                              ).map((group) => {
-                                const groupKey =
-                                  group.annotations[0]?.id ??
-                                  `${group.startVerseNumber}-${group.endVerseNumber}`;
-                                return (
-                                  <VerseToolbarAnnotationGroup
-                                    key={groupKey}
-                                    id={`sb-verse-toolbar-annotation-group-${groupKey}`}
-                                    group={group}
-                                    ownAnnotations={
-                                      ownSelectionAnnotations.value
-                                    }
-                                    tabs={tabs}
-                                    login={props.state.login}
-                                    annotations={props.state.annotations}
-                                    modals={props.state.modals}
-                                    toast={props.state.app.toast}
-                                    openDiscover={props.state.app.openDiscover}
-                                    onReferenceClick={
-                                      props.state.app.openVerseReference
-                                    }
-                                    otherPeoplePresent={annotationListHasOtherAuthors(
-                                      selectionAnnotations.value,
-                                      props.state.login.userId.value
-                                    )}
-                                  />
-                                );
+                          {showVerseSheetFilters && (
+                            <FilterPills
+                              className="sb-verse-toolbar-filters"
+                              aria-label={t("verse-content-filters", {
+                                defaultValue:
+                                  "Filter this verse's notes and content",
                               })}
-                            </div>
+                              options={verseSheetFilterOptions}
+                              value={activeVerseSheetFilter}
+                              onChange={(value) => {
+                                verseSheetFilter.value = value;
+                              }}
+                            />
                           )}
-                          {selectionDiscoveredContent.value.length > 0 && (
+                          {selectionAnnotations.value.length > 0 &&
+                            (activeVerseSheetFilter === "all" ||
+                              activeVerseSheetFilter === "annotations") && (
+                              <div className="sb-verse-toolbar-annotations">
+                                {groupAnnotationsByVerseRange(
+                                  selectionAnnotations.value
+                                ).map((group) => {
+                                  const groupKey =
+                                    group.annotations[0]?.id ??
+                                    `${group.startVerseNumber}-${group.endVerseNumber}`;
+                                  return (
+                                    <VerseToolbarAnnotationGroup
+                                      key={groupKey}
+                                      id={`sb-verse-toolbar-annotation-group-${groupKey}`}
+                                      group={group}
+                                      ownAnnotations={
+                                        ownSelectionAnnotations.value
+                                      }
+                                      tabs={tabs}
+                                      login={props.state.login}
+                                      bibleData={props.state.bibleData}
+                                      annotations={props.state.annotations}
+                                      modals={props.state.modals}
+                                      toast={props.state.app.toast}
+                                      openDiscover={
+                                        props.state.app.openDiscover
+                                      }
+                                      onReferenceClick={
+                                        props.state.app.openVerseReference
+                                      }
+                                      otherPeoplePresent={annotationListHasOtherAuthors(
+                                        selectionAnnotations.value,
+                                        props.state.login.userId.value
+                                      )}
+                                    />
+                                  );
+                                })}
+                              </div>
+                            )}
+                          {visibleVerseSheetContent.length > 0 && (
                             <div className="sb-verse-toolbar-discovered">
                               <VerseTaggedResultsSections
-                                groups={selectionDiscoveredContent.value}
+                                groups={visibleVerseSheetContent}
                               />
                             </div>
                           )}

@@ -63,7 +63,9 @@ export function PlaylistPagePane(props: {
             className={`sb-playlist-page-back sb-playlist-page-save${
               props.isSaved ? " sb-playlist-page-save-saved" : ""
             }`}
-            icon={<SaveStarIcon isSaved={props.isSaved} size={24} />}
+            icon={
+              <SaveStarIcon isSaved={props.isSaved} size={24} dashedWhenEmpty />
+            }
             label={savePlaylistLabel(t, props.isSaved)}
             onClick={props.onSave}
           />

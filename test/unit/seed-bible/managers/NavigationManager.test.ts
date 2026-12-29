@@ -1,3 +1,5 @@
+// @vitest-environment jsdom
+import { effect, signal } from "@preact/signals";
 import {
   createNavigationManager as createUntrackedNavigationManager,
   type NavigationManager,
@@ -163,6 +165,22 @@ describe("createNavigationManager dispose", () => {
     expect(second.currentUrl.value.pathname).toBe("/genesis/1");
     // ...while the disposed one still ignores what it sees.
     expect(first.currentUrl.value.pathname).not.toBe("/genesis/1");
+  });
+
+  // A state outlives its manager (tests leave them behind, and effects keep
+  // running), so a URL-bound setting changed afterwards must not be snapped
+  // back to the URL the manager last saw — an effect that changes it again
+  // in response would loop forever.
+  it("stops syncing signals with the URL", () => {
+    const navigation = createNavigationManager();
+    const panel = signal<string | null>("open");
+    navigation.syncSignalsToUrl({ panel });
+    expect(navigation.currentUrl.value.searchParams.get("panel")).toBe("open");
+
+    navigation.dispose();
+    panel.value = null;
+
+    expect(panel.value).toBeNull();
   });
 
   it("is safe to call twice", () => {
@@ -388,6 +406,120 @@ describe("createNavigationManager history state", () => {
     navigation.push("/exodus/2");
     expect(navigation.getCurrentScrollPosition()).toBe(0);
     expect(window.location.pathname).toBe("/exodus/2");
+  });
+
+  it("keeps Today's scroll on its own entry, for Back to find, but not the next", () => {
+    const navigation = createNavigationManager();
+    navigation.push("/en/today");
+
+    navigation.stampCurrentState({ todayScrollPosition: 900 });
+    expect(navigation.getCurrentScrollPosition("todayScrollPosition")).toBe(
+      900
+    );
+    // The reader's own offset is a separate thing.
+    expect(navigation.getCurrentScrollPosition()).toBe(0);
+
+    navigation.push("/genesis/1");
+    expect(
+      navigation.getCurrentScrollPosition("todayScrollPosition")
+    ).toBeUndefined();
+    navigation.push("/en/today");
+    expect(
+      navigation.getCurrentScrollPosition("todayScrollPosition")
+    ).toBeUndefined();
+  });
+
+  describe("saveScrollPositionOnLeave", () => {
+    const back = async (href: string) => {
+      window.history.back();
+      await vi.waitFor(() =>
+        expect(window.location.pathname + window.location.search).toBe(href)
+      );
+    };
+    const todayScroll = (navigation: NavigationManager) =>
+      navigation.getCurrentScrollPosition("todayScrollPosition");
+
+    it("saves a page's place on the entry it's leaving, not the new one", async () => {
+      const navigation = createNavigationManager();
+      navigation.push("/en/today");
+      navigation.saveScrollPositionOnLeave("todayScrollPosition", 700);
+
+      navigation.push("/genesis/1");
+      expect(todayScroll(navigation)).toBeUndefined();
+
+      await back("/en/today");
+      expect(todayScroll(navigation)).toBe(700);
+    });
+
+    // Opening the search panel adds a step that stays on the same page.
+    it("saves it on each step that stays on the page", async () => {
+      const navigation = createNavigationManager();
+      navigation.push("/en/today");
+      navigation.saveScrollPositionOnLeave("todayScrollPosition", 700);
+      navigation.push("/en/today?search=open");
+      navigation.saveScrollPositionOnLeave("todayScrollPosition", 720);
+      navigation.push("/genesis/1");
+
+      await back("/en/today?search=open");
+      expect(todayScroll(navigation)).toBe(720);
+      await back("/en/today");
+      expect(todayScroll(navigation)).toBe(700);
+    });
+
+    it("doesn't save a page's place on the pages after it", async () => {
+      const navigation = createNavigationManager();
+      navigation.push("/en/today");
+      navigation.saveScrollPositionOnLeave("todayScrollPosition", 700);
+      navigation.push("/genesis/1");
+      navigation.push("/exodus/1");
+
+      await back("/genesis/1");
+      expect(todayScroll(navigation)).toBeUndefined();
+    });
+
+    it("saves nothing once it's cleared, or when the entry is replaced", async () => {
+      const navigation = createNavigationManager();
+      navigation.push("/en/today");
+      navigation.saveScrollPositionOnLeave("todayScrollPosition", 700);
+
+      navigation.replace("/en/today?search=open");
+      expect(todayScroll(navigation)).toBeUndefined();
+
+      navigation.saveScrollPositionOnLeave("todayScrollPosition", undefined);
+      navigation.push("/genesis/1");
+      await back("/en/today?search=open");
+      expect(todayScroll(navigation)).toBeUndefined();
+    });
+
+    it("keeps each offset when two are saved for the page", async () => {
+      const navigation = createNavigationManager();
+      navigation.push("/en/today");
+      navigation.saveScrollPositionOnLeave("todayScrollPosition", 700);
+      navigation.saveScrollPositionOnLeave("scrollPosition", 300);
+      navigation.push("/genesis/1");
+
+      await back("/en/today");
+      expect(todayScroll(navigation)).toBe(700);
+      expect(navigation.getCurrentScrollPosition()).toBe(300);
+    });
+
+    // A batch shows its new address straight away; saving the place of the
+    // page being left, as the batch's push is made, mustn't set it back.
+    it("keeps the new address while a batch leaves the page", () => {
+      const navigation = createNavigationManager();
+      navigation.push("/en/today");
+      navigation.saveScrollPositionOnLeave("todayScrollPosition", 700);
+      const seen: string[] = [];
+      const stop = effect(() => {
+        seen.push(navigation.currentUrl.value.pathname);
+      });
+
+      navigation.batchWrites(() => navigation.push("/en/john/3"));
+      stop();
+
+      expect(seen).toEqual(["/en/today", "/en/john/3"]);
+      expect(window.location.pathname).toBe("/en/john/3");
+    });
   });
 
   it("does not stamp after dispose", () => {

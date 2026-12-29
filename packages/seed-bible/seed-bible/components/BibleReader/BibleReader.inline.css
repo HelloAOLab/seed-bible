@@ -233,24 +233,42 @@
 }
 
 .sb-inline-footnote-button {
-  margin-inline-end: 0.25rem;
+  position: relative;
+  /* Raised by offset rather than `vertical-align: super`, which would make
+     every line with a marker taller than the lines around it. */
+  top: -0.55em;
   border: none;
   background: transparent;
-  color: inherit;
+  color: var(--sb-primary-color);
   cursor: pointer;
-  width: 1.125rem;
-  height: 1.125rem;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--sb-radius-full);
   padding: 0;
-  vertical-align: super;
+  /* Hugs the word it marks; the end margin stands in for the space some
+     translations leave out after a footnote. */
+  margin-block: 0;
+  margin-inline: 0.05em 0.25em;
+  font-size: 0.7em;
+  line-height: 1;
+  vertical-align: baseline;
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- sized to the marker, not a shared corner */
+  border-radius: 0.25em;
+}
+
+/* A larger tap target for fingers that doesn't push the text apart. It
+   stays off the word before the marker and the line above, where a tap
+   belongs to the verse, and grows down into the empty space under the
+   raised marker instead. */
+@media (pointer: coarse) {
+  .sb-inline-footnote-button::before {
+    content: "";
+    position: absolute;
+    inset-block: -0.2em -0.6em;
+    inset-inline: 0 -0.25em;
+  }
 }
 
 .sb-inline-footnote-button .material-symbols-outlined {
-  font-size: 0.8em;
-  line-height: 1;
+  font-size: 1em;
+  vertical-align: top;
 }
 
 .sb-inline-footnote-button:hover {
@@ -301,6 +319,24 @@
 .sb-bible-reader-mobile-header-text {
   flex: 1;
   min-width: 0;
+}
+
+/* A minimal embed's Custom Branding logo, at the start of the header. */
+.sb-bible-reader-mobile-header-brand {
+  display: inline-flex;
+  flex-shrink: 0;
+  width: 2rem;
+  height: 2rem;
+  overflow: hidden;
+  border: 1px solid var(--sb-divider-color);
+  border-radius: var(--sb-radius-full);
+  background: none;
+}
+
+.sb-bible-reader-mobile-header-brand > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .sb-bible-reader-mobile-header-title {
@@ -1236,9 +1272,10 @@
     align-items: unset;
   }
 
-  /* The "discover-content-panel" quick tool is off for this tab: keep the
-     discover panel stacked below the scripture text (after the license
-     notice) instead of letting it sit beside it. */
+  /* The reader's `discoverContentPanelInline` is off (a saved setting,
+     until the Discover popup's "Show Discover beside the text" turns it back
+     on) or a compare step is showing: keep the discover panel stacked below
+     the scripture text (after the license notice) instead of beside it. */
   .sb-bible-reader-content.sb-bible-reader-content--discover-below {
     flex-direction: column;
     align-items: stretch;
@@ -1263,37 +1300,6 @@
   flex: 1 1 22.5rem;
   justify-self: flex-end;
   max-width: 22.5rem;
-}
-
-/* On mobile the panel is a plain block inside the swipe panel's own scroll
-   (not a flex child), so it otherwise sits flush against the screen edges
-   and the bottom of the reader. Side and bottom margins match the rest of
-   the mobile chrome. The top margin is much taller on purpose: the panel
-   follows the chapter, and a short gap leaves it in view while you're still
-   reading the last verses. A tall gap keeps it a deliberate scroll away.
-
-   `justify-self: flex-end` above (needed on desktop, to hug the end of the
-   `.sb-bible-reader-content` row) also applies to plain block boxes per the
-   CSS Box Alignment spec — it makes the box size to its fit-content width
-   (pulled wide by the `flex-basis: 22.5rem` it carries as a sizing hint,
-   even outside a flex container) and right-align within its container,
-   instead of stretching to fill it. On phones as narrow as 320-375px that
-   fit-content width is wider than the screen, so the box's left edge renders
-   off-screen; reset back to the normal stretch-to-fill behavior here. */
-.sb-bible-reader-mobile .sb-bible-reader-discover-panel {
-  margin: 20rem 1rem 2rem;
-  justify-self: auto;
-}
-
-/* Belt-and-suspenders alongside the `justify-self` reset above: without this,
-   `.sb-discover-content-panel`'s own `min-width: 18rem` (see
-   DiscoverContentPanel.css — a floor meant to keep it readable as a flex item
-   in the desktop side-by-side layout) can still leave it a few pixels wider
-   than its now-correctly-stretched mobile container. */
-.sb-bible-reader-mobile .sb-discover-content-panel {
-  box-sizing: border-box;
-  min-width: 0;
-  max-width: 100%;
 }
 
 .sb-bible-reader-main-content {
@@ -1354,6 +1360,56 @@
   display: contents;
 }
 
+/* ── Featured content (desktop layout) ──
+   BibleReader draws it twice: above the chapter heading (`--top`) and in the
+   side column (`--side`). Only one shows: beside the scripture, above the
+   compact Discover panel, when that panel sits beside it; above the heading
+   otherwise (a narrow window, a narrowed reader, or Discover set to sit
+   below the text). The copy not shown is `display: none`, so screen readers
+   skip it too. */
+.sb-bible-reader-side-column > .sb-featured-content--side {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  .sb-bible-reader:has(
+      > .sb-bible-reader-content--room-beside:not(
+          .sb-bible-reader-content--discover-below
+        )
+    )
+    > .sb-featured-content--top {
+    display: none;
+  }
+
+  /* Laid out as the column is while a video plays (below): the featured
+     content scrolls away with the chapter and the Discover panel under it
+     still sticks. */
+  .sb-bible-reader-content--room-beside:not(
+      .sb-bible-reader-content--discover-below
+    )
+    > .sb-bible-reader-side-column:has(> .sb-featured-content--side) {
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+    flex: 1 1 0;
+    min-width: 18rem;
+    max-width: 22.5rem;
+
+    & > .sb-featured-content--side {
+      display: flex;
+      max-width: none;
+      margin: 0;
+    }
+
+    & > .sb-bible-reader-discover-panel {
+      flex: 1 1 auto;
+      width: auto;
+      min-width: 0;
+      max-width: none;
+    }
+  }
+}
+
 /* Too narrow for a side column (a tablet held upright, a narrow window, a
    reader narrowed by a side pane or split view): the player goes above the
    scripture and stays there while the chapter scrolls
@@ -1384,8 +1440,54 @@
    itself has room (`--room-beside`, measured by BibleReader): a side pane or
    a split view can narrow it on a wide window, and then the player goes
    above the text as in a narrow window, rather than wrapping under the
-   whole chapter. */
+   whole chapter.
+
+   Beside the text it plays in a theater layout: the player takes most of
+   the reader's width and the scripture narrows to the rest, on the side the
+   text starts from (the row follows the page's direction, so it's the right
+   for a right-to-left language). The player's width is capped so its height
+   leaves the top of the Discover panel showing under it, above the reader's
+   toolbar, as a sign that the column scrolls to more; the card's padding
+   and title row add the rest. The pane's height is measured
+   (`usePublishPaneHeight`), since a stacked split view gives each pane only
+   part of the window. The reader normally shrinks to fit its content and
+   sits centred, so it's widened to let the player grow, but only as far as
+   the two columns can use, so the chapter heading still lines up with them.
+
+   A playlist compare step keeps the narrower player: its passages need the
+   room to stay side by side. The side column's rules below fall back to
+   that size when these properties aren't set. */
 @media (min-width: 1024px) {
+  /* Two `:has()`s side by side: one can't sit inside another. */
+  .sb-bible-reader:has(
+      > .sb-bible-reader-content--inline-video.sb-bible-reader-content--room-beside
+    ):not(:has(.sb-playlist-compare-columns)) {
+    --sb-theater-video-flex: 4 1 0;
+    --sb-theater-video-width: min(
+      60rem,
+      calc((var(--sb-reader-pane-height, 100dvh) - 24rem) * 16 / 9 + 1.5rem)
+    );
+
+    width: 100%;
+    /* The two columns at their widest, the gap between them and the
+       reader's own side padding. */
+    max-width: calc(
+      var(--sb-scripture-width, 68ch) + var(--sb-theater-video-width) + 5rem
+    );
+
+    /* The text starts from its minimum width before the player takes most
+       of what's left, so a reader narrowed by a split view keeps readable
+       lines. The basis equals that minimum so the row still only wraps when
+       the two can't fit at their minimums (see the flex-wrap note above). */
+    & > .sb-bible-reader-content > .sb-bible-reader-main-content {
+      flex: 1 1 min(20rem, var(--sb-scripture-width, 68ch));
+    }
+
+    & .sb-inline-video-slot > .sb-inline-video {
+      max-width: none;
+    }
+  }
+
   .sb-bible-reader-content--inline-video.sb-bible-reader-content--room-beside:not(
       .sb-bible-reader-content--discover-below
     )
@@ -1393,26 +1495,60 @@
     display: flex;
     flex-direction: column;
     gap: 1rem;
-    flex: 1 1 0;
-    min-width: 18rem;
-    max-width: 22.5rem;
+    flex: var(--sb-theater-video-flex, 1 1 0);
+    /* Its inline padding (below) is inside these sizes. */
+    min-width: 19rem;
+    max-width: calc(var(--sb-theater-video-width, 22.5rem) + 1rem);
+
+    /* The column is its own scroll area, held in place while the chapter
+       scrolls: scrolling it moves the player up out of the way and shows
+       the rest of the Discover panel at its full height, instead of the
+       panel being squeezed under the player and scrolling inside itself.
+       The padding keeps the cards' outlines and shadows clear of the
+       column's clipped edges and its end clear of the floating toolbar;
+       the negative margins keep the cards where they'd otherwise sit. The
+       bottom of the column can start below the pane while the chapter
+       heading is on screen; once the column reaches its end, scrolling
+       carries on to the page, which brings it up into view. Near the end of
+       the chapter it gets shorter rather than being pushed up off the top
+       of the pane (`usePublishPaneHeight`), so it stays pinned and ends
+       where the text does, clear of what's below the chapter. */
+    align-self: flex-start;
+    position: sticky;
+    top: 0;
+    box-sizing: border-box;
+    max-height: var(
+      --sb-side-column-max-height,
+      var(--sb-reader-pane-height, 100dvh)
+    );
+    margin: -1rem -0.5rem 0;
+    padding: 1rem 0.5rem var(--sb-reader-bottom-inset, 6rem);
+    overflow-y: auto;
+    scrollbar-width: thin;
 
     & > .sb-inline-video-slot {
-      top: 1rem;
+      position: static;
       margin-top: 0;
       padding: 0;
       background: none;
     }
 
     & > .sb-bible-reader-discover-panel {
-      flex: 1 1 auto;
+      flex: none;
       width: auto;
       min-width: 0;
       max-width: none;
-    }
 
-    & .sb-discover-content-panel {
-      top: calc(2rem + var(--sb-inline-video-height, 0px));
+      & > .sb-discover-content-panel {
+        position: static;
+        max-height: none;
+        overflow: visible;
+
+        & .sb-discover-content-panel-scroll {
+          flex: none;
+          overflow: visible;
+        }
+      }
     }
   }
 
@@ -1424,10 +1560,10 @@
 
     & .sb-inline-video-slot {
       order: 0;
-      flex: 1 1 0;
+      flex: var(--sb-theater-video-flex, 1 1 0);
       align-self: flex-start;
       min-width: 18rem;
-      max-width: 22.5rem;
+      max-width: var(--sb-theater-video-width, 22.5rem);
       top: 1rem;
       margin-top: 0;
       padding: 0;
