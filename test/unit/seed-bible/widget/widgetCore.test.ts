@@ -44,10 +44,15 @@ function makeScript(data: Record<string, string>) {
   return script;
 }
 
-const config = (overrides: Partial<WidgetConfig> = {}): WidgetConfig => ({
-  extensionSet: SET_URL,
-  extensionId: "example-commentary",
+const COMMENTARY = {
+  set: SET_URL,
+  id: "example-commentary",
   state: '{"passage":"ROM.8"}',
+};
+
+const config = (overrides: Partial<WidgetConfig> = {}): WidgetConfig => ({
+  extension: COMMENTARY,
+  passage: null,
   heading: null,
   message: null,
   layout: "widget",
@@ -115,6 +120,44 @@ describe("readWidgetConfig", () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining(why));
   });
 
+  it("needs no extension, and warns that state would go nowhere", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    expect(readWidgetConfig(makeScript({}), PAGE)?.extension).toBeNull();
+    expect(warn).not.toHaveBeenCalled();
+
+    readWidgetConfig(makeScript({ state: "ROM.8" }), PAGE);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("data-state is for an extension")
+    );
+  });
+
+  it.each([
+    ["ROM.8", { book: "ROM", chapter: "8", verses: null }],
+    [" 1co.13.4-7,13 ", { book: "1CO", chapter: "13", verses: "4-7,13" }],
+  ])("reads the passage %o", (passage, expected) => {
+    expect(readWidgetConfig(makeScript({ passage }), PAGE)?.passage).toEqual(
+      expected
+    );
+  });
+
+  it.each(["Romans 8", "ROM", "ROM.0", "1CORI.2", "ROM.8.a"])(
+    "leaves out %o, which isn't a passage, with a warning",
+    (passage) => {
+      const warn = vi
+        .spyOn(console, "warn")
+        .mockImplementation(() => undefined);
+
+      const read = readWidgetConfig(makeScript({ passage }), PAGE);
+
+      expect(read).not.toBeNull();
+      expect(read!.passage).toBeNull();
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining("isn't a passage")
+      );
+    }
+  );
+
   it("leaves out state over the limit, with a warning", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const script = makeScript({
@@ -123,7 +166,7 @@ describe("readWidgetConfig", () => {
       state: "a".repeat(2001),
     });
 
-    expect(readWidgetConfig(script, PAGE)?.state).toBeNull();
+    expect(readWidgetConfig(script, PAGE)?.extension?.state).toBeNull();
     expect(warn).toHaveBeenCalledWith(
       expect.stringContaining("over the limit")
     );
@@ -243,9 +286,27 @@ describe("buildWidgetLink", () => {
   });
 
   it("carries no launch parameter without state", () => {
-    const link = new URL(buildWidgetLink(config({ state: null })));
+    const link = new URL(
+      buildWidgetLink(config({ extension: { ...COMMENTARY, state: null } }))
+    );
 
     expect(readLaunchStates(link).size).toBe(0);
+  });
+});
+
+describe("buildWidgetLink without an extension", () => {
+  it("only opens Seed Bible, at the passage if there is one", () => {
+    expect(buildWidgetLink(config({ extension: null }))).toBe(
+      "https://seedbible.org/?via=widget"
+    );
+    expect(
+      buildWidgetLink(
+        config({
+          extension: null,
+          passage: { book: "ROM", chapter: "8", verses: "1-4" },
+        })
+      )
+    ).toBe("https://seedbible.org/?book=ROM&chapter=8&verse=1-4&via=widget");
   });
 });
 
@@ -368,6 +429,62 @@ describe("startWidget", () => {
     );
     // It doesn't take focus from the page.
     expect(document.activeElement).toBe(document.body);
+  });
+
+  it("links to Seed Bible without an extension, fetching nothing about one", async () => {
+    const fetched: string[] = [];
+    const host = await start(
+      makeScript({ passage: "ROM.8" }),
+      vi.fn(async (input: RequestInfo | URL) => {
+        fetched.push(new URL(String(input)).host);
+        return new Response();
+      }) as unknown as typeof fetch
+    );
+
+    const root = host!.shadowRoot!;
+    expect(root.querySelector("a.add .long")?.textContent).toBe(
+      "Open in Seed Bible"
+    );
+    expect(root.querySelector(".short")?.textContent).toBe("Open");
+    expect(root.querySelector("a")?.getAttribute("aria-label")).toBe(
+      "Open in Seed Bible (opens in a new tab)"
+    );
+    expect(root.querySelector("a")?.href).toBe(
+      "https://seedbible.org/?book=ROM&chapter=8&via=widget"
+    );
+    // Only the anonymous count that it was shown.
+    expect(fetched).toEqual(["i.seedbible.org"]);
+  });
+
+  it.each([
+    ["inline", "Open in Seed Bible"],
+    ["icon-inline", ""],
+    ["icon-widget", ""],
+  ])("links to Seed Bible in the %s layout too", async (layout, words) => {
+    const host = await start(makeScript({ layout }));
+
+    const link = host!.shadowRoot!.querySelector("a")!;
+    expect(link.textContent).toBe(words);
+    expect(link.href).toBe("https://seedbible.org/?via=widget");
+  });
+
+  it("shows the site's own words on a card that only links", async () => {
+    const host = await start(
+      makeScript({ heading: "Reading Romans 8?", message: "Read along." })
+    );
+
+    const root = host!.shadowRoot!;
+    expect(root.querySelector(".title")?.textContent).toBe("Reading Romans 8?");
+    expect(root.querySelector(".description")?.textContent).toBe("Read along.");
+    expect(root.querySelector(".source")).toBeNull();
+  });
+
+  it("remembers a dismissed link apart from a dismissed extension", async () => {
+    const host = await start(makeScript({}));
+    host!.shadowRoot!.querySelector<HTMLButtonElement>(".close")!.click();
+
+    expect(await start(makeScript({ passage: "JHN.3" }))).toBeNull();
+    expect(await start(commentaryScript())).not.toBeNull();
   });
 
   it("shows the site's own words, still naming the extension they'd add", async () => {

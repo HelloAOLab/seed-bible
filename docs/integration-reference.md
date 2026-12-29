@@ -8,7 +8,7 @@ This page is for ministries, websites and AI assistants that want to send people
 - [Part 4: Connecting your AI to the Seed Bible MCP server](#part-4-connecting-your-ai-to-the-seed-bible-mcp-server)
 - [Branding](#branding)
 
-Have a Seed Bible extension of your own? The ["Add to Seed Bible" website widget](./website-widget.md) lets your visitors add it with one click.
+Want a ready-made card, badge or icon instead of writing a link yourself? The [website widget](./website-widget.md) adds one with a single `<script>` tag, and can offer your Seed Bible extension if you have one.
 
 ## Part 1: Links and URL parameters
 

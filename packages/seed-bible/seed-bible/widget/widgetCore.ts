@@ -1,6 +1,6 @@
 /**
- * The "Add to Seed Bible" widget a website puts on its pages to offer its
- * Seed Bible extension (see `docs/website-widget.md`). Built on its own into
+ * The widget a website puts on its pages to link to Seed Bible, and to offer
+ * its Seed Bible extension if it has one (see `docs/website-widget.md`). Built on its own into
  * `/widget.js` by `script/lib/vite-plugin-widget.ts`: it runs on other
  * people's pages, so it imports nothing that would drag in the app.
  *
@@ -23,8 +23,8 @@ import { createArrow, createSeedBibleMark } from "./seedBibleMark";
  * What the widget shows. The `widget` ones sit in a corner of the window and
  * can be dismissed; the `inline` ones are part of the page, where the script
  * is.
- * - `widget`: a card about the extension.
- * - `inline`: the "Add to Seed Bible" badge.
+ * - `widget`: a card about the extension, or Seed Bible.
+ * - `inline`: the "Add to Seed Bible" or "Open in Seed Bible" badge.
  * - `icon-widget`, `icon-inline`: only the Seed Bible icon.
  */
 const WIDGET_LAYOUTS = [
@@ -38,19 +38,34 @@ export type WidgetLayout = (typeof WIDGET_LAYOUTS)[number];
 const isInline = (layout: WidgetLayout) =>
   layout === "inline" || layout === "icon-inline";
 
-export interface WidgetConfig {
+export interface WidgetExtension {
   /** The extension set's URL, resolved against the page. */
-  extensionSet: string;
+  set: string;
   /** The id the extension declares in its `extension.json`. */
-  extensionId: string;
+  id: string;
   /** Launch state for the extension, or null. */
   state: string | null;
+}
+
+interface WidgetPassage {
+  /** The book's USFM code, like "ROM". */
+  book: string;
+  chapter: string;
+  /** The verses to highlight, like "28" or "1-4,9", or null. */
+  verses: string | null;
+}
+
+export interface WidgetConfig {
+  /** The extension to offer, or null to only link to Seed Bible. */
+  extension: WidgetExtension | null;
+  /** Where in the Bible to open, or null to leave it to Seed Bible. */
+  passage: WidgetPassage | null;
   /**
-   * The site's own words for this page, shown in place of the extension's
+   * The site's own words for this page, shown in place of the card's own
    * title, or null.
    */
   heading: string | null;
-  /** The same, in place of the extension's description. */
+  /** The same, in place of the card's own description. */
   message: string | null;
   layout: WidgetLayout;
   /** A fixed theme, or null to follow the visitor's system setting. */
@@ -114,6 +129,74 @@ function readCustomText(
   return `${kept}…`;
 }
 
+const warnAbout = (message: string) =>
+  console.warn(`Seed Bible widget: ${message}`);
+
+/**
+ * The extension the `<script>` tag names. "invalid", with a console warning,
+ * when it names one that can't work: showing a plain link instead would hide
+ * the mistake.
+ */
+function readExtension(
+  data: DOMStringMap,
+  pageUrl: string
+): WidgetExtension | null | "invalid" {
+  const invalid = (message: string) => {
+    warnAbout(message);
+    return "invalid" as const;
+  };
+  const id = data.extensionId?.trim();
+  if (data.extensionSet === undefined && data.extensionId === undefined) {
+    if (data.state) {
+      warnAbout(
+        "data-state is for an extension, and the tag names none, so it's left out."
+      );
+    }
+    return null;
+  }
+  if (!data.extensionSet) {
+    return invalid("data-extension-set is missing.");
+  }
+  let set: string;
+  try {
+    set = new URL(data.extensionSet, pageUrl).href;
+  } catch {
+    return invalid(`data-extension-set '${data.extensionSet}' isn't a URL.`);
+  }
+  if (!isExtensionSetUrl(set)) {
+    return invalid("data-extension-set must be an https: URL.");
+  }
+  if (!id) {
+    return invalid("data-extension-id is missing.");
+  }
+  let state = data.state ?? null;
+  if (state !== null && state.length > MAX_LAUNCH_STATE_LENGTH) {
+    warnAbout(
+      `data-state is ${state.length} characters, over the limit of ${MAX_LAUNCH_STATE_LENGTH}, so it's left out.`
+    );
+    state = null;
+  }
+  return { set, id, state };
+}
+
+const PASSAGE_PATTERN =
+  /^([1-4]?[A-Z]{2,3})\.([1-9]\d*)(?:\.(\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*))?$/;
+
+function readPassage(value: string | undefined): WidgetPassage | null {
+  const text = value?.replace(/\s+/g, "").toUpperCase();
+  if (!text) {
+    return null;
+  }
+  const match = PASSAGE_PATTERN.exec(text);
+  if (!match || match[1]!.length !== 3) {
+    warnAbout(
+      `data-passage '${value}' isn't a passage like ROM.8 or ROM.8.28, so it's left out.`
+    );
+    return null;
+  }
+  return { book: match[1]!, chapter: match[2]!, verses: match[3] ?? null };
+}
+
 /**
  * Reads the widget's settings from its `<script>` tag's `data-*`
  * attributes. Null, with a console warning, when they can't work.
@@ -123,49 +206,25 @@ export function readWidgetConfig(
   pageUrl: string
 ): WidgetConfig | null {
   const data = script.dataset;
-  const warn = (message: string) => {
-    console.warn(`Seed Bible widget: ${message}`);
+  const extension = readExtension(data, pageUrl);
+  if (extension === "invalid") {
     return null;
-  };
-  if (!data.extensionSet) {
-    return warn("data-extension-set is missing.");
-  }
-  let extensionSet: string;
-  try {
-    extensionSet = new URL(data.extensionSet, pageUrl).href;
-  } catch {
-    return warn(`data-extension-set '${data.extensionSet}' isn't a URL.`);
-  }
-  if (!isExtensionSetUrl(extensionSet)) {
-    return warn("data-extension-set must be an https: URL.");
-  }
-  const extensionId = data.extensionId?.trim();
-  if (!extensionId) {
-    return warn("data-extension-id is missing.");
-  }
-  let state = data.state ?? null;
-  if (state !== null && state.length > MAX_LAUNCH_STATE_LENGTH) {
-    warn(
-      `data-state is ${state.length} characters, over the limit of ${MAX_LAUNCH_STATE_LENGTH}, so it's left out.`
-    );
-    state = null;
   }
   const layout =
     WIDGET_LAYOUTS.find((name) => name === data.layout) ?? "widget";
   if (data.layout && data.layout !== layout) {
-    warn(
+    warnAbout(
       `data-layout '${data.layout}' isn't one of ${WIDGET_LAYOUTS.join(", ")}, so it shows the card.`
     );
   }
   if (layout !== "widget" && (data.heading || data.message)) {
-    warn(
+    warnAbout(
       'data-heading and data-message only show with data-layout="widget", so they\'re left out.'
     );
   }
   return {
-    extensionSet,
-    extensionId,
-    state,
+    extension,
+    passage: readPassage(data.passage),
     heading: readCustomText("data-heading", data.heading, MAX_HEADING_LENGTH),
     message: readCustomText("data-message", data.message, MAX_MESSAGE_LENGTH),
     layout,
@@ -175,18 +234,32 @@ export function readWidgetConfig(
 }
 
 /**
- * The link that opens Seed Bible, offers to install the extension (or just
- * starts it, if it's installed), and hands it the launch state.
+ * The link that opens Seed Bible, at the passage if there is one. With an
+ * extension, it also offers to install it (or just starts it, if it's
+ * installed), and hands it the launch state.
  */
-export function buildWidgetLink(config: WidgetConfig): string {
-  const url = new URL(config.appUrl);
-  url.searchParams.set("extensionSet", config.extensionSet);
-  url.searchParams.set(`autoinstall-${config.extensionId}`, "true");
-  if (config.state !== null) {
-    url.searchParams.set(
-      `${LAUNCH_PARAM_PREFIX}${config.extensionId}`,
-      config.state
-    );
+export function buildWidgetLink({
+  appUrl,
+  extension,
+  passage,
+}: WidgetConfig): string {
+  const url = new URL(appUrl);
+  if (passage) {
+    url.searchParams.set("book", passage.book);
+    url.searchParams.set("chapter", passage.chapter);
+    if (passage.verses) {
+      url.searchParams.set("verse", passage.verses);
+    }
+  }
+  if (extension) {
+    url.searchParams.set("extensionSet", extension.set);
+    url.searchParams.set(`autoinstall-${extension.id}`, "true");
+    if (extension.state !== null) {
+      url.searchParams.set(
+        `${LAUNCH_PARAM_PREFIX}${extension.id}`,
+        extension.state
+      );
+    }
   }
   url.searchParams.set(LINK_VIA_PARAM, WIDGET_LINK_VIA);
   return url.href;
@@ -267,8 +340,9 @@ const DISMISSED_KEY_PREFIX = "seed-bible-widget-dismissed:";
 
 // Without the state or the site's own words, so a card a site puts on every
 // page (each with its own) stays closed on all of them.
-const dismissedKey = (config: WidgetConfig) =>
-  `${DISMISSED_KEY_PREFIX}${config.extensionSet}#${config.extensionId}`;
+const dismissedKey = ({ extension }: WidgetConfig) =>
+  DISMISSED_KEY_PREFIX +
+  (extension ? `${extension.set}#${extension.id}` : "link");
 
 /**
  * Whether the visitor closed the card or the corner icon on this site before.
@@ -305,8 +379,11 @@ function rememberDismissed(
  * page: a fresh id each time, no cookies, and no person profile. Skipped
  * outside seedbible.org, so local testing doesn't count.
  */
-function reportImpression(config: WidgetConfig, send: typeof fetch) {
-  if (new URL(config.appUrl).hostname !== "seedbible.org") {
+function reportImpression(
+  { appUrl, extension }: WidgetConfig,
+  send: typeof fetch
+) {
+  if (new URL(appUrl).hostname !== "seedbible.org") {
     return;
   }
   try {
@@ -318,11 +395,15 @@ function reportImpression(config: WidgetConfig, send: typeof fetch) {
       headers: { "content-type": "text/plain" },
       body: JSON.stringify({
         api_key: POSTHOG_API_KEY,
-        event: "extension_widget_impression",
+        event: extension
+          ? "extension_widget_impression"
+          : "link_widget_impression",
         distinct_id: crypto.randomUUID(),
         properties: {
-          extension_id: config.extensionId,
-          extension_set_host: new URL(config.extensionSet).host,
+          ...(extension && {
+            extension_id: extension.id,
+            extension_set_host: new URL(extension.set).host,
+          }),
           $process_person_profile: false,
           $geoip_disable: true,
         },
@@ -400,10 +481,20 @@ const WIDGET_CSS = `
   border-radius: 9px;
   object-fit: cover;
 }
-.initials {
+.initials,
+.app-icon {
   display: flex;
   align-items: center;
   justify-content: center;
+}
+.app-icon {
+  background: var(--badge-bg);
+  color: var(--badge-fg);
+}
+.app-icon .mark {
+  width: 70%;
+}
+.initials {
   background: var(--icon-bg);
   color: var(--fg);
   font-weight: 600;
@@ -704,38 +795,81 @@ function textElement(
   return element;
 }
 
+/** What the chosen layout says, whether or not there's an extension. */
+interface WidgetContent {
+  /** The badge's small first line, above "Seed Bible". */
+  verb: string;
+  /** The slim bar's button, on phones. */
+  shortVerb: string;
+  /** What clicking does, in full: for screen readers and the tooltip. */
+  action: string;
+  title: string;
+  description: string;
+  /** What stands for the subject beside the text. */
+  icon: { url: string } | { initials: string } | "seed-bible";
+  /** Named under the site's own heading, so it's clear what is added. */
+  source: string | null;
+}
+
+function contentOf(
+  config: WidgetConfig,
+  info: WidgetExtensionInfo | null
+): WidgetContent {
+  if (!info) {
+    return {
+      verb: "Open in",
+      shortVerb: "Open",
+      action: "Open in Seed Bible",
+      title:
+        config.heading ??
+        (config.passage ? "Read this passage" : "Read the Bible"),
+      description:
+        config.message ??
+        "Seed Bible is a free, open-source Bible reader and study tool.",
+      icon: "seed-bible",
+      source: null,
+    };
+  }
+  return {
+    verb: "Add to",
+    shortVerb: "Add",
+    action: `Add ${info.title} to Seed Bible`,
+    title: config.heading ?? info.title,
+    description: config.message ?? info.description,
+    icon: info.icon ? { url: info.icon } : { initials: initialsOf(info.title) },
+    source: config.heading !== null ? info.title : null,
+  };
+}
+
 /** The link to Seed Bible, showing its mark. */
 function createMarkLink(
   doc: Document,
   className: "badge" | "add" | "icon-link",
-  config: WidgetConfig,
-  info: WidgetExtensionInfo
+  href: string,
+  content: WidgetContent
 ): HTMLAnchorElement {
   const add = doc.createElement("a");
   add.className = className;
-  add.href = buildWidgetLink(config);
+  add.href = href;
   add.target = "_blank";
   add.rel = "noopener noreferrer";
-  add.setAttribute(
-    "aria-label",
-    `Add ${info.title} to Seed Bible (opens in a new tab)`
-  );
+  add.setAttribute("aria-label", `${content.action} (opens in a new tab)`);
   add.append(createSeedBibleMark(doc));
   return add;
 }
 
-/** The link with its words: "Add to" over "Seed Bible", beside the mark. */
+/** The link with its words: "Add to" over "Seed Bible", say, beside the mark. */
 function createAddLink(
   doc: Document,
   className: "badge" | "add",
-  config: WidgetConfig,
-  info: WidgetExtensionInfo
+  href: string,
+  content: WidgetContent
 ): HTMLAnchorElement {
-  const add = createMarkLink(doc, className, config, info);
+  const add = createMarkLink(doc, className, href, content);
   const long = doc.createElement("span");
   long.className = "long";
   long.append(
-    textElement(doc, "span", "verb", "Add to"),
+    textElement(doc, "span", "verb", content.verb),
     " ",
     textElement(doc, "span", "name", "Seed Bible")
   );
@@ -746,11 +880,11 @@ function createAddLink(
 /** Only the mark, with a tooltip saying what it does. */
 function createIconLink(
   doc: Document,
-  config: WidgetConfig,
-  info: WidgetExtensionInfo
+  href: string,
+  content: WidgetContent
 ): HTMLAnchorElement {
-  const link = createMarkLink(doc, "icon-link", config, info);
-  link.title = `Add ${info.title} to Seed Bible`;
+  const link = createMarkLink(doc, "icon-link", href, content);
+  link.title = content.action;
   return link;
 }
 
@@ -770,14 +904,14 @@ function createCloseButton(
 /** The icon in a corner of the window, with a small dismiss button on it. */
 function createCornerIcon(
   doc: Document,
-  config: WidgetConfig,
-  info: WidgetExtensionInfo,
+  href: string,
+  content: WidgetContent,
   onDismiss: () => void
 ): HTMLElement {
   const wrapper = doc.createElement("div");
   wrapper.className = "corner-icon";
   wrapper.append(
-    createIconLink(doc, config, info),
+    createIconLink(doc, href, content),
     createCloseButton(doc, onDismiss)
   );
   return wrapper;
@@ -785,51 +919,57 @@ function createCornerIcon(
 
 /**
  * The card: the badge along its bottom edge, or on a narrow screen a slim
- * bar with a short "Add" button. One set of elements for both, so it follows
+ * bar with a short "Add" or "Open" button. One set of elements for both, so it follows
  * the window's width without any script.
  */
 function createCard(
   doc: Document,
-  config: WidgetConfig,
-  info: WidgetExtensionInfo,
+  href: string,
+  content: WidgetContent,
   onDismiss: () => void
 ): HTMLElement {
   const card = doc.createElement("aside");
   card.className = "card";
-  card.setAttribute("aria-label", `Add ${info.title} to Seed Bible`);
+  card.setAttribute("aria-label", content.action);
 
   let icon: HTMLElement;
-  if (info.icon) {
+  if (content.icon === "seed-bible") {
+    icon = doc.createElement("span");
+    icon.className = "app-icon";
+    icon.append(createSeedBibleMark(doc));
+  } else if ("url" in content.icon) {
     const img = doc.createElement("img");
-    img.src = info.icon;
+    img.src = content.icon.url;
     img.alt = "";
     img.referrerPolicy = "no-referrer";
     icon = img;
   } else {
-    icon = textElement(doc, "span", "initials", initialsOf(info.title));
+    icon = textElement(doc, "span", "initials", content.icon.initials);
     icon.setAttribute("aria-hidden", "true");
   }
   icon.classList.add("icon");
 
   // Whatever the site writes, the card still names what would be added.
-  const hasHeading = config.heading !== null;
   const byline = doc.createElement("p");
-  byline.className = hasHeading ? "source" : "brand";
+  byline.className = content.source ? "source" : "brand";
   byline.append(
     createSeedBibleMark(doc),
-    textElement(doc, "span", "byline", hasHeading ? info.title : "Seed Bible")
+    textElement(doc, "span", "byline", content.source ?? "Seed Bible")
   );
 
   const text = doc.createElement("div");
   text.className = "text";
   text.append(
-    textElement(doc, "p", "title", config.heading ?? info.title),
-    textElement(doc, "p", "description", config.message ?? info.description),
+    textElement(doc, "p", "title", content.title),
+    textElement(doc, "p", "description", content.description),
     byline
   );
 
-  const add = createAddLink(doc, "add", config, info);
-  add.append(textElement(doc, "span", "short", "Add"), createArrow(doc));
+  const add = createAddLink(doc, "add", href, content);
+  add.append(
+    textElement(doc, "span", "short", content.shortVerb),
+    createArrow(doc)
+  );
 
   card.append(icon, text, add, createCloseButton(doc, onDismiss));
   return card;
@@ -841,7 +981,8 @@ function createCard(
  */
 export function renderWidget(
   config: WidgetConfig,
-  info: WidgetExtensionInfo,
+  /** The extension's details, or null when there's none to offer. */
+  info: WidgetExtensionInfo | null,
   options: {
     doc: Document;
     /** The `<script>` tag, which an inline layout goes in front of. */
@@ -851,6 +992,8 @@ export function renderWidget(
 ): HTMLElement {
   const { doc, script } = options;
   const inline = isInline(config.layout);
+  const href = buildWidgetLink(config);
+  const content = contentOf(config, info);
   const host = doc.createElement("seed-bible-widget");
   pinStyles(host, {
     ...RESET_BOX,
@@ -875,8 +1018,8 @@ export function renderWidget(
     root.append(
       style,
       config.layout === "icon-inline"
-        ? createIconLink(doc, config, info)
-        : createAddLink(doc, "badge", config, info)
+        ? createIconLink(doc, href, content)
+        : createAddLink(doc, "badge", href, content)
     );
     script.before(host);
     return host;
@@ -894,8 +1037,8 @@ export function renderWidget(
   root.append(
     style,
     iconOnly
-      ? createCornerIcon(doc, config, info, dismiss)
-      : createCard(doc, config, info, dismiss)
+      ? createCornerIcon(doc, href, content, dismiss)
+      : createCard(doc, href, content, dismiss)
   );
   pinStyles(host, {
     "pointer-events": "auto",
@@ -906,9 +1049,45 @@ export function renderWidget(
 }
 
 /**
+ * Fetches the extension's title, description and icon from its set. Null,
+ * with a console warning, when there's nothing to show.
+ */
+async function fetchExtensionInfo(
+  { set, id }: WidgetExtension,
+  env: { languages: readonly string[]; fetch: typeof fetch }
+): Promise<WidgetExtensionInfo | null> {
+  let lookup: WidgetExtensionLookup;
+  try {
+    const response = await env.fetch(set, { credentials: "omit" });
+    if (!response.ok) {
+      throw new Error(`${response.status} ${response.statusText}`);
+    }
+    lookup = findWidgetExtension(await response.json(), set, id, env.languages);
+  } catch (err) {
+    console.warn(
+      `Seed Bible widget: couldn't load the extension set at ${set}.`,
+      err
+    );
+    return null;
+  }
+  if (lookup.kind === "missing") {
+    warnAbout(`the extension set at ${set} has no extension '${id}'.`);
+    return null;
+  }
+  if (lookup.kind === "untitled") {
+    warnAbout(
+      `extension '${id}' has no title and description to show. Its translations need both, in "en" at least.`
+    );
+    return null;
+  }
+  return lookup.info;
+}
+
+/**
  * Starts the widget for its `<script>` tag: reads its settings, fetches the
- * extension's details, and shows the prompt unless the visitor dismissed it
- * on this site. Settles with the prompt, or null when it isn't shown.
+ * extension's details if it names one, and shows the widget unless the
+ * visitor dismissed it on this site. Settles with the widget, or null when
+ * it isn't shown.
  */
 export async function startWidget(
   script: HTMLScriptElement,
@@ -924,37 +1103,10 @@ export async function startWidget(
   if (!config || isWidgetDismissed(config, env.storage)) {
     return null;
   }
-  let lookup: WidgetExtensionLookup;
-  try {
-    const response = await env.fetch(config.extensionSet, {
-      credentials: "omit",
-    });
-    if (!response.ok) {
-      throw new Error(`${response.status} ${response.statusText}`);
-    }
-    lookup = findWidgetExtension(
-      await response.json(),
-      config.extensionSet,
-      config.extensionId,
-      env.languages
-    );
-  } catch (err) {
-    console.warn(
-      `Seed Bible widget: couldn't load the extension set at ${config.extensionSet}.`,
-      err
-    );
-    return null;
-  }
-  if (lookup.kind === "missing") {
-    console.warn(
-      `Seed Bible widget: the extension set at ${config.extensionSet} has no extension '${config.extensionId}'.`
-    );
-    return null;
-  }
-  if (lookup.kind === "untitled") {
-    console.warn(
-      `Seed Bible widget: extension '${config.extensionId}' has no title and description to show. Its translations need both, in "en" at least.`
-    );
+  const info = config.extension
+    ? await fetchExtensionInfo(config.extension, env)
+    : null;
+  if (config.extension && !info) {
     return null;
   }
   // An async script in <head> can run before there's a <body> to add to.
@@ -965,7 +1117,7 @@ export async function startWidget(
       })
     );
   }
-  const host = renderWidget(config, lookup.info, {
+  const host = renderWidget(config, info, {
     doc: env.doc,
     script,
     storage: env.storage,

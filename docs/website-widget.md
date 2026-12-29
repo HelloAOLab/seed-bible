@@ -1,10 +1,12 @@
-# "Add to Seed Bible" website widget
+# Seed Bible website widget
 
-This page is for websites that have a Seed Bible extension and want their visitors to find it. One `<script>` tag on your pages shows either a small, dismissible card that says what your extension is and offers **Add to Seed Bible**, or just an **Add to Seed Bible** badge. Clicking it opens Seed Bible in a new tab, offers to install your extension, and can open it at the thing the visitor was looking at (for example, your article about Romans 8).
+One `<script>` tag on your website adds a link to Seed Bible: a small, dismissible card, a badge or just an icon. Clicking it opens Seed Bible in a new tab. You can use it in two ways:
 
-You need an extension published as an extension set: a JSON file listing your extension, which `seed-bible-extension-scripts package` or `publish` makes for you. See the [developer guide](./developer-guide.md) to build one.
+- **To link to Seed Bible.** Any website can do this. The widget says **Open in Seed Bible**, and can open the passage your page is about.
+- **To offer your extension.** If your site has a Seed Bible extension, the widget says **Add to Seed Bible**. It also offers to install your extension, and can open it at the thing the visitor was looking at (for example, your article about Romans 8).
 
-- [Adding the widget](#adding-the-widget)
+- [Linking to Seed Bible](#linking-to-seed-bible)
+- [Offering your extension](#offering-your-extension)
 - [Attributes](#attributes)
 - [Choosing a layout](#choosing-a-layout)
 - [What visitors see](#what-visitors-see)
@@ -14,9 +16,33 @@ You need an extension published as an extension set: a JSON file listing your ex
 - [Making the link yourself](#making-the-link-yourself)
 - [Troubleshooting](#troubleshooting)
 
-## Adding the widget
+## Linking to Seed Bible
 
-Put this anywhere in your page, with your own set and extension:
+Put this anywhere in your page:
+
+```html
+<script
+  src="https://seedbible.org/widget.js"
+  data-passage="ROM.8"
+  async
+></script>
+```
+
+`data-passage` is optional. Without it, the link just opens Seed Bible.
+
+If you don't need the widget's card or badge, an ordinary link does the same job without any script. It's also the better choice for search engines, which may not see a link that a script adds:
+
+```html
+<a href="https://seedbible.org/?book=ROM&chapter=8"
+  >Read Romans 8 in Seed Bible</a
+>
+```
+
+The [integration reference](./integration-reference.md) lists everything a link can set, like the translation and language.
+
+## Offering your extension
+
+You need an extension published as an extension set: a JSON file listing your extension, which `seed-bible-extension-scripts package` or `publish` makes for you. See the [developer guide](./developer-guide.md) to build one. Then name your set and extension in the tag:
 
 ```html
 <script
@@ -28,34 +54,37 @@ Put this anywhere in your page, with your own set and extension:
 ></script>
 ```
 
+Both `data-extension-set` and `data-extension-id` are needed. With only one of them, nothing is shown, and the browser console says why.
+
 The widget doesn't depend on your site's framework or CSS. It draws itself inside its own [shadow DOM](https://developer.mozilla.org/en-US/docs/Web/API/Web_components/Using_shadow_DOM) (a private corner of the page), so your styles can't change it, and its styles can't change your page.
 
-If your site has a Content Security Policy, allow `https://seedbible.org` in `script-src`, your extension set's host in `connect-src`, your icon's host in `img-src`, and `https://i.seedbible.org` in `connect-src` (for the anonymous count of times the card is shown; the card works without it).
+If your site has a Content Security Policy, allow `https://seedbible.org` in `script-src` and `https://i.seedbible.org` in `connect-src` (for the anonymous count of times the widget is shown; it works without it). To offer an extension, also allow your extension set's host in `connect-src` and your icon's host in `img-src`.
 
 ## Attributes
 
-| Attribute            | Required | What it does                                                                                                                                                                                    |
-| -------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `data-extension-set` | Yes      | Your extension set's URL. It can be relative to the page. It must be `https:`, and it's fetched without cookies, so it must allow cross-origin requests (`Access-Control-Allow-Origin`).        |
-| `data-extension-id`  | Yes      | The `id` your extension declares in its `extension.json`.                                                                                                                                       |
-| `data-state`         | No       | A string handed to your extension when it opens. See [Passing state to your extension](#passing-state-to-your-extension). At most 2,000 characters; anything longer is left out with a warning. |
-| `data-heading`       | No       | Your own heading for this page, in place of your extension's title. See [Using your own words](#using-your-own-words). At most 60 characters; anything longer is shortened with a warning.      |
-| `data-message`       | No       | Your own message for this page, in place of your extension's description. At most 140 characters; anything longer is shortened with a warning.                                                  |
-| `data-layout`        | No       | `widget` (the default), `inline`, `icon-widget` or `icon-inline`: a card or just an icon, in the corner of the window or in your page. See [Choosing a layout](#choosing-a-layout).             |
-| `data-theme`         | No       | `light` or `dark`. Without it, the card follows the visitor's system setting.                                                                                                                   |
+| Attribute            | Required         | What it does                                                                                                                                                                                                                                 |
+| -------------------- | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `data-extension-set` | For an extension | Your extension set's URL. It can be relative to the page. It must be `https:`, and it's fetched without cookies, so it must allow cross-origin requests (`Access-Control-Allow-Origin`).                                                     |
+| `data-extension-id`  | For an extension | The `id` your extension declares in its `extension.json`.                                                                                                                                                                                    |
+| `data-state`         | No               | A string handed to your extension when it opens. See [Passing state to your extension](#passing-state-to-your-extension). At most 2,000 characters; anything longer is left out with a warning.                                              |
+| `data-passage`       | No               | The passage to open: a book's [three-letter code](./integration-reference.md#reading-parameters) and a chapter, like `ROM.8`. Add verses to highlight them: `ROM.8.28`, `ROM.8.1-4` or `ROM.8.28,31`. It works with or without an extension. |
+| `data-heading`       | No               | Your own heading for this page, in place of the card's usual title. See [Using your own words](#using-your-own-words). At most 60 characters; anything longer is shortened with a warning.                                                   |
+| `data-message`       | No               | Your own message for this page, in place of the card's usual description. At most 140 characters; anything longer is shortened with a warning.                                                                                               |
+| `data-layout`        | No               | `widget` (the default), `inline`, `icon-widget` or `icon-inline`: a card or just an icon, in the corner of the window or in your page. See [Choosing a layout](#choosing-a-layout).                                                          |
+| `data-theme`         | No               | `light` or `dark`. Without it, the card follows the visitor's system setting.                                                                                                                                                                |
 
 Use a different `data-state` on each page if your extension can open at different things. Several widgets can share a page: corner cards stack up from the bottom-right corner rather than covering each other, but one card per page is usually enough.
 
 ## Choosing a layout
 
-| `data-layout`          | Shows                                | Where                                 | Can be dismissed |
-| ---------------------- | ------------------------------------ | ------------------------------------- | ---------------- |
-| `widget` (the default) | A card about your extension          | The bottom-right corner of the window | Yes              |
-| `inline`               | Only the **Add to Seed Bible** badge | Where the `<script>` tag is           | No               |
-| `icon-widget`          | Only the Seed Bible icon             | The bottom-right corner of the window | Yes              |
-| `icon-inline`          | Only the Seed Bible icon             | Where the `<script>` tag is           | No               |
+| `data-layout`          | Shows                                                          | Where                                 | Can be dismissed |
+| ---------------------- | -------------------------------------------------------------- | ------------------------------------- | ---------------- |
+| `widget` (the default) | A card about your extension, or Seed Bible                     | The bottom-right corner of the window | Yes              |
+| `inline`               | Only the **Add to Seed Bible** or **Open in Seed Bible** badge | Where the `<script>` tag is           | No               |
+| `icon-widget`          | Only the Seed Bible icon                                       | The bottom-right corner of the window | Yes              |
+| `icon-inline`          | Only the Seed Bible icon                                       | Where the `<script>` tag is           | No               |
 
-- **The card** has the badge along its bottom edge on a computer. On a screen 600 pixels wide or less, like a phone's, it's a slim bar with an **Add** button, so it covers less of your page.
+- **The card** has the badge along its bottom edge on a computer. On a screen 600 pixels wide or less, like a phone's, it's a slim bar with an **Add** or **Open** button, so it covers less of your page.
 - **The inline layouts** sit in a line of text the way an image does: to center one, center the text of the element around it.
 - **The icon layouts** don't say what they do, except in a tooltip on hover (which phones don't have) and to screen readers. Use them where the page around them makes it clear.
 
@@ -75,9 +104,13 @@ A page can use more than one:
 
 ## What visitors see
 
-The card shows your extension's icon, title and one-line description, all read from your extension set, in the visitor's language when your set has it (English otherwise). The slim bar on phones leaves out the description. It has:
+Without an extension, the card shows the Seed Bible icon, a short heading (**Read this passage**, or **Read the Bible** without `data-passage`) and a line about Seed Bible, in English. Clicking **Open in Seed Bible** opens Seed Bible, with nothing to install or sign in to.
 
-- **Add to Seed Bible**, a link that opens Seed Bible in a new tab.
+With an extension, the card shows your extension's icon, title and one-line description, all read from your extension set, in the visitor's language when your set has it (English otherwise). The slim bar on phones leaves out the description.
+
+Either card has:
+
+- **Add to Seed Bible** (or **Open in Seed Bible**), a link that opens Seed Bible in a new tab.
 - A **Dismiss** button (×). Once a visitor dismisses the card, it stays hidden on your site for them, on every page. Dismissing the corner icon does the same, and each covers the other. The inline layouts stay. That's remembered in their browser.
 
 No layout takes keyboard focus by itself. Every control can be reached with the keyboard, and is labelled for screen readers.
@@ -95,7 +128,7 @@ Seed Bible then removes the link from the address bar, so reloading the tab does
 
 ## Using your own words
 
-By default the card shows your extension's title and description on every page. To say something that fits the page, add `data-heading`, `data-message` or both:
+By default the card says the same thing on every page. To say something that fits the page, add `data-heading`, `data-message` or both:
 
 ```html
 <script
@@ -109,12 +142,12 @@ By default the card shows your extension's title and description on every page. 
 ></script>
 ```
 
-- **Leave one out** and the card uses your extension's own title or description for it.
+- **Leave one out** and the card uses its usual title or description for it.
 - **Your extension is always named.** With your own heading, its title moves to a smaller line under the message, so visitors know what they're adding. The icon and the **Add to Seed Bible** button stay the same.
 - **On phones, only the heading shows.** The slim bar has no room for the message, so put what matters most in the heading. One longer than two lines is cut off there.
-- **It's for the card only** (`data-layout="widget"`). The badge always says **Add to Seed Bible**, and the icon says nothing.
+- **It's for the card only** (`data-layout="widget"`). The badge always says **Add to Seed Bible** or **Open in Seed Bible**, and the icon says nothing.
 - **It's plain text.** HTML is shown as written.
-- **It isn't translated.** Your extension's title and description follow the visitor's language, but your own words show exactly as you wrote them, so write them in your page's language.
+- **It isn't translated.** An extension's title and description follow the visitor's language, but your own words show exactly as you wrote them, so write them in your page's language.
 - **Dismissing still covers your whole site.** A visitor who closes the card on one page won't see it on another, even with different words.
 
 ## Passing state to your extension
@@ -153,11 +186,11 @@ The widget learns nothing about your visitors, and tells your page nothing about
 
 - **It doesn't know who uses Seed Bible.** Browsers keep Seed Bible's storage separate when it's loaded from another site, so the widget can't see whether the visitor is signed in or has your extension. Everyone sees the same card. Showing it only to Seed Bible users, using new browser sign-in features, may come later.
 - **Your page can't find out either.** Nothing about the visitor's Seed Bible account is sent back to your page.
-- **What Seed Bible counts.** Each time the card is shown, the widget sends Seed Bible an anonymous count with your extension's ID and the host of your extension set: a new random ID each time, no cookies, no location lookup, and nothing about the visitor or the page. Clicks and completed installs are counted inside Seed Bible.
+- **What Seed Bible counts.** Each time the card is shown, the widget sends Seed Bible an anonymous count, with your extension's ID and the host of your extension set if it offers one: a new random ID each time, no cookies, no location lookup, and nothing about the visitor or the page. Clicks and completed installs are counted inside Seed Bible.
 
 ## Making the link yourself
 
-If you'd rather use your own button, link to Seed Bible directly:
+To offer your extension from your own button, link to Seed Bible directly:
 
 ```
 https://seedbible.org/?extensionSet=<set URL>&autoinstall-<id>=true&launch-<id>=<state>
@@ -171,7 +204,7 @@ Each value must be URL-encoded (with `encodeURIComponent` in JavaScript). `launc
 
 The widget writes a warning in the browser console, starting with `Seed Bible widget:`, whenever it can't show the card:
 
-- **`data-extension-set is missing`** or **`data-extension-id is missing`**: check the attribute names.
+- **`data-extension-set is missing`** or **`data-extension-id is missing`**: only one of the two is there. Add the other, or remove both to only link to Seed Bible.
 - **`must be an https: URL`**: the set has to be served over HTTPS.
 - **`couldn't load the extension set`**: the URL is wrong, the server returned an error, or it doesn't allow cross-origin requests.
 - **`has no extension '<id>'`**: `data-extension-id` doesn't match the `id` in your `extension.json`.

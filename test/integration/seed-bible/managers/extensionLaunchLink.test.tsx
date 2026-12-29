@@ -72,9 +72,8 @@ describe("opening an extension from a website's link", () => {
   /** Opens the page at the link the widget would make. */
   function openWidgetLink(state: string | null, id = DECLARED_ID) {
     const config: WidgetConfig = {
-      extensionSet: SET_URL,
-      extensionId: id,
-      state,
+      extension: { set: SET_URL, id, state },
+      passage: null,
       heading: null,
       message: null,
       layout: "widget",
