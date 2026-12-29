@@ -385,4 +385,25 @@ describe("step videos of playlists playing in two tabs", () => {
 
     expect(app.discover.inlineVideoTabId.value).toBe("tab-a");
   });
+
+  it("gets its video back when the same playlist moved on in another tab, past a step without one to another video", () => {
+    const app = createApp("tab-a");
+    const steps = [
+      scripture(1, { video: { url: VIDEO_URL } }),
+      scripture(2),
+      scripture(3, { video: { url: OTHER_VIDEO_URL } }),
+    ];
+    setup(steps, "tab-a", app);
+    app.selectedTab.value = "tab-b";
+    const b = setup(steps, "tab-b", app);
+
+    b.goTo(1);
+    b.goTo(2);
+    expect(app.discover.inlineVideo.value?.url).toBe(OTHER_VIDEO_URL);
+
+    app.selectedTab.value = "tab-a";
+
+    expect(app.discover.inlineVideo.value?.url).toBe(VIDEO_URL);
+    expect(app.discover.inlineVideoTabId.value).toBe("tab-a");
+  });
 });

@@ -404,17 +404,18 @@ describe("DiscoverPopup", () => {
   it("stays open while a playlist step's video waits paused in the reader", async () => {
     const state = await openPopup();
     const url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+    const tabId = state.tabs.selectedTabId.peek();
 
     // What a playing scripture step with a video runs.
     act(() =>
       state.discover.playInline(
         {
-          id: `playlist-step:${url}`,
+          id: `playlist-step:${tabId}:${url}`,
           title: "Four Jewish Feasts",
           url,
           fromPlaylist: true,
         },
-        { tabId: state.tabs.selectedTabId.peek(), paused: true }
+        { tabId, paused: true }
       )
     );
 

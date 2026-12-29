@@ -159,8 +159,9 @@ export function startPlaylistStepVideo(
     ) {
       stepVideo = {
         // Keyed on the link, so a video two steps in a row share keeps
-        // playing between them.
-        id: `playlist-step:${video.url}`,
+        // playing between them, and on the tab: the player tells a closed
+        // video by its object, which two tabs on the same video can't share.
+        id: `playlist-step:${tabId}:${video.url}`,
         title,
         url: video.url,
         author,
