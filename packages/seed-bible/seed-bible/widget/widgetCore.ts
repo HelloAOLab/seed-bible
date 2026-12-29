@@ -1122,6 +1122,9 @@ export async function startWidget(
     script,
     storage: env.storage,
   });
-  reportImpression(config, env.fetch);
+  // `about:srcdoc` is a preview, like the widget builder's on the docs site.
+  if (!env.pageUrl.startsWith("about:")) {
+    reportImpression(config, env.fetch);
+  }
   return host;
 }

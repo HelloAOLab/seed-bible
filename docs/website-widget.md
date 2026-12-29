@@ -5,7 +5,10 @@ One `<script>` tag on your website adds a link to Seed Bible: a small, dismissib
 - **To link to Seed Bible.** Any website can do this. The widget says **Open in Seed Bible**, and can open the passage your page is about.
 - **To offer your extension.** If your site has a Seed Bible extension, the widget says **Add to Seed Bible**. It also offers to install your extension, and can open it at the thing the visitor was looking at (for example, your article about Romans 8).
 
+The [badge and widget builder](https://bible.helloao.org/docs/seed-bible/integrate/widget-builder/) writes the code for you, either as this script tag or as plain HTML.
+
 - [Linking to Seed Bible](#linking-to-seed-bible)
+- [Using plain HTML instead](#using-plain-html-instead)
 - [Offering your extension](#offering-your-extension)
 - [Attributes](#attributes)
 - [Choosing a layout](#choosing-a-layout)
@@ -30,15 +33,26 @@ Put this anywhere in your page:
 
 `data-passage` is optional. Without it, the link just opens Seed Bible.
 
-If you don't need the widget's card or badge, an ordinary link does the same job without any script. It's also the better choice for search engines, which may not see a link that a script adds:
+## Using plain HTML instead
+
+You don't have to run our script on your site. A badge is just an image inside a link:
 
 ```html
-<a href="https://seedbible.org/?book=ROM&chapter=8"
-  >Read Romans 8 in Seed Bible</a
->
+<a href="https://seedbible.org/?book=ROM&amp;chapter=8&amp;lang=en">
+  <img
+    src="https://bible.helloao.org/docs/badges/open-in-seed-bible-black.svg"
+    alt="Open Romans 8 in Seed Bible"
+    width="194"
+    height="64"
+  />
+</a>
 ```
 
-The [integration reference](./integration-reference.md) lists everything a link can set, like the translation and language.
+This is also the better choice for search engines, which may not see a link that a script adds. Set `lang` to your page's language: the link then redirects permanently to that chapter's own page, so search engines count it as a link to that page. Without `lang`, the page depends on each reader's language, and the redirect is only temporary.
+
+What plain HTML can't do is float in a corner of the window, be dismissed, or show your extension's own name and icon in the visitor's language.
+
+The [builder](https://bible.helloao.org/docs/seed-bible/integrate/widget-builder/) also makes a card, an icon and a text link. The [integration reference](./integration-reference.md) lists everything a link can set, like the translation.
 
 ## Offering your extension
 

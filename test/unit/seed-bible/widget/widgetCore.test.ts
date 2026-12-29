@@ -468,6 +468,21 @@ describe("startWidget", () => {
     expect(link.href).toBe("https://seedbible.org/?via=widget");
   });
 
+  it("isn't counted in the widget builder's preview", async () => {
+    const fetchAny = vi.fn();
+
+    const host = await startWidget(makeScript({}), {
+      doc: document,
+      pageUrl: "about:srcdoc",
+      languages: ["en"],
+      storage: null,
+      fetch: fetchAny,
+    });
+
+    expect(host).not.toBeNull();
+    expect(fetchAny).not.toHaveBeenCalled();
+  });
+
   it("shows the site's own words on a card that only links", async () => {
     const host = await start(
       makeScript({ heading: "Reading Romans 8?", message: "Read along." })
