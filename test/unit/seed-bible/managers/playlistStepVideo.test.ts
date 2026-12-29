@@ -346,6 +346,46 @@ describe("step videos of playlists playing in two tabs", () => {
     expect(app.discover.inlineVideo.value).toBeNull();
   });
 
+  it("leaves a Discover video the reader plays in its own tab after another tab's playlist took the player", () => {
+    const app = createApp("tab-a");
+    app.onScreen.value = ["tab-a", "tab-b"];
+    setup(videoStep(VIDEO_URL), "tab-a", app);
+    app.selectedTab.value = "tab-b";
+    setup(videoStep(VIDEO_URL), "tab-b", app);
+    app.selectedTab.value = "tab-a";
+    expect(app.discover.inlineVideoTabId.value).toBe("tab-b");
+
+    app.discover.playInline(discoverVideo);
+
+    expect(app.discover.inlineVideo.value).toEqual(discoverVideo);
+    expect(app.discover.inlineVideoTabId.value).toBe("tab-a");
+    expect(app.discover.inlineVideoPaused.value).toBe(false);
+
+    app.discover.closeInlineVideo();
+
+    expect(app.discover.inlineVideo.value?.fromPlaylist).toBe(true);
+    expect(app.discover.inlineVideoTabId.value).toBe("tab-b");
+  });
+
+  it("shows the next step's video after the reader played a Discover video in its place", () => {
+    const app = createApp("tab-a");
+    app.onScreen.value = ["tab-a", "tab-b"];
+    const a = setup(
+      [...videoStep(VIDEO_URL), scripture(2, { video: { url: VIDEO_URL } })],
+      "tab-a",
+      app
+    );
+    app.selectedTab.value = "tab-b";
+    setup(videoStep(VIDEO_URL), "tab-b", app);
+    app.selectedTab.value = "tab-a";
+    app.discover.playInline(discoverVideo);
+
+    a.goTo(1);
+
+    expect(app.discover.inlineVideo.value?.url).toBe(VIDEO_URL);
+    expect(app.discover.inlineVideoTabId.value).toBe("tab-a");
+  });
+
   it("doesn't bring back a video the reader closed", () => {
     const app = createApp("tab-a");
     setup(videoStep(VIDEO_URL), "tab-a", app);

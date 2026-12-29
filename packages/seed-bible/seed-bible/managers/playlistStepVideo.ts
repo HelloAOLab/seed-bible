@@ -51,8 +51,8 @@ export interface PlaylistStepVideoOptions {
  * - `showing`: in the player;
  * - `taken`: another tab put a video of its own in the player (its playlist's
  *   step video, or one the reader played from Discover there);
- * - `dismissed`: the reader closed it, or played a video of their own over it
- *   in its own tab.
+ * - `dismissed`: the reader closed it, or played a video of their own in its
+ *   tab, over it or after another tab took the player.
  */
 type StepVideoStatus = "wanted" | "showing" | "taken" | "dismissed";
 
@@ -131,6 +131,13 @@ export function startPlaylistStepVideo(
           ? "taken"
           : "dismissed";
       shown = null;
+    } else if (
+      status === "taken" &&
+      inPlayer &&
+      !inPlayer.fromPlaylist &&
+      playerTab === tabId
+    ) {
+      status = "dismissed";
     }
     if (status === "dismissed") {
       return;
