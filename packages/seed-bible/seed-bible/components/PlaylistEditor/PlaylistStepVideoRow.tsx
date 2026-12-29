@@ -1,6 +1,7 @@
 import { useRef } from "preact/hooks";
 import { useI18n } from "../../i18n/I18nManager";
 import type { PlaylistItemData } from "../../managers/PlaylistManager";
+import { isPlayableVideo } from "../../managers/resolveLinkMedia";
 import { MaterialIcon } from "../icons";
 import { Button } from "../Button/Button";
 import { LinkUrlInput } from "./LinkUrlInput";
@@ -19,8 +20,9 @@ type StepVideo = NonNullable<
 
 /**
  * The video row under a scripture step's note, built as the note's row is:
- * collapsed, it reads "Add video" or the video's title; opened, it edits the
- * link, with Remove video at the bottom once there's one.
+ * collapsed, it reads "Add video" or the video's title, and says so when the
+ * link can't play; opened, it edits the link, with Remove video at the bottom
+ * once there's one.
  */
 export function PlaylistStepVideoRow(props: {
   video: StepVideo | undefined;
@@ -38,6 +40,7 @@ export function PlaylistStepVideoRow(props: {
     props;
   const { t } = useI18n();
   const discardPendingLink = useRef<(() => void) | null>(null);
+  const unplayable = !!video && !isPlayableVideo(video.url);
 
   return (
     <section
@@ -60,11 +63,24 @@ export function PlaylistStepVideoRow(props: {
           <MaterialIcon className="sb-scripture-note-sheet-icon">
             smart_display
           </MaterialIcon>
-          <span className="sb-scripture-note-title" dir="auto">
-            {video
-              ? video.preview?.title || video.url
-              : t("playlist-editor-video-add", { defaultValue: "Add video" })}
-          </span>
+          {video && unplayable && !open ? (
+            <span className="sb-pe-step-row-heading">
+              <span className="sb-scripture-note-title" dir="auto">
+                {video.url}
+              </span>
+              <span className="sb-pe-step-row-error">
+                {t("playlist-editor-video-link-invalid", {
+                  defaultValue: "That isn't a YouTube or Vimeo link.",
+                })}
+              </span>
+            </span>
+          ) : (
+            <span className="sb-scripture-note-title" dir="auto">
+              {video
+                ? video.preview?.title || video.url
+                : t("playlist-editor-video-add", { defaultValue: "Add video" })}
+            </span>
+          )}
           <MaterialIcon className="sb-scripture-note-sheet-chevron">
             {open ? "expand_more" : "expand_less"}
           </MaterialIcon>

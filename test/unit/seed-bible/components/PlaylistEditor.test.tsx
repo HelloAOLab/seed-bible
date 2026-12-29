@@ -2002,6 +2002,27 @@ describe("a scripture step's note sheet (phone)", () => {
       );
     });
 
+    it("still says why a link can't play once its row is closed", () => {
+      openSheet({
+        type: "bible-verse",
+        ref: { bookId: "GEN", chapter: 1 },
+        video: { url: "https://example.com/article" },
+      });
+      expect(videoHeader().textContent).not.toContain(
+        "That isn't a YouTube or Vimeo link."
+      );
+
+      click(videoHeader());
+
+      expect(videoBox()).toBeNull();
+      expect(videoHeader().textContent).toContain(
+        "https://example.com/article"
+      );
+      expect(videoHeader().textContent).toContain(
+        "That isn't a YouTube or Vimeo link."
+      );
+    });
+
     it("takes the video away when the link is cleared", async () => {
       openSheet({
         type: "bible-verse",

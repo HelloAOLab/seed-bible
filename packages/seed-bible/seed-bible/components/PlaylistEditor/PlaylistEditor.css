@@ -1416,6 +1416,22 @@
   border-top: 1px solid var(--sb-divider-color);
 }
 
+/* A collapsed video row whose link can't play: the link over the reason. */
+.sb-pe-step-row-heading {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+
+.sb-pe-step-row-error {
+  color: var(--sb-danger-color);
+  font-family: system-ui, sans-serif;
+  font-size: var(--sb-font-size-13);
+  line-height: 1.25;
+}
+
 .sb-pe-note-sheet-body {
   display: flex;
   flex-direction: column;
