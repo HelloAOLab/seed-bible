@@ -888,10 +888,21 @@
   }
 }
 
+/* The label and the pane icon after it. The icon sits outside the label, which
+   takes the translation's direction: the icon mirrors with the panes it
+   depicts, and those follow the UI's direction. */
+.sb-tab-main-line {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
 /* The label stays on one line, and a long title ends in an ellipsis rather
    than wrapping: the ⋯ takes its width back on hover, and a wrap there would
    make the row taller and push the rows below. */
 .sb-tab-main-content {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: start;
@@ -936,6 +947,17 @@
 }
 
 .sb-tab-row-selected .sb-tab-audio-icon {
+  color: currentColor;
+}
+
+/* Shows which pane the tab is in while several are open. */
+.sb-tab-pane-icon {
+  flex-shrink: 0;
+  display: inline-flex;
+  color: var(--sb-primary-color);
+}
+
+:is(.sb-tab-row-selected, .sb-collapsed-tab-tile-selected) .sb-tab-pane-icon {
   color: currentColor;
 }
 

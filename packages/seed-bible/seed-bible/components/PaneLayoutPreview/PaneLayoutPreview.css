@@ -1,0 +1,86 @@
+.sb-pane-layout-preview {
+  display: grid;
+  gap: 0.25rem;
+  height: 4rem;
+  border-radius: var(--sb-radius-sm);
+  overflow: hidden;
+  background: transparent;
+  padding: 0;
+}
+
+.sb-pane-layout-preview[data-layout="single"] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.sb-pane-layout-preview[data-layout="split-2v"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.sb-pane-layout-preview[data-layout="split-left-two-right"] {
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+
+.sb-pane-layout-preview[data-layout="split-3v"] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.sb-pane-layout-preview[data-layout="grid-2x2"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+
+.sb-pane-layout-preview[data-layout="split-4v"] {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.sb-pane-layout-preview[data-layout="split-left-two-right"]
+  .sb-pane-layout-preview-cell-1 {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+}
+
+.sb-pane-layout-preview[data-layout="split-left-two-right"]
+  .sb-pane-layout-preview-cell-2 {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.sb-pane-layout-preview[data-layout="split-left-two-right"]
+  .sb-pane-layout-preview-cell-3 {
+  grid-column: 2;
+  grid-row: 2;
+}
+
+.sb-pane-layout-preview-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--sb-primary-color), transparent 55%);
+  color: var(--sb-primary-font-color);
+  font-size: var(--sb-font-size-12);
+  font-weight: 500;
+  border-radius: var(--sb-radius-xs);
+  transition: background-color var(--sb-duration-base) ease;
+}
+
+/* The small icon on a sidebar tab: panes drawn in the surrounding text color,
+   faint except for the filled ones. */
+.sb-pane-layout-preview-icon {
+  flex-shrink: 0;
+  width: 1.25rem;
+  height: 0.875rem;
+  gap: 1px;
+  border-radius: 0;
+}
+
+.sb-pane-layout-preview-icon .sb-pane-layout-preview-cell {
+  background: color-mix(in srgb, currentColor, transparent 75%);
+  color: inherit;
+  border-radius: 1px;
+}
+
+.sb-pane-layout-preview-icon .sb-pane-layout-preview-cell-filled {
+  background: currentColor;
+}
