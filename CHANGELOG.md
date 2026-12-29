@@ -15,7 +15,7 @@
 
 - On a wide screen, a video playing beside the passage now plays in a theater layout: it fills most of the reader's width and the Bible text moves over to the left (to the right for a right-to-left Bible) to make room. Before, it played in a narrow column the width of the Discover panel. ([#2483](https://github.com/HelloAOLab/seed-bible/pull/2483))
   - The video and the Discover panel under it scroll together, separately from the text: scroll down beside the text to move the video out of the way and see everything Discover found. Before, the Discover panel was squeezed under the video and scrolled inside itself.
-- "Read John 1" on Today, "Start Reading" on a playlist's page, and the Today and Discover tabs on a phone now work as soon as you can see them. Before, on a slow connection, taps on them did nothing until the app had finished loading. They can also be opened in a new tab.
+- "Read John 1" on Today, "Start Reading" on a playlist's page, and the Today and Discover tabs on a phone now work as soon as you can see them. Before, on a slow connection, taps on them did nothing until the app had finished loading. They can also be opened in a new tab. ([#2539](https://github.com/HelloAOLab/seed-bible/pull/2539))
 
 ### 🐛 Fixed
 
