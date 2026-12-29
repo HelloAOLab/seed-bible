@@ -4,9 +4,23 @@
 
 ### ✨ Added
 
+- Get notifications in Seed Bible: a bell at the top of Today opens a list of friend requests and update notices, each of which can be dismissed. ([#2156](https://github.com/HelloAOLab/seed-bible/pull/2156))
+  - Accept or decline a friend request straight from the list.
+  - A toast says when something new arrives, including right after signing in on another device.
+  - When Seed Bible is updated, a notice links to what's new in that version.
+  - Turn on push notifications to get friend requests on your phone or computer even when Seed Bible is closed. On iPhone and iPad this needs Seed Bible added to the Home Screen.
+- Let the MCP server create, edit, publish and delete reading plans, in your account or a Custom Branding's content library. ([#2509](https://github.com/HelloAOLab/seed-bible/pull/2509))
+
 ### 🔧 Changed
 
+- On a wide screen, a video playing beside the passage now plays in a theater layout: it fills most of the reader's width and the Bible text moves over to the left (to the right for a right-to-left Bible) to make room. Before, it played in a narrow column the width of the Discover panel. ([#2483](https://github.com/HelloAOLab/seed-bible/pull/2483))
+  - The video and the Discover panel under it scroll together, separately from the text: scroll down beside the text to move the video out of the way and see everything Discover found. Before, the Discover panel was squeezed under the video and scrolled inside itself.
+
 ### 🐛 Fixed
+
+- In a narrow desktop window, a video with a long title playing above the passage no longer makes the page scroll sideways. ([#2483](https://github.com/HelloAOLab/seed-bible/pull/2483))
+- Fix the book selector and other menus staying unstyled until you restart the app, when the connection dropped while it was loading. ([#2527](https://github.com/HelloAOLab/seed-bible/pull/2527))
+- Open Seed Bible normally from a link with extra slashes at the start of its path, like `seedbible.org//`, instead of the site going down.
 
 ### 🗑️ Removed
 

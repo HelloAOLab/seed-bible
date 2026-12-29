@@ -2440,7 +2440,10 @@ const TranslationModal = (props: {
               </span>
             </button>
             {showCustomTranslation.value && (
-              <CustomTranslation bibleSelectorState={bibleSelectorState} />
+              <CustomTranslation
+                app={app}
+                bibleSelectorState={bibleSelectorState}
+              />
             )}
           </div>
         </div>
@@ -2548,6 +2551,7 @@ const TranslationRowActions = (props: {
 };
 
 const CustomTranslation = (props: {
+  app: AppState;
   bibleSelectorState: BibleSelectorState;
 }) => {
   const { bibleSelectorState } = props;

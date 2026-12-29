@@ -36,6 +36,8 @@ const KEYS = [
   "sb-today-collapsed-church-groups",
   "sb-dev-tools-unlocked",
   "sb-dev-tools",
+  "sb-push-user",
+  "sb-push-resume-user",
 
   // Installed extensions
   "sb-installed-extensions",
@@ -65,6 +67,8 @@ const KEY_PREFIXES = [
   "sb-profile-cache-",
   "sb-today-history-",
   "sb-getting-started:",
+  "sb-notifications:",
+  "sb-notifications-announced:",
   "sb-playlist-draft:v1:",
   "sb-sandbox-storage:",
   "seed-bible:user-gallery:",

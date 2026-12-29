@@ -35,6 +35,7 @@ import { useCustomizationLinkOverrides } from "./customizationLinkOverrides";
 // `variables` (the :root tokens) and `base` (html/body reset) come first so
 // every component rule resolves against them.
 import "./styles/base.inline.css";
+import "./styles/earlyIcons.inline.css";
 import "./styles/utilities.inline.css";
 import {
   OnboardingModals,
