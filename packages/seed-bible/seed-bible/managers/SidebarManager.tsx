@@ -175,12 +175,15 @@ export function createSidebar(options: CreateSidebarOptions) {
 
   const closeSettings = () => {
     rememberUserResize();
-    requestedSettingsView.value = null;
-    // On mobile the sidebar is a full-screen drawer, so closing settings
-    // should dismiss the drawer entirely instead of falling back to the
-    // tabs view. On desktop `isMobileOpen` is already false, so this is
-    // a no-op.
-    isMobileOpen.value = false;
+    // One history entry, so Back never lands on the tabs view in between.
+    navigation.batchWrites(() => {
+      requestedSettingsView.value = null;
+      // On mobile the sidebar is a full-screen drawer, so closing settings
+      // should dismiss the drawer entirely instead of falling back to the
+      // tabs view. On desktop `isMobileOpen` is already false, so this is
+      // a no-op.
+      isMobileOpen.value = false;
+    });
   };
 
   /**

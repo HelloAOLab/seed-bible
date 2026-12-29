@@ -31,6 +31,8 @@ interface StateOptions {
   incomingRequestCount?: number;
   /** Whether the app is drawn in a frame on someone's page. */
   isEmbed?: boolean;
+  /** An embed drawn without the app's sidebar. */
+  isCompactEmbed?: boolean;
   /** How many notifications the bell counts as unread. */
   unreadCount?: number;
   /** Plan metadata, full plans and progress, as the manager would hold them. */
@@ -194,6 +196,7 @@ function createState(options: StateOptions = {}) {
     app: {
       toast: vi.fn(),
       isMinimalEmbed: signal(options.isEmbed ?? false),
+      isCompactEmbed: signal(options.isCompactEmbed ?? false),
     },
     admin: { hasAccess: signal(options.isAdmin ?? false) },
     friends: {
@@ -294,6 +297,17 @@ describe("ProfilePane", () => {
 
       expect(
         container.querySelector('button[aria-label^="Notifications"]')
+      ).toBeNull();
+      expect(button("Close")).not.toBeNull();
+    });
+
+    it("has no settings button in a compact embed, which has no sidebar", () => {
+      renderPane(
+        createState({ userId, isEmbed: true, isCompactEmbed: true }).state
+      );
+
+      expect(
+        container.querySelector('button[aria-label="Settings"]')
       ).toBeNull();
       expect(button("Close")).not.toBeNull();
     });

@@ -147,6 +147,8 @@ function createState(
   const todayScreen = todayScreenPropsStub({
     customization: activeCustomization,
     customizationLogoUrl: activeLogoUrl,
+    onOpenSettings: () => {},
+    onClose: () => {},
     today: todayStub({
       getTranslationBooks: async () =>
         ({
@@ -734,8 +736,9 @@ describe("ShowcasePage", () => {
       const resume = today.querySelector<HTMLElement>(".sb-today-resume-card")!;
       expect(resume.textContent).toContain("John 3");
       expect(today.textContent).toContain("Christmas services");
-      // Today can't be left from here.
-      expect(today.querySelector(".sb-today-close-button")).toBeNull();
+      // It can't be left from here, and settings and notifications belong to
+      // the app rather than the made-up reader.
+      expect(today.querySelectorAll(".sb-today-header button")).toHaveLength(0);
       expect(container.textContent).toContain(
         "The reader, their friends and their reading are made up"
       );

@@ -62,8 +62,8 @@ export function ProfilePaneTitle() {
 
 /**
  * The top of the Profile screen: settings, the notifications bell and the
- * way out, as on Today. The pane has no header bar, and its name is only for screen
- * readers.
+ * way out, as on Today. The pane has no header bar, and its name is only for
+ * screen readers.
  */
 function ProfileHeader(props: { state: SeedBibleState; onClose: () => void }) {
   const { t } = useI18n();
@@ -72,13 +72,16 @@ function ProfileHeader(props: { state: SeedBibleState; onClose: () => void }) {
       <h1 className="sb-visually-hidden">
         <ProfilePaneTitle />
       </h1>
-      <IconButton
-        icon="settings"
-        label={t("settings", { defaultValue: "Settings" })}
-        size="lg"
-        look="tinted"
-        onClick={() => props.state.openSettings()}
-      />
+      {/* Settings opens in the sidebar, which compact embeds don't have. */}
+      {props.state.app.isCompactEmbed.value ? null : (
+        <IconButton
+          icon="settings"
+          label={t("settings", { defaultValue: "Settings" })}
+          size="lg"
+          look="tinted"
+          onClick={() => props.state.openSettings()}
+        />
+      )}
       {/* Embeds have no notifications list for it to open. */}
       {props.state.app.isMinimalEmbed.value ? null : (
         <NotificationsButton notifications={props.state.notifications} />

@@ -2550,10 +2550,16 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
   };
 
   // The "You" tab. Tapping it again while the Profile screen is up closes it,
-  // matching how Search and Tabs toggle.
+  // matching how Search and Tabs toggle. With Settings over Profile, the tap
+  // closes Settings instead, bringing Profile back to the front.
   const openProfileScreen = () => {
     const fromToday = props.state.today.isOpen.peek();
     if (props.state.isProfileOpen.value) {
+      if (sidebar.isSettingsOpen.value) {
+        isMoreMenuOpen.value = false;
+        sidebar.closeSettings();
+        return;
+      }
       props.state.closeProfile();
       return;
     }

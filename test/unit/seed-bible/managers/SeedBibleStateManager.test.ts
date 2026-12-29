@@ -5551,6 +5551,49 @@ describe("editors opened from Profile and Your content", () => {
     }
   );
 
+  it("goes Back to Settings, not the tabs list, after closing it on a phone", async () => {
+    const state = await signedInDesktopState();
+    (state.app.viewportWidth as unknown as { value: number }).value = 390;
+    state.openProfile();
+    state.openSettings();
+    const entries = window.history.length;
+
+    state.sidebar.closeSettings();
+
+    expect(state.sidebar.isMobileOpen.value).toBe(false);
+    expect(window.history.length).toBe(entries + 1);
+
+    window.history.back();
+
+    await waitFor(() => state.sidebar.isMobileOpen.value);
+    expect(state.sidebar.isSettingsOpen.value).toBe(true);
+  });
+
+  it.each([
+    { embed: "minimal", hasSettings: false },
+    { embed: "showcase-desktop", hasSettings: true },
+  ])(
+    "offers Settings on Today in an embed=$embed frame: $hasSettings",
+    async ({ embed, hasSettings }) => {
+      jsdom.reconfigure({
+        url: `https://example.com/en/today?embed=${embed}`,
+      });
+      const state = await signedInDesktopState();
+      // The Welcome screen, for someone with no reading yet, has no buttons.
+      vi.spyOn(state.today.readingHistory, "value", "get").mockReturnValue({
+        status: "loading",
+      } as never);
+      await renderPane(state, TODAY_PANE_ID);
+
+      expect(
+        container.querySelector('button[aria-label="Close"]')
+      ).not.toBeNull();
+      expect(
+        container.querySelector('button[aria-label="Settings"]') !== null
+      ).toBe(hasSettings);
+    }
+  );
+
   // Docked rather than fullscreen, so a plan being built can take verses
   // picked in the reader, the way the playlist editor can.
   it("docks the plans pane beside the reader on desktop", async () => {

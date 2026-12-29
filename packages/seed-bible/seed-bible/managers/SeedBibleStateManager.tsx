@@ -5466,7 +5466,13 @@ export function createSeedBibleState(
   function getTodayScreenProps(): TodayScreenProps {
     return todayScreenProps;
   }
-  const renderTodayPane = () => <TodayPane {...todayScreenProps} />;
+  const renderTodayPane = () => (
+    <TodayPane
+      {...todayScreenProps}
+      // Settings opens in the sidebar, which compact embeds don't have.
+      onOpenSettings={isCompactEmbed.value ? undefined : openSettings}
+    />
+  );
   const renderTodayPaneTitle = () => <TodayPaneTitle />;
 
   effect(() => {
@@ -5487,9 +5493,9 @@ export function createSeedBibleState(
 
   // The notifications list, opened from the bell on Today or Profile, is a
   // modal over whatever is showing, mirrored from `notifications.isFeedOpen`
-  // (and so from `?notifications=open`). It waits for the first render (`tabsRestored`):
-  // the server never shows the list, so a client whose first render did would
-  // no longer match the server's HTML.
+  // (and so from `?notifications=open`). It waits for the first render
+  // (`tabsRestored`): the server never shows the list, so a client whose first
+  // render did would no longer match the server's HTML.
   effect(() => {
     const open =
       tabsRestored.value &&
