@@ -116,6 +116,7 @@ function createState(options: { claimLink?: boolean } = {}) {
       section.value = next;
     },
     gettingStarted: createGettingStartedManager(null, signal(null)),
+    sampleClaimOpen: signal(false),
   } as unknown as SeedBibleState;
   return { state, active, worker, calls, section, currentUrl };
 }
@@ -174,20 +175,34 @@ describe("SampleClaim", () => {
     });
   }
 
-  it("names the ministry in a banner, and opens the claim from it", async () => {
+  it("shows no banner of its own, and opens when Today's card asks it to", () => {
     const { state } = createState();
     show(state);
 
-    expect(container.textContent).toContain(
-      "Sample prepared for Grace Fellowship by AO Lab"
-    );
+    expect(container.textContent).toBe("");
     expect(dialog()).toBeNull();
 
-    await act(async () => button("Make it yours").click());
+    act(() => {
+      state.sampleClaimOpen.value = true;
+    });
 
     expect(dialog()?.textContent).toContain(
       "Make the Grace Fellowship Bible yours"
     );
+  });
+
+  it("can be opened again after closing", async () => {
+    const { state } = createState({ claimLink: true });
+    show(state);
+    await act(async () => button("Cancel").click());
+    expect(dialog()).toBeNull();
+    expect(state.sampleClaimOpen.value).toBe(false);
+
+    act(() => {
+      state.sampleClaimOpen.value = true;
+    });
+
+    expect(dialog()).not.toBeNull();
   });
 
   it("opens the claim straight away from a claim link", () => {
@@ -287,6 +302,5 @@ describe("SampleClaim", () => {
     expect(state.gettingStarted.welcomeKitFor.value).toBe(BRANDING);
     expect(active.value?.sample).toBeUndefined();
     expect(dialog()).toBeNull();
-    expect(container.textContent).not.toContain("Sample prepared for");
   });
 });

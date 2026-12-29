@@ -1,4 +1,7 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render as ssrRender } from "../../../standalone/entry-ssr";
+import { resetSsrApiResponseCacheForTests } from "../../../standalone/ssrApiResponseCache";
 import { hydrate, render } from "preact";
 import { act } from "preact/test-utils";
 import { Main } from "@packages/seed-bible/seed-bible/app/main";
@@ -22,7 +25,11 @@ import {
   decideStartupHydration,
 } from "@packages/seed-bible/seed-bible/app/hydrationGate";
 import { waitForInitialChapterLoads } from "@packages/seed-bible/seed-bible/app/initialChapterLoadWait";
-import { createDefaultManagerResponseMap } from "../seed-bible/managers/testUtils/mockBibleApiData";
+import {
+  aabBooks,
+  createDefaultManagerResponseMap,
+  makeUrl,
+} from "../seed-bible/managers/testUtils/mockBibleApiData";
 import {
   DARK_THEME,
   LIGHT_THEME,
@@ -358,6 +365,60 @@ describe("client hydration", () => {
       normalizeKnownSsrClientDivergences(beforeHtml)
     );
   });
+
+  // Left to the app, the verse would only arrive once it has loaded, which on a
+  // slow phone is many seconds later, and push the buttons below it down.
+  it("server-renders the Welcome verse already in view", async () => {
+    // Kept for the whole process, so an earlier test's John-less book list
+    // would be used, and this one's would be by later tests.
+    resetSsrApiResponseCacheForTests();
+    onTestFinished(() => resetSsrApiResponseCacheForTests());
+    const { container } = await installSsrDocument(TODAY_PATH, {
+      [makeUrl("/api/AAB/books.json")]: Response.json({
+        ...aabBooks,
+        books: [
+          ...aabBooks.books,
+          { ...aabBooks.books[0]!, id: "JHN", name: "John", order: 43 },
+        ],
+      }),
+    });
+
+    const verse = container.querySelector(".sb-today-welcome-screen-verse")!;
+    expect(verse.textContent).toContain("In the beginning was the Word");
+    expect(
+      verse.classList.contains("sb-today-welcome-screen-passage-visible")
+    ).toBe(true);
+  });
+
+  it.each([
+    ["Today", TODAY_PATH],
+    ["a chapter", PATH],
+  ])(
+    "only draws icons on %s that the inlined early icon font has",
+    async (_name, path) => {
+      const earlyIconsCss = readFileSync(
+        resolve(
+          __dirname,
+          "../../../packages/seed-bible/seed-bible/app/styles/earlyIcons.inline.css"
+        ),
+        "utf8"
+      );
+      const early = /Icons: ([^.]+)\./
+        .exec(earlyIconsCss)![1]!
+        .split(",")
+        .map((name) => name.trim());
+
+      const { container } = await installSsrDocument(path);
+      const drawn = Array.from(
+        container.querySelectorAll(".material-symbols-outlined"),
+        (icon) => icon.textContent
+      );
+
+      expect(drawn).not.toHaveLength(0);
+      // Missing one? Add it to ICONS in script/early-icon-font.py.
+      expect(drawn.filter((name) => !early.includes(name!))).toEqual([]);
+    }
+  );
 
   // The reader behind Today would otherwise take dozens of Tab presses before
   // the Welcome screen's own buttons. The sidebar and bottom toolbar stay on
@@ -1189,6 +1250,11 @@ describe("client hydration with a showcase link", () => {
     const comparable = (markup: string) => {
       const page = new DOMParser().parseFromString(markup, "text/html");
       page.querySelector(todayBox)?.replaceChildren();
+      // The stylesheet sizes the previews until the browser has measured
+      // them, on purpose: the server can't.
+      for (const preview of page.querySelectorAll(".sb-showcase-preview")) {
+        preview.classList.remove("sb-showcase-preview-unmeasured");
+      }
       return page.body.innerHTML.replace(/<!--\/?\$s-->/g, "");
     };
     expect(comparable(container.innerHTML)).toBe(comparable(beforeHtml));

@@ -740,6 +740,7 @@ export class FakeImportService {
           studioId,
           brandingId,
           preparedFor,
+          noteHeading: null,
           note: null,
           contact: null,
           passage: null,

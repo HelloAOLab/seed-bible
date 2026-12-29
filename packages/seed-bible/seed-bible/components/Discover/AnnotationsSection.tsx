@@ -47,6 +47,11 @@ import {
   type PanesManager,
 } from "../../managers";
 import {
+  findScrollContainer,
+  measureVisibleReaderBounds,
+  readerScrollBehavior,
+} from "../BibleReader/readerViewport";
+import {
   parseVerseReference,
   type BookId,
   type VerseRef,
@@ -497,6 +502,61 @@ function AnnotationItem(props: {
   );
 }
 
+/**
+ * Room left between the top of the visible reader and a note too tall to
+ * center, so it doesn't sit flush against the reader's edge.
+ */
+const TALL_NOTE_TOP_GAP_PX = 16;
+
+/**
+ * Centers `element` in the list that scrolls it, or lines its top up with the
+ * list's when it's taller than the list. When that alone would leave it off
+ * screen (the panel stacked below the scripture, or on a phone), also scrolls
+ * the reader to center it in the part of the reader that can be seen, between
+ * the phone header and the bottom toolbar. A tall element counts as on screen
+ * when its top is: one taller than the list or than that visible part has its
+ * top placed just below the visible part's instead, so its start isn't hidden.
+ *
+ * Centering in the reader isn't done otherwise: the compact panel beside the
+ * scripture is sticky inside the reader, so scrolling the reader doesn't move
+ * the note, and every jump would scroll the reader again by the same amount.
+ * `scrollIntoView` isn't used for it either, since it would center the note
+ * on the whole reader, under the header and toolbar too.
+ */
+function scrollToAnnotationElement(
+  element: HTMLElement,
+  behavior: ScrollBehavior = "auto"
+) {
+  const list = findScrollContainer(element);
+  const rect = element.getBoundingClientRect();
+  const tallerThanList = !!list && rect.height > list.clientHeight;
+  let next: number | null = null;
+  let shift = 0;
+  if (list) {
+    const listRect = list.getBoundingClientRect();
+    const offset = tallerThanList
+      ? rect.top - listRect.top
+      : rect.top + rect.height / 2 - (listRect.top + listRect.height / 2);
+    const maxScroll = Math.max(list.scrollHeight - list.clientHeight, 0);
+    next = Math.min(Math.max(list.scrollTop + offset, 0), maxScroll);
+    shift = next - list.scrollTop;
+  }
+
+  const outer = list ? findScrollContainer(list) : null;
+  const { top, bottom } = measureVisibleReaderBounds(element, outer);
+  const landedTop = rect.top - shift;
+  const landedBottom = tallerThanList ? landedTop : rect.bottom - shift;
+  if (list && next !== null) list.scrollTo({ top: next, behavior });
+  if (landedTop >= top && landedBottom <= bottom) return;
+  const tooTall = tallerThanList || rect.height > bottom - top;
+  (outer ?? window).scrollBy({
+    top: tooTall
+      ? landedTop - top - TALL_NOTE_TOP_GAP_PX
+      : landedTop + rect.height / 2 - (top + bottom) / 2,
+    behavior,
+  });
+}
+
 const FLASHED_CLASS = "sb-annotation-item--highlighted";
 const flashTimers = new WeakMap<HTMLElement, number>();
 
@@ -523,7 +583,7 @@ function jumpToAnnotation(from: HTMLElement, annotationId: string) {
   if (!element) {
     return;
   }
-  element.scrollIntoView({ block: "center", behavior: "smooth" });
+  scrollToAnnotationElement(element, readerScrollBehavior());
   element.focus({ preventScroll: true });
   // Removed and re-added with a reflow between, so a second jump to the same
   // note restarts the flash. Set on the element directly so it doesn't wait
@@ -1104,7 +1164,8 @@ export function AnnotationsSection(props: {
           flashed && annotationId !== undefined && annotationId !== threadId
             ? findAnnotationElement(flashed, annotationId)
             : null;
-        (reply ?? flashed)?.scrollIntoView({ block: "center" });
+        const target = reply ?? flashed;
+        if (target) scrollToAnnotationElement(target);
       });
 
       window.clearTimeout(highlightTimer);
@@ -1165,7 +1226,7 @@ export function AnnotationsSection(props: {
   const pending = annotations.pendingCountForChapter(bookId, chapterNumber);
 
   return (
-    <DiscoverSection title={title}>
+    <DiscoverSection title={title} className="sb-annotations-section">
       {overrideBanner}
       {pending > 0 ? (
         <p className="sb-annotations-pending-sync">
@@ -1199,32 +1260,36 @@ export function AnnotationsSection(props: {
           </button>
         </EmptyState>
       ) : (
-        groups.map((group) => {
-          const groupKey = annotationGroupKey(group);
-          const groupHighlight =
-            highlight.value?.groupKey === groupKey ? highlight.value : null;
-          return (
-            <AnnotationGroupSection
-              key={groupKey}
-              id={groupElementId(groupKey)}
-              group={group}
-              ownAnnotations={ownAnnotations}
-              annotations={annotations}
-              modals={modals}
-              toast={toast}
-              login={login}
-              bibleData={bibleData}
-              tabs={tabs}
-              panes={panes}
-              onReferenceClick={onReferenceClick}
-              otherPeoplePresent={otherPeoplePresent}
-              highlighted={!!groupHighlight && groupHighlight.threadId === null}
-              highlightedThreadId={groupHighlight?.threadId}
-              threadElementId={threadElementId}
-              onNoteOpened={onNoteOpened}
-            />
-          );
-        })
+        <div className="sb-annotation-groups">
+          {groups.map((group) => {
+            const groupKey = annotationGroupKey(group);
+            const groupHighlight =
+              highlight.value?.groupKey === groupKey ? highlight.value : null;
+            return (
+              <AnnotationGroupSection
+                key={groupKey}
+                id={groupElementId(groupKey)}
+                group={group}
+                ownAnnotations={ownAnnotations}
+                annotations={annotations}
+                modals={modals}
+                toast={toast}
+                login={login}
+                bibleData={bibleData}
+                tabs={tabs}
+                panes={panes}
+                onReferenceClick={onReferenceClick}
+                otherPeoplePresent={otherPeoplePresent}
+                highlighted={
+                  !!groupHighlight && groupHighlight.threadId === null
+                }
+                highlightedThreadId={groupHighlight?.threadId}
+                threadElementId={threadElementId}
+                onNoteOpened={onNoteOpened}
+              />
+            );
+          })}
+        </div>
       )}
     </DiscoverSection>
   );
@@ -1274,33 +1339,36 @@ export function BrandingAnnotationsSection(props: {
         name: branding.name,
         defaultValue: "Notes from {{name}}",
       })}
+      className="sb-annotations-section"
     >
-      {groupAnnotationsByVerseRange(notes).map((group) => {
-        const groupKey = `${group.startVerseNumber ?? "chapter"}-${
-          group.endVerseNumber ?? "chapter"
-        }`;
-        return (
-          <AnnotationGroupSection
-            key={groupKey}
-            id={`sb-branding-annotation-group-${tab.id}-${groupKey}`}
-            group={group}
-            ownAnnotations={editable}
-            annotations={annotations}
-            modals={props.modals}
-            toast={props.toast}
-            login={props.login}
-            bibleData={props.bibleData}
-            tabs={props.tabs}
-            panes={props.panes}
-            onReferenceClick={props.onReferenceClick}
-            onNoteOpened={props.onNoteOpened}
-            threadElementId={(threadId) =>
-              `sb-branding-annotation-thread-${tab.id}-${threadId}`
-            }
-            branding={branding}
-          />
-        );
-      })}
+      <div className="sb-annotation-groups">
+        {groupAnnotationsByVerseRange(notes).map((group) => {
+          const groupKey = `${group.startVerseNumber ?? "chapter"}-${
+            group.endVerseNumber ?? "chapter"
+          }`;
+          return (
+            <AnnotationGroupSection
+              key={groupKey}
+              id={`sb-branding-annotation-group-${tab.id}-${groupKey}`}
+              group={group}
+              ownAnnotations={editable}
+              annotations={annotations}
+              modals={props.modals}
+              toast={props.toast}
+              login={props.login}
+              bibleData={props.bibleData}
+              tabs={props.tabs}
+              panes={props.panes}
+              onReferenceClick={props.onReferenceClick}
+              onNoteOpened={props.onNoteOpened}
+              threadElementId={(threadId) =>
+                `sb-branding-annotation-thread-${tab.id}-${threadId}`
+              }
+              branding={branding}
+            />
+          );
+        })}
+      </div>
     </DiscoverSection>
   );
 }

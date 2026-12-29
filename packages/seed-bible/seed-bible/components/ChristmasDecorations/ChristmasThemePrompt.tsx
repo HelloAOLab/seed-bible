@@ -11,6 +11,7 @@ import {
 import type { TutorialManager } from "../../managers/TutorialManager";
 import { Button } from "../Button/Button";
 import { christmasSeasonYear, isChristmasSeason } from "./christmasSeason";
+import { safeLocalStorage } from "../../app/localStorage";
 
 /**
  * Holds the season (its year) the reader last answered the prompt in, so it
@@ -22,25 +23,17 @@ export const CHRISTMAS_PROMPT_ANSWERED_KEY = "sb-christmas-theme-prompt";
 const SHOW_DELAY_MS = 4000;
 
 function answeredThisSeason(today: Date): boolean {
-  try {
-    return (
-      localStorage.getItem(CHRISTMAS_PROMPT_ANSWERED_KEY) ===
-      String(christmasSeasonYear(today))
-    );
-  } catch {
-    return false;
-  }
+  return (
+    safeLocalStorage.getItem(CHRISTMAS_PROMPT_ANSWERED_KEY) ===
+    String(christmasSeasonYear(today))
+  );
 }
 
 function rememberAnswer(today: Date): void {
-  try {
-    localStorage.setItem(
-      CHRISTMAS_PROMPT_ANSWERED_KEY,
-      String(christmasSeasonYear(today))
-    );
-  } catch {
-    // Storage unavailable: the card may come back next visit, which is harmless.
-  }
+  safeLocalStorage.setItem(
+    CHRISTMAS_PROMPT_ANSWERED_KEY,
+    String(christmasSeasonYear(today))
+  );
 }
 
 /**

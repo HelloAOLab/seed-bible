@@ -9,6 +9,7 @@ import {
   type TodayLayout,
   type TodayLayoutSlot,
 } from "../../managers/todayLayout";
+import { prefersReducedMotion } from "../prefersReducedMotion";
 
 /** The element of each slot carries this, so a drag can measure the screen. */
 export const DRAG_ID_ATTRIBUTE = "data-today-drag-id";
@@ -131,13 +132,6 @@ function visibleBox(scroller: HTMLElement): { top: number; bottom: number } {
     top: Math.max(box.top, screenTop),
     bottom: Math.min(box.bottom, screenBottom),
   };
-}
-
-function prefersReducedMotion(): boolean {
-  return (
-    typeof matchMedia === "function" &&
-    matchMedia("(prefers-reduced-motion: reduce)").matches
-  );
 }
 
 /**

@@ -87,6 +87,30 @@
         if (collapsed) root.setAttribute("data-sb-early-sidebar", "collapsed");
       })(document.documentElement, window);
     </script>
+    <script>
+      // The server can't see who is signed in, so it draws Today as a guest's
+      // Welcome screen. Mark a signed-in reader's page (see EARLY_TODAY_ATTR
+      // in TodayPane.tsx), and whether they have reading to resume, so they
+      // don't get that screen until the app has loaded. The keys are the ones
+      // LoginManager and TodayReadingHistory use.
+      (function (root) {
+        try {
+          if (!/\/today\/?$/.test(window.location.pathname)) return;
+          var sessionKey = localStorage.getItem("sessionKey");
+          if (!sessionKey || sessionKey.indexOf("vSK1.") !== 0) return;
+          var userId = atob(sessionKey.split(".")[1] || "");
+          if (!userId) return;
+          root.setAttribute(
+            "data-sb-early-today",
+            localStorage.getItem("sb-today-history-" + userId) === "ready"
+              ? "ready"
+              : "signed-in"
+          );
+        } catch (e) {
+          // Unreadable storage: leave the page as the server drew it.
+        }
+      })(document.documentElement);
+    </script>
     <meta name="referrer" content="origin" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta
@@ -355,6 +379,84 @@
         }
       })();
     </script>
+    <script>
+      // The app's stylesheets load without blocking the page (see
+      // script/lib/inlineCriticalCss.ts), so when one fails the app still
+      // starts, but everything outside the inlined critical CSS stays unstyled
+      // until a restart. A dropped mobile connection is enough to cause that,
+      // so a failed stylesheet is asked for again: after a growing delay, and
+      // as soon as the device is back online or the app is back on screen.
+      // The new link takes the failed one's place, since the order of
+      // stylesheets decides which rules win. Called by the
+      // stylesheets' `onerror`, and by the icon script below for its font.
+      (function (win, doc) {
+        // The first try is immediate because Chrome answers it with the failed
+        // preload it remembers, without asking the network; the next one is
+        // a real request.
+        var delays = [0, 1000, 2000, 4000, 8000, 15000, 30000];
+        var waiting = [];
+        function retryNow(entry) {
+          var index = waiting.indexOf(entry);
+          if (index === -1) return;
+          waiting.splice(index, 1);
+          win.clearTimeout(entry.timer);
+          if (!entry.link.isConnected) return;
+          // A link that failed once is never fetched again; a new one is.
+          var link = doc.createElement("link");
+          link.rel = "stylesheet";
+          if (entry.link.hasAttribute("crossorigin")) {
+            link.crossOrigin = entry.link.crossOrigin;
+          }
+          link.href = entry.link.href;
+          link.onerror = function () {
+            waitToRetry(link, entry.attempt + 1, entry.onLoaded);
+          };
+          if (entry.onLoaded) {
+            link.onload = function () {
+              link.onload = null;
+              entry.onLoaded(link, entry.attempt);
+            };
+          }
+          entry.link.replaceWith(link);
+        }
+        function waitToRetry(link, attempt, onLoaded) {
+          var entry = {
+            link: link,
+            attempt: attempt,
+            onLoaded: onLoaded,
+            timer: 0,
+          };
+          // Tells the note editor's own retry (retryChunkImport.ts) to leave
+          // this link alone; its copy wouldn't be retried from here.
+          link.setAttribute("data-sb-retry", "");
+          waiting.push(entry);
+          // Out of timed tries (a file that is really gone, say): only coming
+          // back online or on screen tries again.
+          if (attempt < delays.length) {
+            entry.timer = win.setTimeout(function () {
+              retryNow(entry);
+            }, delays[attempt]);
+          }
+        }
+        function retryAll() {
+          waiting.slice().forEach(function (entry) {
+            // Start the delays over: a phone often says it's online a moment
+            // before requests really work.
+            entry.attempt = 0;
+            retryNow(entry);
+          });
+        }
+        win.addEventListener("online", retryAll);
+        doc.addEventListener("visibilitychange", function () {
+          if (doc.visibilityState === "visible") retryAll();
+        });
+        // `onLoaded` gets the new link once it is in, and how many tries it took.
+        win.__sbStylesheetFailed = function (link, onLoaded, attempt) {
+          link.onload = link.onerror = null;
+          waitToRetry(link, attempt || 0, onLoaded);
+        };
+      })(window, document);
+    </script>
     <!-- The reading font's latin file (27 KB; Google serves it from a
          versioned, immutable URL), fetched alongside the stylesheet that names
          it instead of after it, so on a decent connection it is in before the
@@ -372,8 +474,8 @@
     <!-- Fonts load without blocking first paint. The two stylesheets below
          are rewritten at build time into non-blocking preloads (see
          script/lib/inlineCriticalCss.ts); the icon stylesheet is written out
-         by hand because it also lifts the `sb-icons-pending` class that keeps
-         icon names hidden until the font is there. The hrefs must match
+         by hand because it also lifts the `sb-icons-pending` class that draws
+         icons from a small inlined font until the full one is there. The hrefs must match
          STATIC_FONT_STYLESHEETS in app/fontStylesheets.ts (a test checks). -->
     <link
       rel="stylesheet"
@@ -394,25 +496,34 @@
           root.classList.remove("sb-icons-pending");
         };
         root.classList.add("sb-icons-pending");
-        // Called once the icon stylesheet is in; the icons stay hidden until
-        // the font file itself has arrived, since until then the (invisible)
-        // glyph names would still take up their full width.
-        window.__sbIconsStylesheetReady = function () {
+        // Called once the icon stylesheet is in; the icons keep to the small
+        // inlined font (see `sb-icons-pending` in base.inline.css) until the
+        // full one has arrived, however long that takes. Until then the icons
+        // a page opens on still show, and the rest are blank squares instead
+        // of their names spelled out over the page. A font file that fails is
+        // only fetched again by a new stylesheet, so that counts as the
+        // stylesheet's failed try number `attempt`.
+        window.__sbIconsStylesheetReady = function (link, attempt) {
           if (!document.fonts || !document.fonts.load) return clear();
           var tries = 0;
           (function check() {
             // Resolves with no faces until the stylesheet's @font-face is
             // registered, so an empty answer means "not yet", not "done".
-            document.fonts
-              .load("24px 'Material Symbols Outlined'", "a")
-              .then(function (faces) {
+            document.fonts.load("24px 'Material Symbols Outlined'", "a").then(
+              function (faces) {
                 if (faces.length || ++tries > 20) clear();
                 else window.setTimeout(check, 100);
-              }, clear);
+              },
+              function () {
+                window.__sbStylesheetFailed(
+                  link,
+                  window.__sbIconsStylesheetReady,
+                  attempt + 1
+                );
+              }
+            );
           })();
         };
-        // Never leave icons invisible if the font can't be fetched.
-        window.setTimeout(clear, 4000);
       })();
     </script>
     <link
@@ -422,9 +533,11 @@
       onload="
         this.onload = null;
         this.rel = 'stylesheet';
-        window.__sbIconsStylesheetReady();
+        window.__sbIconsStylesheetReady(this, 0);
       "
-      onerror="document.documentElement.classList.remove('sb-icons-pending')"
+      onerror="
+        window.__sbStylesheetFailed(this, window.__sbIconsStylesheetReady)
+      "
     />
     <noscript>
       <link
@@ -456,9 +569,10 @@
     </script>
   </head>
   <body>
-    <div id="app">
-      <!-- APP_HTML -->
-    </div>
+    <!-- Keep #app free of whitespace. Hydration takes its first child for the
+         app's root, so with whitespace there it moves the whole page in front
+         of it, which resets scrolling and reloads every iframe. -->
+    <div id="app"><!-- APP_HTML --></div>
     <script type="module" src="/standalone/index.tsx"></script>
   </body>
 </html>

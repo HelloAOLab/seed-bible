@@ -92,6 +92,16 @@ describe("makeStylesheetsNonBlocking()", () => {
     );
   });
 
+  it("hands a stylesheet that fails to load to the retry script", () => {
+    const html = makeStylesheetsNonBlocking(
+      stylesheetHtml('<link rel="stylesheet" href="/assets/index-ABC123.css">')
+    );
+
+    expect(html).toMatch(
+      /<link rel="preload"[^>]*onerror="window\.__sbStylesheetFailed\(this\)">/
+    );
+  });
+
   it("preserves a link with no crossorigin attribute", () => {
     const html = makeStylesheetsNonBlocking(
       stylesheetHtml('<link rel="stylesheet" href="/assets/index-ABC123.css">')

@@ -443,10 +443,11 @@ export interface SandboxContext {
   /**
    * A small key/value store of this extension's own, kept by the host. A
    * sandboxed frame has no `localStorage` of its own. At most 256 KB in all
-   * (`limit_exceeded` past that); keys up to 200 characters. Synced to the
-   * user's account while they're signed in (the later write to a key wins),
-   * kept on the device while signed out, and deleted on uninstall. Needs no
-   * permission. Don't keep secrets here: use sensitive settings.
+   * (`limit_exceeded` past that, or when a signed-out user's browser can't
+   * save it); keys up to 200 characters. Synced to the user's account while
+   * they're signed in (the later write to a key wins), kept on the device
+   * while signed out, and deleted on uninstall. Needs no permission. Don't
+   * keep secrets here: use sensitive settings.
    */
   storage: {
     /** The value stored under `key`, or null if there isn't one. */

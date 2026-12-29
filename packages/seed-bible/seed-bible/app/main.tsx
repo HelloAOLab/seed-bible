@@ -30,11 +30,13 @@ import {
   type AppConfig,
 } from "./appConfig";
 import { isWebKit } from "./ssrEnv";
+import { installWebKitTabNavigation } from "./webkitTabNavigation";
 import { useCustomizationLinkOverrides } from "./customizationLinkOverrides";
 // Foundation stylesheets — must load before any component's co-located CSS.
 // `variables` (the :root tokens) and `base` (html/body reset) come first so
 // every component rule resolves against them.
 import "./styles/base.inline.css";
+import "./styles/earlyIcons.inline.css";
 import "./styles/utilities.inline.css";
 import {
   OnboardingModals,
@@ -194,6 +196,8 @@ function MainBody({
     (window as unknown as { __seedBible?: typeof state }).__seedBible = state;
   }
 
+  useEffect(() => installWebKitTabNavigation(), []);
+
   useEffect(() => {
     state.extensions.loadDefaultExtensions();
   }, []);
@@ -315,6 +319,13 @@ function MainContent(props: {
         {resourceDependencies}
         {!isCompactEmbed && <Sidebar state={state} />}
 
+        {/* The toolbar is position:fixed so it stays visually at the bottom,
+            but placing it before the Bible text in DOM order means Tab reaches
+            Today/Books/Search/More right after the sidebar — before any verse. */}
+        <Suspense fallback={null}>
+          <BibleReaderToolbar state={state} />
+        </Suspense>
+
         <div className="sb-content-row">
           {/* A fullscreen pane (Today, Profile…) covers the reader without
               hiding it, so its controls would otherwise still take Tab focus. */}
@@ -355,13 +366,6 @@ function MainContent(props: {
         />
 
         <FloatingReaderPanels state={state} />
-
-        {/* The toolbar suspends during SSR until the reading position is
-            known, so its chapter links land in the server-rendered HTML.
-            Nothing suspends here on the client. */}
-        <Suspense fallback={null}>
-          <BibleReaderToolbar state={state} />
-        </Suspense>
 
         <SharedSessionsToasts state={state} />
 
@@ -424,9 +428,7 @@ function MainContent(props: {
           />
         )}
 
-        {!isMinimalEmbed && (
-          <SampleClaim state={state} className={`${webkitClass}`} />
-        )}
+        {!isMinimalEmbed && <SampleClaim state={state} />}
 
         <OfflineDownloadPrompt
           offline={state.bibleData.offline}

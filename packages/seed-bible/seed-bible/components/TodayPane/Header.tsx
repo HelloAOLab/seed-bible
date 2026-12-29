@@ -1,10 +1,12 @@
 import type { ComponentChild } from "preact";
 import type { LoginManager } from "../../managers/LoginManager";
+import type { NotificationsManager } from "../../managers/NotificationsManager";
 import { useI18n } from "../../i18n";
 import { useMemo } from "preact/hooks";
 import { useTimeContext } from "./TimeContext";
 import { trimmedOrNull } from "../../managers/Utils";
 import { CloseButton } from "../CloseButton/CloseButton";
+import { NotificationsButton } from "./NotificationsButton";
 
 /**
  * Stands in for the name while the greeting is translated, so the finished
@@ -19,6 +21,8 @@ const NAME_PLACEHOLDER = "\uE000";
 
 export const Header = (props: {
   login: Pick<LoginManager, "profile">;
+  /** Without it there's no bell, as on a showcase page's made-up Today. */
+  notifications?: Pick<NotificationsManager, "unreadCount" | "openFeed">;
   /** Without it there's no close button, for a Today that can't be left. */
   onClose?: () => void;
   /** Shown before the date and greeting, spanning both lines. */
@@ -90,6 +94,9 @@ export const Header = (props: {
         {afterName === undefined ? null : <span>{username}</span>}
         {afterName}
       </h1>
+      {props.notifications && (
+        <NotificationsButton notifications={props.notifications} />
+      )}
       {/* Today's pane has no header bar, so this is the way out. */}
       {props.onClose && (
         <CloseButton

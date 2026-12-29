@@ -4,7 +4,7 @@ import { MaterialIcon } from "../icons";
 import { Button } from "../Button/Button";
 import { IconButton } from "../IconButton/IconButton";
 import { useI18n } from "../../i18n";
-import { safeLocalStorage } from "../../app/ssrEnv";
+import { safeLocalStorage, type LocalStorageKey } from "../../app/localStorage";
 import type { ActiveContentLibrary } from "../../managers/CustomContentManager";
 import type {
   ContentEntryReference,
@@ -71,8 +71,18 @@ const COLLAPSED_KEY = "sb-today-collapsed-church-groups";
  */
 const storedListsVersion = signal(0);
 
-function readStoredList(key: string): string[] {
+/**
+ * Lists the browser had no room to save, so a dismissal or fold still holds
+ * until the page is reloaded.
+ */
+const unsavedLists = new Map<string, string[]>();
+
+function readStoredList(key: LocalStorageKey): string[] {
   void storedListsVersion.value;
+  const unsaved = unsavedLists.get(key);
+  if (unsaved) {
+    return unsaved;
+  }
   try {
     const parsed: unknown = JSON.parse(safeLocalStorage.getItem(key) ?? "[]");
     return Array.isArray(parsed)
@@ -83,11 +93,19 @@ function readStoredList(key: string): string[] {
   }
 }
 
-function setStoredListEntry(key: string, entry: string, present: boolean) {
+function setStoredListEntry(
+  key: LocalStorageKey,
+  entry: string,
+  present: boolean
+) {
   const rest = readStoredList(key).filter((value) => value !== entry);
   // Capped so a reader who sees many announcements doesn't grow it forever.
   const next = present ? [...rest, entry].slice(-50) : rest;
-  safeLocalStorage.setItem(key, JSON.stringify(next));
+  if (safeLocalStorage.setItem(key, JSON.stringify(next))) {
+    unsavedLists.delete(key);
+  } else {
+    unsavedLists.set(key, next);
+  }
   storedListsVersion.value++;
 }
 

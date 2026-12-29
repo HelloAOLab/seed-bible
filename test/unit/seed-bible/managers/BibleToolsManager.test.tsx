@@ -399,13 +399,19 @@ describe("getReaderShareLink", () => {
 describe("readingPlanDayPlaylist", () => {
   const plan = {
     address: "plan-address",
+    recordName: "record-1",
     title: "Through the Psalms",
     description: "Thirty days in the Psalter",
     heroImageUrl: "https://example.com/psalms.jpg",
     authorUserId: "author-1",
   } satisfies Pick<
     ReadingPlan,
-    "address" | "title" | "description" | "heroImageUrl" | "authorUserId"
+    | "address"
+    | "recordName"
+    | "title"
+    | "description"
+    | "heroImageUrl"
+    | "authorUserId"
   >;
   const items = [
     { type: "verse", reference: { bookId: "PSA", chapter: 1, verse: 1 } },
@@ -420,6 +426,7 @@ describe("readingPlanDayPlaylist", () => {
       description: "Thirty days in the Psalter",
       heroImageUrl: "https://example.com/psalms.jpg",
       authorUserId: "author-1",
+      sourceRecordName: "record-1",
       items,
     });
   });
@@ -1244,6 +1251,7 @@ describe("createBibleToolsManager", () => {
     it("does not reuse a shared chat or a local chat for a different agent", async () => {
       const sharedChat = {
         id: "shared-chat",
+        isShared: true,
         addParticipant: vi.fn(),
         participants: signal([
           { isSelf: true, isAI: false, isRemote: false },
