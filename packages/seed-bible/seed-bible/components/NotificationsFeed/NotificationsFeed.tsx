@@ -207,10 +207,19 @@ function SessionInviteBody(props: {
   const join = async () => {
     joining.value = true;
     try {
-      const joined = await state.app.joinInvitedSession(invite.sessionId);
-      // Answered either way: there's nothing left to join once it has ended.
+      const result = await state.app.joinInvitedSession(invite.sessionId);
+      if (result === "host-away") {
+        // Kept in the list, since the host may be back.
+        state.app.toast(
+          t("session-invite-host-away", {
+            defaultValue:
+              "The host isn't in this session right now. Try again later.",
+          })
+        );
+        return;
+      }
       state.notifications.dismiss(notification.id);
-      if (!joined) {
+      if (result === "ended") {
         state.app.toast(
           t("session-invite-ended", {
             defaultValue: "This session has ended",

@@ -1061,18 +1061,32 @@ export function CasualOSManager(
      * Every request ever sent to the signed-in user, in any status. Callers
      * wanting what still needs an answer must keep `status: "requested"` and
      * drop expired ones themselves; an expired request keeps that status.
+     *
+     * With `createdSinceMs`, stops paging (the list is newest first) once it
+     * reaches one older than that. Older ones on the last page read are still
+     * returned.
      */
-    listAllRequestedSharedPermissions: () =>
-      listAllPages("requested shared permissions", async (page) => {
-        const result = await client.listRequestedSharedPermissions({ page });
-        return result.success
-          ? {
-              success: true,
-              items: result.sharedPermissions,
-              totalCount: result.totalCount,
-            }
-          : result;
-      }),
+    listAllRequestedSharedPermissions: (options?: {
+      createdSinceMs?: number;
+    }) => {
+      const sinceMs = options?.createdSinceMs;
+      return listAllPages(
+        "requested shared permissions",
+        async (page) => {
+          const result = await client.listRequestedSharedPermissions({ page });
+          return result.success
+            ? {
+                success: true,
+                items: result.sharedPermissions,
+                totalCount: result.totalCount,
+              }
+            : result;
+        },
+        sinceMs === undefined
+          ? undefined
+          : (permission) => permission.createdAtMs < sinceMs
+      );
+    },
 
     /** The records server's VAPID public key, for subscribing to push. */
     getPushApplicationServerKey: () =>

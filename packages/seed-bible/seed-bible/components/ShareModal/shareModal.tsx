@@ -22,6 +22,7 @@ import {
 import { Button } from "../Button/Button";
 import { TextInput } from "../TextField/TextField";
 import { SelectField } from "../Select/Select";
+import { InviteFriends } from "./InviteFriends";
 
 export interface ShareModalProps {
   /** Called when the sheet should close (Cancel). */
@@ -71,9 +72,13 @@ export const ShareModal = (props: ShareModalProps) => {
   const [view, setView] = useState<"actions" | "embed">("actions");
   const [themeId, setThemeId] = useState(SYSTEM_THEME_ID);
   const [showMore, setShowMore] = useState(false);
+  // One started from this sheet, which then stays open to invite friends to it.
+  const [startedSession, setStartedSession] =
+    useState<BibleReadingSession | null>(null);
   const isMobile = props.app.isMobile.value;
 
-  const sessionActive = props.session !== null;
+  const session = props.session ?? startedSession;
+  const sessionActive = session !== null;
   // A partner-site embed shares a link to the passage, not a live session.
   const hideSharedSession =
     props.app.isMinimalEmbed.value || props.hideSession === true;
@@ -81,7 +86,10 @@ export const ShareModal = (props: ShareModalProps) => {
   const canShareVia =
     typeof navigator !== "undefined" && typeof navigator.share === "function";
 
-  const copySessionLink = async (session: BibleReadingSession) => {
+  const copySessionLink = async (
+    session: BibleReadingSession,
+    { keepOpen = false }: { keepOpen?: boolean } = {}
+  ) => {
     try {
       const url = getSessionUrl(session);
       await navigator.clipboard.writeText(url.href);
@@ -100,7 +108,7 @@ export const ShareModal = (props: ShareModalProps) => {
     } catch (error) {
       console.error("Failed to copy the shared session link.", error);
     } finally {
-      props.onClose?.();
+      if (!keepOpen) props.onClose?.();
     }
   };
 
@@ -167,7 +175,6 @@ export const ShareModal = (props: ShareModalProps) => {
             defaultValue: "Copy a link to invite others to read along live",
           }),
           onClick: () => {
-            const session = props.session;
             if (!session) return;
             void copySessionLink(session);
           },
@@ -185,7 +192,10 @@ export const ShareModal = (props: ShareModalProps) => {
             try {
               const session = await props.app.createSharedSession();
               props.onSessionStarted?.(session);
-              await copySessionLink(session);
+              const hasFriends =
+                props.app.sessionInvites.inviteableFriends.peek().length > 0;
+              if (hasFriends) setStartedSession(session);
+              await copySessionLink(session, { keepOpen: hasFriends });
             } catch (error) {
               console.error("Failed to start and share a session.", error);
               props.onClose?.();
@@ -300,9 +310,12 @@ export const ShareModal = (props: ShareModalProps) => {
         {primaryActions.map(renderAction)}
         {embedAction && !isMobile && renderAction(embedAction)}
       </div>
-      {props.session ? (
+      {session && !hideSharedSession ? (
+        <InviteFriends app={props.app} session={session} />
+      ) : null}
+      {session ? (
         <SessionQRCode
-          url={getSessionUrl(props.session).href}
+          url={getSessionUrl(session).href}
           modals={props.modals}
         />
       ) : props.linkQRCode ? (

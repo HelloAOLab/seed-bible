@@ -288,7 +288,11 @@ import {
   createPushNotificationsManager,
   type PushNotificationsManager,
 } from "./PushNotificationsManager";
-import { createSessionInvitesManager } from "./SessionInvitesManager";
+import {
+  createSessionInvitesManager,
+  type JoinInvitedSessionResult,
+  type SessionInvitesManager,
+} from "./SessionInvitesManager";
 import {
   createFriendContentManager,
   type FriendContentManager,
@@ -447,6 +451,12 @@ export interface AppToast extends ToastOptions {
   message: string;
 }
 
+/**
+ * How long joining from an invite waits for the host to show up among the
+ * people in the session: 5 seconds. Only reached when they aren't there.
+ */
+const HOST_ARRIVAL_WAIT_MS = 5000;
+
 export interface AppState {
   /** True when multi-slot tab layouts are enabled by config. */
   panelsEnabled: ReadonlySignal<boolean>;
@@ -589,9 +599,14 @@ export interface AppState {
   joinSharedSession: (id: string) => Promise<BibleReadingSession>;
   /**
    * Joins a session the user was invited to and shows it, over whatever is on
-   * screen. Resolves false, opening nothing, when the session has ended.
+   * screen. Opens nothing when the session has ended or its host isn't there.
    */
-  joinInvitedSession: (sessionId: string) => Promise<boolean>;
+  joinInvitedSession: (sessionId: string) => Promise<JoinInvitedSessionResult>;
+  /** Inviting friends to a shared session, for the share sheet. */
+  sessionInvites: Pick<
+    SessionInvitesManager,
+    "inviteableFriends" | "sentInviteStatus" | "invite"
+  >;
   /** True while one or more shared sessions are being joined. */
   isJoiningSession: ReadonlySignal<boolean>;
 
@@ -3806,6 +3821,7 @@ export function createSeedBibleState(
   });
 
   const sessionInvites = createSessionInvitesManager({
+    os,
     login,
     friends,
     openSessionIds: computed(
@@ -3904,7 +3920,8 @@ export function createSeedBibleState(
         (user) => !user.isSelf && isConnectedUserHost(options, user)
       );
 
-      if (isHost && !anotherHostStillConnected && options.endedAt === null) {
+      const isEnding = isHost && !anotherHostStillConnected;
+      if (isEnding && options.endedAt === null) {
         try {
           session.updateOptions({ endedAt: Date.now() });
         } catch {
@@ -3914,6 +3931,9 @@ export function createSeedBibleState(
 
       locallyHostedSessionIds.delete(session.id);
       void invitations.unpublishSession(session.id);
+      if (isEnding || options.endedAt !== null) {
+        void sessionInvites.withdrawInvites(session.id);
+      }
       originalDispose();
     };
     return session;
@@ -4316,15 +4336,42 @@ export function createSeedBibleState(
     }
   };
 
+  /**
+   * Whether the host of a session just joined is missing from it. A host who
+   * closed the browser never marks the session ended, and joining it would
+   * open an empty one. People already there take a moment to show up, so this
+   * waits for the host, and says no when the list can't be relied on.
+   */
+  const isHostAway = async (session: BibleReadingSession): Promise<boolean> => {
+    const isSettled = () =>
+      sessionHostIsConnected(session) || session.options.value.endedAt !== null;
+    if (!isSettled()) {
+      await new Promise<void>((resolve) => {
+        const finish = () => {
+          clearTimeout(timer);
+          stop();
+          resolve();
+        };
+        const timer = setTimeout(finish, HOST_ARRIVAL_WAIT_MS);
+        const stop = computed(isSettled).subscribe((settled) => {
+          if (settled) finish();
+        });
+      });
+    }
+    return !isSettled() && sessionPresenceIsTrustworthy(session);
+  };
+
   const handleJoinInvitedSession = async (
     sessionId: string
-  ): Promise<boolean> => {
+  ): Promise<JoinInvitedSessionResult> => {
     joinsInProgress.value++;
     try {
       const session = await sessions.joinSession(sessionId);
-      if (session.options.peek().endedAt !== null) {
+      const hostAway = await isHostAway(session);
+      const ended = session.options.peek().endedAt !== null;
+      if (ended || hostAway) {
         session.dispose();
-        return false;
+        return ended ? "ended" : "host-away";
       }
       navigation.batchWrites(() => {
         notifications.closeFeed();
@@ -4334,7 +4381,7 @@ export function createSeedBibleState(
         panes.closeFullscreenPanes();
         showJoinedSession(session);
       });
-      return true;
+      return "joined";
     } finally {
       joinsInProgress.value--;
     }
@@ -5243,6 +5290,7 @@ export function createSeedBibleState(
       createSharedSession: handleCreateSharedSession,
       joinSharedSession: handleJoinSharedSession,
       joinInvitedSession: handleJoinInvitedSession,
+      sessionInvites,
       isJoiningSession,
       panelsEnabled,
       selectedTab,

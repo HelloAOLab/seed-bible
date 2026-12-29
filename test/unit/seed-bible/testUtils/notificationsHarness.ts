@@ -92,6 +92,7 @@ export function notificationsHarness() {
     } {
       const friends = createFriendsManager(os, login);
       const sessionInvites = createSessionInvitesManager({
+        os,
         login,
         friends,
         openSessionIds,

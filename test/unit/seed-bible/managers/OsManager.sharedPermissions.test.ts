@@ -183,6 +183,32 @@ describe("CasualOSManager shared permissions", () => {
       expect(list).toHaveBeenCalledTimes(1);
     });
 
+    it("stops reading requests at the page that goes back far enough", async () => {
+      const pages = [[50, 40], [30, 20], [10]].map((times) =>
+        times.map((createdAtMs) => ({ id: `at-${createdAtMs}`, createdAtMs }))
+      );
+      const list = stubProcedure<{ page: number }>(
+        "listRequestedSharedPermissions",
+        ({ page }) => ({
+          success: true,
+          sharedPermissions: pages[page] ?? [],
+          totalCount: 5,
+        })
+      );
+
+      const recent = await os.listAllRequestedSharedPermissions({
+        createdSinceMs: 25,
+      });
+
+      expect(recent.map((p) => p.id)).toEqual([
+        "at-50",
+        "at-40",
+        "at-30",
+        "at-20",
+      ]);
+      expect(list.mock.calls.map(([input]) => input.page)).toEqual([0, 1]);
+    });
+
     describe("findSentSharedPermission()", () => {
       const sentPages = [["a", "b"], ["c", "d"], ["e"]].map((ids) =>
         ids.map((id) => ({ id, targetUserId: `target-${id}` }))

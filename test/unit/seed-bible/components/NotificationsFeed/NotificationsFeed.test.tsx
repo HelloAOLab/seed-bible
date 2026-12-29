@@ -10,7 +10,10 @@ import {
   releaseNotesUrl,
   type NotificationsManager,
 } from "@packages/seed-bible/seed-bible/managers/NotificationsManager";
-import { sessionInvitePermission } from "@packages/seed-bible/seed-bible/managers/SessionInvitesManager";
+import {
+  sessionInvitePermission,
+  type JoinInvitedSessionResult,
+} from "@packages/seed-bible/seed-bible/managers/SessionInvitesManager";
 import { createPushNotificationsManager } from "@packages/seed-bible/seed-bible/managers/PushNotificationsManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import { ME } from "../../testUtils/fakeSharedPermissions";
@@ -34,13 +37,13 @@ describe("NotificationsFeed", () => {
   let notifications: NotificationsManager;
   let friends: FriendsManager;
   let modals: ModalManager;
-  /** Stands in for the app opening the session; true when it's still on. */
+  /** Stands in for the app opening the session. */
   let joinInvitedSession: ReturnType<
-    typeof vi.fn<(sessionId: string) => Promise<boolean>>
+    typeof vi.fn<(sessionId: string) => Promise<JoinInvitedSessionResult>>
   >;
 
   beforeEach(() => {
-    joinInvitedSession = vi.fn(async () => true);
+    joinInvitedSession = vi.fn(async () => "joined");
     localStorage.clear();
     container = document.createElement("div");
     document.body.appendChild(container);
@@ -387,13 +390,26 @@ describe("NotificationsFeed", () => {
 
     it("says so when the session has ended, and leaves the list", async () => {
       inviteFromAda();
-      joinInvitedSession.mockResolvedValue(false);
+      joinInvitedSession.mockResolvedValue("ended");
       await openFeed();
 
       await pressJoin();
 
       expect(harness.toast).toHaveBeenLastCalledWith("This session has ended");
       expect(rowFor("Ada")).toBeUndefined();
+    });
+
+    it("stays in the list when the host isn't in the session", async () => {
+      inviteFromAda();
+      joinInvitedSession.mockResolvedValue("host-away");
+      await openFeed();
+
+      await pressJoin();
+
+      expect(harness.toast).toHaveBeenLastCalledWith(
+        "The host isn't in this session right now. Try again later."
+      );
+      expect(button(rowFor("Ada")!, "Join")!.disabled).toBe(false);
     });
 
     it("stays in the list to try again when joining fails", async () => {

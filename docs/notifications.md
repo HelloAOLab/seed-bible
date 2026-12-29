@@ -175,27 +175,42 @@ last ran, not against nothing.
 
 ### 5.3 Session invites
 
-A friend asking you to join the shared session they're in. **Only receiving is
-built so far**: nothing in the app sends one yet.
+A friend asking you to join the shared session they're in. Invites have no push
+yet, so they're only seen with the app open.
 
 **What an invite is.** A CasualOS shared permission request to one friend, like
 a friend request, whose one permission has the marker
 `session-invite:<session id>` (`sessionInvitePermission`). CasualOS shows a
 request only to the two people it's between, so nobody else learns about the
 session. The request is never accepted, so it never gives anyone access to
-anything; it lasts 3 hours, and the sender can withdraw it sooner.
+anything; it lasts 3 hours.
+
+**Sending.** The share sheet of a session lists your friends, each with an
+Invite button (`components/ShareModal/InviteFriends.tsx`). Anyone signed in can
+invite, not only the host. Starting a session from the sheet leaves it open, so
+friends can be invited straight away. When the session ends, each person's app
+takes back the invites that person sent. One it can't take back, because the
+browser was closed, runs out by itself.
 
 **What's listed.** Only invites from friends (anyone can send anyone a request),
-one per session, and not for a session that's already open in a tab.
+one per session, and not for a session that's already open in a tab. When
+several friends invite you to the same session, dismissing or joining answers
+all of their invites. So does joining the session another way, such as by its
+link: its invites don't come back after you leave.
 
 **Joining** opens the session over whatever is on screen and dismisses the
 notification. If the session has ended, a toast says so instead of a tab opening
-and closing again.
+and closing again. A host who closed the browser never marks the session ended,
+so joining waits up to 5 seconds for the host or a co-host to show up. If they
+don't, a toast says the host isn't there and the invite stays in the list.
 
 **Finding new ones.** An invite is only good while the session runs, so besides
 the times friend requests are read, the app checks every minute while it's on
-screen, signed in, with at least one friend. That check reads one listing
-(`friends.refreshOtherRequests`), not all three.
+screen, signed in, with at least one friend or a friend request waiting for an
+answer. That check (`friends.refreshOtherRequests`) reads one listing, not all
+three, and only as far back as an invite could still be good. An invite from
+someone who isn't in the friends list yet makes the app read that list again,
+once per invite, since they may have just accepted.
 
 ## 6. Toasts
 

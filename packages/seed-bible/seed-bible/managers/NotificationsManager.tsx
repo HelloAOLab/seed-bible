@@ -3,6 +3,7 @@ import {
   computed,
   effect,
   signal,
+  untracked,
   type ReadonlySignal,
 } from "@preact/signals";
 import { safeLocalStorage, type LocalStorageKey } from "../app/localStorage";
@@ -135,7 +136,7 @@ export interface CreateNotificationsManagerOptions {
   os: CasualOSManager;
   login: LoginManager;
   friends: FriendsManager;
-  sessionInvites: Pick<SessionInvitesManager, "invites">;
+  sessionInvites: Pick<SessionInvitesManager, "invites" | "answeredInviteIds">;
   toast: NotificationToast;
   /**
    * False while this window shows a screen that draws no toasts. What's new
@@ -219,6 +220,15 @@ function writeLocalJson(key: LocalStorageKey, value: unknown): void {
   safeLocalStorage.setItem(key, JSON.stringify(value));
 }
 
+const sessionInviteNotificationId = (inviteId: string) =>
+  `session-invite:${inviteId}`;
+
+/** What to save as dismissed so a notification doesn't come back. */
+const idsToDismiss = (notification: AppNotification): string[] =>
+  notification.kind === "sessionInvite"
+    ? notification.invite.allIds.map(sessionInviteNotificationId)
+    : [notification.id];
+
 /** The whole notification as one sentence, as a toast or a label says it. */
 export function describeNotification(
   notification: AppNotification,
@@ -299,7 +309,7 @@ export function createNotificationsManager(
     notifications: computed(() =>
       sessionInvites.invites.value.map(
         (invite): SessionInviteNotification => ({
-          id: `session-invite:${invite.id}`,
+          id: sessionInviteNotificationId(invite.id),
           kind: "sessionInvite",
           createdAtMs: invite.createdAtMs,
           invite,
@@ -586,6 +596,24 @@ export function createNotificationsManager(
     }));
   };
 
+  const dismiss = (id: string) => {
+    const notification = visible.peek().find((n) => n.id === id);
+    dismissIds(notification ? idsToDismiss(notification) : [id]);
+  };
+
+  // Being in a session answers its invites, so they don't come back when the
+  // tab closes. Waits for the saved state, which would otherwise replace this.
+  const stopDismissingAnswered = effect(() => {
+    if (!isReady.value) {
+      return;
+    }
+    const dismissed = state.value.dismissed;
+    const answered = sessionInvites.answeredInviteIds.value
+      .map(sessionInviteNotificationId)
+      .filter((id) => !(id in dismissed));
+    untracked(() => dismissIds(answered));
+  });
+
   // ─── Toasts ────────────────────────────────────────────────────────────────
 
   /** What this device hasn't announced yet, and when it announced the rest. */
@@ -745,6 +773,7 @@ export function createNotificationsManager(
   const dispose = () => {
     stopFollowingAccount();
     stopMarkingSeen();
+    stopDismissingAnswered();
     stopAnnouncing();
     stopBadging();
     if (saveTimer) {
@@ -767,8 +796,8 @@ export function createNotificationsManager(
     isFeedOpen: computed(() => feedOpen.value),
     openFeed,
     closeFeed,
-    dismiss: (id) => dismissIds([id]),
-    dismissAll: () => dismissIds(visible.peek().map((n) => n.id)),
+    dismiss,
+    dismissAll: () => dismissIds(visible.peek().flatMap(idsToDismiss)),
     refresh,
     hydrateStoredState: () => {
       hydrated.value = true;

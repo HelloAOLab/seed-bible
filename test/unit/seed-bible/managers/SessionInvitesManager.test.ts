@@ -13,7 +13,11 @@ import {
   sessionInvitePermission,
   type SessionInvitesManager,
 } from "@packages/seed-bible/seed-bible/managers/SessionInvitesManager";
-import { fakeSharedPermissions, ME } from "../testUtils/fakeSharedPermissions";
+import {
+  fail,
+  fakeSharedPermissions,
+  ME,
+} from "../testUtils/fakeSharedPermissions";
 import { stubPageVisibility } from "../testUtils/pageVisibility";
 
 describe("SessionInvitesManager", () => {
@@ -40,7 +44,12 @@ describe("SessionInvitesManager", () => {
       getPublicProfile: vi.fn(async () => ({ name: "Ada", pictureUrl: null })),
     } as unknown as LoginManager;
     friends = createFriendsManager(os, login);
-    manager = createSessionInvitesManager({ login, friends, openSessionIds });
+    manager = createSessionInvitesManager({
+      os,
+      login,
+      friends,
+      openSessionIds,
+    });
     await vi.advanceTimersByTimeAsync(0);
   };
 
@@ -66,6 +75,7 @@ describe("SessionInvitesManager", () => {
     expect(manager.invites.value).toEqual([
       {
         id: sent.id,
+        allIds: [sent.id],
         sessionId: "session-1",
         from: expect.objectContaining({ userId: "ada", name: "Ada" }),
         createdAtMs: sent.createdAtMs,
@@ -108,11 +118,12 @@ describe("SessionInvitesManager", () => {
     expect(manager.invites.value[0]!.id).toBe(again.id);
   });
 
-  it("leaves out a session already open in a tab", async () => {
-    invite("ada", "session-1");
+  it("leaves out a session already open in a tab, whose invites are answered", async () => {
+    const sent = invite("ada", "session-1");
     openSessionIds.value = new Set(["session-1"]);
     await start();
     expect(sessionIds()).toEqual([]);
+    expect(manager.answeredInviteIds.value).toEqual([sent.id]);
     openSessionIds.value = new Set();
     expect(sessionIds()).toEqual(["session-1"]);
   });
@@ -141,6 +152,35 @@ describe("SessionInvitesManager", () => {
     sent.status = "revoked";
     await vi.advanceTimersByTimeAsync(SESSION_INVITE_CHECK_INTERVAL_MS);
     expect(sessionIds()).toEqual([]);
+  });
+
+  it("finds an invite from someone who became a friend since the app opened", async () => {
+    await start();
+    manager.startChecking();
+    server.friendsWith("bob");
+    invite("bob", "session-1");
+    await vi.advanceTimersByTimeAsync(SESSION_INVITE_CHECK_INTERVAL_MS);
+    expect(sessionIds()).toEqual(["session-1"]);
+  });
+
+  it("checks while a first friend request is waiting to be accepted", async () => {
+    server.rows.length = 0;
+    const request = server.requestTo("bob");
+    await start();
+    manager.startChecking();
+    Object.assign(request, { status: "accepted", recipientUserId: "bob" });
+    invite("bob", "session-1");
+    await vi.advanceTimersByTimeAsync(SESSION_INVITE_CHECK_INTERVAL_MS);
+    expect(sessionIds()).toEqual(["session-1"]);
+  });
+
+  it("reads the friends list only once for a stranger's invite", async () => {
+    await start();
+    manager.startChecking();
+    server.spies.listRecords.mockClear();
+    invite("stranger", "session-1");
+    await vi.advanceTimersByTimeAsync(3 * SESSION_INVITE_CHECK_INTERVAL_MS);
+    expect(server.spies.listRecords).toHaveBeenCalledTimes(1);
   });
 
   it("keeps what it has when a check fails", async () => {
@@ -174,11 +214,80 @@ describe("SessionInvitesManager", () => {
     server.spies.listRequested.mockReturnValueOnce(
       new Promise((resolve) => (answer = resolve))
     );
-    const checking = friends.refreshOtherRequests();
+    const checking = friends.refreshOtherRequests({ createdSinceMs: 0 });
     const sent = invite("ada", "session-1");
     userId.value = null;
     answer([sent]);
     await checking;
     expect(friends.otherRequests.value).toEqual([]);
+  });
+
+  describe("sending", () => {
+    const invitesOut = () =>
+      server.rows.filter(
+        (r) => r.requestingUserId === ME && r.status === "requested"
+      );
+
+    it("sends one friend an invite that lasts three hours", async () => {
+      await start();
+      expect(manager.sentInviteStatus("session-1", "ada")).toBe("none");
+
+      const sending = manager.invite("session-1", "ada");
+      expect(manager.sentInviteStatus("session-1", "ada")).toBe("sending");
+      // A second press while it's on its way.
+      await manager.invite("session-1", "ada");
+      await sending;
+
+      expect(manager.sentInviteStatus("session-1", "ada")).toBe("sent");
+      expect(manager.sentInviteStatus("session-2", "ada")).toBe("none");
+      expect(invitesOut()).toEqual([
+        expect.objectContaining({
+          targetUserId: "ada",
+          permissions: [sessionInvitePermission("session-1")],
+          expireTimeMs: Date.now() + SESSION_INVITE_LIFETIME_MS,
+        }),
+      ]);
+    });
+
+    it("can be tried again when it fails", async () => {
+      await start();
+      server.spies.request.mockResolvedValueOnce(fail("server_error") as never);
+      await expect(manager.invite("session-1", "ada")).rejects.toThrow();
+      expect(manager.sentInviteStatus("session-1", "ada")).toBe("none");
+
+      await manager.invite("session-1", "ada");
+      expect(manager.sentInviteStatus("session-1", "ada")).toBe("sent");
+    });
+
+    it("knows about, and takes back, invites sent before the app was reopened", async () => {
+      await start();
+      await manager.invite("session-1", "ada");
+      await manager.invite("session-2", "ada");
+      manager.dispose();
+      friends.dispose();
+      await start();
+      expect(manager.sentInviteStatus("session-1", "ada")).toBe("sent");
+
+      await manager.withdrawInvites("session-1");
+      expect(invitesOut().map((r) => r.permissions)).toEqual([
+        [sessionInvitePermission("session-2")],
+      ]);
+    });
+
+    it("takes back an invite that was still being sent when the session ended", async () => {
+      await start();
+      const sending = manager.invite("session-1", "ada");
+      await manager.withdrawInvites("session-1");
+      await sending;
+      expect(server.spies.request).toHaveBeenCalledTimes(1);
+      expect(invitesOut()).toEqual([]);
+    });
+
+    it("doesn't carry over to another account", async () => {
+      await start();
+      await manager.invite("session-1", "ada");
+      userId.value = "someone-else";
+      expect(manager.sentInviteStatus("session-1", "ada")).toBe("none");
+    });
   });
 });

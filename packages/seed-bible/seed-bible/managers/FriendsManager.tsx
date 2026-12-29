@@ -120,6 +120,12 @@ export interface FriendsManager {
    */
   otherRequests: ReadonlySignal<SharedPermission[]>;
 
+  /**
+   * Requests the signed-in user has sent that are still waiting and ask for
+   * something other than friendship. Only a full {@link refresh} reads them.
+   */
+  otherSentRequests: ReadonlySignal<SharedPermission[]>;
+
   /** True while the lists are being read for the signed-in account. */
   isLoading: ReadonlySignal<boolean>;
 
@@ -151,9 +157,11 @@ export interface FriendsManager {
 
   /**
    * Re-reads only {@link otherRequests}: one listing instead of the three
-   * `refresh` makes, for checking often.
+   * `refresh` makes, for checking often. Only looks at requests made since
+   * `createdSinceMs`, and leaves older ones as they were, so an account with
+   * years of answered requests doesn't read them all each time.
    */
-  refreshOtherRequests: () => Promise<void>;
+  refreshOtherRequests: (options: { createdSinceMs: number }) => Promise<void>;
 
   /**
    * Sends a friend request, prompting sign-in first if needed.
@@ -261,6 +269,7 @@ export function createFriendsManager(
   const incoming = signal<SharedPermission[]>(EMPTY_REQUESTS);
   const outgoing = signal<SharedPermission[]>(EMPTY_REQUESTS);
   const other = signal<SharedPermission[]>(EMPTY_REQUESTS);
+  const otherSent = signal<SharedPermission[]>(EMPTY_REQUESTS);
   const profiles = signal<ReadonlyMap<string, Profile>>(new Map());
   const loadedUserId = signal<string | null>(null);
   const loading = signal(false);
@@ -379,7 +388,11 @@ export function createFriendsManager(
     }
   };
 
-  const refreshOtherRequests = async (): Promise<void> => {
+  const refreshOtherRequests = async ({
+    createdSinceMs,
+  }: {
+    createdSinceMs: number;
+  }): Promise<void> => {
     const userId = login.userId.peek();
     // A full refresh already on its way brings these too.
     if (!userId || loading.peek()) {
@@ -387,9 +400,17 @@ export function createFriendsManager(
     }
     const version = refreshVersion;
     try {
-      const requested = await os.listAllRequestedSharedPermissions();
+      const requested = await os.listAllRequestedSharedPermissions({
+        createdSinceMs,
+      });
       if (version === refreshVersion && login.userId.peek() === userId) {
-        setOther(requested, userId);
+        setOther(
+          [
+            ...requested.filter((r) => r.createdAtMs >= createdSinceMs),
+            ...other.peek().filter((r) => r.createdAtMs < createdSinceMs),
+          ],
+          userId
+        );
       }
     } catch (error) {
       console.warn("Could not check for new requests:", error);
@@ -453,6 +474,7 @@ export function createFriendsManager(
           (r) => isPendingFriendRequest(r, nowMs) && r.targetUserId !== userId
         );
         setOther(requested, userId);
+        otherSent.value = sent.filter((r) => isPendingOtherRequest(r, nowMs));
         loadedUserId.value = userId;
 
         // Started inside the batch, so nothing sees the new lists without
@@ -485,6 +507,7 @@ export function createFriendsManager(
       incoming.value = EMPTY_REQUESTS;
       outgoing.value = EMPTY_REQUESTS;
       other.value = EMPTY_REQUESTS;
+      otherSent.value = EMPTY_REQUESTS;
       loadedUserId.value = null;
       loading.value = false;
     });
@@ -833,6 +856,7 @@ export function createFriendsManager(
     incomingRequests,
     outgoingRequests,
     otherRequests: other,
+    otherSentRequests: otherSent,
     isLoading,
     hasLoaded,
     isLoadingProfiles: computed(() => profilesPending.value > 0),
