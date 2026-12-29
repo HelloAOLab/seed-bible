@@ -5534,43 +5534,70 @@ describe("editors opened from Profile and Your content", () => {
     expect(state.playlists.playlistPage.value?.item.id).toBe(htmlPlaylist().id);
   });
 
-  it("shows Discover again when Back leaves a playlist page opened from it", async () => {
-    const state = await signedInDesktopState();
-    state.playlists.view.value = "discover";
-    await waitFor(() =>
-      state.panes.panes.value.some((pane) => pane.id === DISCOVER_PANE_ID)
-    );
+  // Discover is a popup on desktop and a pane on a phone.
+  const discoverLayouts = [
+    {
+      layout: "desktop",
+      openDiscover: async () => {
+        const state = await signedInDesktopState();
+        state.sidebar.openSearchPanel();
+        return state;
+      },
+      isDiscoverOpen: (state: SeedBibleState) =>
+        state.sidebar.isSearchPanelOpen.value,
+    },
+    {
+      layout: "a phone",
+      openDiscover: async () => {
+        const state = await signedInDesktopState();
+        (state.app.viewportWidth as unknown as { value: number }).value =
+          MOBILE_BREAKPOINT;
+        state.playlists.view.value = "discover";
+        return state;
+      },
+      isDiscoverOpen: (state: SeedBibleState) =>
+        state.panes.panes.value.some((pane) => pane.id === DISCOVER_PANE_ID),
+    },
+  ];
 
-    state.playlists.openPlaylistPage(htmlPlaylist());
-    await waitFor(() => state.playlists.view.value === null);
-    expect(
-      state.panes.panes.value.some((pane) => pane.id === DISCOVER_PANE_ID)
-    ).toBe(false);
+  it.each(discoverLayouts)(
+    "shows Discover again on $layout when Back leaves a playlist page opened from it",
+    async ({ openDiscover, isDiscoverOpen }) => {
+      const state = await openDiscover();
+      await waitFor(() => isDiscoverOpen(state));
 
-    expect(state.playlists.backFromPlaylistPage()).toBe(true);
+      state.playlists.openPlaylistPage(htmlPlaylist());
+      await waitFor(() => !isDiscoverOpen(state));
 
-    await vi.waitFor(() => expect(state.playlists.view.value).toBe("discover"));
-  });
+      expect(state.playlists.backFromPlaylistPage()).toBe(true);
 
-  it("shows Discover again when Back leaves a playlist opened from playlist history", async () => {
-    const state = await signedInDesktopState();
-    vi.spyOn(state.os, "getData").mockResolvedValue({
-      success: true,
-      data: htmlPlaylist(),
-    } as never);
-    state.playlists.view.value = "discover";
-    await waitFor(() =>
-      state.panes.panes.value.some((pane) => pane.id === DISCOVER_PANE_ID)
-    );
+      await waitFor(() => isDiscoverOpen(state));
+      expect(state.playlists.playlistPage.value).toBeNull();
+    }
+  );
 
-    await state.playlists.playFromHistory(profileHistoryEntry());
-    await waitFor(() => state.playlists.view.value === null);
-    expect(state.playlists.playlistPage.value?.item.id).toBe(htmlPlaylist().id);
+  it.each(discoverLayouts)(
+    "shows Discover again on $layout when Back leaves a playlist opened from playlist history",
+    async ({ openDiscover, isDiscoverOpen }) => {
+      const state = await openDiscover();
+      vi.spyOn(state.os, "getData").mockResolvedValue({
+        success: true,
+        data: htmlPlaylist(),
+      } as never);
+      await waitFor(() => isDiscoverOpen(state));
 
-    expect(state.playlists.backFromPlaylistPage()).toBe(true);
+      await state.playlists.playFromHistory(profileHistoryEntry());
+      await waitFor(() => !isDiscoverOpen(state));
+      expect(state.playlists.playlistPage.value?.item.id).toBe(
+        htmlPlaylist().id
+      );
 
-    await vi.waitFor(() => expect(state.playlists.view.value).toBe("discover"));
-  });
+      expect(state.playlists.backFromPlaylistPage()).toBe(true);
+
+      await waitFor(() => isDiscoverOpen(state));
+      expect(state.playlists.playlistPage.value).toBeNull();
+    }
+  );
 
   // One never saved has no page, so it goes back to where it was started.
   it("returns to Your content when backing out of a new playlist started there", async () => {
