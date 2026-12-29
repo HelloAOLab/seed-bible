@@ -24,6 +24,7 @@ const KEYS = [
   // Layout, settings and one-time prompts
   "sb-tabs-state",
   "sb-sidebar-collapsed",
+  "sb-chat-panel-expanded",
   "sb-tab-participants-expanded",
   "sb-session-close-confirm-dismissed",
   "sb-reader-settings-early",
