@@ -6922,7 +6922,7 @@ describe("createPlaylistManager", () => {
       expect(reloaded.editorStepIndex.value).toBe(1);
     });
 
-    it("keeps the other edits through a reload while a step's video link is half typed", async () => {
+    it("keeps a step's half-typed video link through a reload, along with the other edits", async () => {
       const scripture = {
         type: "bible-verse" as const,
         ref: { bookId: "GEN", chapter: 1 },
@@ -6936,18 +6936,59 @@ describe("createPlaylistManager", () => {
       await flush();
       manager.editPlaylist(makePlaylist({ items }));
       manager.updateEditingPlaylistMetadata({ title: "Not saved yet" });
-      manager.updateEditingPlaylistItem(0, {
+      const halfTyped = {
         ...scripture,
         video: { url: "youtube.com/watch?v=abc" },
-      });
+      };
+      manager.updateEditingPlaylistItem(0, halfTyped);
 
       const reloaded = reloadAt(window.location.pathname);
 
       await vi.waitFor(() =>
         expect(reloaded.editingPlaylist.value?.title).toBe("Not saved yet")
       );
-      // Only the half-typed link is lost.
-      expect(reloaded.editingPlaylist.value?.items).toEqual(items);
+      expect(reloaded.editingPlaylist.value?.items).toEqual([
+        halfTyped,
+        ...STEPS,
+      ]);
+    });
+
+    it("won't save a playlist without its published video after a reload while the link was being replaced", async () => {
+      const items = [
+        {
+          type: "bible-verse" as const,
+          ref: { bookId: "GEN", chapter: 1 },
+          video: {
+            url: "https://www.youtube.com/watch?v=abc123",
+            preview: { title: "Creation" },
+          },
+        },
+      ];
+      getDataMock.mockResolvedValue({
+        success: true,
+        data: makePlaylist({ items }),
+      });
+      const manager = makeManager("user-1");
+      await flush();
+      manager.editPlaylist(makePlaylist({ items }));
+      manager.updateEditingPlaylistItem(0, {
+        ...items[0]!,
+        video: { url: "youtube.com/watch?v=abc" },
+      });
+
+      const reloaded = reloadAt(window.location.pathname);
+      await vi.waitFor(() =>
+        expect(reloaded.editingPlaylist.value).not.toBeNull()
+      );
+      recordDataMock.mockClear();
+      await expect(reloaded.saveEditingPlaylist()).rejects.toThrow(
+        "Step 1 is incomplete"
+      );
+
+      expect(recordDataMock).not.toHaveBeenCalled();
+      expect(reloaded.editingPlaylist.value?.items[0]).toMatchObject({
+        video: { url: "youtube.com/watch?v=abc" },
+      });
     });
 
     it("keeps a playlist that was never saved through a reload", async () => {

@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { PlaylistSchema, type Playlist } from "./PlaylistManager";
+import {
+  BibleVersePlaylistItem,
+  PlaylistItem,
+  PlaylistSchema,
+} from "./playlistSchema";
 import { safeLocalStorage } from "../app/localStorage";
 
 /**
@@ -9,23 +13,29 @@ import { safeLocalStorage } from "../app/localStorage";
  */
 const DRAFT_KEY_PREFIX = "sb-playlist-draft:v1:";
 
-// Built on first use: PlaylistManager imports this module, so its schema
-// isn't defined yet while this one first loads.
-const storedPlaylistDraftSchema = () =>
-  z.object({
-    /** The playlist as edited. */
-    draft: PlaylistSchema,
-    /** The playlist as it was when editing began, to tell what changed. */
-    baseline: PlaylistSchema,
-    /** Whether the playlist had been saved before, so it has a page. */
-    saved: z.boolean(),
-    /** When it was last edited, to say how old it is. */
-    editedAtMs: z.number().optional(),
-  });
+/**
+ * A scripture step whose video link can be any text, such as one still being
+ * typed without its https://. The playlist format refuses such a link, which
+ * would make the whole draft unreadable; saving the playlist still does.
+ */
+const UnfinishedVideoStep = BibleVersePlaylistItem.extend({
+  video: z.object({ url: z.string() }).optional(),
+});
 
-export type StoredPlaylistDraft = z.infer<
-  ReturnType<typeof storedPlaylistDraftSchema>
->;
+const StoredPlaylistDraftSchema = z.object({
+  /** The playlist as edited. */
+  draft: PlaylistSchema.extend({
+    items: z.array(z.union([PlaylistItem, UnfinishedVideoStep])),
+  }),
+  /** The playlist as it was when editing began, to tell what changed. */
+  baseline: PlaylistSchema,
+  /** Whether the playlist had been saved before, so it has a page. */
+  saved: z.boolean(),
+  /** When it was last edited, to say how old it is. */
+  editedAtMs: z.number().optional(),
+});
+
+export type StoredPlaylistDraft = z.infer<typeof StoredPlaylistDraftSchema>;
 
 /** The draft kept for `locator`, or null when there's none (or it's unreadable). */
 export function readPlaylistDraft(locator: string): StoredPlaylistDraft | null {
@@ -34,41 +44,12 @@ export function readPlaylistDraft(locator: string): StoredPlaylistDraft | null {
     if (!raw) {
       return null;
     }
-    const parsed = storedPlaylistDraftSchema().safeParse(JSON.parse(raw));
+    const parsed = StoredPlaylistDraftSchema.safeParse(JSON.parse(raw));
     return parsed.success ? parsed.data : null;
   } catch {
     // A malformed entry: as if there were none.
     return null;
   }
-}
-
-type PlaylistItem = Playlist["items"][number];
-
-const hasUnfinishedVideoLink = (item: PlaylistItem) =>
-  item.type === "bible-verse" &&
-  !!item.video &&
-  !z.url().safeParse(item.video.url).success;
-
-/**
- * `playlist` without the step video links the playlist format would refuse,
- * such as one still being typed without its https://. One of those would make
- * the whole kept draft unreadable, losing every edit in it rather than just
- * the half-typed link.
- */
-function withoutUnfinishedVideoLinks(playlist: Playlist): Playlist {
-  if (!playlist.items.some(hasUnfinishedVideoLink)) {
-    return playlist;
-  }
-  return {
-    ...playlist,
-    items: playlist.items.map((item) => {
-      if (item.type !== "bible-verse" || !hasUnfinishedVideoLink(item)) {
-        return item;
-      }
-      const { video: _video, ...rest } = item;
-      return rest;
-    }),
-  };
 }
 
 /** Keeps `draft` for `locator`. Best-effort: storage can be full or blocked. */
@@ -78,10 +59,7 @@ export function writePlaylistDraft(
 ): void {
   safeLocalStorage.setItem(
     `${DRAFT_KEY_PREFIX}${locator}`,
-    JSON.stringify({
-      ...draft,
-      draft: withoutUnfinishedVideoLinks(draft.draft),
-    })
+    JSON.stringify(draft)
   );
 }
 
