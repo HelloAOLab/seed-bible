@@ -5872,6 +5872,47 @@ describe("pausing the inline video when a playlist starts", () => {
   });
 });
 
+describe("a Discover video and a playlist step's video in different tabs", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    jsdom.reconfigure({ url: "https://example.com" });
+  });
+
+  it("shows each tab its own again when the reader goes between them", async () => {
+    const state = await createStateWithTwoTabs();
+    const stepVideoUrl = "https://www.youtube.com/watch?v=abc123";
+    const picked = {
+      id: "video-1",
+      title: "Genesis Overview",
+      url: "https://vimeo.com/76979871",
+    };
+    state.app.selectTab("tab-1");
+    state.playlists.startPlaying({
+      ...htmlPlaylist(),
+      items: [
+        {
+          type: "bible-verse",
+          ref: { bookId: "GEN", chapter: 1 },
+          video: { url: stepVideoUrl },
+        },
+      ],
+    });
+    await waitFor(() => state.discover.inlineVideo.value?.url === stepVideoUrl);
+    state.app.selectTab("tab-2");
+    state.discover.playInline(picked);
+
+    state.app.selectTab("tab-1");
+    expect(state.discover.inlineVideo.value?.url).toBe(stepVideoUrl);
+    expect(state.discover.inlineVideoTabId.value).toBe("tab-1");
+
+    state.app.selectTab("tab-2");
+    expect(state.discover.inlineVideo.value).toEqual(picked);
+    expect(state.discover.inlineVideoTabId.value).toBe("tab-2");
+    expect(state.discover.inlineVideoPaused.value).toBe(true);
+    state.dispose();
+  });
+});
+
 describe("a friend's full profile", () => {
   const ADA = "ada0ada0-0000-4000-8000-000000000ada";
   let container: HTMLDivElement;

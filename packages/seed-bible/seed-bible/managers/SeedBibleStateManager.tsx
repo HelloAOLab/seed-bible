@@ -1,4 +1,5 @@
 import { createBibleSelectorState } from "../managers/BibleSelectorManager";
+import { startDiscoverVideoReturn } from "./discoverVideoReturn";
 import { startInlineVideoAutoPause } from "./inlineVideoAutoPause";
 import type { BibleSelectorState } from "../managers/BibleSelectorManager";
 import {
@@ -2504,6 +2505,7 @@ export function createSeedBibleState(
     effectiveSlots.value.flatMap((slot) => (slot.tab ? [slot.tab.id] : []))
   );
   onScreenTabIds = screenTabIds;
+  const openTabIds = computed(() => tabs.tabs.value.map((tab) => tab.id));
   const disposeInlineVideoAutoPause = startInlineVideoAutoPause({
     discover,
     audioPlayback,
@@ -2516,10 +2518,15 @@ export function createSeedBibleState(
           selector.isOpen.value)
     ),
     onScreenTabIds: screenTabIds,
-    openTabIds: computed(() => tabs.tabs.value.map((tab) => tab.id)),
+    openTabIds,
     playlistTabIds: playlists.playingTabIds,
     pauseInBackground: isCompactReader,
     document: typeof document === "undefined" ? undefined : document,
+  });
+  const disposeDiscoverVideoReturn = startDiscoverVideoReturn({
+    discover,
+    onScreenTabIds: screenTabIds,
+    openTabIds,
   });
 
   const effectiveSlotLayout = computed<TabSlotLayoutId>(() => {
@@ -5073,6 +5080,7 @@ export function createSeedBibleState(
       disposeShowcaseReload();
       disposeLayoutAttribute();
       disposeInlineVideoAutoPause();
+      disposeDiscoverVideoReturn();
     },
     app: {
       createSharedSession: handleCreateSharedSession,
