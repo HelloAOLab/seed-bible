@@ -4234,6 +4234,31 @@ describe("BibleReader", () => {
       }
     });
 
+    it("stays above the chapter heading on desktop, over the chapter's featured content, never in the column beside the text", () => {
+      renderReaderWithFeaturedContent({
+        compact: false,
+        session: SUNDAY,
+        featured: (discover) => [featuredVideo(discover)],
+      });
+
+      expect(container.querySelector(".sb-featured-content--side")).toBeNull();
+      const top = container.querySelector(
+        ".sb-bible-reader > .sb-featured-content--top"
+      )!;
+      // Marked so the wide-window rule that hides this copy in favor of the
+      // side one leaves it showing (BibleReader.inline.css).
+      expect(top.classList.contains("sb-featured-content--live")).toBe(true);
+      const titles = [
+        ...top.querySelectorAll(".sb-featured-content-title"),
+      ].map((title) => title.textContent);
+      expect(titles).toEqual(["Sunday service", "The Good Shepherd"]);
+      expect(
+        top.compareDocumentPosition(
+          container.querySelector(".sb-bible-reader-header")!
+        ) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+    });
+
     it("is featured on its own when the branding features nothing for the chapter", () => {
       const { section } = renderReaderWithFeaturedContent({
         compact: false,

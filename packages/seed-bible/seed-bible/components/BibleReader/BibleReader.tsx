@@ -4741,7 +4741,8 @@ export function BibleReader(props: BibleReaderProps) {
   // beside the scripture above the compact Discover panel when that sits
   // beside it, and otherwise above the chapter heading. Whether it sits
   // beside depends on the window's width as well as the reader's, which only
-  // CSS knows in time for the first paint.
+  // CSS knows in time for the first paint. With a session's livestream it's
+  // always above the heading, never in the narrow column beside the text.
   const featuredResults = showsLibrary
     ? readingState.featuredContent.value
     : [];
@@ -4776,12 +4777,14 @@ export function BibleReader(props: BibleReaderProps) {
     !inlineVideo &&
     (featuredResults.length > 0 || !!featuredLive);
   const renderFeatured = (placement: "compact" | "top" | "side") =>
-    state && showFeatured ? (
+    state && showFeatured && !(featuredLive && placement === "side") ? (
       <FeaturedContent
         results={featuredResults}
         live={featuredLive}
         from={state.customizations.activeCustomization.value?.name}
-        className={`sb-featured-content--${placement}`}
+        className={`sb-featured-content--${placement}${
+          featuredLive ? " sb-featured-content--live" : ""
+        }`}
       />
     ) : null;
 
