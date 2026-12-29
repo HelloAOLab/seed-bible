@@ -7,6 +7,7 @@ You need an extension published as an extension set: a JSON file listing your ex
 - [Adding the widget](#adding-the-widget)
 - [Attributes](#attributes)
 - [What visitors see](#what-visitors-see)
+- [Using your own words](#using-your-own-words)
 - [Passing state to your extension](#passing-state-to-your-extension)
 - [Privacy](#privacy)
 - [Making the link yourself](#making-the-link-yourself)
@@ -37,6 +38,8 @@ If your site has a Content Security Policy, allow `https://seedbible.org` in `sc
 | `data-extension-set` | Yes      | Your extension set's URL. It can be relative to the page. It must be `https:`, and it's fetched without cookies, so it must allow cross-origin requests (`Access-Control-Allow-Origin`).        |
 | `data-extension-id`  | Yes      | The `id` your extension declares in its `extension.json`.                                                                                                                                       |
 | `data-state`         | No       | A string handed to your extension when it opens. See [Passing state to your extension](#passing-state-to-your-extension). At most 2,000 characters; anything longer is left out with a warning. |
+| `data-heading`       | No       | Your own heading for this page, in place of your extension's title. See [Using your own words](#using-your-own-words). At most 60 characters; anything longer is shortened with a warning.      |
+| `data-message`       | No       | Your own message for this page, in place of your extension's description. At most 140 characters; anything longer is shortened with a warning.                                                  |
 | `data-placement`     | No       | `corner` (the default) shows the card in the bottom-right corner of the window. `inline` shows it where the `<script>` tag is, as part of your page.                                            |
 | `data-theme`         | No       | `light` or `dark`. Without it, the card follows the visitor's system setting.                                                                                                                   |
 
@@ -61,6 +64,28 @@ When a visitor clicks **Add to Seed Bible**:
 Seed Bible then removes the link from the address bar, so reloading the tab doesn't ask, install or open anything again.
 
 **In the Seed Bible apps for iPhone and Android,** extensions from other websites can't be added, because app store rules don't allow apps to run code they didn't ship with. If the link opens in the app, the app says so and suggests opening the link in a web browser instead.
+
+## Using your own words
+
+By default every page shows your extension's title and description. To say something that fits the page, add `data-heading`, `data-message` or both:
+
+```html
+<script
+  src="https://seedbible.org/widget.js"
+  data-extension-set="https://example.org/seed-bible/extensions.json"
+  data-extension-id="example-commentary"
+  data-state='{"passage":"ROM.8"}'
+  data-heading="Reading Romans 8?"
+  data-message="Open it in Seed Bible with our notes alongside."
+  async
+></script>
+```
+
+- **Leave one out** and the card uses your extension's own title or description for it.
+- **Your extension is always named.** With your own heading, its title moves to a smaller line under the message, so visitors know what they're adding. The icon and the **Add to Seed Bible** button stay the same.
+- **It's plain text.** HTML is shown as written.
+- **It isn't translated.** Your extension's title and description follow the visitor's language, but your own words show exactly as you wrote them, so write them in your page's language.
+- **Dismissing still covers your whole site.** A visitor who closes the card on one page won't see it on another, even with different words.
 
 ## Passing state to your extension
 

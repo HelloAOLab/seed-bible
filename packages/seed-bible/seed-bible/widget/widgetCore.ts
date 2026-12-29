@@ -25,6 +25,13 @@ export interface WidgetConfig {
   extensionId: string;
   /** Launch state for the extension, or null. */
   state: string | null;
+  /**
+   * The site's own words for this page, shown in place of the extension's
+   * title, or null.
+   */
+  heading: string | null;
+  /** The same, in place of the extension's description. */
+  message: string | null;
   /** Where the prompt goes: a corner of the window, or where the script is. */
   placement: "corner" | "inline";
   /** A fixed theme, or null to follow the visitor's system setting. */
@@ -52,6 +59,41 @@ export type WidgetExtensionLookup =
   | { kind: "found"; info: WidgetExtensionInfo }
   | { kind: "missing" }
   | { kind: "untitled" };
+
+/** How long the site's own words may be before they'd crowd the card. */
+const MAX_HEADING_LENGTH = 60;
+const MAX_MESSAGE_LENGTH = 140;
+
+/**
+ * Reads one of the site's own texts, or null when it's missing or blank.
+ * One that's too long is shortened, with a console warning.
+ */
+function readCustomText(
+  attribute: string,
+  value: string | undefined,
+  maxLength: number
+): string | null {
+  const text = value?.replace(/\s+/g, " ").trim();
+  if (!text) {
+    return null;
+  }
+  // By code point, so an emoji at the limit isn't cut in half.
+  const characters = [...text];
+  if (characters.length <= maxLength) {
+    return text;
+  }
+  console.warn(
+    `Seed Bible widget: ${attribute} is ${characters.length} characters, over the limit of ${maxLength}, so it's shortened.`
+  );
+  const cut = characters.slice(0, maxLength).join("");
+  // Back to the last whole word, if there's more than one.
+  const lastSpace = cut.lastIndexOf(" ");
+  const kept =
+    lastSpace > 0
+      ? cut.slice(0, lastSpace)
+      : characters.slice(0, maxLength - 1).join("");
+  return `${kept}…`;
+}
 
 /**
  * Reads the widget's settings from its `<script>` tag's `data-*`
@@ -93,6 +135,8 @@ export function readWidgetConfig(
     extensionSet,
     extensionId,
     state,
+    heading: readCustomText("data-heading", data.heading, MAX_HEADING_LENGTH),
+    message: readCustomText("data-message", data.message, MAX_MESSAGE_LENGTH),
     placement: data.placement === "inline" ? "inline" : "corner",
     theme: data.theme === "light" || data.theme === "dark" ? data.theme : null,
     appUrl: new URL(".", script.src || pageUrl).href,
@@ -326,6 +370,14 @@ const WIDGET_CSS = `
   color: var(--muted);
   overflow-wrap: anywhere;
 }
+.source {
+  grid-column: 2 / 4;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
 .add {
   grid-column: 2 / 4;
   justify-self: start;
@@ -479,7 +531,7 @@ export function renderWidget(
 
   const title = doc.createElement("p");
   title.className = "title";
-  title.textContent = info.title;
+  title.textContent = config.heading ?? info.title;
 
   const close = doc.createElement("button");
   close.type = "button";
@@ -497,7 +549,15 @@ export function renderWidget(
 
   const description = doc.createElement("p");
   description.className = "description";
-  description.textContent = info.description;
+  description.textContent = config.message ?? info.description;
+
+  // Whatever the site writes, the card still names what would be added.
+  let source: HTMLElement | null = null;
+  if (config.heading !== null) {
+    source = doc.createElement("p");
+    source.className = "source";
+    source.textContent = info.title;
+  }
 
   const add = doc.createElement("a");
   add.className = "add";
@@ -510,7 +570,14 @@ export function renderWidget(
     `Add ${info.title} to Seed Bible (opens in a new tab)`
   );
 
-  card.append(icon, title, close, description, add);
+  card.append(
+    icon,
+    title,
+    close,
+    description,
+    ...(source ? [source] : []),
+    add
+  );
   root.append(style, card);
 
   const script = options.script;

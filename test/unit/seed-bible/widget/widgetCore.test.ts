@@ -48,6 +48,8 @@ const config = (overrides: Partial<WidgetConfig> = {}): WidgetConfig => ({
   extensionSet: SET_URL,
   extensionId: "example-commentary",
   state: '{"passage":"ROM.8"}',
+  heading: null,
+  message: null,
   placement: "corner",
   theme: null,
   appUrl: "https://seedbible.org/",
@@ -126,6 +128,72 @@ describe("readWidgetConfig", () => {
       expect.stringContaining("over the limit")
     );
   });
+
+  it("reads the site's own words, tidying their spacing", () => {
+    const script = makeScript({
+      extensionSet: SET_URL,
+      extensionId: "x",
+      heading: "  Reading\n    Romans 8? ",
+      message: "Open it with our notes.",
+    });
+
+    expect(readWidgetConfig(script, PAGE)).toMatchObject({
+      heading: "Reading Romans 8?",
+      message: "Open it with our notes.",
+    });
+  });
+
+  it("treats blank words as not given", () => {
+    const script = makeScript({
+      extensionSet: SET_URL,
+      extensionId: "x",
+      heading: "",
+      message: "   ",
+    });
+
+    expect(readWidgetConfig(script, PAGE)).toMatchObject({
+      heading: null,
+      message: null,
+    });
+  });
+
+  it("shortens at a whole word", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const script = makeScript({
+      extensionSet: SET_URL,
+      extensionId: "x",
+      heading:
+        "Studying the letter to the Romans with a small group this fall?",
+    });
+
+    expect(readWidgetConfig(script, PAGE)?.heading).toBe(
+      "Studying the letter to the Romans with a small group this…"
+    );
+  });
+
+  it.each([
+    ["heading", 60],
+    ["message", 140],
+  ] as const)(
+    "shortens a data-%s over %i characters, with a warning",
+    (name, limit) => {
+      const warn = vi
+        .spyOn(console, "warn")
+        .mockImplementation(() => undefined);
+      const read = (text: string) =>
+        readWidgetConfig(
+          makeScript({ extensionSet: SET_URL, extensionId: "x", [name]: text }),
+          PAGE
+        )?.[name];
+
+      expect(read("🌱".repeat(limit))).toBe("🌱".repeat(limit));
+      expect(warn).not.toHaveBeenCalled();
+      expect(read("🌱".repeat(limit + 1))).toBe(`${"🌱".repeat(limit - 1)}…`);
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining(`data-${name}`)
+      );
+    }
+  );
 });
 
 describe("buildWidgetLink", () => {
@@ -269,6 +337,58 @@ describe("startWidget", () => {
     );
     // It doesn't take focus from the page.
     expect(document.activeElement).toBe(document.body);
+  });
+
+  it("shows the site's own words, still naming the extension they'd add", async () => {
+    const host = await start(
+      commentaryScript({
+        heading: "Reading Romans 8?",
+        message: "Open it with <b>our notes</b>.",
+      })
+    );
+
+    const root = host!.shadowRoot!;
+    expect(root.querySelector(".title")?.textContent).toBe("Reading Romans 8?");
+    // Shown as written, never as HTML.
+    expect(root.querySelector(".description")?.textContent).toBe(
+      "Open it with <b>our notes</b>."
+    );
+    expect(root.querySelector(".source")?.textContent).toBe(
+      "Example Commentary"
+    );
+    expect(root.querySelector("a.add")?.textContent).toBe("Add to Seed Bible");
+    expect(root.querySelector("aside")?.getAttribute("aria-label")).toBe(
+      "Add Example Commentary to Seed Bible"
+    );
+  });
+
+  it("keeps the extension's own words for whichever the site leaves out", async () => {
+    const onlyHeading = (await start(
+      commentaryScript({ heading: "Reading Romans 8?" })
+    ))!.shadowRoot!;
+    expect(onlyHeading.querySelector(".description")?.textContent).toBe(
+      "Notes on every chapter."
+    );
+
+    const onlyMessage = (await start(
+      commentaryScript({ message: "Open it with our notes." })
+    ))!.shadowRoot!;
+    expect(onlyMessage.querySelector(".title")?.textContent).toBe(
+      "Example Commentary"
+    );
+    // The title already names the extension.
+    expect(onlyMessage.querySelector(".source")).toBeNull();
+  });
+
+  it("stays closed on a page with other words once dismissed", async () => {
+    const host = await start(
+      commentaryScript({ heading: "Reading Romans 8?" })
+    );
+    host!.shadowRoot!.querySelector<HTMLButtonElement>(".close")!.click();
+
+    expect(
+      await start(commentaryScript({ heading: "Reading Psalm 23?" }))
+    ).toBeNull();
   });
 
   it("waits for the page's body when its script runs from <head>", async () => {

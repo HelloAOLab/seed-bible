@@ -75,6 +75,8 @@ describe("opening an extension from a website's link", () => {
       extensionSet: SET_URL,
       extensionId: id,
       state,
+      heading: null,
+      message: null,
       placement: "corner",
       theme: null,
       appUrl: `${window.location.origin}/`,
