@@ -4980,6 +4980,31 @@ describe("the full-screen Custom Branding editor", () => {
     expect(state.customizations.editingVariantId.value).toBe("dark-theme");
   });
 
+  it("titles the browser tab with the Custom Branding, following its name as it's typed", async () => {
+    const state = await createEditingState();
+    // The editor previews the Custom Branding, so the app goes by its name too.
+    expect(state.app.title.value).toBe(
+      "Branding Editor - Our church | Our church"
+    );
+
+    state.customizations.editingCustomization.value = {
+      ...state.customizations.editingCustomization.value!,
+      name: "Grace",
+    };
+    expect(state.app.title.value).toBe("Branding Editor - Grace | Grace");
+
+    state.panes.closePane(CUSTOMIZATION_EDIT_PANE_ID);
+    expect(state.app.title.value).not.toContain("Branding Editor");
+  });
+
+  it("titles the browser tab Custom Branding while there's none to name", async () => {
+    const state = await createState();
+
+    state.openCustomizationEditor("not-loaded");
+
+    expect(state.app.title.value).toBe("Custom Branding | Seed Bible");
+  });
+
   it("loads the signed-in person's Custom Brandings when a reload lands on the editor", async () => {
     jsdom.reconfigure({
       url: `https://example.com/?edit-branding=${BRANDING.id}`,
@@ -6164,6 +6189,17 @@ describe("a friend's full profile", () => {
       () => !new URL(window.location.href).searchParams.has("person")
     );
     expect(state.friendProfileUserId.value).toBeNull();
+  });
+
+  it("titles the browser tab with their name, or Profile until it's known", async () => {
+    const state = await signedInWithAda();
+    state.openFriendProfile("someone-not-listed");
+    expect(state.app.title.value).toBe("Profile | Seed Bible");
+
+    state.openFriendProfile(ADA);
+    await waitFor(() => state.friends.hasProfile(ADA));
+
+    expect(state.app.title.value).toBe("Ada | Seed Bible");
   });
 
   it("goes back to Friends when it was opened from there", async () => {

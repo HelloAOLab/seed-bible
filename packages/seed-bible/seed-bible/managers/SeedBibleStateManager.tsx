@@ -127,6 +127,7 @@ import {
   FRIEND_PROFILE_PANE_ID,
   FriendProfilePane,
   FriendProfilePaneTitle,
+  friendProfileTitle,
 } from "../components/FriendProfilePane/FriendProfilePane";
 import {
   ADMIN_PANE_ID,
@@ -3035,6 +3036,21 @@ export function createSeedBibleState(
     }
     if (isFriendsOpen.value) {
       return t("friends", { defaultValue: "Friends" });
+    }
+    if (friendProfileUserId.value) {
+      return friendProfileTitle(friends, friendProfileUserId.value, t);
+    }
+    if (customizationEditorId.value) {
+      // The draft, so the title follows its name as it's typed.
+      const editing = customizations.editingCustomization.value;
+      const name =
+        editing?.id === customizationEditorId.value ? editing.name.trim() : "";
+      return name
+        ? t("branding-editor-page-title", {
+            name,
+            defaultValue: "Branding Editor - {{name}}",
+          })
+        : t("custom-branding", { defaultValue: "Custom Branding" });
     }
     if (isAdminOpen.value) {
       return t("admin-title", { defaultValue: "Admin" });

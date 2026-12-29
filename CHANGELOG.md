@@ -15,7 +15,7 @@
 
 - On a wide screen, a video playing beside the passage now plays in a theater layout: it fills most of the reader's width and the Bible text moves over to the left (to the right for a right-to-left Bible) to make room. Before, it played in a narrow column the width of the Discover panel. ([#2483](https://github.com/HelloAOLab/seed-bible/pull/2483))
   - The video and the Discover panel under it scroll together, separately from the text: scroll down beside the text to move the video out of the way and see everything Discover found. Before, the Discover panel was squeezed under the video and scrolled inside itself.
-- The browser tab's title now names the page you're on, not just the chapter behind it: Profile, Edit profile, Playlist History, Your content, Friends, Admin, Extensions and each extension's own page.
+- The browser tab's title now names the page you're on, not just the chapter behind it: Profile, Edit profile, Playlist History, Your content, Friends, a friend's profile, Admin, Extensions, each extension's own page and the Custom Branding editor.
   - While reading, the title shows the translation's abbreviation instead of its full name: "Genesis 1 BSB" rather than "Genesis 1 - Berean Standard Bible".
   - While a playlist plays, the title names the step you're on, notes and videos included, and the playlist: "Exodus 2 - Exodus Stories". Before, it kept naming the last chapter. While you edit one, it's "Playlist Editor -" and the playlist's title.
 
