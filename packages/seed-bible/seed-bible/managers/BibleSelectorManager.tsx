@@ -68,6 +68,17 @@ export interface BibleSelectorSetOpenOptions {
    */
   onChapterPick?: (bookId: string, chapterNumber: number) => void;
   /**
+   * The translation to show, when it isn't the reader's: what's being picked
+   * for reads in a translation of its own (the Compare page).
+   */
+  translationId?: string;
+  /**
+   * Gets the translation the user switches to, in place of the reader. The
+   * selector then closes, as it does when the reader's translation changes.
+   * Dropped if the selector closes without a switch.
+   */
+  onTranslationPick?: (translationId: string) => void;
+  /**
    * The book to open on, when it isn't the one the reader is in: what's being
    * picked for is somewhere else in the Bible.
    */
@@ -222,10 +233,15 @@ export interface BibleSelectorState {
   apocryphaAvailable: Signal<boolean>;
   selectingTranslation: Signal<boolean>;
   /**
-   * True while the selector is open as a picker (`onChapterPick`), which
-   * only chooses a chapter and so offers no translation switch.
+   * True while the selector is open as a picker (`onChapterPick`), so a
+   * chapter chosen in it is handed back rather than opened.
    */
   picking: ReadonlySignal<boolean>;
+  /**
+   * Whether the selector offers a translation switch: always, except for a
+   * picker that has nowhere to hand a new translation (`onTranslationPick`).
+   */
+  canSwitchTranslation: ReadonlySignal<boolean>;
   downloadedOnly: Signal<boolean>;
   openDownloadedTranslations: (slot?: TabSlot) => Promise<void>;
   lastBookClicked: Signal<number>;
@@ -347,7 +363,14 @@ export function createBibleSelectorState(
     BibleSelectorSetOpenOptions["onChapterPick"] | null
   >(null);
   const picking = computed(() => chapterPick.value !== null);
+  const translationPick = signal<
+    BibleSelectorSetOpenOptions["onTranslationPick"] | null
+  >(null);
+  const canSwitchTranslation = computed(
+    () => chapterPick.value === null || translationPick.value !== null
+  );
   let openOnBookId: string | null = null;
+  let openOnTranslationId: string | null = null;
   const availableSlots = computed(() => tabsLayoutManager.slots.value);
   const availableTranslations = computed(
     () => dataManager.availableTranslations.value
@@ -414,6 +437,7 @@ export function createBibleSelectorState(
 
     try {
       const slotTranslationId =
+        openOnTranslationId ??
         readingState.value?.translationId.value ??
         // Find the first slot with a translation ID in its reading state
         tabsLayoutManager.slots.value.find(
@@ -504,7 +528,9 @@ export function createBibleSelectorState(
       slot.value = effectiveSlot;
       forceNewTab.value = options?.forNewTab === true;
       chapterPick.value = options?.onChapterPick ?? null;
+      translationPick.value = options?.onTranslationPick ?? null;
       openOnBookId = options?.bookId ?? null;
+      openOnTranslationId = options?.translationId ?? null;
 
       // Opened before the sync so a load that has to reach the network shows
       // the panel's loading state instead of a tap that seems to do nothing.
@@ -572,7 +598,9 @@ export function createBibleSelectorState(
       expandedBookId.value = openOnBookId ?? currentBookId.value;
     } else {
       chapterPick.value = null;
+      translationPick.value = null;
       openOnBookId = null;
+      openOnTranslationId = null;
       closeApocryphaInfo(modals);
     }
   });
@@ -705,6 +733,12 @@ export function createBibleSelectorState(
       search.value = "";
       languageQuery.value = "";
       selectingTranslation.value = false;
+      const handTranslationTo = translationPick.peek();
+      if (handTranslationTo && isOpen.value) {
+        void setOpen(false);
+        handTranslationTo(nextTranslationId);
+        return;
+      }
       if (previousTranslation && isOpen.value && !chapterPick.peek()) {
         const currentBook = books.books.find(
           (b) => b.id === currentBookId.value
@@ -747,7 +781,14 @@ export function createBibleSelectorState(
   // translation switch, custom translation URL addition) are programmatic,
   // not a user pick, and stay unpersisted.
   const pickTranslation = async (nextTranslationId: string) => {
+    // Read before the switch, which hands it off and clears it. A translation
+    // handed to a picker (the Compare page's) is for what that shows, not the
+    // reader's: it isn't saved as theirs, nor a reason to offer a language.
+    const handedOff = translationPick.peek() !== null;
     await selectTranslation(nextTranslationId);
+    if (handedOff) {
+      return;
+    }
     void saveProfileConfigValue(
       login,
       PROFILE_TRANSLATION_ID,
@@ -1218,6 +1259,7 @@ export function createBibleSelectorState(
     apocryphaAvailable,
     selectingTranslation,
     picking,
+    canSwitchTranslation,
     downloadedOnly,
     openDownloadedTranslations,
     lastBookClicked,

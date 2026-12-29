@@ -18,6 +18,7 @@ import {
 import { parseStaticPagePath } from "../managers/StaticPagePath";
 import { parseSharedPagePath } from "../managers/SharedPagePath";
 import { parseShowcasePath } from "../managers/ShowcasePath";
+import { parseComparePagePath } from "../managers/ComparePagePath";
 import type { BrandingConfig } from "../app/appConfig";
 import { isRightToLeftLanguage } from "./I18nContext";
 
@@ -178,8 +179,8 @@ export function getPreferredSupportedLanguage(
  * meaning of the 3-segment "fully default" form, not "detect from the
  * browser" (browser-based detection only applies to a bare `/` with no
  * reading path at all, via `getInitialLanguage`). Next, a static page path
- * (e.g. "/es/about") or a shared playlist or reading plan page path always
- * names its language explicitly. Falls back to the legacy `?lang=` query
+ * (e.g. "/es/about"), the Compare page, or a shared playlist or reading plan
+ * page path always names its language explicitly. Falls back to the legacy `?lang=` query
  * param for anything else.
  */
 export function getUrlLanguage(url: URL, basePath: string): string | null {
@@ -201,6 +202,11 @@ export function getUrlLanguage(url: URL, basePath: string): string | null {
   const showcasePage = parseShowcasePath(url.pathname, basePath);
   if (showcasePage) {
     return showcasePage.language;
+  }
+
+  const comparePage = parseComparePagePath(url.pathname, basePath);
+  if (comparePage) {
+    return comparePage.language;
   }
 
   const urlLang = url.searchParams.get("lang");

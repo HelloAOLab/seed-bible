@@ -1,4 +1,5 @@
 import { splitPathSegments } from "./ReadingUrlPath";
+import { isComparePagePath } from "./ComparePagePath";
 import { parseSharedPagePath } from "./SharedPagePath";
 import { parseShowcasePath } from "./ShowcasePath";
 
@@ -47,9 +48,9 @@ export function buildStaticPagePath(params: {
 
 /**
  * Whether `pathname` is a page of its own rather than a reading position —
- * a static page, a shared playlist or reading plan, or a sample's showcase
- * page. The reader must not
- * write its position over such a URL.
+ * a static page, the Compare page, a shared playlist or reading plan, or a
+ * sample's showcase page. The reader must not write its position over such a
+ * URL.
  */
 export function isNonReadingPagePath(
   pathname: string,
@@ -57,6 +58,7 @@ export function isNonReadingPagePath(
 ): boolean {
   return (
     parseStaticPagePath(pathname, basePath) !== null ||
+    isComparePagePath(pathname, basePath) ||
     parseSharedPagePath(pathname, basePath) !== null ||
     parseShowcasePath(pathname, basePath) !== null
   );

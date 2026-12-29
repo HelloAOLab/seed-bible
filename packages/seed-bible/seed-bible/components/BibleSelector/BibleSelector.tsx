@@ -519,7 +519,7 @@ const SearchBar = (props: {
   tourStepId?: string | null;
   tutorial?: TutorialManager;
   /** Panel root — used as focus-recovery fallback when the translation chip
-   *  isn't rendered (mobile layout or picking mode). */
+   *  isn't rendered (mobile layout, or a picker with no translation switch). */
   panelRef: { current: HTMLDivElement | null };
 }) => {
   const {
@@ -576,7 +576,7 @@ const SearchBar = (props: {
         <div class="testament-selection starterAnimation">
           {!isMobile.value && (
             <>
-              {!bibleSelectorState.picking.value && (
+              {bibleSelectorState.canSwitchTranslation.value && (
                 <button
                   ref={translationChipRef}
                   type="button"
@@ -714,8 +714,8 @@ const SearchBar = (props: {
             tourStepId={tourStepId}
             tutorial={tutorial}
             onEscape={() =>
-              // On desktop the chip is always rendered; on mobile/picking mode
-              // it isn't, so fall back to the panel itself (tabIndex={-1})
+              // On desktop the chip is rendered unless a picker has no
+              // translation switch; on mobile it isn't, so fall back to the panel itself (tabIndex={-1})
               // so focus stays inside the picker rather than dropping to body.
               (translationChipRef.current ?? panelRef.current)?.focus({
                 preventScroll: true,
@@ -1651,7 +1651,9 @@ const SideBarChapters = (props: {
       const { chapterNumber, isVisible, isLast } = props;
       const isCurrentChapter = Boolean(hlb[chapterNumber]);
       const { cancel, ...chapterPressHandler } = useLongPress(() => {
-        if (!isMobile.value) return;
+        // Opening a chapter in a new tab means nothing to a picker, and would
+        // close the page it's picking for.
+        if (!isMobile.value || bibleSelectorState.picking.peek()) return;
         bibleSelectorState.forceNewTab.value = true;
         selectChapter(bd.id, chapterNumber);
         app.closeFullscreenPanes();
@@ -1674,8 +1676,13 @@ const SideBarChapters = (props: {
           aria-current={isCurrentChapter ? "true" : undefined}
           onClick={() => {
             cancel();
+            // A chapter picked for something on screen (a compare passage)
+            // goes back to it, so whatever is open stays open.
+            const picking = bibleSelectorState.picking.peek();
             selectChapter(bd.id, chapterNumber);
-            app.closeFullscreenPanes();
+            if (!picking) {
+              app.closeFullscreenPanes();
+            }
             isOpen.value = false;
           }}
           {...chapterPressHandler}

@@ -18,7 +18,8 @@ export type QRCodeKind =
   | "playlist"
   | "readingPlan"
   | "extension"
-  | "profile";
+  | "profile"
+  | "compare";
 
 /**
  * Generates a PNG data URL for the given link. `dataUrl` stays null until
@@ -130,10 +131,15 @@ function QRCodeErrorMessage(props: { kind: QRCodeKind }) {
                   defaultValue:
                     "Couldn't generate a QR code. Copy the profile link to share it instead.",
                 })
-              : t("session-qr-error", {
-                  defaultValue:
-                    "Couldn't generate a QR code. Copy the session link to share it instead.",
-                })}
+              : props.kind === "compare"
+                ? t("compare-qr-error", {
+                    defaultValue:
+                      "Couldn't generate a QR code. Copy the comparison link to share it instead.",
+                  })
+                : t("session-qr-error", {
+                    defaultValue:
+                      "Couldn't generate a QR code. Copy the session link to share it instead.",
+                  })}
     </span>
   );
 }
@@ -193,6 +199,20 @@ function useQRCodeLabels(kind: QRCodeKind) {
       scan: t("link-qr-scan-to-open", { defaultValue: "Scan to open" }),
       description: t("profile-qr-scan-description", {
         defaultValue: "Opens this profile on their phone.",
+      }),
+    };
+  }
+  if (kind === "compare") {
+    return {
+      subtitle: t("compare-qr-subtitle", {
+        defaultValue: "Let others scan to open this comparison.",
+      }),
+      alt: t("compare-qr-alt", {
+        defaultValue: "QR code to open this comparison",
+      }),
+      scan: t("link-qr-scan-to-open", { defaultValue: "Scan to open" }),
+      description: t("compare-qr-scan-description", {
+        defaultValue: "Opens this comparison on their phone.",
       }),
     };
   }

@@ -24,6 +24,10 @@
   - When Seed Bible is updated, a notice links to what's new in that version.
   - Turn on push notifications to get friend requests on your phone or computer even when Seed Bible is closed. On iPhone and iPad this needs Seed Bible added to the Home Screen.
 - Let the MCP server create, edit, publish and delete reading plans, in your account or a Custom Branding's content library. ([#2509](https://github.com/HelloAOLab/seed-bible/pull/2509))
+- Compare up to four passages side by side on a page you can share with a link: `/{lang}/compare/{translation}/{references}`, e.g. `/en/compare/BSB/JHN 3+MAT 1+REV 1`. ([#2277](https://github.com/HelloAOLab/seed-bible/issues/2277))
+  - References can be written as `John 3:16-18` or `John.3.16-18`, joined by `+`.
+  - Passages are edited as in a playlist's compare step: a passage's reference opens the book selector, tapping its first and last verse chooses its verses, and passages can be added and removed.
+  - Change the translation from the book selector, as in the reader. On a phone the page has the reader's header, with Share and the translation button.
 
 ### 🔧 Changed
 
