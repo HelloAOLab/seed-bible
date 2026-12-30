@@ -88,6 +88,7 @@ Test what a person can see and do in the app, not how the code is built.
 - **Put each expected result with the steps that cause it.** The page shows it right under them, so testers never have to work out which result goes with which step. A test's `groups` each hold some `steps` and the `expected` results to check once those steps are done:
   - End the group as soon as there's something worth checking, before the next step changes the screen. If a result shows up partway through a step, split the step.
   - A step with nothing worth checking goes in the same group as the next step that has something. Don't make up a result to give a step its own group ("The menu opens").
+  - A last step that only puts things back ("Turn Wi-Fi back on", "Change the language back to English") gets its own group. Never add it to the group before it, or the tester undoes what they're meant to look at before checking it. Its result is what shows things are back to normal ("The menus are in English again.").
   - A result that describes several moments ("With no name, … With a name but no verse, …") is several results. Put each with its own steps.
   - Many tests need only one group. Don't split a test just to have more.
 - List anything that can't be checked through the app (refactors, build or CI changes, logic fully covered by unit tests) in `notCovered`, in plain words.
@@ -222,7 +223,7 @@ Go straight on to the comment once the push succeeds; don't wait for the site to
 
 ## 7. If the site can't be used
 
-If cloning, committing, or pushing fails, don't retry in other ways (no other repos, no file hosts, no artifacts). Post or update the comment without the link: keep the heading, note, marker and the plain checklist, and say in one line that the interactive page couldn't be published and why (the error, in plain words). If you couldn't clone the repo, write the checklist by hand in the same shape as `tools/plan.mjs checklist` produces: each test as a task (`- [ ] **T1 · <title>**`), and under it each group's numbered steps followed by a `- You should see: …` line. Either way, write the files into the scratch folder step 8 describes.
+If cloning, committing, or pushing fails, don't retry in other ways (no other repos, no file hosts, no artifacts). Post or update the comment without the link: keep the heading, note, marker and the plain checklist, and say in one line that the interactive page couldn't be published and why (the error, in plain words). If you couldn't clone the repo, write the checklist by hand in the same shape as `tools/plan.mjs checklist` produces: each test as a task (`- [ ] **T1 · <title>**`), then a `First: <before>` line if it has one, then each group's steps (numbered through the whole test, not restarting in each group) followed by a `- You should see: …` line. Either way, write the files into the scratch folder step 8 describes.
 
 ## 8. Post or update the comment
 
