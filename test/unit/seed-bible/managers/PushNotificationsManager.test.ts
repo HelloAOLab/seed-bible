@@ -971,6 +971,30 @@ describe("PushNotificationsManager", () => {
       expect(network.calls).toEqual([]);
     });
 
+    it("can be turned on again afterwards", async () => {
+      // CasualOS keeps the notifier's permission and refuses a second copy.
+      const granted = new Set<string>();
+      network.answers.grantPermission = (input) => {
+        const permission = JSON.stringify(input);
+        if (granted.has(permission)) {
+          return { success: false, errorCode: "permission_already_exists" };
+        }
+        granted.add(permission);
+        return { success: true };
+      };
+      const push = start();
+      await settled(push);
+      await push.enable();
+      expect(push.status.value).toBe("on");
+      await push.disable();
+      expect(push.status.value).toBe("off");
+
+      await push.enable();
+
+      expect(push.error.value).toBeNull();
+      expect(push.status.value).toBe("on");
+    });
+
     it("stays on, and says so, when the browser won't let go of the subscription", async () => {
       vi.spyOn(console, "warn").mockImplementation(() => {});
       pushWasOnFor(ME);

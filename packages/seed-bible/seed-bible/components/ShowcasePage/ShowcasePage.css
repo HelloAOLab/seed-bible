@@ -318,12 +318,18 @@
   max-width: none;
 }
 
+.sb-showcase-series-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2rem;
+  margin-top: 2.5rem;
+}
+
 .sb-showcase-series {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 1rem;
-  margin-top: 2.5rem;
 }
 
 .sb-showcase-section .sb-showcase-series-intro {
@@ -358,7 +364,7 @@
   outline-offset: 2px;
 }
 
-/* Playlist covers are 4:3. */
+/* Playlist and reading plan covers are 4:3. */
 .sb-showcase-series-art {
   flex: 0 0 auto;
   display: flex;

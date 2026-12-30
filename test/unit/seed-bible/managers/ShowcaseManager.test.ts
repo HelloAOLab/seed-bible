@@ -6,6 +6,7 @@ import {
   showcaseFrameUrl,
   showcaseMeta,
 } from "@packages/seed-bible/seed-bible/managers/ShowcaseManager";
+import { createReadingPlan } from "@packages/seed-bible/seed-bible/managers/readingPlanSchema";
 import type { Showcase } from "@packages/seed-bible/seed-bible/managers/customContent/importApi";
 
 describe("showcase links", () => {
@@ -71,6 +72,7 @@ describe("a showcase the server already read", () => {
       contact: { name: "Craig", email: null, userId: "craig" },
       passage: null,
       playlist: null,
+      readingPlan: null,
       claimed: false,
       createdAt: 1,
       updatedAt: 1,
@@ -124,6 +126,7 @@ describe("a showcase the server already read", () => {
       status: "ready",
       showcase: expect.objectContaining({ note: showcaseBody().note }),
       playlist: null,
+      readingPlan: null,
       contactPicture: "https://cdn.test/c.png",
       complete: true,
     });
@@ -156,6 +159,7 @@ describe("a showcase the server already read", () => {
       status: "ready",
       showcase: expect.objectContaining({ brandingId: BRANDING }),
       playlist: null,
+      readingPlan: null,
       contactPicture: null,
       complete: false,
     });
@@ -167,6 +171,7 @@ describe("a showcase the server already read", () => {
       status: "ready",
       showcase: showcaseBody(),
       playlist: null,
+      readingPlan: null,
       contactPicture: null,
       complete: false,
     };
@@ -206,6 +211,27 @@ describe("a showcase the server already read", () => {
     expect(manager.showcase.value?.note).toBe(showcaseBody().note);
     await manager.initialLoadPromise;
     expect(reads).toEqual([]);
+  });
+
+  it("hands on the featured reading plan without its sessions", async () => {
+    const body = showcaseBody({ readingPlan: "user.craig.plan_john" });
+    const plan = createReadingPlan("user.craig", "craig", "plan_john", 1, {
+      title: "A Week in John",
+      sessions: [{ id: "day-1", note: "A long note.", readings: [] }],
+    });
+    const first = create(() => Response.json(body), undefined, {
+      "user.craig/plan_john": plan,
+    });
+    await first.manager.initialLoadPromise;
+    const seed = JSON.parse(JSON.stringify(first.manager.getSeed()));
+    expect(seed.readingPlan.title).toBe("A Week in John");
+    expect(JSON.stringify(seed)).not.toContain("A long note.");
+
+    const { manager } = create(
+      () => Response.json({ error: "unexpected" }, { status: 500 }),
+      seed
+    );
+    expect(manager.readingPlan.value?.title).toBe("A Week in John");
   });
 
   it("keeps a showcase that wasn't found as not found", async () => {
@@ -258,6 +284,7 @@ describe("a showcase the server already read", () => {
         status: "ready",
         showcase: showcaseBody(),
         playlist: null,
+        readingPlan: null,
         contactPicture: null,
         complete: true,
         ...("token" in change ? { token: change.token } : {}),
@@ -367,6 +394,7 @@ describe("a showcase page's title and description", () => {
     contact: null,
     passage: null,
     playlist: null,
+    readingPlan: null,
     claimed: false,
     createdAt: 1,
     updatedAt: 1,

@@ -83,7 +83,7 @@ export function PushNotificationsCard(props: {
           <p className="sb-push-card-body">
             {t("push-notifications-offer-body", {
               defaultValue:
-                "Hear about friend requests straight away, even when Seed Bible is closed.",
+                "Find out straight away when something new comes in, even when Seed Bible is closed.",
             })}
           </p>
         </Card>
@@ -116,7 +116,7 @@ export function PushNotificationsCard(props: {
           <p className="sb-push-card-body">
             {t("push-notifications-on-body", {
               defaultValue:
-                "Friend requests reach you here even when Seed Bible is closed.",
+                "Notifications reach you here even when Seed Bible is closed.",
             })}
           </p>
         </Card>

@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { buildSharedPagePath } from "../../../packages/seed-bible/seed-bible/managers/SharedPagePath";
 import { CUSTOMIZATION_MARKER } from "../../../packages/seed-bible/seed-bible/managers/customizationModel";
 import { createBibleMcpServer } from "../../../workers/seed-bible-mcp/src/mcp";
 import { showcasePassage } from "../../../workers/seed-bible-mcp/src/showcase-tools";
@@ -581,6 +582,93 @@ describe("featured playlist", () => {
       playlist: "https://www.youtube.com/playlist?list=PL123",
     });
     expect(notAPlaylist.error).toMatch(/isn’t a Seed Bible playlist/);
+    expect(importer.showcases.has(sample.studioId)).toBe(false);
+  });
+});
+
+describe("featured reading plan", () => {
+  const RECORD = "user.craig";
+
+  function putPlan(address: string, overrides: Record<string, unknown> = {}) {
+    records.put(
+      RECORD,
+      address,
+      {
+        address,
+        recordName: RECORD,
+        title: "A Week in John",
+        description: null,
+        status: "complete",
+        sessions: [],
+        ...overrides,
+      },
+      ["publicRead:readingPlans"]
+    );
+  }
+
+  it("features a plan from its share link, and leaves the playlist alone", async () => {
+    putPlan("plan_john");
+    const sample = await createSample();
+    await call("createBrandingShowcase", { brandingId: sample.id });
+    importer.showcases.get(sample.studioId)!.playlist = "user.craig.series";
+
+    const updated = await call("updateBrandingShowcase", {
+      brandingId: sample.id,
+      readingPlan: `https://seedbible.org${buildSharedPagePath({
+        kind: "readingPlan",
+        language: "en",
+        locator: `${RECORD}.plan_john`,
+        title: "A Week in John",
+      })}`,
+    });
+
+    expect(importer.showcases.get(sample.studioId)).toMatchObject({
+      playlist: "user.craig.series",
+      readingPlan: `${RECORD}.plan_john`,
+    });
+    const link = new URL(updated.readingPlanLink);
+    expect(link.pathname).toBe(
+      buildSharedPagePath({
+        kind: "readingPlan",
+        language: "en",
+        locator: `${RECORD}.plan_john`,
+        title: null,
+      })
+    );
+    expect(link.searchParams.get("customization")).toBe(sample.locator);
+
+    const cleared = await call("updateBrandingShowcase", {
+      brandingId: sample.id,
+      readingPlan: null,
+    });
+    expect(cleared.readingPlanLink).toBeNull();
+    expect(cleared.playlistLink).not.toBeNull();
+  });
+
+  it("refuses a plan the ministry couldn't open, or something that isn't one", async () => {
+    putPlan("draft_plan", { title: "Next Plan", status: "draft" });
+    putPlan("a_playlist", { sessions: undefined, items: [] });
+    const sample = await createSample();
+    const errorFor = async (readingPlan: string) =>
+      (
+        await call("createBrandingShowcase", {
+          brandingId: sample.id,
+          readingPlan,
+        })
+      ).error;
+
+    expect(await errorFor(`${RECORD}.draft_plan`)).toMatch(
+      /"Next Plan" is a draft/
+    );
+    expect(await errorFor(`${RECORD}.gone`)).toMatch(
+      /reading plan couldn’t be found/
+    );
+    expect(await errorFor(`${RECORD}.a_playlist`)).toMatch(
+      /isn’t to a reading plan/
+    );
+    expect(
+      await errorFor(`https://seedbible.org/en/playlist/${RECORD}.series`)
+    ).toMatch(/isn’t a Seed Bible reading plan/);
     expect(importer.showcases.has(sample.studioId)).toBe(false);
   });
 });

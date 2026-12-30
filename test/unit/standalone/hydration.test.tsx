@@ -1180,6 +1180,7 @@ describe("client hydration with a showcase link", () => {
       contact: { name: "Craig", email: null, userId: null },
       passage: null,
       playlist: null,
+      readingPlan: null,
       claimed: false,
       createdAt: 1,
       updatedAt: 1,

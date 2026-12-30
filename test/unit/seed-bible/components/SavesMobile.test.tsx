@@ -286,6 +286,13 @@ describe("mobile saves screen", () => {
           .querySelector<HTMLButtonElement>(".sb-save-picker-save")!
           .click();
       });
+      // The change is kept on the device before it shows, a few steps after
+      // the click returns.
+      await act(async () => {
+        await waitFor(
+          () => state.saves.saves.value[0]?.categories[0] === "Sermon prep"
+        );
+      });
 
       expect(state.saves.saves.value[0]!.categories).toEqual(["Sermon prep"]);
       expect(state.saves.saves.value).toHaveLength(1);
@@ -343,6 +350,38 @@ describe("mobile saves screen", () => {
       ).toEqual([]);
     });
 
+    it("says so when Remove from all folders can't be kept", async () => {
+      await act(async () => {
+        await state.saves.addSave("AAB", "GEN", 1);
+      });
+      const openModal = vi.spyOn(state.modals, "openModal");
+      const closeModal = vi.spyOn(state.modals, "closeModal");
+      const toast = vi.spyOn(state.app, "toast");
+      await openTabsList();
+      await chooseFromSelectedTabMenu("Edit save");
+      const picker = renderModalContent(openModal.mock.calls[0]![0]);
+
+      // Offline, and the test browser has no IndexedDB, so the change can
+      // only be held in memory, which isn't kept.
+      window.dispatchEvent(new Event("offline"));
+      try {
+        await act(async () => {
+          picker
+            .querySelector<HTMLButtonElement>(".sb-save-picker-remove")!
+            .click();
+        });
+        await act(async () => {
+          await waitFor(() => toast.mock.calls.length > 0);
+        });
+      } finally {
+        window.dispatchEvent(new Event("online"));
+      }
+
+      expect(toast).toHaveBeenCalledWith("Couldn't delete the save.");
+      expect(closeModal).not.toHaveBeenCalled();
+      expect(state.saves.saves.value).toHaveLength(1);
+    });
+
     it("stars the tab as soon as the chapter is saved from its menu", async () => {
       const openModal = vi.spyOn(state.modals, "openModal");
       await openTabsList();
@@ -356,12 +395,13 @@ describe("mobile saves screen", () => {
           .click();
       });
 
-      // The picker's Save doesn't wait for the write, so the row repaints
-      // after the click's act() has already returned.
+      // The save is kept on the device a few steps after the click returns.
+      // Waiting on the save rather than the star: preact holds back the
+      // repaint until the act() around the wait ends.
       await act(async () => {
-        await waitFor(() => savedMarker(selectedRow()) !== null);
+        await waitFor(() => state.saves.saves.value.length === 1);
       });
-      expect(state.saves.saves.value).toHaveLength(1);
+      expect(savedMarker(selectedRow())).not.toBeNull();
     });
 
     it("has no save button on the row, only the menu", async () => {
@@ -507,6 +547,9 @@ describe("mobile saves screen", () => {
       await act(async () => {
         items[1]!.click();
       });
+      await act(async () => {
+        await waitFor(() => state.saves.saves.value.length === 0);
+      });
 
       expect(state.saves.saves.value).toEqual([]);
     });
@@ -524,11 +567,54 @@ describe("mobile saves screen", () => {
       await act(async () => {
         items[1]!.click();
       });
+      await act(async () => {
+        await waitFor(
+          () => state.saves.saves.value[0]?.categories.length === 1
+        );
+      });
 
       expect(state.saves.saves.value.map((save) => save.categories)).toEqual([
         ["Sermon prep"],
       ]);
     });
+  });
+
+  it("says so when a save can't be taken out of a folder", async () => {
+    await act(async () => {
+      await state.saves.addSave("AAB", "EXO", 2, {
+        categories: ["My Saves", "Sermon prep"],
+      });
+    });
+    const toast = vi.spyOn(state.app, "toast");
+    await openSavesScreen();
+    const menuButton = container.querySelector<HTMLButtonElement>(
+      "[aria-label='Save options']"
+    )!;
+    await act(async () => {
+      menuButton.click();
+    });
+    const remove = Array.from(
+      document.querySelectorAll<HTMLElement>(".sb-tab-menu-item")
+    ).find((item) => item.textContent?.includes("Remove from folder"))!;
+
+    // Offline with no IndexedDB, so the change can't be kept.
+    window.dispatchEvent(new Event("offline"));
+    try {
+      await act(async () => {
+        remove.click();
+      });
+      await act(async () => {
+        await waitFor(() => toast.mock.calls.length > 0);
+      });
+    } finally {
+      window.dispatchEvent(new Event("online"));
+    }
+
+    expect(toast).toHaveBeenCalledWith("Couldn't remove it from the folder.");
+    expect(state.saves.saves.value[0]?.categories).toEqual([
+      "My Saves",
+      "Sermon prep",
+    ]);
   });
 
   it("gives a folder's options Rename and Delete, each with an icon", async () => {
@@ -609,6 +695,11 @@ describe("mobile saves screen", () => {
         new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
       );
     });
+    await act(async () => {
+      await waitFor(() =>
+        state.saves.categories.value.some((c) => c.name === "Youth group")
+      );
+    });
 
     expect(state.saves.categories.value.map((c) => c.name)).toContain(
       "Youth group"
@@ -666,6 +757,9 @@ describe("mobile saves screen", () => {
         folderButton("My Saves").click();
       });
       await save();
+      await act(async () => {
+        await waitFor(() => state.saves.playlistSaves.value.length === 1);
+      });
 
       expect(state.saves.playlistSaves.value).toEqual([
         expect.objectContaining({
@@ -696,6 +790,11 @@ describe("mobile saves screen", () => {
         folderButton("Sermon prep").click();
       });
       await save();
+      await act(async () => {
+        await waitFor(
+          () => state.saves.playlistSaves.value[0]?.categories.length === 2
+        );
+      });
 
       expect(state.saves.playlistSaves.value).toEqual([
         expect.objectContaining({
@@ -845,6 +944,9 @@ describe("mobile saves screen", () => {
       await act(async () => {
         remove.click();
       });
+      await act(async () => {
+        await waitFor(() => state.saves.playlistSaves.value.length === 1);
+      });
 
       expect(
         state.saves.playlistSaves.value.map((save) => save.playlistId)
@@ -891,6 +993,9 @@ describe("mobile saves screen", () => {
       const remove = await playlistMenuItem("Advent week 1", "Delete");
       await act(async () => {
         remove.click();
+      });
+      await act(async () => {
+        await waitFor(() => state.saves.playlistSaves.value.length === 1);
       });
       expect(
         state.saves.playlistSaves.value.map((save) => save.playlistId)
@@ -960,6 +1065,12 @@ describe("mobile saves screen", () => {
           .querySelector<HTMLButtonElement>(".sb-session-settings-end")!
           .click();
       });
+      await act(async () => {
+        await waitFor(
+          () =>
+            !state.saves.categories.value.some((c) => c.name === "Sermon prep")
+        );
+      });
 
       expect(state.saves.categories.value.map((c) => c.name)).not.toContain(
         "Sermon prep"
@@ -987,6 +1098,9 @@ describe("mobile saves screen", () => {
         dialog
           .querySelector<HTMLButtonElement>(".sb-session-settings-end")!
           .click();
+      });
+      await act(async () => {
+        await waitFor(() => state.saves.playlistSaves.value.length === 0);
       });
 
       expect(state.saves.playlistSaves.value).toEqual([]);

@@ -38,6 +38,7 @@ interface ShowcaseRow {
   contact_signature_url: string | null;
   passage: string | null;
   playlist: string | null;
+  reading_plan: string | null;
   created_by: string;
   created_at: number;
   updated_at: number;
@@ -74,6 +75,7 @@ function toShowcase(row: ShowcaseRow, sample: SampleRow | null): Showcase {
       : null,
     passage: passage?.success ? passage.data : null,
     playlist: row.playlist,
+    readingPlan: row.reading_plan,
     claimed: !!sample?.claimed_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -139,6 +141,9 @@ function columnsFor(fields: ShowcaseFields): Record<string, string | null> {
   if (fields.playlist !== undefined) {
     columns.playlist = fields.playlist;
   }
+  if (fields.readingPlan !== undefined) {
+    columns.reading_plan = fields.readingPlan;
+  }
   return columns;
 }
 
@@ -180,15 +185,16 @@ export async function createShowcase(
     contact_signature_url: null,
     passage: null,
     playlist: null,
+    reading_plan: null,
     ...columnsFor(parsed.data),
   };
   const token = newToken();
   await env.DB.prepare(
     `INSERT INTO showcases (token, studio_id, branding_id, prepared_for,
        note_heading, note, contact_name, contact_email, contact_user_id, contact_title,
-       contact_signature_url, passage, playlist, created_by, created_at,
-       updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       contact_signature_url, passage, playlist, reading_plan, created_by,
+       created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   )
     .bind(
       token,
@@ -204,6 +210,7 @@ export async function createShowcase(
       columns.contact_signature_url,
       columns.passage,
       columns.playlist,
+      columns.reading_plan,
       caller.userId,
       now,
       now
