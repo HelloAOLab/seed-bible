@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { randomBytes } from "node:crypto";
 import {
   createServer,
   request as httpRequest,
@@ -189,6 +190,9 @@ describe("production host: custom domains", () => {
       APPLE_TEAM_ID: "TEAM123",
       INVALIDATION_SECRET: "",
       BRANDING_LOGO_HOSTS: "files.test",
+      NOTIFIER_USER_ID: "notifier",
+      NOTIFIER_SERVICE_KEY_ID: "push-test",
+      NOTIFIER_SERVICE_PRIVATE_KEY: randomBytes(32).toString("base64"),
     });
     // A logo lives elsewhere on the web, over https, which a stand-in server
     // here can't be.
@@ -267,6 +271,26 @@ describe("production host: custom domains", () => {
 
     const asset = await get("unknown.test", "/manifest.webmanifest");
     expect(asset.status).toBe(404);
+  });
+
+  it("offers push on Seed Bible's own host but not on a branded domain", async () => {
+    const own = await get("seedbible.test", "/api/notifications/config");
+    expect(own.status).toBe(200);
+    expect(JSON.parse(own.body)).toEqual({
+      push: { notifierUserId: "notifier", addresses: ["friends"] },
+    });
+
+    const branded = await get("bible.grace.test", "/api/notifications/config");
+    expect(branded.status).toBe(200);
+    expect(JSON.parse(branded.body)).toEqual({ push: null });
+
+    const send = await get(
+      "bible.grace.test",
+      "/api/notifications/friend-request",
+      { method: "POST", body: JSON.stringify({ requestId: "request-1" }) }
+    );
+    expect(send.status).toBe(503);
+    expect(JSON.parse(send.body)).toEqual({ error: "push_relay_off" });
   });
 
   it("redirects customization links on a branded domain", async () => {

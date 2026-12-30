@@ -89,33 +89,6 @@
   background: var(--sb-profile-surface);
 }
 
-.sb-profile-avatar {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 76px;
-  height: 76px;
-  /* Their color, as the ring on their small avatar elsewhere. */
-  border: 3px solid var(--sb-profile-avatar-ring, transparent);
-  border-radius: 50%;
-  box-sizing: border-box;
-  overflow: hidden;
-  background: var(--sb-profile-accent-tint);
-  color: var(--sb-profile-accent);
-  font-size: 1.625rem;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  /* Initials are uppercased in CSS so the name itself is left untouched. */
-  text-transform: uppercase;
-  user-select: none;
-}
-
-.sb-profile-avatar-image {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
 /* The badge on the avatar: a pencil when a picture is set, "+" when not. */
 .sb-profile-avatar-edit {
   position: absolute;

@@ -1,4 +1,3 @@
-import * as z from "zod/v4";
 import { v4 as uuid } from "uuid";
 import {
   computed,
@@ -13,6 +12,7 @@ import type { CasualOSManager } from "./OsManager";
 import type { DiscoverManager, DiscoverView } from "./DiscoverManager";
 import type { ReaderTab, TabsManager } from "./TabsManager";
 import type { TranslationBookChapter } from "./FreeUseBibleAPI";
+import { catalogContainsPassage, isFallbackLanding } from "./bookChapters";
 import {
   createFriendContentFreshness,
   SkippedFriendRead,
@@ -29,13 +29,38 @@ import {
   canonicalize,
   createIndexedDbRecordStore,
   LOCAL_OWNER,
+  mergeServerWithLocal,
   pendingRow,
+  type ListAllResult,
   type OfflineRecordStore,
+  type ServerRecord,
   type StoredRecord,
   type SyncDomain,
 } from "./OfflineRecordStore";
+import {
+  annotationSchema,
+  BRANDING_ANNOTATION_MARKER,
+  getAnnotationMarker,
+  getAnnotationMarkers,
+  type Annotation,
+  type AnnotationData,
+} from "./annotationSchema";
+
+export {
+  annotationSchema,
+  BRANDING_ANNOTATION_MARKER,
+  commentAnnotationSchema,
+  getAnnotationMarker,
+  getAnnotationMarkers,
+  getAnnotationTranslationMarker,
+  type Annotation,
+  type AnnotationData,
+  type CommentAnnotationData,
+} from "./annotationSchema";
 
 export interface AnnotationQuery {
+  /** Markers to file a saved note under besides its chapter's. */
+  markers?: string[];
   /**
    * The record to read/write against: either a bare record name or an
    * actual record key. Both `os.recordData`/`os.eraseData` and
@@ -45,6 +70,39 @@ export interface AnnotationQuery {
    */
   recordName?: string;
   group?: string;
+}
+
+/**
+ * A Custom Branding as a place notes are kept: its content library record,
+ * which holds the notes its team writes for everyone who views it.
+ */
+export interface AnnotationBranding {
+  /** The branding's content library record. */
+  recordName: string;
+  /** Shown as the author of its notes. */
+  name: string;
+}
+
+/**
+ * Where a note is saved, and what to do as it opens and once it's closed:
+ * for a new note, and for one opened to edit.
+ */
+export interface NewAnnotationOptions {
+  /**
+   * A Custom Branding's content library record to save the note in, rather
+   * than with the user's own notes.
+   */
+  recordName?: string | null;
+  /**
+   * Runs once the note is saved or cancelled, after Discover has gone back
+   * to where it was. Not run when something else replaces the draft.
+   */
+  onDone?: () => void;
+  /**
+   * Runs just before the draft opens. Not run when no draft opens: no chapter
+   * is open, or the person keeps editing an unsaved note instead.
+   */
+  onStarted?: () => void;
 }
 
 export interface AnnotationsManager {
@@ -63,14 +121,16 @@ export interface AnnotationsManager {
   ) => Promise<Annotation[]>;
 
   /**
-   * Every annotation in the effective record, across the whole Bible, for the
-   * "Your content" screen and the user's own notes in the Today feed.
-   * Unsorted — callers order it themselves. Empty when the user is signed out
-   * and no record override is in play. Only a record's owner may sweep it, so
-   * this can't read a friend's notes; those are listed by
-   * `ALL_ANNOTATIONS_MARKER`.
+   * Every annotation the user has, across the whole Bible, for the "Your
+   * content" screen. Unsorted — callers order it themselves.
+   *
+   * Reads this device's copy first, so signed-out notes are included and a
+   * signed-in user who is offline still gets what the device holds (with
+   * `complete: false`). With a record override, reads only that record.
+   * Only a record's owner may sweep it, so this can't read a friend's notes;
+   * those are listed by `ALL_ANNOTATIONS_MARKER`.
    */
-  listAllAnnotations: () => Promise<Annotation[]>;
+  listAllAnnotations: () => Promise<ListAllResult<Annotation>>;
 
   /**
    * Reactive view of one chapter's annotations, sorted the same way
@@ -126,6 +186,46 @@ export interface AnnotationsManager {
   /** The annotation currently being created/edited in the pane, or null. */
   editingAnnotation: Signal<Annotation | null>;
 
+  /**
+   * The Custom Branding record the open note is kept in, or null for the
+   * user's own notes. Set for a branding's note being edited as well as a new
+   * one being written for it.
+   */
+  readonly editingRecordName: ReadonlySignal<string | null>;
+
+  /**
+   * Changes where the new note being written is saved: a branding's record
+   * from `brandings`, or null for the user's own notes. Ignored for a reply
+   * or a note that's already saved, which stay where they are.
+   */
+  setEditingRecordName: (recordName: string | null) => void;
+
+  /**
+   * The Custom Brandings the signed-in user can write notes for: ones whose
+   * team they're on that have a content library to keep notes in. Empty when
+   * signed out.
+   */
+  readonly brandings: ReadonlySignal<readonly AnnotationBranding[]>;
+
+  /** Whether the user can write, edit and delete notes in a branding's record. */
+  canEditBrandingNotes: (recordName: string) => boolean;
+
+  /**
+   * The Custom Branding being viewed, when it has a content library whose
+   * notes Discover shows; null otherwise.
+   */
+  readonly activeBranding: ReadonlySignal<AnnotationBranding | null>;
+
+  /**
+   * The viewed branding's notes on a chapter, sorted like a chapter's own;
+   * empty when no branding with notes is being viewed. Readable by anyone,
+   * signed in or not. Reading it during a render subscribes to it.
+   */
+  brandingAnnotationsForChapter: (
+    bookId: string,
+    chapterNumber: number
+  ) => Annotation[];
+
   /** Read-only signal indicating whether a new annotation is currently being drafted. */
   readonly isDraftingNewAnnotation: ReadonlySignal<boolean>;
 
@@ -135,8 +235,11 @@ export interface AnnotationsManager {
    * from the reader's current text selection when one exists for that
    * chapter. No-op (with a console warning) when signed out and login is
    * declined, or when there is no active chapter to attach to.
+   *
+   * Given a branding's `recordName`, the note is saved there rather than
+   * with the user's own notes.
    */
-  createNewAnnotation: () => Promise<void>;
+  createNewAnnotation: (options?: NewAnnotationOptions) => Promise<void>;
 
   /**
    * Starts a reply to `parent` and switches the pane to the create/edit view.
@@ -164,9 +267,13 @@ export interface AnnotationsManager {
 
   /**
    * Opens an existing annotation for editing: sets `editingAnnotation` to a
-   * copy of it and switches to the create/edit view.
+   * copy of it and switches to the create/edit view. A branding's note is
+   * opened with its `recordName`, so it's saved back there.
    */
-  editAnnotation: (annotation: Annotation) => void;
+  editAnnotation: (
+    annotation: Annotation,
+    options?: NewAnnotationOptions
+  ) => void;
 
   /**
    * Persists `editingAnnotation` (upsert), updates the chapter cache, and
@@ -216,9 +323,13 @@ export interface AnnotationsManager {
 
   /**
    * Deletes an annotation, updates the chapter cache, and clears the editing
-   * draft if it was the one being edited. Rethrows on failure.
+   * draft if it was the one being edited. A branding's note is deleted from
+   * its `recordName`. Rethrows on failure.
    */
-  deleteAnnotationAndRefresh: (annotation: Annotation) => Promise<void>;
+  deleteAnnotationAndRefresh: (
+    annotation: Annotation,
+    options?: { recordName?: string | null }
+  ) => Promise<void>;
 
   /**
    * Saves an annotation (upsert) and updates the chapter cache, so it shows
@@ -243,59 +354,19 @@ export interface AnnotationsManager {
    */
   sync: RecordSyncManager<Annotation>;
 
+  /**
+   * Why a note saved right now would stay on this device instead of reaching
+   * the account, or null when it would reach it. Always null under a record
+   * override and without a local store, since neither keeps notes on the
+   * device.
+   */
+  localSaveReason: ReadonlySignal<LocalSaveReason | null>;
+
   /** How many of a chapter's notes are still waiting to reach the server. */
   pendingCountForChapter(bookId: string, chapterNumber: number): number;
 }
 
-export const commentAnnotationSchema = z.object({
-  type: z.literal("comment"),
-  html: z.string(),
-  replyTo: z.string().nullable().optional(),
-  /**
-   * Who wrote the note `replyTo` points at. Kept on the reply so it can say
-   * whom it answers without loading that note, which sits in someone else's
-   * record.
-   */
-  replyToUserId: z.string().nullable().optional(),
-  /**
-   * The reply this one answers, when it answers a reply rather than the note
-   * that started the thread. `replyTo` still points at that note, so replies
-   * stay one level deep; this only says which reply in the thread prompted it.
-   */
-  replyToReply: z.string().nullable().optional(),
-  /** Who wrote the reply `replyToReply` points at. */
-  replyToReplyUserId: z.string().nullable().optional(),
-  createdAtMs: z.number().nullable().optional(),
-  updatedAtMs: z.number().nullable().optional(),
-  userProfilePicture: z.string().nullable().optional(),
-  userName: z.string().nullable().optional(),
-  userId: z.string().nullable().optional(),
-  tags: z.array(z.string()).nullable().optional(),
-});
-
-const annotationDataSchema = z.discriminatedUnion("type", [
-  commentAnnotationSchema,
-]);
-
-export type AnnotationData = z.infer<typeof annotationDataSchema>;
-export type CommentAnnotationData = z.infer<typeof commentAnnotationSchema>;
-export type Annotation = z.infer<typeof annotationSchema>;
-
-export const annotationSchema = z.object({
-  id: z.string().min(1),
-  bookId: z.string().min(1),
-  chapterNumber: z.number().int().positive(),
-  /**
-   * The translation the note's author was reading when they wrote it, for a
-   * reply too. Absent on notes written before it was recorded.
-   */
-  translationId: z.string().min(1).nullable().optional(),
-  verseNumber: z.number().int().positive().nullable().optional(),
-  endVerseNumber: z.number().int().positive().nullable().optional(),
-  verseNumbers: z.array(z.number().int().positive()).nullable().optional(),
-  order: z.number().nullable().optional(),
-  data: annotationDataSchema,
-});
+export type LocalSaveReason = "signed-out" | "offline" | "signed-out-offline";
 
 /** The collection a chapter's annotations are grouped under in the local store. */
 export function annotationCollection(
@@ -563,47 +634,6 @@ function verseNumbersEqual(a: number[] | null, b: number[] | null): boolean {
   return a.length === b.length && a.every((n, i) => n === b[i]);
 }
 
-export function getAnnotationMarker(
-  bookId: string,
-  chapterNumber: number,
-  group: string = "annotations"
-): string {
-  return `publicRead:${group}/${bookId}/${chapterNumber}`;
-}
-
-export function getAnnotationTranslationMarker(
-  translationId: string,
-  bookId: string,
-  chapterNumber: number,
-  group: string = "annotations"
-): string {
-  return `publicRead:${group}/${translationId}/${bookId}/${chapterNumber}`;
-}
-
-/**
- * Every marker a note is filed under: its chapter's, which the reader lists
- * so notes show in every translation, plus its translation's when it has one,
- * so the notes written in one translation can be listed on their own.
- */
-export function getAnnotationMarkers(
-  annotation: Pick<Annotation, "bookId" | "chapterNumber" | "translationId">,
-  group: string = "annotations"
-): string[] {
-  const { bookId, chapterNumber, translationId } = annotation;
-  const markers = [getAnnotationMarker(bookId, chapterNumber, group)];
-  if (translationId) {
-    markers.push(
-      getAnnotationTranslationMarker(
-        translationId,
-        bookId,
-        chapterNumber,
-        group
-      )
-    );
-  }
-  return markers;
-}
-
 /**
  * The notes in a listing of someone's record. Anything else stored there
  * (highlights, bookmarks, playlists) fails the schema and is skipped.
@@ -761,6 +791,15 @@ export interface CreateAnnotationsManagerOptions {
    * it can't act on an editor that's already gone.
    */
   onAnnotationEditorClosed?: () => void;
+  /** See {@link AnnotationsManager.brandings}. Omitted means none. */
+  brandings?: ReadonlySignal<readonly AnnotationBranding[]>;
+  /**
+   * Asks for `brandings` to be read, when a new note is started. They're only
+   * read on demand, so the list may not have been needed yet.
+   */
+  loadBrandings?: () => void;
+  /** See {@link AnnotationsManager.activeBranding}. Omitted means none. */
+  activeBranding?: ReadonlySignal<AnnotationBranding | null>;
 }
 
 /**
@@ -834,8 +873,8 @@ export function createAnnotationsManager(
    *
    * Deliberately does not prompt for login. Prompting mid-save would be wrong
    * offline (the request cannot succeed) and wrong for a signed-out draft (there
-   * is a local bucket to write to instead). The prompt lives in
-   * `createNewAnnotation`, where the user is present and expecting it.
+   * is a local bucket to write to instead). The only prompt lives in
+   * `createNewAnnotation`, for when there is no local store to fall back on.
    *
    * `recordOverride` wins over the signed-in account whenever the query
    * itself doesn't name a record, since it means every annotation for this
@@ -864,7 +903,10 @@ export function createAnnotationsManager(
     parsed: Annotation,
     query?: AnnotationQuery
   ): Promise<void> => {
-    const markers = getAnnotationMarkers(parsed, query?.group);
+    const markers = [
+      ...getAnnotationMarkers(parsed, query?.group),
+      ...(query?.markers ?? []),
+    ];
     // A team record's notes don't get the whole-Bible marker: it is for
     // listing a person's own notes.
     const ownNote =
@@ -1063,14 +1105,74 @@ export function createAnnotationsManager(
    * parse as an annotation are kept; anything else stored there (highlights,
    * bookmarks, playlists) fails the schema and is skipped.
    *
-   * Returns an empty list for a signed-out user, who has no record to read.
+   * The device's rows come first and the server's list is folded over them
+   * (see `mergeServerWithLocal`), so a signed-out user sees the notes this
+   * device holds, and a signed-in user who can't reach the server sees them
+   * too instead of an error. A record override isn't this device's notes, so
+   * it reads that record alone, as before.
    */
-  const listAllAnnotations = async (): Promise<Annotation[]> => {
-    const recordName = resolveRecordName();
-    if (!recordName) {
-      return [];
+  const listAllAnnotations = async (): Promise<ListAllResult<Annotation>> => {
+    if (recordOverride) {
+      return {
+        items: await listAllAnnotationsForUser(recordOverride),
+        complete: true,
+      };
     }
-    const result = await os.listAllData(recordName);
+
+    const userId = login.userId.peek();
+    if (!store) {
+      return {
+        items: userId ? await listAllAnnotationsForUser(userId) : [],
+        complete: true,
+      };
+    }
+
+    if (!userId) {
+      const local = await store.listForOwner(LOCAL_OWNER);
+      return {
+        items: mergeServerWithLocal(null, local).map((r) => r.payload),
+        complete: true,
+      };
+    }
+
+    // A dead local database (see `saveAnnotation`) shouldn't hide the
+    // account's notes when the server can still list them.
+    let localError: unknown = null;
+    const local = await store.listForOwner(userId).catch((error: unknown) => {
+      localError = error;
+      return [];
+    });
+
+    let server: ServerRecord<Annotation>[] | null = null;
+    if (sync.isOnline.peek()) {
+      try {
+        server = (await listAllAnnotationsForUser(userId)).map((a) => ({
+          address: a.id,
+          payload: a,
+        }));
+      } catch (error) {
+        console.warn("Failed to list annotations from the server.", error);
+      }
+    }
+    if (localError) {
+      if (!server) {
+        throw localError;
+      }
+      console.warn(
+        "Failed to read annotations stored on this device.",
+        localError
+      );
+    }
+    return {
+      items: mergeServerWithLocal(server, local).map((r) => r.payload),
+      complete: server !== null,
+    };
+  };
+
+  const listAllAnnotationsForUser = async (
+    userId: string
+  ): Promise<Annotation[]> => {
+    const result = await os.listAllData(userId);
     return annotationsOf(result.items);
   };
 
@@ -1455,6 +1557,27 @@ export function createAnnotationsManager(
     return view;
   };
 
+  const noActiveBranding = computed<AnnotationBranding | null>(() => null);
+  const activeBranding = options.activeBranding ?? noActiveBranding;
+
+  // Read like a friend's notes: straight from the server, and again once
+  // they've been on screen a while. Not during SSR, which wouldn't wait for
+  // the read; the browser reads them once the page has loaded. Nor with a
+  // `recordOverride`, which every read goes to, so the section would show
+  // that record's notes under the branding's name.
+  const brandingAnnotationsForChapter = (
+    bookId: string,
+    chapterNumber: number
+  ): Annotation[] => {
+    if (import.meta.env.SSR || recordOverride) {
+      return [];
+    }
+    const branding = activeBranding.value;
+    return branding
+      ? getOrCreateUserView(branding.recordName, bookId, chapterNumber).value
+      : [];
+  };
+
   const friendsListLoaded = () =>
     untracked(() => options.friendsLoaded?.value ?? true);
 
@@ -1499,6 +1622,29 @@ export function createAnnotationsManager(
     );
     entry.data.value = upsertAnnotation(entry.data.value, annotation);
     entry.settled = true;
+  };
+
+  /**
+   * `upsertIntoCache` for a note just saved in a branding's record. That
+   * chapter's list may not have been read yet, and marking it settled with
+   * only this note in it would hide the rest, so it's read too; the note is
+   * already on the server by then. One being read already may have been
+   * answered before the save, so the note goes back in once it lands.
+   */
+  const upsertIntoNamedRecordCache = (
+    annotation: Annotation,
+    recordName: string
+  ): void => {
+    const { bookId, chapterNumber } = annotation;
+    const entry = getOrCreateEntry(recordName, bookId, chapterNumber, true);
+    entry.data.value = upsertAnnotation(entry.data.value, annotation);
+    if (entry.settled) {
+      return;
+    }
+    entry.loadFailed = false;
+    void ensureLoaded(recordName, bookId, chapterNumber, entry)?.finally(() => {
+      entry.data.value = upsertAnnotation(entry.data.value, annotation);
+    });
   };
 
   const removeFromCache = (
@@ -1591,6 +1737,17 @@ export function createAnnotationsManager(
 
   const editingAnnotation = signal<Annotation | null>(null);
 
+  // Null for the user's own notes. Cleared with the draft.
+  const editingRecordName = signal<string | null>(null);
+
+  // `NewAnnotationOptions.onDone` of the open draft, run by save and cancel.
+  let onDraftDone: (() => void) | null = null;
+
+  const noBrandings = computed<readonly AnnotationBranding[]>(() => []);
+  const brandings = options.brandings ?? noBrandings;
+  const canEditBrandingNotes = (recordName: string): boolean =>
+    brandings.value.some((branding) => branding.recordName === recordName);
+
   // True only while composing a brand-new annotation (between
   // `createNewAnnotation` and save/cancel) - gates the live-selection sync
   // effect below so re-opening an *existing* annotation for editing never
@@ -1644,6 +1801,8 @@ export function createAnnotationsManager(
     isDraftingNewAnnotation.value = false;
     draftTabId.value = null;
     editingAnnotation.value = null;
+    editingRecordName.value = null;
+    onDraftDone = null;
     annotationEditorDirtyCheck = null;
     if (discover.view.peek() === "create_annotation") {
       discover.view.value = viewBeforeEditing;
@@ -1708,8 +1867,18 @@ export function createAnnotationsManager(
   // drafted, so the user can navigate and select verses before, during, or
   // after opening the composer and always see (and save) where they are - no
   // manual verse-range controls needed.
+  let lastReadingState: ReaderTab["readingState"] | null = null;
+  let lastTranslationId: string | null = null;
+  let lastBookId: string | null = null;
+  let lastChapterNumber: number | null = null;
+  let keepDraftUntilSelectionChanges = false;
   effect(() => {
     if (!isDraftingNewAnnotation.value) {
+      lastReadingState = null;
+      lastTranslationId = null;
+      lastBookId = null;
+      lastChapterNumber = null;
+      keepDraftUntilSelectionChanges = false;
       return;
     }
     const current = editingAnnotation.value;
@@ -1743,6 +1912,69 @@ export function createAnnotationsManager(
     const translationId =
       readingState.translationId.value || current.translationId;
     const targeting = deriveVerseTargeting(readingState, bookId, chapterNumber);
+    const readerTranslationId = readingState.translationId.value;
+    const sameReader = readingState === lastReadingState;
+    const switchedTranslation =
+      sameReader && readerTranslationId !== lastTranslationId;
+    const readerMoved =
+      sameReader &&
+      (bookId !== lastBookId || chapterNumber !== lastChapterNumber);
+    const previousPosition = {
+      bookId: lastBookId,
+      chapterNumber: lastChapterNumber,
+    };
+    lastReadingState = readingState;
+    lastTranslationId = readerTranslationId;
+    lastBookId = bookId;
+    lastChapterNumber = chapterNumber;
+    // A translation switch clears the reader's selection, and when the new
+    // translation lacks the draft's passage it also moves the reader: a missing
+    // book falls back to the translation's first one, and a missing chapter is
+    // clamped. Signing in mid-draft does this when the account prefers another
+    // translation. Neither is the user choosing another passage, so the draft
+    // stays put until they select verses, navigate, or switch reader. A switch
+    // that lands back on the draft's own passage (Back after a fallback) keeps
+    // it too, since the user never unselected its verses. A switch that lands
+    // anywhere else (Back, or a link to a passage in another translation) was
+    // the user's choice, and the draft follows, even when the new translation
+    // lacks the draft's passage. Without a catalog there can't have been a
+    // fallback, since that needs one. The effect re-runs on every
+    // draft edit (including the text written in just before saving), so one
+    // run's guard isn't enough.
+    if (targeting.verseNumbers !== null || !sameReader) {
+      keepDraftUntilSelectionChanges = false;
+    } else if (switchedTranslation) {
+      const books = readingState.translationBooks.peek()?.books ?? null;
+      const backOnDraftPassage =
+        bookId === current.bookId && chapterNumber === current.chapterNumber;
+      keepDraftUntilSelectionChanges =
+        !readerMoved ||
+        backOnDraftPassage ||
+        (books !== null &&
+          !catalogContainsPassage(
+            books,
+            current.bookId,
+            current.chapterNumber
+          ) &&
+          isFallbackLanding(books, previousPosition, {
+            bookId,
+            chapterNumber,
+          }));
+    } else if (readerMoved) {
+      keepDraftUntilSelectionChanges = false;
+    }
+    if (keepDraftUntilSelectionChanges) {
+      // The passage and verses stay put, but while the reader still shows the
+      // draft's passage the note records the translation it's now read in.
+      if (
+        current.bookId === bookId &&
+        current.chapterNumber === chapterNumber &&
+        current.translationId !== translationId
+      ) {
+        editingAnnotation.value = { ...current, translationId };
+      }
+      return;
+    }
     if (
       current.bookId === bookId &&
       current.chapterNumber === chapterNumber &&
@@ -1762,13 +1994,17 @@ export function createAnnotationsManager(
     };
   });
   effect(() => {
-    if (
-      discover.view.value !== "create_annotation" &&
-      isDraftingNewAnnotation.peek()
-    ) {
+    if (discover.view.value === "create_annotation") {
+      return;
+    }
+    // Something else took Discover over: the note's not coming back to
+    // whatever opened it.
+    onDraftDone = null;
+    if (isDraftingNewAnnotation.peek()) {
       isDraftingNewAnnotation.value = false;
       draftTabId.value = null;
       editingAnnotation.value = null;
+      editingRecordName.value = null;
     }
   });
 
@@ -1777,11 +2013,15 @@ export function createAnnotationsManager(
     bookId: string,
     chapterNumber: number,
     translationId: string | null,
-    userId: string | null
+    userId: string | null,
+    options: NewAnnotationOptions
   ): void => {
+    options.onStarted?.();
     const now = Date.now();
     isDraftingNewAnnotation.value = true;
     draftTabId.value = tab.id;
+    editingRecordName.value = options.recordName ?? null;
+    onDraftDone = options.onDone ?? null;
     // Verse targeting starts null; the sync effect above fills it in
     // immediately from the current selection, then keeps it live.
     editingAnnotation.value = annotationSchema.parse({
@@ -1809,12 +2049,11 @@ export function createAnnotationsManager(
   } | null> => {
     let userId = login.userId.value;
 
-    // Offer a sign-in, but don't insist on one: with a local store the note is
-    // kept on the device and adopted when the user does sign in. Skipped when
-    // a record override is set (no sign-in needed at all) and while offline,
-    // where signing in cannot succeed — including when there is no local
-    // store, since a prompt that can only fail is worse than saying so.
-    if (!userId && !recordOverride && sync.isOnline.value) {
+    // With a local store a signed-out note is kept on the device and adopted
+    // when the user signs in, so the editor opens straight away and says so
+    // itself. A sign-in is asked for only when there is nowhere local to put the
+    // note, and never offline, where it could only fail.
+    if (!userId && !recordOverride && !store && sync.isOnline.value) {
       const userInfo = await login.login();
       userId = userInfo?.id ?? null;
     }
@@ -1827,7 +2066,10 @@ export function createAnnotationsManager(
     return { userId };
   };
 
-  const createNewAnnotation = async (): Promise<void> => {
+  const createNewAnnotation = async (
+    newOptions: NewAnnotationOptions = {}
+  ): Promise<void> => {
+    options.loadBrandings?.();
     const author = await resolveNewNoteAuthor();
 
     if (!author) {
@@ -1853,7 +2095,8 @@ export function createAnnotationsManager(
         bookId,
         chapterNumber,
         translationId,
-        author.userId
+        author.userId,
+        newOptions
       );
     });
   };
@@ -1913,15 +2156,24 @@ export function createAnnotationsManager(
     });
   };
 
-  const beginEditAnnotation = (annotation: Annotation): void => {
+  const beginEditAnnotation = (
+    annotation: Annotation,
+    editOptions: NewAnnotationOptions
+  ): void => {
+    editOptions.onStarted?.();
     isDraftingNewAnnotation.value = false;
     draftTabId.value = null;
+    editingRecordName.value = editOptions.recordName ?? null;
+    onDraftDone = editOptions.onDone ?? null;
     editingAnnotation.value = { ...annotation };
     rememberViewBeforeEditing();
     discover.view.value = "create_annotation";
   };
 
-  const editAnnotation = (annotation: Annotation): void => {
+  const editAnnotation = (
+    annotation: Annotation,
+    editOptions: NewAnnotationOptions = {}
+  ): void => {
     // Same note already open: keep the in-progress text rather than resetting
     // from the saved copy.
     if (
@@ -1931,26 +2183,47 @@ export function createAnnotationsManager(
       return;
     }
     runAfterLeavingAnnotationEditor(() => {
-      beginEditAnnotation(annotation);
+      beginEditAnnotation(annotation, editOptions);
     });
   };
 
   const saveEditingAnnotation = async (): Promise<void> => {
-    const current = editingAnnotation.value;
-    if (!current) {
+    const editing = editingAnnotation.value;
+    if (!editing) {
       return;
     }
+
+    // A note written signed out has no author: a draft not yet saved, or one
+    // saved on the device, which signing in moves into the account as it was.
+    // Saving it while signed in puts it in that account, so it gets them as
+    // author, whether it's a new draft or an edit.
+    const signedInAs = recordOverride ? null : login.userId.value;
+    const current =
+      editing.data.userId == null && signedInAs
+        ? { ...editing, data: { ...editing.data, userId: signedInAs } }
+        : editing;
 
     // Capture the owner before awaiting the save, since the account may change
     // while IndexedDB operations are in progress.
     const recordId = effectiveRecordId();
+    const brandingRecord = editingRecordName.value;
 
-    // Capture the tab before leaving the editor resets draftTabId.
+    // Capture the tab and what to do afterwards before leaving the editor
+    // resets them.
     const tabId = draftTabId.value;
+    const done = onDraftDone;
 
     // Save first so a failed save preserves the current verse selection.
-    const saved = await saveAnnotation(current);
-    upsertIntoCache(saved, recordId);
+    if (brandingRecord) {
+      const saved = await saveAnnotation(current, {
+        recordName: brandingRecord,
+        markers: [BRANDING_ANNOTATION_MARKER],
+      });
+      upsertIntoNamedRecordCache(saved, brandingRecord);
+    } else {
+      const saved = await saveAnnotation(current);
+      upsertIntoCache(saved, recordId);
+    }
 
     // Clear the selected verses after a successful save of a new annotation.
     const tab = tabId
@@ -1962,10 +2235,12 @@ export function createAnnotationsManager(
     }
 
     leaveAnnotationEditor();
+    done?.();
   };
 
   const cancelEditingAnnotation = (): void => {
-    runAfterLeavingAnnotationEditor(() => {});
+    const done = onDraftDone;
+    runAfterLeavingAnnotationEditor(() => done?.());
   };
 
   const saveAnnotationAndRefresh = async (
@@ -1979,12 +2254,20 @@ export function createAnnotationsManager(
   };
 
   const deleteAnnotationAndRefresh = async (
-    annotation: Annotation
+    annotation: Annotation,
+    deleteOptions: { recordName?: string | null } = {}
   ): Promise<void> => {
-    // Captured before awaiting, for the same reason as `saveEditingAnnotation`.
-    const recordId = effectiveRecordId();
-    await deleteAnnotation(annotation.id);
-    removeFromCache(annotation, recordId);
+    const brandingRecord = deleteOptions.recordName;
+    if (brandingRecord) {
+      await deleteAnnotation(annotation.id, { recordName: brandingRecord });
+      removeFromCache(annotation, brandingRecord);
+    } else {
+      // Captured before awaiting, for the same reason as
+      // `saveEditingAnnotation`.
+      const recordId = effectiveRecordId();
+      await deleteAnnotation(annotation.id);
+      removeFromCache(annotation, recordId);
+    }
     // Force-leave: the note is gone, so asking to keep editing it (or a reply
     // to it) would be wrong even if the editor still had unsaved text.
     const editing = editingAnnotation.peek();
@@ -1995,6 +2278,21 @@ export function createAnnotationsManager(
       leaveAnnotationEditor();
     }
   };
+
+  const localSaveReason = computed((): LocalSaveReason | null => {
+    if (recordOverride || !store) {
+      return null;
+    }
+    const signedOut = !login.userId.value;
+    const offline = !sync.isOnline.value;
+    if (signedOut && offline) {
+      return "signed-out-offline";
+    }
+    if (signedOut) {
+      return "signed-out";
+    }
+    return offline ? "offline" : null;
+  });
 
   const manager: AnnotationsManager = {
     saveAnnotation,
@@ -2013,6 +2311,20 @@ export function createAnnotationsManager(
       ),
     loadVisibleAnnotationsForChapter,
     editingAnnotation,
+    editingRecordName: computed(() => editingRecordName.value),
+    setEditingRecordName: (recordName) => {
+      const editing = editingAnnotation.peek();
+      // A reply goes with the user's own notes, and a saved note stays in
+      // the record it was saved in.
+      if (!isDraftingNewAnnotation.peek() || !editing || editing.data.replyTo) {
+        return;
+      }
+      editingRecordName.value = recordName;
+    },
+    brandings,
+    canEditBrandingNotes,
+    activeBranding,
+    brandingAnnotationsForChapter,
     createNewAnnotation,
     createReply,
     openThreadIds: computed(() => openThreadIds.value),
@@ -2027,6 +2339,7 @@ export function createAnnotationsManager(
     isDraftingNewAnnotation: computed(() => isDraftingNewAnnotation.value),
     hasRecordOverride: !!recordOverride,
     sync,
+    localSaveReason,
     pendingCountForChapter: (bookId, chapterNumber) =>
       sync.pendingCountForCollection(
         annotationCollection(bookId, chapterNumber)

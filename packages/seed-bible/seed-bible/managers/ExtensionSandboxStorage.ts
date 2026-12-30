@@ -1,6 +1,6 @@
 import * as z from "zod/v4";
 import { effect } from "@preact/signals";
-import { safeLocalStorage } from "../app/ssrEnv";
+import { safeLocalStorage, type LocalStorageKey } from "../app/localStorage";
 import type { LoginManager } from "./LoginManager";
 import type { CasualOSManager } from "./OsManager";
 import type { SandboxJsonValue } from "../extensions/protocol";
@@ -147,7 +147,10 @@ export const sandboxStorageAddress = (extensionId: string) =>
  * device; signed in, it's the account. They never mix, so one person's
  * extension data can't end up in someone else's account on a shared device.
  */
-const localKey = (extensionId: string, owner: string | null) =>
+const localKey = (
+  extensionId: string,
+  owner: string | null
+): LocalStorageKey =>
   owner
     ? `sb-sandbox-storage:${extensionId}:${owner}`
     : `sb-sandbox-storage:${extensionId}`;
@@ -195,8 +198,11 @@ function writeLocal(
   extensionId: string,
   owner: string | null,
   copy: LocalCopy
-) {
-  safeLocalStorage.setItem(localKey(extensionId, owner), JSON.stringify(copy));
+): boolean {
+  return safeLocalStorage.setItem(
+    localKey(extensionId, owner),
+    JSON.stringify(copy)
+  );
 }
 
 interface StagedSandboxStorage {
@@ -209,7 +215,10 @@ export interface SandboxStorage {
   /** Isolates a candidate release's startup writes until it is accepted. */
   stage: () => StagedSandboxStorage;
   get: (key: string) => SandboxJsonValue | null;
-  /** Throws a `limit_exceeded` `SandboxBrokerError` past the size limit. */
+  /**
+   * Throws a `limit_exceeded` `SandboxBrokerError` past the size limit, or
+   * when the device can't save it and there's no account to keep it instead.
+   */
   set: (key: string, value: SandboxJsonValue) => void;
   remove: (key: string) => void;
   keys: () => string[];
@@ -360,7 +369,14 @@ export function createSandboxStorage(
   const write = (changes: Record<string, Entry>) => {
     const store = overlay(changes);
     validate(store);
-    save({ store, dirty: true });
+    const next: LocalCopy = { store, dirty: true };
+    if (!writeLocal(extensionId, owner, next) && !(records && owner)) {
+      throw new SandboxBrokerError(
+        "limit_exceeded",
+        "Couldn't save on this device: the browser's storage is full or blocked."
+      );
+    }
+    copy = next;
     // A push reads and merges the account's copy before writing, so it's
     // safe even before the first sync has finished.
     schedulePush();

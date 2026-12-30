@@ -1,0 +1,135 @@
+/* The seasonal invitation to try the Christmas theme. It is shown to readers
+   on another theme, so it brings the Christmas colors with it rather than
+   following the current theme. Pinned top-right like the tutorial offer, and
+   never blocks the page. */
+.sb-christmas-prompt {
+  position: fixed;
+  top: 1rem;
+  right: 1rem;
+  z-index: var(--sb-layer-prompt);
+  box-sizing: border-box;
+  width: min(21.25rem, calc(100vw - 2rem));
+  overflow: hidden;
+  padding: 1.75rem 1.125rem 1.125rem;
+  border: 1px solid rgba(240, 198, 107, 0.35);
+  border-radius: var(--sb-radius-xl);
+  background:
+    radial-gradient(
+      circle at 85% 110%,
+      rgba(122, 31, 43, 0.55),
+      transparent 60%
+    ),
+    #102b1e;
+  color: #f4ecd8;
+  box-shadow: var(--sb-shadow-modal);
+  font-family: system-ui, sans-serif;
+}
+
+.sb-christmas-prompt .sb-button {
+  --sb-button-accent: #e8b54a;
+  --sb-button-accent-font-color: #1f1405;
+  --sb-button-color: #f4ecd8;
+}
+
+/* A little string of lights across the top of the card. */
+.sb-christmas-prompt-lights {
+  position: absolute;
+  top: 0.35rem;
+  left: 0.75rem;
+  right: 0.75rem;
+  display: flex;
+  justify-content: space-between;
+  border-top: 1px solid #4a6b50;
+  padding-top: 0.1rem;
+}
+
+.sb-christmas-prompt-bulb {
+  width: 0.4rem;
+  height: 0.6rem;
+  border-radius: 50% 50% 50% 50% / 40% 40% 60% 60%;
+  background: var(--sb-christmas-prompt-bulb, #ff4d5e);
+  box-shadow: 0 0 0.4rem 0.08rem var(--sb-christmas-prompt-bulb, #ff4d5e);
+}
+
+.sb-christmas-prompt-bulb:nth-child(5n + 2) {
+  --sb-christmas-prompt-bulb: #3fd47a;
+}
+
+.sb-christmas-prompt-bulb:nth-child(5n + 3) {
+  --sb-christmas-prompt-bulb: #ffd166;
+}
+
+.sb-christmas-prompt-bulb:nth-child(5n + 4) {
+  --sb-christmas-prompt-bulb: #5aa9ff;
+}
+
+.sb-christmas-prompt-bulb:nth-child(5n) {
+  --sb-christmas-prompt-bulb: #fff6e0;
+}
+
+.sb-christmas-prompt-title {
+  margin: 0 0 0.375rem;
+  color: #f0c66b;
+  font-family: Newsreader, serif;
+  font-size: var(--sb-font-size-20);
+  line-height: 1.2;
+  font-weight: 600;
+}
+
+.sb-christmas-prompt-body {
+  margin: 0 0 1rem;
+  font-size: var(--sb-font-size-14);
+  line-height: 1.55;
+  opacity: 0.85;
+}
+
+.sb-christmas-prompt-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* The bulbs twinkle gently, each on its own beat; reduced motion keeps them
+   lit and still, and the card arrives without its slide. */
+@media (prefers-reduced-motion: no-preference) {
+  .sb-christmas-prompt {
+    animation: sb-christmas-prompt-in var(--sb-duration-slow) ease-out;
+  }
+
+  .sb-christmas-prompt-bulb {
+    animation: sb-christmas-prompt-twinkle 2.2s ease-in-out infinite alternate;
+  }
+
+  .sb-christmas-prompt-bulb:nth-child(2n) {
+    animation-delay: -0.9s;
+    animation-duration: 2.8s;
+  }
+
+  .sb-christmas-prompt-bulb:nth-child(3n) {
+    animation-delay: -1.6s;
+  }
+}
+
+@keyframes sb-christmas-prompt-in {
+  from {
+    opacity: 0;
+    transform: translateY(-0.75rem);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes sb-christmas-prompt-twinkle {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0.35;
+  }
+}

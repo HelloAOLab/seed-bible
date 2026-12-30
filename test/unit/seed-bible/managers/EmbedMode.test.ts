@@ -1,18 +1,24 @@
 import {
   buildEmbedIframeHtml,
   buildEmbedUrl,
+  isCompactEmbedUrl,
   isMinimalEmbedQueryValue,
   isMinimalEmbedUrl,
+  isShowcaseEmbedUrl,
   urlWithoutEmbedParam,
 } from "@packages/seed-bible/seed-bible/managers/EmbedMode";
 
 describe("isMinimalEmbedQueryValue", () => {
-  it.each(["minimal", "true", "MINIMAL", "True"])(
-    "treats %j as compact embed chrome",
-    (value) => {
-      expect(isMinimalEmbedQueryValue(value)).toBe(true);
-    }
-  );
+  it.each([
+    "minimal",
+    "true",
+    "MINIMAL",
+    "True",
+    "showcase",
+    "showcase-desktop",
+  ])("treats %j as compact embed chrome", (value) => {
+    expect(isMinimalEmbedQueryValue(value)).toBe(true);
+  });
 
   it.each([null, "", "1", "yes", "false", "full"])(
     "leaves the full app alone for %j",
@@ -41,6 +47,46 @@ describe("isMinimalEmbedUrl", () => {
     expect(
       isMinimalEmbedUrl(new URL("http://localhost:3000/en/AAB/genesis/1"))
     ).toBe(false);
+  });
+});
+
+describe("isShowcaseEmbedUrl", () => {
+  it("is on only for a showcase page's frame", () => {
+    expect(
+      isShowcaseEmbedUrl(
+        new URL("http://localhost:3000/en/BSB/romans/8?embed=showcase")
+      )
+    ).toBe(true);
+    expect(
+      isShowcaseEmbedUrl(
+        new URL("http://localhost:3000/en/BSB/romans/8?embed=minimal")
+      )
+    ).toBe(false);
+    expect(
+      isShowcaseEmbedUrl(
+        new URL("http://localhost:3000/en/BSB/romans/8?embed=showcase-desktop")
+      )
+    ).toBe(true);
+    // The showcase page itself names its token in `showcase`, not `embed`.
+    expect(
+      isShowcaseEmbedUrl(
+        new URL("http://localhost:3000/?customization=s.c&showcase=abc")
+      )
+    ).toBe(false);
+  });
+});
+
+describe("isCompactEmbedUrl", () => {
+  it("is every embed but a showcase page's desktop frame", () => {
+    const embed = (value: string) =>
+      isCompactEmbedUrl(
+        new URL(`http://localhost:3000/en/BSB/romans/8?embed=${value}`)
+      );
+    expect(embed("minimal")).toBe(true);
+    expect(embed("true")).toBe(true);
+    expect(embed("showcase")).toBe(true);
+    expect(embed("showcase-desktop")).toBe(false);
+    expect(isCompactEmbedUrl(new URL("http://localhost:3000/"))).toBe(false);
   });
 });
 

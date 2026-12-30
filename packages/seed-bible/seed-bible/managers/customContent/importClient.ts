@@ -5,6 +5,10 @@ import {
   importApiErrorSchema,
   importProgressSchema,
   playlistLookupSchema,
+  registeredSampleSchema,
+  showcaseSchema,
+  sampleClaimStartedSchema,
+  sampleClaimedSchema,
   siteImportSchema,
   studioImporterSchema,
   type AddFeedRequest,
@@ -14,6 +18,14 @@ import {
   type UpdateFeedRequest,
   type PlaylistLookup,
   type PublishRequest,
+  type RegisterSampleRequest,
+  type RegisteredSample,
+  type CreateShowcaseRequest,
+  type Showcase,
+  type ShowcaseFields,
+  type SampleClaimStarted,
+  type SampleClaimed,
+  type StartSampleClaimRequest,
   type SiteImport,
   type StartImportRequest,
   type StartSiteImportRequest,
@@ -95,6 +107,46 @@ export interface ContentImportService {
     sessionKey: string,
     studioId: string
   ) => Promise<StudioImporter>;
+  /**
+   * Makes a branding a sample, run by its studio's service account, which
+   * becomes an admin of the studio. A studio admin only.
+   */
+  registerSample: (
+    sessionKey: string,
+    request: RegisterSampleRequest
+  ) => Promise<RegisteredSample>;
+  /** Forgets a deleted sample, so it can't be claimed. A studio admin only. */
+  forgetSample: (sessionKey: string, studioId: string) => Promise<void>;
+  /** Makes a sample's showcase page. A studio admin only. */
+  createShowcase: (
+    sessionKey: string,
+    studioId: string,
+    request: CreateShowcaseRequest
+  ) => Promise<Showcase>;
+  /** Changes a sample's showcase page: the fields sent; null clears one. */
+  updateShowcase: (
+    sessionKey: string,
+    studioId: string,
+    fields: ShowcaseFields
+  ) => Promise<Showcase>;
+  /** A sample's showcase page, or null when it has none. A studio admin only. */
+  getStudioShowcase: (
+    sessionKey: string,
+    studioId: string
+  ) => Promise<Showcase | null>;
+  /** Signed out: the showcase page its token names. */
+  getShowcase: (token: string) => Promise<Showcase>;
+  /** Signed out: turns the sample down, deleting it and its showcase. */
+  removeShowcase: (token: string) => Promise<void>;
+  /** Signed out: emails a sign-in code to an address at the sample's domain. */
+  startSampleClaim: (
+    request: StartSampleClaimRequest
+  ) => Promise<SampleClaimStarted>;
+  /** Signed out: the emailed code. Hands the sample over and signs the claimer in. */
+  completeSampleClaim: (
+    claimId: string,
+    code: string
+  ) => Promise<SampleClaimed>;
 }
 
 /** The import worker's HTTP API, at `baseUrl`. */
@@ -105,8 +157,8 @@ export function createContentImportClient(
   const root = baseUrl.replace(/\/+$/, "");
 
   const call = async (
-    sessionKey: string,
-    method: "GET" | "POST",
+    sessionKey: string | null,
+    method: "GET" | "POST" | "PATCH" | "DELETE",
     path: string,
     body?: unknown
   ): Promise<unknown> => {
@@ -115,7 +167,7 @@ export function createContentImportClient(
       response = await fetchImpl(`${root}${path}`, {
         method,
         headers: {
-          Authorization: `Bearer ${sessionKey}`,
+          ...(sessionKey ? { Authorization: `Bearer ${sessionKey}` } : {}),
           ...(body === undefined ? {} : { "Content-Type": "application/json" }),
         },
         body: body === undefined ? undefined : JSON.stringify(body),
@@ -197,6 +249,74 @@ export function createContentImportClient(
     `/feeds/${encodeURIComponent(id)}${action ? `/${action}` : ""}`;
 
   return {
+    registerSample: async (sessionKey, request) =>
+      parse(
+        registeredSampleSchema,
+        await call(sessionKey, "POST", "/samples", request)
+      ),
+    forgetSample: async (sessionKey, studioId) => {
+      await call(
+        sessionKey,
+        "DELETE",
+        `/samples/${encodeURIComponent(studioId)}`
+      );
+    },
+    createShowcase: async (sessionKey, studioId, request) =>
+      parse(
+        showcaseSchema,
+        await call(
+          sessionKey,
+          "POST",
+          `/samples/${encodeURIComponent(studioId)}/showcase`,
+          request
+        )
+      ),
+    updateShowcase: async (sessionKey, studioId, fields) =>
+      parse(
+        showcaseSchema,
+        await call(
+          sessionKey,
+          "PATCH",
+          `/samples/${encodeURIComponent(studioId)}/showcase`,
+          fields
+        )
+      ),
+    getStudioShowcase: async (sessionKey, studioId) =>
+      parse(
+        showcaseSchema.nullable(),
+        await call(
+          sessionKey,
+          "GET",
+          `/samples/${encodeURIComponent(studioId)}/showcase`
+        )
+      ),
+    getShowcase: async (token) =>
+      parse(
+        showcaseSchema,
+        await call(null, "GET", `/showcases/${encodeURIComponent(token)}`)
+      ),
+    removeShowcase: async (token) => {
+      await call(
+        null,
+        "POST",
+        `/showcases/${encodeURIComponent(token)}/remove`
+      );
+    },
+    startSampleClaim: async (request) =>
+      parse(
+        sampleClaimStartedSchema,
+        await call(null, "POST", "/samples/claims", request)
+      ),
+    completeSampleClaim: async (claimId, code) =>
+      parse(
+        sampleClaimedSchema,
+        await call(
+          null,
+          "POST",
+          `/samples/claims/${encodeURIComponent(claimId)}/complete`,
+          { code }
+        )
+      ),
     lookUpFeed: async (sessionKey, url) =>
       parse(
         feedLookupSchema,

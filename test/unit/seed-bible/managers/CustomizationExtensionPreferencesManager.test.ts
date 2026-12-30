@@ -58,6 +58,7 @@ describe("CustomizationExtensionPreferencesManager", () => {
       requestLoginByEmail: vi
         .fn()
         .mockResolvedValue({ success: true, requestId: "req-1" }),
+      adoptSession: vi.fn().mockResolvedValue(null),
       submitLoginCode: vi.fn().mockResolvedValue({
         success: true,
         userInfo: { id: "user-1", email: "test@example.com" },
@@ -338,6 +339,19 @@ describe("CustomizationExtensionPreferencesManager", () => {
       expect(recordDataMock).not.toHaveBeenCalled();
     });
   }
+
+  it("handles the server being unreachable while loading", async () => {
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    getDataMock.mockRejectedValue(new TypeError("Failed to fetch"));
+    const manager = createCustomizationExtensionPreferencesManager(os, login);
+    // Node reports an unhandled rejection only after a full turn.
+    await new Promise((resolve) => setImmediate(resolve));
+    process.off("unhandledRejection", unhandled);
+
+    expect(unhandled).not.toHaveBeenCalled();
+    expect(manager.getExtraExtensionIds("L")).toEqual([]);
+  });
 
   it("skips a corrupt persisted payload rather than throwing", async () => {
     getDataMock.mockResolvedValue({

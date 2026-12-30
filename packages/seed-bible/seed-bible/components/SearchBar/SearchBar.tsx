@@ -1,5 +1,5 @@
 import "./SearchBar.css";
-import type { Ref } from "preact";
+import type { ComponentChildren, Ref } from "preact";
 import { useRef } from "preact/hooks";
 import { MaterialIcon } from "../icons";
 import { SearchClearButton } from "../SearchClearButton/SearchClearButton";
@@ -23,6 +23,11 @@ export interface SearchBarProps {
   variant?: "filled" | "panel";
   onKeyDown?: (event: KeyboardEvent) => void;
   onFocus?: (event: FocusEvent) => void;
+  /**
+   * Small icon buttons for what's typed, before the ×. Shown only while the
+   * box holds more than spaces.
+   */
+  actions?: ComponentChildren;
   /** Sizes or places the bar within its screen; the look comes from here. */
   className?: string;
 }
@@ -66,6 +71,7 @@ export function SearchBar(props: SearchBarProps) {
         onKeyDown={props.onKeyDown}
         onFocus={props.onFocus}
       />
+      {props.value.trim() ? props.actions : null}
       {props.value ? (
         <SearchClearButton
           onClear={() => {

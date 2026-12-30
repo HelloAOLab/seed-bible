@@ -133,8 +133,10 @@ jobs:
             --cache-control "public, max-age=31536000, immutable"
 
       # PWA shell files (sw.js, registerSW.js, manifest.webmanifest, workbox-*)
-      # are emitted only by the root (main) build and live at the bucket root so
-      # the service worker keeps a stable, root-scoped URL across deploys. The SW
+      # live at the bucket root so the service worker keeps a stable, root-scoped
+      # URL across deploys. `develop` builds emit some of these too, but only
+      # `main` may write them here: every host reads this one bucket root, so
+      # another branch's copy would replace production's worker. The SW
       # + its registration script must revalidate so update checks work; the
       # remaining public files get a short cache.
       - name: Sync PWA shell + public files (main only)
@@ -148,6 +150,24 @@ jobs:
             --exclude "assets/*" --exclude "index.html" --exclude ".vite/*" \
             --exclude "sw.js" --exclude "registerSW.js" \
             --cache-control "public, max-age=300"
+
+      # Alpha (develop) keeps its worker and manifest with the build instead of
+      # at the bucket root, which production owns. The host serves them at
+      # /branch-sw.js and /branch-manifest.webmanifest (see
+      # server/branchAppFiles.ts). They must be uploaded before the pointer
+      # flips.
+      - name: Upload alpha's service worker + manifest (develop only)
+        if: ${{ steps.ids.outputs.branch == 'develop' }}
+        env:
+          BRANCH: ${{ steps.ids.outputs.branch }}
+          BUILD_ID: ${{ steps.ids.outputs.build_id }}
+        run: |
+          aws s3 cp standalone/dist/client/sw.js \
+            "s3://$S3_BUCKET/branches/$BRANCH/$BUILD_ID/sw.js" \
+            --cache-control "no-cache"
+          aws s3 cp standalone/dist/client/branch-manifest.webmanifest \
+            "s3://$S3_BUCKET/branches/$BRANCH/$BUILD_ID/branch-manifest.webmanifest" \
+            --content-type "application/manifest+json" --cache-control "no-cache"
 
       # ─── Upload this build's server bundle + manifest ───────────────────────
       - name: Upload build artifacts
@@ -177,6 +197,8 @@ jobs:
 
       # ─── Tell the host to drop its cached pointer immediately ───────────────
       - name: Invalidate host pointer cache
+        env:
+          BRANCH: ${{ steps.ids.outputs.branch }}
         run: |
           if [ "$BRANCH" = "main" ]; then
             HOST_INVALIDATE_URL="https://prod.seedbible.org/__invalidate"
@@ -187,6 +209,30 @@ jobs:
             -H "x-invalidation-secret: ${{ secrets.INVALIDATION_SECRET }}" \
             "${HOST_INVALIDATE_URL}?branch=${{ steps.ids.outputs.branch }}" \
             || echo "invalidate ping failed (non-fatal)"
+
+      # ─── Clear the CDN's copies of the PWA shell (main only) ────────────────
+      # These files keep the same URL across deploys, and CloudFront has kept
+      # serving copies weeks old despite their `no-cache`, which left visitors
+      # on an old service worker that doesn't save the live build's files.
+      # Runs after the pointer flip: a new worker saves the live page as it
+      # installs, and that has to be this build's page.
+      # A failure only warns, since the deployment is already live by now.
+      # Needs the CLOUDFRONT_DISTRIBUTION_ID variable (the distribution in front
+      # of the asset bucket) and `cloudfront:CreateInvalidation` on the role.
+      - name: Invalidate PWA shell on CloudFront (main only)
+        if: ${{ steps.ids.outputs.branch == 'main' }}
+        env:
+          DISTRIBUTION_ID: ${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}
+        run: |
+          if [ -z "$DISTRIBUTION_ID" ]; then
+            echo "::warning::CLOUDFRONT_DISTRIBUTION_ID is not set, so CloudFront may keep serving an old service worker."
+            exit 0
+          fi
+          aws cloudfront create-invalidation \
+            --distribution-id "$DISTRIBUTION_ID" \
+            --paths "/sw.js" "/registerSW.js" "/manifest.webmanifest" \
+            || echo "::warning::CloudFront invalidation failed, so it may keep serving an old service worker."
+
       - uses: actions/upload-artifact@v7
         with:
           name: "client-stats.html"

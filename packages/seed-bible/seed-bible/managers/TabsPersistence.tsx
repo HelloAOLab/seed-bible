@@ -4,10 +4,11 @@ import {
   DEFAULT_CHAPTER_NUMBER,
 } from "../managers/BibleReadingManager";
 import type { TabSlotLayoutId } from "../managers/TabsLayoutManager";
+import { safeLocalStorage } from "../app/localStorage";
 
 // localStorage key holding the reader's non-ephemeral tab state so it survives a
 // browser refresh or a later revisit. Mirrors the pattern in ConfigManager.
-const TABS_STORAGE_KEY = "sb-tabs-state";
+export const TABS_STORAGE_KEY = "sb-tabs-state";
 
 // Bump when the persisted shape changes incompatibly; a stored blob with a
 // different version is ignored (treated as "no stored state").
@@ -101,18 +102,15 @@ export interface QueryReadingParams {
  * version — the caller then falls back to the default single-tab behavior.
  */
 export function readStoredTabsState(): PersistedTabsState | null {
-  if (typeof window === "undefined") {
-    return null;
-  }
   try {
-    const raw = window.localStorage.getItem(TABS_STORAGE_KEY);
+    const raw = safeLocalStorage.getItem(TABS_STORAGE_KEY);
     if (!raw) {
       return null;
     }
     const parsed = PersistedTabsStateSchema.safeParse(JSON.parse(raw));
     return parsed.success ? parsed.data : null;
   } catch {
-    // Ignore malformed/unavailable storage.
+    // Ignore malformed storage.
     return null;
   }
 }
@@ -125,18 +123,11 @@ export type PersistableTabsState = Omit<PersistedTabsState, "version">;
  * Best-effort: no-op during SSR or on storage errors.
  */
 export function writeStoredTabsState(state: PersistableTabsState): void {
-  if (typeof window === "undefined") {
-    return;
-  }
-  try {
-    const payload: PersistedTabsState = {
-      ...state,
-      version: TABS_STORAGE_VERSION,
-    };
-    window.localStorage.setItem(TABS_STORAGE_KEY, JSON.stringify(payload));
-  } catch {
-    // Best-effort; losing the cache only means a default load next time.
-  }
+  const payload: PersistedTabsState = {
+    ...state,
+    version: TABS_STORAGE_VERSION,
+  };
+  safeLocalStorage.setItem(TABS_STORAGE_KEY, JSON.stringify(payload));
 }
 
 /**
