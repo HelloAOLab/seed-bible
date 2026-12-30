@@ -671,7 +671,11 @@ describe("index.html font loading", () => {
     );
 
     expect(preloads).toHaveLength(1);
-    expect(preloads[0]).toContain("fonts.gstatic.com/s/sourceserif4/");
+    // Google names a different file per platform. This is the one iPhones, Macs
+    // and Android get; the Windows and Linux one ends in "kDXr4.woff2".
+    expect(preloads[0]).toContain(
+      'href="https://fonts.gstatic.com/s/sourceserif4/v15/vEFF2_tTDB4M7-auWDN0ahZJW3IX2ih5nk3AucvUHf6kDXr4Y3qwzQ.woff2"'
+    );
     expect(preloads[0]).toContain('type="font/woff2"');
     expect(preloads[0]).toContain("crossorigin");
   });
