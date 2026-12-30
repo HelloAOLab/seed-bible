@@ -66,7 +66,7 @@ export function registerImageTools(
     "listMyImages",
     {
       description:
-        "List the images saved in the user’s own Seed Bible account, newest first: photos they saved for verse images, and covers they uploaded. They have no names or descriptions, so use viewMyImage to see what one shows. Its id works as a playlist’s coverImage.",
+        "List the images saved in the user’s own Seed Bible account, newest first: photos they saved for verse images, and covers they uploaded. They have no names or descriptions, so use viewMyImage to see what one shows. Its id works as a playlist’s or reading plan’s coverImage.",
       inputSchema: {
         limit: z
           .number()

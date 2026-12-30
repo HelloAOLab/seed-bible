@@ -37,6 +37,18 @@ export interface HighlightVerseText {
   read: () => Promise<void>;
   /** True while {@link read} is still working. */
   isReading: ReadonlySignal<boolean>;
+  /**
+   * Forgets every wording read so far, for when the highlights now belong to
+   * someone else. A read still running ends without publishing anything.
+   */
+  reset: () => void;
+  /**
+   * Lets the next {@link read} try again the highlights whose chapter failed
+   * to load, for when the connection comes back. A read still running doesn't
+   * mark its own failures as tried, since they may have failed for want of
+   * that connection.
+   */
+  retryFailed: () => void;
 }
 
 /**
@@ -55,9 +67,21 @@ export function createHighlightVerseText(
   /**
    * Highlights already read, by {@link highlightKey}, including ones whose
    * chapter wouldn't load: those stay searchable by reference, and aren't
-   * asked for again.
+   * asked for again until {@link HighlightVerseText.retryFailed}.
    */
-  const covered = new Set<string>();
+  let tried = new Set<string>();
+  /** Bumped by `reset`, so a read for the previous highlights publishes nothing. */
+  let generation = 0;
+  /** Bumped by `retryFailed`, so a read already running can't undo it. */
+  let attempt = 0;
+
+  const unread = (): StoredHighlight[] => {
+    const read = text.peek();
+    return highlights().filter((stored) => {
+      const key = highlightKey(stored);
+      return !read.has(key) && !tried.has(key);
+    });
+  };
 
   const readChapter = async (
     group: readonly StoredHighlight[]
@@ -96,7 +120,10 @@ export function createHighlightVerseText(
     return texts;
   };
 
-  const readAll = async (toRead: readonly StoredHighlight[]): Promise<void> => {
+  const readAll = async (
+    startedIn: number,
+    toRead: readonly StoredHighlight[]
+  ): Promise<void> => {
     // One entry per distinct chapter: several highlights in one chapter cost
     // one read between them.
     const groups = new Map<string, StoredHighlight[]>();
@@ -113,6 +140,7 @@ export function createHighlightVerseText(
     const pending = [...groups.values()];
     for (let i = 0; i < pending.length; i += CHAPTER_READ_BATCH) {
       const batch = pending.slice(i, i + CHAPTER_READ_BATCH);
+      const startedInAttempt = attempt;
       const results = await Promise.all(
         batch.map((group) =>
           readChapter(group).catch((error) => {
@@ -123,9 +151,14 @@ export function createHighlightVerseText(
           })
         )
       );
-      for (const group of batch) {
-        for (const stored of group) {
-          covered.add(highlightKey(stored));
+      if (startedIn !== generation) {
+        return;
+      }
+      if (startedInAttempt === attempt) {
+        for (const group of batch) {
+          for (const stored of group) {
+            tried.add(highlightKey(stored));
+          }
         }
       }
       const merged = new Map(text.value);
@@ -139,27 +172,44 @@ export function createHighlightVerseText(
   };
 
   const read = (): Promise<void> => {
+    const startedIn = generation;
     if (run) {
-      return run.then(read);
+      return run.then(() => (startedIn === generation ? read() : undefined));
     }
-    const toRead = highlights().filter(
-      (stored) => !covered.has(highlightKey(stored))
-    );
+    const toRead = unread();
     if (toRead.length === 0) {
       return Promise.resolve();
     }
     isReading.value = true;
-    run = readAll(toRead).finally(() => {
-      run = null;
-      isReading.value = false;
+    const thisRun: Promise<void> = readAll(startedIn, toRead).finally(() => {
+      if (run === thisRun) {
+        run = null;
+        isReading.value = false;
+      }
     });
-    return run;
+    run = thisRun;
+    return thisRun;
+  };
+
+  const reset = () => {
+    generation++;
+    run = null;
+    isReading.value = false;
+    text.value = new Map();
+    tried = new Set();
+  };
+
+  const retryFailed = () => {
+    attempt++;
+    tried = new Set();
   };
 
   return {
     text: computed(() => text.value),
     read,
     isReading: computed(() => isReading.value),
+    reset,
+    retryFailed,
   };
 }
 

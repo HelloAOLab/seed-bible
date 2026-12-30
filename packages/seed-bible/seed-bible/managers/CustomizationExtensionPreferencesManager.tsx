@@ -157,7 +157,12 @@ export function createCustomizationExtensionPreferencesManager(
     if (loadedUserId.value === userId) {
       return;
     }
-    void load(userId);
+    load(userId).catch((error: unknown) => {
+      console.warn(
+        "Failed to load customization extension preferences:",
+        error
+      );
+    });
   });
 
   const persist = async (): Promise<void> => {

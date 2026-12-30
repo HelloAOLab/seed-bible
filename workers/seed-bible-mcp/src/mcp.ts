@@ -41,11 +41,13 @@ import { registerDomainTools } from "./domain-tools";
 import { BrandingService } from "./branding-service";
 import { RecordsClient } from "./seed-bible-records";
 import { registerContentTools } from "./content-tools";
+import { registerNoteTools } from "./note-tools";
 import { registerPreviewTool } from "./preview";
 import { ImageLibrary } from "./image-library";
 import { registerImageTools } from "./image-tools";
 import type { ImageUploadLink } from "./image-upload";
 import { registerPlaylistTools } from "./playlist-tools";
+import { registerReadingPlanTools } from "./reading-plan-tools";
 import { registerSamplePrompt, SAMPLE_GUIDANCE } from "./sample-prompt";
 import { ContentService } from "./content-service";
 import { createContentImportClient } from "../../../packages/seed-bible/seed-bible/managers/customContent/importClient";
@@ -111,7 +113,7 @@ function signInInstructions(accountEndpointUrl: string): string {
 }
 
 const IMAGE_INSTRUCTIONS =
-  "listMyImages() lists the images saved in the user’s own account, viewMyImage() shows one to you and to them, and addMyImage() saves one, which only the user can open. When the user attached a picture to the chat and you can’t pass it to addMyImage(), getImageUploadLink() gives them a page to add it themselves. An image’s id works as a playlist’s coverImage; that makes a copy everyone can see, so only do it when the user picked the image for that. ";
+  "listMyImages() lists the images saved in the user’s own account, viewMyImage() shows one to you and to them, and addMyImage() saves one, which only the user can open. When the user attached a picture to the chat and you can’t pass it to addMyImage(), getImageUploadLink() gives them a page to add it themselves. An image’s id works as a playlist’s or reading plan’s coverImage; that makes a copy everyone can see, so only do it when the user picked the image for that. ";
 
 const NO_IMAGES_INSTRUCTIONS =
   "The images saved in the user’s account aren’t available, because this app was connected before Seed Bible asked permission to share them. If the user wants to see, add or use one, tell them to disconnect Seed Bible in this app and connect it again. ";
@@ -130,8 +132,9 @@ const accountInstructions = (canUseImages: boolean) =>
   "getCustomBrandingPreview() checks how ready any branding is to show someone, with links to its strongest chapters, and flags text in any theme under 4.5:1 contrast, with the nearest shade of one of its colors that reads; the theme tools return the same contrastWarnings after each change. " +
   "createBrandingShowcase() makes a sample’s showcase page, the page the user sends the ministry, with a personal note and the reader open at a passage; updateBrandingShowcase() changes it. " +
   "A playlist is a series readers go through step by step: passages with notes, links and videos, and notes of their own. createPlaylist() makes one (with brandingId, in that branding’s content library, as a draft), updatePlaylist() changes its title, description and cover and applies a list of step changes (add, update, move, delete) in one save, with step numbers from before the call and ifUnchangedSince to refuse it if the playlist changed since you read it; send all the changes you mean to make in one call, publishPlaylist() publishes a library’s draft, and listPlaylists() and getPlaylist() show them with their share links. " +
+  "To feature a ministry’s sermon series on a sample’s showcase, make it a playlist in the sample’s library, publish it, and pass its shareLink as the showcase’s playlist; a published reading plan goes in as its readingPlan, with a playlist or on its own. " +
+  "A reading plan is read over days, with each reader’s progress kept: sessions (one sitting’s reading each) made of the same kinds of steps as a playlist. createReadingPlan() makes one (with brandingId, in that branding’s content library, as a draft), updateReadingPlan() changes its details, paces, sessions and readings in one save, publishReadingPlan() publishes a draft, deleteReadingPlan() deletes one for good, only with confirm: true after the user agrees, and listReadingPlans() and getReadingPlan() show them with their share links. " +
   (canUseImages ? IMAGE_INSTRUCTIONS : NO_IMAGES_INSTRUCTIONS) +
-  "To feature a ministry’s sermon series on a sample’s showcase, make it a playlist in the sample’s library, publish it, and pass its shareLink as the showcase’s playlist. " +
   "Share a branding’s link (from listCustomBrandings) so people can open Seed Bible with it applied. " +
   "A shared branding’s Managers can give it its own domain, such as bible.church.org: getCustomBrandingDomain() shows how its setup stands and the DNS records to add at the domain’s DNS provider, setCustomBrandingDomain() adds, changes or removes it, and checkCustomBrandingDomain() asks for its DNS records to be checked now. " +
   "A branding can have a content library: links (sermons, videos, articles) tied to Bible passages, which readers find beside those passages. " +
@@ -139,7 +142,9 @@ const accountInstructions = (canUseImages: boolean) =>
   "createContentLibrary() starts one; updateContentLibrary() changes its settings and categories. " +
   'Add content with addContent() (one link), addContentFromLinks() (many) or importYouTubePlaylist() (preview first), giving each item the passages it’s about, e.g. "John 3:16-21". ' +
   'Items are drafts or waiting for review until published with publishContent() (or updateContent() with status "published"); published items are public. ' +
-  "Change items with updateContent(), and take them down with unpublishContent() or deleteContent().";
+  "Change items with updateContent(), and take them down with unpublishContent() or deleteContent(). " +
+  "A branding with a content library can also have notes: notes on passages written as the branding, shown to everyone using it in Discover beside those passages, as soon as they're added. " +
+  "Use listBrandingNotes() to see them, addBrandingNote() to write one, updateBrandingNote() to change one and deleteBrandingNotes() to remove them.";
 
 function json(value: unknown) {
   return {
@@ -720,6 +725,7 @@ export function createBibleMcpServer(
     });
     const content = new ContentService({ brandings, importService });
     registerContentTools(server, { service: content });
+    registerNoteTools(server, { service: content });
     registerPreviewTool(server, { service: content });
     const images = new ImageLibrary(brandings, options.fetch);
     const { createImageUploadLink } = options;
@@ -734,6 +740,13 @@ export function createBibleMcpServer(
       });
     }
     registerPlaylistTools(server, {
+      apiBase,
+      service: content,
+      images,
+      canUseImages: account.canUseImages,
+      fetchImpl: options.fetch,
+    });
+    registerReadingPlanTools(server, {
       apiBase,
       service: content,
       images,

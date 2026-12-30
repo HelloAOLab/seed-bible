@@ -229,7 +229,7 @@ To regenerate one platform only, run `pnpm assets:android` or `pnpm assets:ios`.
 
 `MainActivity` keeps the splash screen up for the animation's full second. Without that, Android removes it as soon as the app draws its first frame, often mid-animation.
 
-The animation copies the web intro's timings from `components/icons.css`; if those change, update them at the top of the generator too. One difference: on the web each page bends as it opens, but Android's vector format can't skew, so the pages there open with a slight overshoot instead.
+The animation copies the web intro's timings from `components/icons.inline.css`; if those change, update them at the top of the generator too. One difference: on the web each page bends as it opens, but Android's vector format can't skew, so the pages there open with a slight overshoot instead.
 
 ### iOS
 

@@ -790,6 +790,7 @@ export class FakeImportService {
           contact: null,
           passage: null,
           playlist: null,
+          readingPlan: null,
           claimed: false,
           createdAt: 1,
           updatedAt: 1,

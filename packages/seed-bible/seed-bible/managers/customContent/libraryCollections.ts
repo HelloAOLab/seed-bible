@@ -1,11 +1,12 @@
 import { omit } from "es-toolkit";
-import { PlaylistSchema, type Playlist } from "../PlaylistManager";
+import { PlaylistSchema, type Playlist } from "../playlistSchema";
 import {
   ReadingPlanMetadataSchema,
   ReadingPlanSchema,
+  finishedReadingPlan,
   type ReadingPlan,
   type ReadingPlanMetadata,
-} from "../ReadingPlansManager";
+} from "../readingPlanSchema";
 import {
   ContentLibraryError,
   assertStored,
@@ -189,10 +190,10 @@ export async function setLibraryReadingPlanPublished(
   now = Date.now()
 ): Promise<ReadingPlanMetadata> {
   const stored = await readReadingPlan(store, recordName, address);
-  const sessions = published
-    ? stored.sessions.filter((session) => session.readings.length > 0)
-    : stored.sessions;
-  if (published && (!stored.title?.trim() || sessions.length === 0)) {
+  const next: ReadingPlan = published
+    ? finishedReadingPlan(stored, now)
+    : { ...stored, status: "draft", updatedAtMs: now };
+  if (published && (!next.title || next.sessions.length === 0)) {
     throw new ContentLibraryError(
       "reading_plan_incomplete",
       "Give the plan a title and at least one reading before publishing it."
@@ -201,13 +202,7 @@ export async function setLibraryReadingPlanPublished(
   return writeReadingPlan(
     store,
     recordName,
-    {
-      ...stored,
-      status: published ? "complete" : "draft",
-      ...(published ? { publishedAtMs: stored.publishedAtMs ?? now } : {}),
-      sessions,
-      updatedAtMs: now,
-    },
+    next,
     published ? "publish the reading plan" : "unpublish the reading plan"
   );
 }
@@ -234,7 +229,7 @@ async function readReadingPlan(
  * The plan first, then the metadata lists read, as the plan editor saves
  * them: a failure between the two leaves the list behind, never ahead.
  */
-async function writeReadingPlan(
+export async function writeReadingPlan(
   store: ContentRecordStore,
   recordName: string,
   plan: ReadingPlan,

@@ -259,6 +259,9 @@ describe("createShowcaseTodayDemo", () => {
     // Today can't be left, and the made-up people have no profiles.
     expect(demo.props.onClose).toBeUndefined();
     expect(demo.props.onOpenProfile).toBeUndefined();
+    // Nor does the made-up reader get the visitor's own notifications.
+    expect(screen.notifications).toBeDefined();
+    expect(demo.props.notifications).toBeUndefined();
 
     demo.props.onOpenBookSelector();
     expect(onOpenPassage).toHaveBeenCalledWith({ bookId: "ROM", chapter: 8 });

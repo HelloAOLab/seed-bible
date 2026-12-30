@@ -508,3 +508,70 @@ describe("a private image as a playlist's cover", () => {
     expect(result.error).toContain("no image");
   });
 });
+
+describe("a private image as a reading plan's cover", () => {
+  const publicFiles = () =>
+    [...records.files.keys()].filter((url) =>
+      records.fileMarkers.get(url)!.includes("publicRead")
+    );
+
+  it("is copied to a public file when the plan is made or changed", async () => {
+    const client = await connect();
+    const { image } = await call(client, "addMyImage", { imageUrl: BEACH_URL });
+    const [privateUrl] = [...records.files.keys()];
+
+    const made = await call(client, "createReadingPlan", {
+      title: "Psalms",
+      coverImage: image,
+    });
+    const plain = await call(client, "createReadingPlan", {
+      title: "Proverbs",
+    });
+    const changed = await call(client, "updateReadingPlan", {
+      readingPlan: plain.readingPlan,
+      coverImage: image,
+    });
+
+    expect(publicFiles()).toEqual([made.coverImage]);
+    expect(changed.coverImage).toBe(made.coverImage);
+    expect((await records.fetch(privateUrl!)).status).toBe(403);
+  });
+
+  it("isn't made public when a session is refused", async () => {
+    const client = await connect();
+    const { image } = await call(client, "addMyImage", { imageUrl: BEACH_URL });
+    const created = await call(client, "createReadingPlan", {
+      title: "Psalms",
+      coverImage: image,
+      sessions: [{ readings: [{ type: "passage", passage: "Nowhere 3:16" }] }],
+    });
+
+    expect(created.error).toBeDefined();
+    expect(publicFiles()).toEqual([]);
+  });
+
+  it("takes the public copy back when the plan can't be saved", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const client = await connect();
+    const { image } = await call(client, "addMyImage", { imageUrl: BEACH_URL });
+    const real = records.fetch;
+    vi.spyOn(records, "fetch").mockImplementation(async (input, init) => {
+      const body = typeof init?.body === "string" ? init.body : "";
+      if (
+        body.includes('"procedure":"recordData"') &&
+        body.includes('"sessions":')
+      ) {
+        throw new TypeError("connection lost");
+      }
+      return real(input, init);
+    });
+    const result = await call(client, "createReadingPlan", {
+      title: "Psalms",
+      coverImage: image,
+    });
+
+    expect(result.error).toBeDefined();
+    expect(publicFiles()).toEqual([]);
+    vi.restoreAllMocks();
+  });
+});
