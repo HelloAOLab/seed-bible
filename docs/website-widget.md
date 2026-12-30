@@ -86,6 +86,7 @@ If your site has a Content Security Policy, allow `https://seedbible.org` in `sc
 | `data-link`          | No               | A link to open instead of a passage, such as a playlist's. See [Linking to a playlist, plan or person](#linking-to-a-playlist-plan-or-person). It must start with `https://`.                                                                |
 | `data-heading`       | No               | Your own heading for this page, in place of the card's usual title. See [Using your own words](#using-your-own-words). At most 60 characters; anything longer is shortened with a warning.                                                   |
 | `data-message`       | No               | Your own message for this page, in place of the card's usual description. At most 140 characters; anything longer is shortened with a warning.                                                                                               |
+| `data-name`          | No               | What to call Seed Bible, such as `Grace Church Bible` for your Custom Branding: **Open in Grace Church Bible**. At most 60 characters.                                                                                                       |
 | `data-image`         | No               | A picture for the card, in place of the Seed Bible icon. See [Using your own picture and colors](#using-your-own-picture-and-colors).                                                                                                        |
 | `data-colors`        | No               | Your own colors, in place of black and white.                                                                                                                                                                                                |
 | `data-layout`        | No               | `widget` (the default), `inline`, `icon-widget` or `icon-inline`: a card or just an icon, in the corner of the window or in your page. See [Choosing a layout](#choosing-a-layout).                                                          |
@@ -218,6 +219,7 @@ The card can show your logo and use your colors. The builder fills these in when
 <script
   src="https://seedbible.org/widget.js"
   data-link="https://seedbible.org/?customization=…"
+  data-name="Grace Church Bible"
   data-heading="Grace Church"
   data-image="https://example.org/logo.png"
   data-dark-image="https://example.org/logo-white.png"

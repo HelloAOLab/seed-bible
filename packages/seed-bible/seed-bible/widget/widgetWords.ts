@@ -75,9 +75,11 @@ export const withPassage = (
     .replace("{{chapterNumber}}", verses ? `${chapter}:${verses}` : chapter)
     .replace("{{bookName}}", () => bookName);
 
+export const SEED_BIBLE_NAME = "Seed Bible";
+
 /** "Open in {{name}}" with the name in it. */
-export const withName = (phrase: string) =>
-  phrase.replace(NAME_PLACEHOLDER, "Seed Bible");
+export const withName = (phrase: string, name: string) =>
+  phrase.replace(NAME_PLACEHOLDER, () => name);
 
 /**
  * What goes above and below the name on the badge. Languages that put the

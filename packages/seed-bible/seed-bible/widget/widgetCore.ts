@@ -25,6 +25,7 @@ import {
 import { ENGLISH_BOOK_NAMES } from "./englishBookNames";
 import {
   aroundName,
+  SEED_BIBLE_NAME,
   pickWords,
   withName,
   withPassage,
@@ -103,6 +104,8 @@ export interface WidgetConfig {
   heading: string | null;
   /** The same, in place of the card's own description. */
   message: string | null;
+  /** What to call Seed Bible, such as a Custom Branding's name. */
+  name: string;
   /** A picture for the card in place of the Seed Bible icon, or null. */
   image: WidgetImage | null;
   /** The site's own colors, or null for Seed Bible's. */
@@ -144,6 +147,7 @@ export type WidgetExtensionLookup =
 /** How long the site's own words may be before they'd crowd the card. */
 const MAX_HEADING_LENGTH = 60;
 const MAX_MESSAGE_LENGTH = 140;
+const MAX_NAME_LENGTH = 60;
 
 /**
  * Reads one of the site's own texts, or null when it's missing or blank.
@@ -366,6 +370,9 @@ export function readWidgetConfig(
     passage: link ? passageOfLink(link) : readPassage(data.passage),
     heading: readCustomText("data-heading", data.heading, MAX_HEADING_LENGTH),
     message: readCustomText("data-message", data.message, MAX_MESSAGE_LENGTH),
+    name:
+      readCustomText("data-name", data.name, MAX_NAME_LENGTH) ??
+      SEED_BIBLE_NAME,
     image: readImage(data),
     colors: readColors(data),
     layout,
@@ -714,12 +721,11 @@ source {
 }
 .badge {
   display: inline-flex;
-  height: 64px;
-  padding-block: 0;
+  min-height: 64px;
+  padding-block: 8px;
   padding-inline: 18px 20px;
   border: 1px solid var(--badge-border);
   border-radius: 10px;
-  white-space: nowrap;
 }
 .add {
   grid-column: 1 / -1;
@@ -1102,7 +1108,9 @@ function playWhenVisible(host: HTMLElement) {
 interface WidgetContent {
   lang: string;
   dir: "ltr" | "rtl";
-  /** The badge's words, with a placeholder for "Seed Bible". */
+  /** What the widget calls Seed Bible. */
+  name: string;
+  /** The badge's words, with a placeholder for the name. */
   badge: string;
   /** The slim bar's button, on phones. */
   shortVerb: string;
@@ -1126,7 +1134,8 @@ function contentOf(
   bookName: string | null
 ): WidgetContent {
   const { dismiss, newTab } = words;
-  const common = { lang, dir, dismiss, newTab, animated: config.animated };
+  const { name, animated } = config;
+  const common = { lang, dir, dismiss, newTab, animated, name };
   if (!info) {
     const { passage } = config;
     const title = !passage
@@ -1138,9 +1147,11 @@ function contentOf(
       ...common,
       badge: words.open,
       shortVerb: words.openShort,
-      action: withName(words.open),
+      action: withName(words.open, name),
       title: config.heading ?? title,
-      description: config.message ?? words.description,
+      description:
+        config.message ??
+        words.description.replace(SEED_BIBLE_NAME, () => name),
       icon: config.image ?? "seed-bible",
       source: null,
     };
@@ -1149,7 +1160,7 @@ function contentOf(
     ...common,
     badge: words.add,
     shortVerb: words.addShort,
-    action: `${withName(words.add)}: ${info.title}`,
+    action: `${withName(words.add, name)}: ${info.title}`,
     title: config.heading ?? info.title,
     description: config.message ?? info.description,
     icon: info.icon
@@ -1189,7 +1200,7 @@ function createAddLink(
   const { above, below } = aroundName(content.badge);
   const lines = [
     { className: "verb", text: above },
-    { className: "name", text: "Seed Bible" },
+    { className: "name", text: content.name },
     { className: "verb", text: below },
   ].filter(({ text }) => text);
   long.append(
@@ -1280,7 +1291,7 @@ function createCard(
   byline.className = content.source ? "source" : "brand";
   byline.append(
     createSeedBibleMark(doc, content.animated),
-    textElement(doc, "span", "byline", content.source ?? "Seed Bible")
+    textElement(doc, "span", "byline", content.source ?? content.name)
   );
 
   const text = doc.createElement("div");
@@ -1335,7 +1346,7 @@ export function renderWidget(
     // center it.
     display: inline ? "inline-block" : "block",
     width: "auto",
-    "max-width": inline ? "none" : "360px",
+    "max-width": inline ? "100%" : "360px",
   });
   host.setAttribute("data-seed-bible-widget", "");
   host.setAttribute("data-layout", config.layout);

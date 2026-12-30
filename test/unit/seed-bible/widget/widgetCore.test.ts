@@ -91,6 +91,7 @@ const config = (overrides: Partial<WidgetConfig> = {}): WidgetConfig => ({
   passage: null,
   heading: null,
   message: null,
+  name: "Seed Bible",
   image: null,
   colors: null,
   layout: "widget",
@@ -717,6 +718,24 @@ describe("startWidget", () => {
 
     expect(host).not.toBeNull();
     expect(fetchAny).not.toHaveBeenCalled();
+  });
+
+  it("goes by a Custom Branding's name in place of Seed Bible's", async () => {
+    const name = "Grace $& Truth Bible";
+    const card = (await start(makeScript({ name })))!.shadowRoot!;
+
+    expect(card.querySelector(".add .long")!.textContent).toBe(
+      `Open in ${name}`
+    );
+    expect(card.querySelector(".add")!.getAttribute("aria-label")).toContain(
+      `Open in ${name}`
+    );
+    expect(card.textContent).not.toContain("Seed Bible");
+
+    const badge = (await start(makeScript({ name, layout: "inline" })))!;
+    expect(badge.shadowRoot!.querySelector(".long")!.textContent).toBe(
+      `Open in ${name}`
+    );
   });
 
   describe("a site's own picture and colors", () => {
