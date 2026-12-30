@@ -85,6 +85,19 @@ function setSwipeTrackDragging(track: HTMLDivElement, dragging: boolean) {
   }
 }
 
+/**
+ * Whether something fills the phone's screen above the bottom toolbar and
+ * hides the reader: a pane, the chat panel, or the playlist editor showing
+ * its list of steps or a step's card instead of the text.
+ */
+function isReaderCovered(state: SeedBibleState, tab: ReaderTab): boolean {
+  const hasPane = (state.panes?.panes?.value?.length ?? 0) > 0;
+  const isChatOpen = state.sidebar?.isChatPanelOpen?.value ?? false;
+  const editorCoversReader =
+    isPlaylistEditorTab(state, tab) && !playlistEditorScriptureStep(state, tab);
+  return hasPane || isChatOpen || editorCoversReader;
+}
+
 export function TabSlotReader(props: TabSlotReaderProps) {
   const { slot, tab, state } = props;
   const readingState = tab.readingState;
@@ -147,12 +160,7 @@ export function TabSlotReader(props: TabSlotReaderProps) {
   useEffect(() => {
     if (!isCompactReader) return;
     return effect(() => {
-      const hasPane = (state.panes?.panes?.value?.length ?? 0) > 0;
-      const isChatOpen = state.sidebar?.isChatPanelOpen?.value ?? false;
-      const editorCoversReader =
-        isPlaylistEditorTab(state, tab) &&
-        !playlistEditorScriptureStep(state, tab);
-      if (hasPane || isChatOpen || editorCoversReader) {
+      if (isReaderCovered(state, tab)) {
         setIsScrolled(false);
       }
     });
@@ -277,7 +285,14 @@ export function TabSlotReader(props: TabSlotReaderProps) {
           return;
         }
 
-        targetVerse.scrollIntoView({ block: "center", inline: "nearest" });
+        // Centred by moving the reader alone: `scrollIntoView` would also
+        // scroll every page around it, and a same-site frame's page (a
+        // showcase page's reader frames) would jump to the frame on load.
+        const verseBox = targetVerse.getBoundingClientRect();
+        scroller.scrollTop +=
+          verseBox.top -
+          scroller.getBoundingClientRect().top -
+          (scroller.clientHeight - verseBox.height) / 2;
         batch(() => {
           readingState.scrollToVerse.value = null;
           readingState.scrollPosition.value = scroller.scrollTop;
@@ -507,7 +522,10 @@ export function TabSlotReader(props: TabSlotReaderProps) {
       const distanceToBottom = scrollHeight - (scrollTop + clientHeight);
       const reachedBottom =
         isScrollable && distanceToBottom <= BOTTOM_REVEAL_MARGIN;
-      if (scrollTop <= 0 || reachedBottom) {
+      // A scroll behind something that covers the reader is the reader's own
+      // (going to a note's verse, say), and the cover stops above the bottom
+      // toolbar, so hiding it there would leave a gap onto the reader.
+      if (scrollTop <= 0 || reachedBottom || isReaderCovered(state, tab)) {
         setIsScrolled(false);
       } else if (scrollTop > lastScrollTopRef.current && scrollTop > 50) {
         setIsScrolled(true);
@@ -522,7 +540,7 @@ export function TabSlotReader(props: TabSlotReaderProps) {
     return () => {
       scroller.removeEventListener("scroll", handleScroll);
     };
-  }, [scroller, isCompactReader, readingState]);
+  }, [scroller, isCompactReader, readingState, state, tab]);
 
   const currentChapterValue = readingState.chapterData.value;
   // Reading `.value` here subscribes this component to playback position, which

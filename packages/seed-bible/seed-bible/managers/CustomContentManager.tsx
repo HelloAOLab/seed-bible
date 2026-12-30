@@ -1,6 +1,11 @@
 import { computed, effect, signal, type ReadonlySignal } from "@preact/signals";
 import { v4 as uuid } from "uuid";
 import type { CustomizationsManager } from "./CustomizationsManager";
+import {
+  annotationSchema,
+  BRANDING_ANNOTATION_MARKER,
+  type Annotation,
+} from "./annotationSchema";
 import type {
   DiscoverContentResult,
   DiscoverManager,
@@ -20,8 +25,10 @@ import {
   deleteLibraryPlaylist,
   deleteLibraryReadingPlan,
   loadLibraryCollections,
+  setLibraryPlaylistFeatured,
   setLibraryPlaylistPassages,
   setLibraryPlaylistPublished,
+  setLibraryReadingPlanFeatured,
   setLibraryReadingPlanPassages,
   setLibraryReadingPlanPublished,
 } from "./customContent/libraryCollections";
@@ -68,7 +75,12 @@ import {
   CONTENT_CHAPTER_INDEX_ADDRESS,
   CONTENT_CHAPTER_MARKER,
   CONTENT_RECENT_ADDRESS,
+  CONTENT_FEATURED_ADDRESS,
+  FEATURED_FIELDS,
+  type FeaturedPlace,
   contentRecentRecordSchema,
+  contentFeaturedRecordSchema,
+  type ContentFeaturedEntry,
   type ContentRecentEntry,
   CONTENT_IMPORT_ACCESS_ADDRESS,
   CONTENT_IMPORT_STATUS_ADDRESS,
@@ -95,6 +107,7 @@ import {
   type ContentReference,
   CONTENT_RECORD_PREFIX,
 } from "./customContent/schema";
+import { safeLocalStorage } from "../app/localStorage";
 
 export { ContentLibraryError };
 
@@ -123,6 +136,13 @@ export interface ContentItemInput {
    * Absent keeps what the item had.
    */
   playInline?: boolean;
+  /**
+   * Shown at the top of the reader on its passages (see
+   * {@link ContentItem.featured}). Absent keeps what the item had.
+   */
+  featured?: boolean;
+  /** Listed on Today's "Featured content" sections. Absent keeps what the item had. */
+  featuredOnToday?: boolean;
 }
 
 export type ContentLibraryStatus =
@@ -165,6 +185,8 @@ export interface ActiveContentLibrary {
   categories: readonly ContentCategory[];
   /** Newest first; empty until something has been published since this existed. */
   recent: readonly ContentRecentEntry[];
+  /** Newest first; everything published the owner featured. */
+  featured: readonly ContentFeaturedEntry[];
 }
 
 /** A feed looked up before it's added, with the entries the library already has marked. */
@@ -247,6 +269,16 @@ export interface CustomContentManager {
   setItemsPublished: (
     ids: readonly string[],
     published: boolean
+  ) => Promise<number>;
+  /**
+   * Features the items with these ids in `place` (at the top of the reader
+   * on their passages, or on Today), or stops featuring them there. Resolves
+   * with how many items changed.
+   */
+  setItemsFeatured: (
+    ids: readonly string[],
+    place: FeaturedPlace,
+    featured: boolean
   ) => Promise<number>;
   /**
    * Makes the category the main one of each item, keeping their others;
@@ -395,6 +427,14 @@ export interface CustomContentManager {
   collectionsStatus: ReadonlySignal<"loading" | "ready" | "error">;
   /** Reads the open library's playlists and reading plans again. */
   reloadCollections: () => Promise<void>;
+  /**
+   * The notes written for the open library's Custom Branding, newest change
+   * first. They're written and edited in the reader's note editor and are
+   * public as soon as they're saved.
+   */
+  notes: ReadonlySignal<readonly Annotation[]>;
+  /** Reads the open library's notes again. */
+  refreshNotes: () => Promise<void>;
   /** Publishes a playlist, or takes it back to a draft only the owner can open. */
   setPlaylistPublished: (id: string, published: boolean) => Promise<void>;
   deletePlaylist: (id: string) => Promise<void>;
@@ -419,6 +459,20 @@ export interface CustomContentManager {
   setReadingPlanPassages: (
     address: string,
     passages: readonly ContentPassage[]
+  ) => Promise<void>;
+  /**
+   * Features a playlist or reading plan in `place`, which shows it there once
+   * it's published, or stops featuring it there.
+   */
+  setPlaylistFeatured: (
+    id: string,
+    place: FeaturedPlace,
+    featured: boolean
+  ) => Promise<void>;
+  setReadingPlanFeatured: (
+    address: string,
+    place: FeaturedPlace,
+    featured: boolean
   ) => Promise<void>;
 
   /** Chat providers that can suggest categories and passages (they implement `classifyContent`). */
@@ -466,7 +520,9 @@ const FEED_OWNER_STORAGE_PREFIX = "seed-bible:content-feed-libraries:";
 
 function readFeedLibraries(userId: string): Set<string> {
   try {
-    const stored = localStorage.getItem(FEED_OWNER_STORAGE_PREFIX + userId);
+    const stored = safeLocalStorage.getItem(
+      `${FEED_OWNER_STORAGE_PREFIX}${userId}`
+    );
     const parsed: unknown = stored ? JSON.parse(stored) : [];
     return new Set(
       Array.isArray(parsed)
@@ -479,17 +535,13 @@ function readFeedLibraries(userId: string): Set<string> {
 }
 
 function writeFeedLibraries(userId: string, records: Set<string>): void {
-  try {
-    if (records.size === 0) {
-      localStorage.removeItem(FEED_OWNER_STORAGE_PREFIX + userId);
-    } else {
-      localStorage.setItem(
-        FEED_OWNER_STORAGE_PREFIX + userId,
-        JSON.stringify([...records])
-      );
-    }
-  } catch {
-    // Best effort: without it, the key is handed over when the editor opens.
+  if (records.size === 0) {
+    safeLocalStorage.removeItem(`${FEED_OWNER_STORAGE_PREFIX}${userId}`);
+  } else {
+    safeLocalStorage.setItem(
+      `${FEED_OWNER_STORAGE_PREFIX}${userId}`,
+      JSON.stringify([...records])
+    );
   }
 }
 const DEFAULT_IMPORT_POLL_MS = 3000;
@@ -523,6 +575,11 @@ function collectionFallbackTitle(kind: ContentCollectionRef["kind"]): string {
   return kind === "playlist"
     ? i18n.t("untitled-playlist", { defaultValue: "Untitled playlist" })
     : i18n.t("untitled-reading-plan", { defaultValue: "Untitled plan" });
+}
+
+/** When a note was last written, for listing the newest first. */
+function noteChangedAt(note: Annotation): number {
+  return note.data.updatedAtMs ?? note.data.createdAtMs ?? 0;
 }
 
 export function createCustomContentManager(deps: {
@@ -573,6 +630,8 @@ export function createCustomContentManager(deps: {
   const siteImport = signal<SiteImport | null>(null);
   const feeds = signal<readonly ContentFeed[]>([]);
   const playlists = signal<readonly Playlist[]>([]);
+  const notes = signal<readonly Annotation[]>([]);
+  let notesGeneration = 0;
   const readingPlans = signal<readonly ReadingPlanMetadata[]>([]);
   const collectionsStatus = signal<"loading" | "ready" | "error">("loading");
   // Bumped by every load (and by closing or creating a library), so when two
@@ -914,6 +973,8 @@ export function createCustomContentManager(deps: {
     feeds.value = [];
     playlists.value = [];
     readingPlans.value = [];
+    notes.value = [];
+    notesGeneration++;
     collectionsStatus.value = "loading";
     try {
       const [loadedManifest, loadedIndex, loadedItems] = await Promise.all([
@@ -929,6 +990,7 @@ export function createCustomContentManager(deps: {
       setItemsIfOpen(record, loadedItems);
       status.value = "ready";
       void loadCollections(record);
+      void loadNotes(record);
     } catch (error) {
       if (recordName.value !== record) {
         return;
@@ -976,6 +1038,8 @@ export function createCustomContentManager(deps: {
     feeds.value = [];
     playlists.value = [];
     readingPlans.value = [];
+    notes.value = [];
+    notesGeneration++;
     collectionsStatus.value = "loading";
     collectionsGeneration++;
     feedWatchGeneration++;
@@ -1013,6 +1077,35 @@ export function createCustomContentManager(deps: {
       if (isCurrent()) {
         collectionsStatus.value = "error";
       }
+    }
+  };
+
+  const loadNotes = async (record: string): Promise<void> => {
+    const generation = ++notesGeneration;
+    try {
+      const entries = await store.listByMarker(
+        record,
+        BRANDING_ANNOTATION_MARKER
+      );
+      if (generation !== notesGeneration || recordName.value !== record) {
+        return;
+      }
+      notes.value = entries
+        .flatMap((entry) => {
+          const parsed = annotationSchema.safeParse(entry.data);
+          return parsed.success ? [parsed.data] : [];
+        })
+        .sort((a, b) => noteChangedAt(b) - noteChangedAt(a));
+    } catch (error) {
+      // The rest of the library still works; the table just shows no notes.
+      console.error("Failed to load the library's notes:", error);
+    }
+  };
+
+  const refreshNotes = async (): Promise<void> => {
+    const record = recordName.value;
+    if (record) {
+      await loadNotes(record);
     }
   };
 
@@ -1078,6 +1171,15 @@ export function createCustomContentManager(deps: {
       setLibraryPlaylistPassages(store, record, id, passages)
     );
 
+  const setPlaylistFeatured = (
+    id: string,
+    place: FeaturedPlace,
+    featured: boolean
+  ) =>
+    updatePlaylist((record) =>
+      setLibraryPlaylistFeatured(store, record, id, place, featured)
+    );
+
   const deletePlaylist = async (id: string): Promise<void> => {
     const { record } = requireOpen();
     await deleteLibraryPlaylist(store, record, id);
@@ -1098,6 +1200,15 @@ export function createCustomContentManager(deps: {
   ) =>
     updateReadingPlan((record) =>
       setLibraryReadingPlanPassages(store, record, address, passages)
+    );
+
+  const setReadingPlanFeatured = (
+    address: string,
+    place: FeaturedPlace,
+    featured: boolean
+  ) =>
+    updateReadingPlan((record) =>
+      setLibraryReadingPlanFeatured(store, record, address, place, featured)
     );
 
   const deleteReadingPlan = async (address: string): Promise<void> => {
@@ -1161,6 +1272,8 @@ export function createCustomContentManager(deps: {
       manifest.value = created;
       chapterIndex.value = { schemaVersion: 1, chapters: {}, updatedAt: 0 };
       items.value = [];
+      notesGeneration++;
+      notes.value = [];
       // A new library has no playlists or plans to load.
       collectionsGeneration++;
       playlists.value = [];
@@ -1193,6 +1306,7 @@ export function createCustomContentManager(deps: {
           CONTENT_CHAPTER_MARKER,
           CONTENT_ITEM_MARKER,
           ...LIBRARY_COLLECTION_MARKERS,
+          BRANDING_ANNOTATION_MARKER,
         ]) {
           for (const entry of await store.listByMarker(record, marker)) {
             complete = (await erase(entry.address)) && complete;
@@ -1201,6 +1315,7 @@ export function createCustomContentManager(deps: {
         for (const address of [
           CONTENT_CHAPTER_INDEX_ADDRESS,
           CONTENT_RECENT_ADDRESS,
+          CONTENT_FEATURED_ADDRESS,
           CONTENT_IMPORT_STATUS_ADDRESS,
           CONTENT_IMPORT_ACCESS_ADDRESS,
         ]) {
@@ -1373,6 +1488,10 @@ export function createCustomContentManager(deps: {
         ...((input.playInline ??
           (before?.url === url ? before.playInline : undefined)) === false
           ? { playInline: false }
+          : {}),
+        ...((input.featured ?? before?.featured) ? { featured: true } : {}),
+        ...((input.featuredOnToday ?? before?.featuredOnToday)
+          ? { featuredOnToday: true }
           : {}),
         ...(before?.origin ? { origin: before.origin } : {}),
         createdAt: before?.createdAt ?? now,
@@ -1576,6 +1695,29 @@ export function createCustomContentManager(deps: {
             }),
       { keepNewer: true }
     );
+
+  const setItemsFeatured = (
+    ids: readonly string[],
+    place: FeaturedPlace,
+    featured: boolean
+  ): Promise<number> => {
+    const field = FEATURED_FIELDS[place];
+    return changeItems(
+      ids,
+      (item) => {
+        if (!!item[field] === featured) {
+          return item;
+        }
+        const { [field]: _old, ...rest } = item;
+        return {
+          ...rest,
+          ...(featured ? { [field]: true } : {}),
+          updatedAt: Date.now(),
+        };
+      },
+      { keepNewer: true }
+    );
+  };
 
   const setItemsCategory = async (
     ids: readonly string[],
@@ -2618,28 +2760,39 @@ export function createCustomContentManager(deps: {
 
   const activeLibrary = signal<ActiveContentLibrary | null>(null);
 
-  /** The library's newest published items; empty when they can't be read. */
-  const readRecent = async (
-    record: string
-  ): Promise<readonly ContentRecentEntry[]> => {
+  /**
+   * One of the summaries publishing writes for Today, as its entries;
+   * empty when it can't be read. Only Today needs them, so the rest of the
+   * library still loads without them.
+   */
+  const readSummary = async <Entry,>(
+    record: string,
+    address: string,
+    schema: {
+      safeParse: (
+        data: unknown
+      ) =>
+        | { success: true; data: { entries: Entry[] } }
+        | { success: false; error: unknown };
+    },
+    what: string
+  ): Promise<readonly Entry[]> => {
     let result: Awaited<ReturnType<typeof os.getData>>;
     try {
-      result = await os.getData(record, CONTENT_RECENT_ADDRESS);
+      result = await os.getData(record, address);
     } catch (error) {
-      // Only Today's recent sections need this; the rest of the library
-      // still loads without it.
-      console.warn("Could not load the library's recent items", error);
+      console.warn(`Could not load the library's ${what}`, error);
       return [];
     }
     if (!result.success) {
       if (result.errorCode !== "data_not_found") {
-        console.warn("Could not load the library's recent items", result);
+        console.warn(`Could not load the library's ${what}`, result);
       }
       return [];
     }
-    const parsed = contentRecentRecordSchema.safeParse(result.data);
+    const parsed = schema.safeParse(result.data);
     if (!parsed.success) {
-      console.warn("Invalid recent items record:", parsed.error);
+      console.warn(`Invalid ${what} record:`, parsed.error);
       return [];
     }
     return parsed.data.entries;
@@ -2735,6 +2888,7 @@ export function createCustomContentManager(deps: {
             return {
               type: "content",
               contentType: customContentTypeId(record, COLLECTIONS_ID),
+              ...(entry.featured ? { featured: true } : {}),
               verses: entry.verses.length > 0 ? entry.verses : undefined,
               title: entry.title || collectionFallbackTitle(collection.kind),
               description: entry.description,
@@ -2759,6 +2913,7 @@ export function createCustomContentManager(deps: {
             // An empty list would match no selected verse; leaving it out
             // is how Discover spells "the whole chapter".
             verses: entry.verses.length > 0 ? entry.verses : undefined,
+            ...(entry.featured ? { featured: true } : {}),
             title: entry.title,
             description: entry.description,
             reference: entry.reference,
@@ -2804,13 +2959,25 @@ export function createCustomContentManager(deps: {
     void (async () => {
       let loaded: [ContentLibraryManifest, ContentChapterIndex] | null = null;
       let recent: readonly ContentRecentEntry[] = [];
+      let featured: readonly ContentFeaturedEntry[] = [];
       try {
-        [loaded, recent] = await Promise.all([
+        [loaded, recent, featured] = await Promise.all([
           Promise.all([
             readLibraryManifest(store, record),
             readChapterIndex(store, record),
           ]),
-          readRecent(record),
+          readSummary(
+            record,
+            CONTENT_RECENT_ADDRESS,
+            contentRecentRecordSchema,
+            "recent items"
+          ),
+          readSummary(
+            record,
+            CONTENT_FEATURED_ADDRESS,
+            contentFeaturedRecordSchema,
+            "featured content"
+          ),
         ]);
       } catch (error) {
         console.warn("Could not load the content library", error);
@@ -2823,7 +2990,12 @@ export function createCustomContentManager(deps: {
         ? registerLibrary(record, loaded[0], loaded[1])
         : null;
       activeLibrary.value = loaded
-        ? { recordName: record, categories: loaded[0].categories, recent }
+        ? {
+            recordName: record,
+            categories: loaded[0].categories,
+            recent,
+            featured,
+          }
         : null;
     })();
   });
@@ -2851,12 +3023,16 @@ export function createCustomContentManager(deps: {
     readingPlans,
     collectionsStatus,
     reloadCollections,
+    notes,
+    refreshNotes,
     setPlaylistPublished,
     deletePlaylist,
     setReadingPlanPublished,
     deleteReadingPlan,
     setPlaylistPassages,
     setReadingPlanPassages,
+    setPlaylistFeatured,
+    setReadingPlanFeatured,
     findFeed,
     addFeed,
     updateFeed,
@@ -2874,6 +3050,7 @@ export function createCustomContentManager(deps: {
     setItemPublished,
     deleteItem,
     setItemsPublished,
+    setItemsFeatured,
     setItemsCategory,
     deleteItems,
     rebuildIndex,

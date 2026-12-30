@@ -385,6 +385,32 @@ describe("TranslationList keyboard use", () => {
     expect(document.activeElement).toBe(picks()[1]);
   });
 
+  it("keeps Left and Right to itself on a heading, so the reader does not change chapter", () => {
+    mount();
+    const heading = container.querySelector<HTMLElement>(
+      ".sb-translation-list-language"
+    )!;
+    act(() => heading.focus());
+    const pressed = (key: string) => {
+      const event = new KeyboardEvent("keydown", {
+        key,
+        bubbles: true,
+        cancelable: true,
+      });
+      act(() => {
+        heading.dispatchEvent(event);
+      });
+      return event.defaultPrevented;
+    };
+
+    expect(pressed("ArrowLeft")).toBe(true);
+    // Already closed: nothing left to close, still not passed on.
+    expect(pressed("ArrowLeft")).toBe(true);
+    expect(pressed("ArrowRight")).toBe(true);
+    // Already open.
+    expect(pressed("ArrowRight")).toBe(true);
+  });
+
   it("collapses and expands a language with Left, Right and Enter", () => {
     mount();
     const heading = container.querySelector<HTMLElement>(

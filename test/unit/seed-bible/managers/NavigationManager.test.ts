@@ -429,6 +429,34 @@ describe("createNavigationManager history state", () => {
     ).toBeUndefined();
   });
 
+  it("knows a page opened in the app by its own entry, not another at the same address", async () => {
+    const navigation = createNavigationManager();
+    navigation.pushOpenedInApp("/page");
+    expect(navigation.isCurrentEntryOpenedInApp()).toBe(true);
+
+    navigation.push("/page?search=open");
+    navigation.push("/page");
+    expect(navigation.isCurrentEntryOpenedInApp()).toBe(false);
+
+    window.history.go(-2);
+    await vi.waitFor(() =>
+      expect(navigation.isCurrentEntryOpenedInApp()).toBe(true)
+    );
+    expect(window.location.pathname + window.location.search).toBe("/page");
+  });
+
+  it("marks a page opened in the app among other writes in a batch", () => {
+    const navigation = createNavigationManager();
+    navigation.batchWrites(() => {
+      navigation.pushOpenedInApp("/page");
+      navigation.updateQueryParam("sidebar", "open");
+    });
+    expect(navigation.isCurrentEntryOpenedInApp()).toBe(true);
+
+    navigation.batchWrites(() => navigation.push("/elsewhere"));
+    expect(navigation.isCurrentEntryOpenedInApp()).toBe(false);
+  });
+
   describe("saveScrollPositionOnLeave", () => {
     const back = async (href: string) => {
       window.history.back();

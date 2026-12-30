@@ -1,10 +1,12 @@
 import "./TranslationList.css";
 import { useEffect, useMemo, useRef } from "preact/hooks";
 import { handleVerticalListKeyNav } from "../../app/keyboardNav";
+import { useSingleTabStop } from "./useSingleTabStop";
 import { signal } from "@preact/signals";
 import type { ComponentChild } from "preact";
 import { useI18n } from "../../i18n/I18nContext";
 import { TickIcon } from "../icons";
+import { hasShortcutModifier } from "../../app/keyboardNav";
 import type { Translation } from "../../managers/FreeUseBibleAPI";
 import type {
   TranslationLanguageGroup,
@@ -86,6 +88,8 @@ export function TranslationList(props: TranslationListProps) {
   const { t } = useI18n();
 
   const hasResults = groups.length > 0;
+  const listRef = useRef<HTMLDivElement | null>(null);
+  useSingleTabStop(listRef, hasResults);
 
   // A narrowed view with nothing in it offers to widen itself; "all" with
   // nothing in it has nowhere left to go.
@@ -124,9 +128,37 @@ export function TranslationList(props: TranslationListProps) {
 
   return (
     <div
+      ref={listRef}
       className="sb-translation-list"
       onScroll={onScroll}
       onKeyDown={(e) => {
+        if (
+          (e.key === "ArrowLeft" || e.key === "ArrowRight") &&
+          !e.defaultPrevented &&
+          !hasShortcutModifier(e)
+        ) {
+          // Left/Right walk along one row's buttons (name, info, share,
+          // download). On a heading the heading's own handler opens/closes it.
+          const list = e.currentTarget as HTMLElement;
+          const active = document.activeElement as HTMLElement | null;
+          const row = active?.closest(".translation-option-row");
+          if (!active || !row) return;
+          const controls = Array.from(
+            row.querySelectorAll<HTMLElement>(
+              ":is(button, a[href], [role='button']):not([disabled])"
+            )
+          ).filter((el) => el.offsetParent !== null);
+          const index = controls.indexOf(active);
+          if (index === -1) return;
+          const rtl = getComputedStyle(list).direction === "rtl";
+          const step = (e.key === "ArrowRight") !== rtl ? 1 : -1;
+          e.preventDefault();
+          e.stopPropagation();
+          controls[
+            Math.min(Math.max(index + step, 0), controls.length - 1)
+          ]?.focus();
+          return;
+        }
         if (e.key === "ArrowUp" || e.key === "ArrowDown") {
           // Keep arrow keys inside the list; stopPropagation prevents the
           // reader's global window handler from opening search / changing chapter.
@@ -140,7 +172,7 @@ export function TranslationList(props: TranslationListProps) {
           // the neighbouring row, not back to the top of the list.
           const rowPick = active
             ?.closest(".translation-option-row")
-            ?.querySelector<HTMLElement>("button.translation-option");
+            ?.querySelector<HTMLElement>("button.sb-translation-pick");
           if (active && rowPick && active !== rowPick) {
             const target =
               stops[stops.indexOf(rowPick) + (e.key === "ArrowDown" ? 1 : -1)];
@@ -205,7 +237,7 @@ export function TranslationList(props: TranslationListProps) {
 }
 
 const LIST_STOP_SELECTOR =
-  "button.sb-translation-list-language, button.translation-option, button.sb-translation-list-load-more";
+  "button.sb-translation-list-language, button.sb-translation-pick, button.sb-translation-list-load-more";
 
 /** Books in the Protestant canon, the whole a translation is measured against. */
 const CANON_BOOK_COUNT = 66;
@@ -319,15 +351,15 @@ function TranslationLanguageSection(props: {
         }}
         onKeyDown={(event: KeyboardEvent) => {
           if (event.target !== event.currentTarget) return;
+          if (hasShortcutModifier(event)) return;
           if (event.key === "Enter" || event.key === " ") {
             event.preventDefault();
             showSig.value = !showSig.value;
-          } else if (event.key === "ArrowRight" && !showSig.value) {
+          } else if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+            // Always claimed, even with nothing to open or close: left to
+            // bubble, the reader would turn it into a chapter change.
             event.preventDefault();
-            showSig.value = true;
-          } else if (event.key === "ArrowLeft" && showSig.value) {
-            event.preventDefault();
-            showSig.value = false;
+            showSig.value = event.key === "ArrowRight";
           }
         }}
         style={{
@@ -377,7 +409,7 @@ function TranslationLanguageSection(props: {
                 <button
                   type="button"
                   onClick={() => onPick(value)}
-                  className="translation-option"
+                  className="translation-option sb-translation-pick"
                   aria-pressed={isSelected}
                 >
                   <span className="translation-title">
@@ -398,8 +430,9 @@ function TranslationLanguageSection(props: {
                 {value?.licenseNotice && onShowInfo && (
                   <button
                     type="button"
-                    className="sb-translation-list-info-btn"
+                    className="sb-translation-info-button"
                     onClick={(event: MouseEvent) => {
+                      event.stopPropagation();
                       onShowInfo(value, event);
                     }}
                     title={t("information-about-this-translation", {

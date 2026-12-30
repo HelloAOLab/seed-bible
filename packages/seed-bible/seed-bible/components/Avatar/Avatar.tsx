@@ -1,4 +1,4 @@
-import "./Avatar.css";
+import "./Avatar.inline.css";
 import { useSignal } from "@preact/signals";
 import {
   isConnectedUserHost,

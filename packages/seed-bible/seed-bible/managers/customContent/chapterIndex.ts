@@ -146,7 +146,7 @@ export function affectedChapterKeys(
   ]);
 }
 
-function trimDescription(description: string): string {
+export function trimDescription(description: string): string {
   const trimmed = description.trim();
   if (trimmed.length <= CHAPTER_ENTRY_DESCRIPTION_LENGTH) {
     return trimmed;
@@ -202,6 +202,7 @@ export function buildChapterRecord(
       ...(item.mediaUrl ? { mediaUrl: item.mediaUrl } : {}),
       mediaKind: resolveLinkMedia(item.mediaUrl ?? item.url).kind,
       ...(item.playInline === false ? { playInline: false } : {}),
+      ...(item.featured ? { featured: true } : {}),
       title: item.title,
       description: trimDescription(item.description),
       ...(item.image ? { image: item.image } : {}),

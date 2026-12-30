@@ -1,6 +1,6 @@
 import { EmptyState } from "../EmptyState/EmptyState";
 import "./DiscoverPane.css";
-import { effect, useSignal } from "@preact/signals";
+import { effect, signal, useSignal } from "@preact/signals";
 import { lazy, Suspense } from "preact/compat";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import type { ComponentChildren, JSX } from "preact";
@@ -23,6 +23,7 @@ import {
   groupAnnotationsByVerseRange,
   visibleChapterAnnotations,
   type Annotation,
+  type AnnotationBranding,
   type AnnotationGroup,
   type AnnotationReplyThread,
   type AnnotationsManager,
@@ -46,10 +47,16 @@ import {
   type PanesManager,
 } from "../../managers";
 import {
+  findScrollContainer,
+  measureVisibleReaderBounds,
+  readerScrollBehavior,
+} from "../BibleReader/readerViewport";
+import {
   parseVerseReference,
   type BookId,
   type VerseRef,
 } from "../../managers/BibleDataManager";
+import type { TranslationBookChapter } from "../../managers/FreeUseBibleAPI";
 
 // Loaded lazily so its (and its CSS's) bundle is only fetched for the rare
 // visitor who actually has a `recordOverride` active - see
@@ -58,10 +65,20 @@ const AnnotationOverrideBanner = lazy(
   () => import("./AnnotationOverrideBanner")
 );
 
-/** How long a just-jumped-to annotation group stays flashed (see
- * `AnnotationsSection`'s `highlightedGroupKey`). Matches the CSS fade in
+/** How long a just-jumped-to annotation group or thread stays flashed (see
+ * `AnnotationsSection`'s `highlight`). Matches the CSS fade in
  * DiscoverPane.css's `.sb-annotation-group--highlighted` rule. */
 const HIGHLIGHT_DURATION_MS = 2000;
+
+/** The longest a targeted note waits for the reader's jump to its verse. */
+const VERSE_JUMP_WAIT_MS = 1000;
+
+/** Identifies a verse-range group within its chapter. */
+function annotationGroupKey(group: AnnotationGroup): string {
+  return `${group.startVerseNumber ?? "chapter"}-${
+    group.endVerseNumber ?? "chapter"
+  }`;
+}
 
 /**
  * Resolves the display name of the book an annotation targets, using
@@ -243,9 +260,17 @@ export function AnnotationCommentMeta(props: {
   otherPeoplePresent?: boolean;
   /** The short name of the translation the note was written in, if it says. */
   translation?: string | null;
+  /** Shown in place of the note's author, e.g. the branding it belongs to. */
+  author?: ComponentChildren;
 }) {
-  const { annotation, login, language, otherPeoplePresent, translation } =
-    props;
+  const {
+    annotation,
+    login,
+    language,
+    otherPeoplePresent,
+    translation,
+    author,
+  } = props;
   if (annotation.data.type !== "comment") {
     return null;
   }
@@ -255,11 +280,13 @@ export function AnnotationCommentMeta(props: {
 
   return (
     <span className="sb-annotation-comment-meta">
-      <AnnotationAuthor
-        userId={annotation.data.userId}
-        login={login}
-        otherPeoplePresent={otherPeoplePresent}
-      />
+      {author ?? (
+        <AnnotationAuthor
+          userId={annotation.data.userId}
+          login={login}
+          otherPeoplePresent={otherPeoplePresent}
+        />
+      )}
       {updatedAtMs != null ? (
         <span className="sb-annotation-comment-updated">
           |{" "}
@@ -296,6 +323,11 @@ function AnnotationItem(props: {
   onToggleReplies?: () => void;
   /** Shown above the note, e.g. a reply's "Replied to {author}" link. */
   repliedTo?: ComponentChildren;
+  /**
+   * The Custom Branding the note belongs to, which it's shown as written by.
+   * Its notes can't be replied to.
+   */
+  branding?: AnnotationBranding;
 }) {
   const {
     annotation,
@@ -313,8 +345,11 @@ function AnnotationItem(props: {
     showReplies,
     onToggleReplies,
     repliedTo,
+    branding,
   } = props;
   const { t, language } = useI18n();
+  // A branding's note is edited and deleted in its record.
+  const inRecord = branding ? { recordName: branding.recordName } : undefined;
   const translation = useTranslationShortName(
     bibleData,
     annotation.translationId
@@ -348,6 +383,15 @@ function AnnotationItem(props: {
           language={language}
           otherPeoplePresent={otherPeoplePresent}
           translation={translation}
+          author={
+            branding ? (
+              <span className="sb-annotation-comment-author">
+                <span className="sb-annotation-comment-author-name">
+                  {branding.name}
+                </span>
+              </span>
+            ) : undefined
+          }
         />
         {/* The note's HTML may hold links and selectable text, so the note
             can't itself be a button. This transparent button sits behind the
@@ -367,20 +411,22 @@ function AnnotationItem(props: {
           />
         ) : null}
         <div className="sb-annotation-item-footer">
-          <button
-            className="sb-annotation-item-reply"
-            onClick={(e) => {
-              e.stopPropagation();
-              annotations.createReply(annotation);
-            }}
-          >
-            <MaterialIcon className="sb-annotation-item-footer-icon">
-              reply
-            </MaterialIcon>
-            <span className="sb-annotation-item-reply-label">
-              {t("reply", { defaultValue: "Reply" })}
-            </span>
-          </button>
+          {!branding && (
+            <button
+              className="sb-annotation-item-reply"
+              onClick={(e) => {
+                e.stopPropagation();
+                annotations.createReply(annotation);
+              }}
+            >
+              <MaterialIcon className="sb-annotation-item-footer-icon">
+                reply
+              </MaterialIcon>
+              <span className="sb-annotation-item-reply-label">
+                {t("reply", { defaultValue: "Reply" })}
+              </span>
+            </button>
+          )}
           {replies.length > 0 && onToggleReplies && (
             <button
               aria-expanded={showReplies}
@@ -427,7 +473,11 @@ function AnnotationItem(props: {
           <ContextMenuItem
             onClick={(e) => {
               e.stopPropagation();
-              annotations.editAnnotation(annotation);
+              if (inRecord) {
+                annotations.editAnnotation(annotation, inRecord);
+              } else {
+                annotations.editAnnotation(annotation);
+              }
             }}
           >
             <MaterialIcon className="sb-context-menu-item-icon">
@@ -445,7 +495,16 @@ function AnnotationItem(props: {
                 annotation,
                 label,
                 toast,
-                { replyCount: replies.length }
+                {
+                  replyCount: replies.length,
+                  ...(inRecord && {
+                    erase: () =>
+                      annotations.deleteAnnotationAndRefresh(
+                        annotation,
+                        inRecord
+                      ),
+                  }),
+                }
               );
             }}
           >
@@ -460,8 +519,71 @@ function AnnotationItem(props: {
   );
 }
 
+/**
+ * Room left between the top of the visible reader and a note too tall to
+ * center, so it doesn't sit flush against the reader's edge.
+ */
+const TALL_NOTE_TOP_GAP_PX = 16;
+
+/**
+ * Centers `element` in the list that scrolls it, or lines its top up with the
+ * list's when it's taller than the list. When that alone would leave it off
+ * screen (the panel stacked below the scripture, or on a phone), also scrolls
+ * the reader to center it in the part of the reader that can be seen, between
+ * the phone header and the bottom toolbar. A tall element counts as on screen
+ * when its top is: one taller than the list or than that visible part has its
+ * top placed just below the visible part's instead, so its start isn't hidden.
+ *
+ * Centering in the reader isn't done otherwise: the compact panel beside the
+ * scripture is sticky inside the reader, so scrolling the reader doesn't move
+ * the note, and every jump would scroll the reader again by the same amount.
+ * `scrollIntoView` isn't used for it either, since it would center the note
+ * on the whole reader, under the header and toolbar too.
+ */
+function scrollToAnnotationElement(
+  element: HTMLElement,
+  behavior: ScrollBehavior = "auto"
+) {
+  const list = findScrollContainer(element);
+  const rect = element.getBoundingClientRect();
+  const tallerThanList = !!list && rect.height > list.clientHeight;
+  let next: number | null = null;
+  let shift = 0;
+  if (list) {
+    const listRect = list.getBoundingClientRect();
+    const offset = tallerThanList
+      ? rect.top - listRect.top
+      : rect.top + rect.height / 2 - (listRect.top + listRect.height / 2);
+    const maxScroll = Math.max(list.scrollHeight - list.clientHeight, 0);
+    next = Math.min(Math.max(list.scrollTop + offset, 0), maxScroll);
+    shift = next - list.scrollTop;
+  }
+
+  const outer = list ? findScrollContainer(list) : null;
+  const { top, bottom } = measureVisibleReaderBounds(element, outer);
+  const landedTop = rect.top - shift;
+  const landedBottom = tallerThanList ? landedTop : rect.bottom - shift;
+  if (list && next !== null) list.scrollTo({ top: next, behavior });
+  if (landedTop >= top && landedBottom <= bottom) return;
+  const tooTall = tallerThanList || rect.height > bottom - top;
+  (outer ?? window).scrollBy({
+    top: tooTall
+      ? landedTop - top - TALL_NOTE_TOP_GAP_PX
+      : landedTop + rect.height / 2 - (top + bottom) / 2,
+    behavior,
+  });
+}
+
 const FLASHED_CLASS = "sb-annotation-item--highlighted";
 const flashTimers = new WeakMap<HTMLElement, number>();
+
+function findAnnotationElement(scope: HTMLElement, annotationId: string) {
+  return (
+    Array.from(
+      scope.querySelectorAll<HTMLElement>("[data-annotation-id]")
+    ).find((el) => el.dataset.annotationId === annotationId) ?? null
+  );
+}
 
 /**
  * Scrolls to the note with `annotationId` in the list `from` sits in, and
@@ -469,20 +591,16 @@ const flashTimers = new WeakMap<HTMLElement, number>();
  * same note can be on screen in more than one panel.
  */
 function jumpToAnnotation(from: HTMLElement, annotationId: string) {
-  const find = (scope: HTMLElement) =>
-    Array.from(
-      scope.querySelectorAll<HTMLElement>("[data-annotation-id]")
-    ).find((el) => el.dataset.annotationId === annotationId) ?? null;
   let scope: HTMLElement | null = from.parentElement;
   let element: HTMLElement | null = null;
   while (scope && !element) {
-    element = find(scope);
+    element = findAnnotationElement(scope, annotationId);
     scope = scope.parentElement;
   }
   if (!element) {
     return;
   }
-  element.scrollIntoView({ block: "center", behavior: "smooth" });
+  scrollToAnnotationElement(element, readerScrollBehavior());
   element.focus({ preventScroll: true });
   // Removed and re-added with a reflow between, so a second jump to the same
   // note restarts the flash. Set on the element directly so it doesn't wait
@@ -580,6 +698,13 @@ export function AnnotationThread(props: {
   onReferenceClick?: (ref: VerseRef) => void;
   otherPeoplePresent?: boolean;
   ownAnnotations: ReadonlySet<Annotation>;
+  /** The Custom Branding the thread belongs to, if it's one of its notes. */
+  branding?: AnnotationBranding;
+  id?: string;
+  /** True while a note in this thread was just opened from elsewhere (see
+   * `AnnotationsSection`'s `scrollToAnnotation` effect) — briefly flashes the
+   * thread so the reader can find it. */
+  highlighted?: boolean;
 }) {
   const {
     thread: { annotation, replies },
@@ -594,6 +719,9 @@ export function AnnotationThread(props: {
     onReferenceClick,
     otherPeoplePresent,
     ownAnnotations,
+    branding,
+    id,
+    highlighted,
   } = props;
   const showReplies = annotations.openThreadIds.value.has(annotation.id);
   // Every reply gets the line except one sitting under the very note it
@@ -621,7 +749,12 @@ export function AnnotationThread(props: {
   // the author may edit or delete their own annotation.
   const isOwnAnnotation = ownAnnotations.has(annotation);
   return (
-    <li className="sb-annotation-thread">
+    <li
+      className={`sb-annotation-thread${
+        highlighted ? " sb-annotation-thread--highlighted" : ""
+      }`}
+      id={id}
+    >
       <AnnotationItem
         annotation={annotation}
         repliedTo={repliedTo(annotation)}
@@ -640,6 +773,7 @@ export function AnnotationThread(props: {
         onSelect={onSelect}
         onReferenceClick={onReferenceClick}
         otherPeoplePresent={otherPeoplePresent}
+        branding={branding}
       />
       {showReplies && replies.length > 0 && (
         <div className="sb-annotation-replies">
@@ -691,11 +825,18 @@ function AnnotationGroupSection(props: {
   onReferenceClick?: (ref: VerseRef) => void;
   otherPeoplePresent?: boolean;
   /** True while this group is the target of a just-clicked annotated verse
-   * number (see `AnnotationsSection`'s `scrollToVerse` effect) — briefly
+   * number (see `AnnotationsSection`'s `scrollToAnnotation` effect) — briefly
    * flashes a highlight so the reader can find the note it jumped to. */
   highlighted?: boolean;
+  /** The thread (by the id of the note heading it) to flash instead of the
+   * whole group, when a note was opened from elsewhere. */
+  highlightedThreadId?: string | null;
+  /** The DOM id for the thread headed by the note `threadId`. */
+  threadElementId: (threadId: string) => string;
   /** Runs when a note is clicked, as the reader jumps to its verse. */
   onNoteOpened?: () => void;
+  /** The Custom Branding the group's notes belong to, if they're its. */
+  branding?: AnnotationBranding;
 }) {
   const {
     id,
@@ -711,7 +852,10 @@ function AnnotationGroupSection(props: {
     onReferenceClick,
     otherPeoplePresent,
     highlighted,
+    highlightedThreadId,
+    threadElementId,
     onNoteOpened,
+    branding,
   } = props;
   const { t } = useI18n();
   const expanded = useSignal(true);
@@ -721,10 +865,10 @@ function AnnotationGroupSection(props: {
   // A layout effect, so the notes are back in place before the scroll to this
   // group runs on the next frame.
   useLayoutEffect(() => {
-    if (highlighted) {
+    if (highlighted || highlightedThreadId) {
       expanded.value = true;
     }
-  }, [highlighted]);
+  }, [highlighted, highlightedThreadId]);
 
   const selectAnnotation = async (annotation: Annotation) => {
     if (!annotation.verseNumber) {
@@ -805,6 +949,9 @@ function AnnotationGroupSection(props: {
                 onReferenceClick={onReferenceClick}
                 otherPeoplePresent={otherPeoplePresent}
                 ownAnnotations={ownAnnotations}
+                branding={branding}
+                id={threadElementId(thread.annotation.id)}
+                highlighted={thread.annotation.id === highlightedThreadId}
               />
             );
           })}
@@ -860,40 +1007,116 @@ export function AnnotationsSection(props: {
   // DOM id for an unrelated verse-range group.
   const groupElementId = (groupKey: string) =>
     `sb-annotation-group-${tab?.id ?? "no-tab"}-${groupKey}`;
+  const threadElementId = (threadId: string) =>
+    `sb-annotation-thread-${tab?.id ?? "no-tab"}-${threadId}`;
 
-  // Which group just got scrolled to, so it can flash a highlight — cleared
-  // after HIGHLIGHT_DURATION_MS so a second click on the same verse re-flashes
-  // instead of leaving the highlight permanently on.
-  const highlightedGroupKey = useSignal<string | null>(null);
+  // What just got scrolled to, so it can flash a highlight: a whole group
+  // (`threadId` null) or one thread in it. Cleared after HIGHLIGHT_DURATION_MS
+  // so a second jump to the same place re-flashes instead of leaving the
+  // highlight permanently on.
+  const highlight = useSignal<{
+    groupKey: string;
+    threadId: string | null;
+  } | null>(null);
 
   // Clicking an annotated verse number on desktop (BibleReader.tsx), or opening
   // a note from another screen (`openTodayAnnotationThread`), sets this once;
-  // scroll to and highlight that verse's annotation group if it's this tab's
-  // chapter, then clear it. Mirrors the mobile equivalent in
-  // BibleReaderToolbar.tsx.
+  // scroll to and highlight that note's thread or that verse's annotation group
+  // if it's this tab's chapter, then clear it. The verse-group part mirrors
+  // the mobile equivalent in BibleReaderToolbar.tsx
+  // (`pendingAnnotationScrollVerse`).
   useEffect(() => {
     if (!tab) return;
 
     let frame = 0;
     let highlightTimer = 0;
     let settlingTarget: DiscoverScrollTarget | null = null;
+    let verseJumpTarget: DiscoverScrollTarget | null = null;
+    let verseJumpTimer = 0;
+    const stoppedWaitingFor = signal<DiscoverScrollTarget | null>(null);
 
-    const findGroup = (target: DiscoverScrollTarget) =>
-      groupAnnotationsByVerseRange(
+    const findTarget = (
+      target: DiscoverScrollTarget
+    ): { group: AnnotationGroup; threadId: string | null } | null => {
+      const groups = groupAnnotationsByVerseRange(
         visibleChapterAnnotations(
           annotations,
           friends.friendIds.value,
           target.bookId,
           target.chapterNumber
         )
-      ).find((g) =>
+      );
+      const { annotationId, verseNumber } = target;
+      if (annotationId !== undefined) {
+        for (const group of groups) {
+          // By thread rather than `replyTo`: a reply whose note is gone heads
+          // a thread of its own.
+          const thread = buildThreads(group).find(
+            (t) =>
+              t.annotation.id === annotationId ||
+              t.replies.some((reply) => reply.id === annotationId)
+          );
+          if (thread) {
+            return { group, threadId: thread.annotation.id };
+          }
+        }
+        return null;
+      }
+      if (verseNumber === undefined) {
+        return null;
+      }
+      const group = groups.find((g) =>
         g.annotations.some((a) =>
-          annotationVerseNumbers(a).includes(target.verseNumber)
+          annotationVerseNumbers(a).includes(verseNumber)
         )
       );
+      return group ? { group, threadId: null } : null;
+    };
+
+    const chapterHasVerse = (chapter: TranslationBookChapter, verse: number) =>
+      chapter.chapter.content.some(
+        (item) => item.type === "verse" && item.number === verse
+      );
+
+    // When the panel sits below the scripture text it shares the reader's
+    // scroller, so a jump to a note and a jump to its verse fight and the last
+    // one wins. The note waits for the chapter text and the verse jump, so it
+    // always lands last. A verse the chapter lacks (left out by this
+    // translation) is never jumped to or cleared, and a chapter that failed
+    // to load never arrives, so neither is waited for. The verse jump is
+    // waited for only so long: TabsLayout drops it silently when the verse
+    // isn't drawn, and the note must still show. Beside the text or full
+    // screen the two jumps don't share a scroller and the wait isn't needed,
+    // but it costs only a frame there, which is simpler than telling the
+    // layouts apart.
+    const isReaderStillPlacing = (target: DiscoverScrollTarget) => {
+      const { readingState } = tab;
+      const chapter = readingState.chapterData.value;
+      if (
+        chapter?.book.id !== target.bookId ||
+        chapter.chapter.number !== target.chapterNumber
+      ) {
+        return readingState.error.value === null;
+      }
+      const verse = readingState.scrollToVerse.value;
+      if (verse === null || !chapterHasVerse(chapter, verse)) {
+        return false;
+      }
+      if (stoppedWaitingFor.value === target) {
+        return false;
+      }
+      if (verseJumpTarget !== target) {
+        verseJumpTarget = target;
+        window.clearTimeout(verseJumpTimer);
+        verseJumpTimer = window.setTimeout(() => {
+          stoppedWaitingFor.value = target;
+        }, VERSE_JUMP_WAIT_MS);
+      }
+      return true;
+    };
 
     const dispose = effect(() => {
-      const target = discover.scrollToVerse.value;
+      const target = discover.scrollToAnnotation.value;
       if (!target) return;
       if (
         (target.tabId !== undefined && target.tabId !== tab.id) ||
@@ -903,15 +1126,15 @@ export function AnnotationsSection(props: {
         return;
       }
 
-      const group = findGroup(target);
+      const found = findTarget(target);
       // Left in place while the chapter's notes are still loading (in a tab
       // that was just opened on it, say): this effect re-runs when they
-      // arrive, and the group can be found then. Once every list has loaded
+      // arrive, and the note can be found then. Once every list has loaded
       // without it, the target is dropped, or it would fire whenever a note
       // later lands on that verse. A friends list still being read counts as
       // loading, since an empty one would hide the friend's note; one whose
       // read failed doesn't, or the target would wait until a later refresh.
-      if (!group) {
+      if (!found) {
         const friendsKnown =
           friends.hasLoaded.value ||
           !login.userId.value ||
@@ -926,41 +1149,56 @@ export function AnnotationsSection(props: {
             .catch(() => null)
             .then(() => {
               if (
-                discover.scrollToVerse.peek() === target &&
-                !findGroup(target)
+                discover.scrollToAnnotation.peek() === target &&
+                !findTarget(target)
               ) {
-                discover.scrollToVerse.value = null;
+                discover.scrollToAnnotation.value = null;
               }
             });
         }
         return;
       }
-      discover.scrollToVerse.value = null; // consume once
+      if (isReaderStillPlacing(target)) {
+        return;
+      }
+      discover.scrollToAnnotation.value = null; // consume once
 
-      const groupKey = `${group.startVerseNumber ?? "chapter"}-${
-        group.endVerseNumber ?? "chapter"
-      }`;
+      const groupKey = annotationGroupKey(found.group);
+      const { threadId } = found;
+      const { annotationId } = target;
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         frame = 0;
-        document
-          .getElementById(groupElementId(groupKey))
-          ?.scrollIntoView({ block: "center" });
+        const flashed = document.getElementById(
+          threadId !== null
+            ? threadElementId(threadId)
+            : groupElementId(groupKey)
+        );
+        // A reply deep in a thread taller than the panel would stay out of
+        // view if the whole thread were centred. A folded thread doesn't
+        // draw its replies, so the thread is centred instead.
+        const reply =
+          flashed && annotationId !== undefined && annotationId !== threadId
+            ? findAnnotationElement(flashed, annotationId)
+            : null;
+        const target = reply ?? flashed;
+        if (target) scrollToAnnotationElement(target);
       });
 
       window.clearTimeout(highlightTimer);
-      highlightedGroupKey.value = groupKey;
+      highlight.value = { groupKey, threadId };
       highlightTimer = window.setTimeout(() => {
-        highlightedGroupKey.value = null;
+        highlight.value = null;
       }, HIGHLIGHT_DURATION_MS);
     });
 
     return () => {
       cancelAnimationFrame(frame);
       window.clearTimeout(highlightTimer);
+      window.clearTimeout(verseJumpTimer);
       // The timer that would have cleared the highlight is gone; clear it now,
       // or the next highlight of the same group never restarts its animation.
-      highlightedGroupKey.value = null;
+      highlight.value = null;
       dispose();
     };
   }, [tab, discover, annotations, friends, login]);
@@ -1005,7 +1243,7 @@ export function AnnotationsSection(props: {
   const pending = annotations.pendingCountForChapter(bookId, chapterNumber);
 
   return (
-    <DiscoverSection title={title}>
+    <DiscoverSection title={title} className="sb-annotations-section">
       {overrideBanner}
       {pending > 0 ? (
         <p className="sb-annotations-pending-sync">
@@ -1039,31 +1277,115 @@ export function AnnotationsSection(props: {
           </button>
         </EmptyState>
       ) : (
-        groups.map((group) => {
+        <div className="sb-annotation-groups">
+          {groups.map((group) => {
+            const groupKey = annotationGroupKey(group);
+            const groupHighlight =
+              highlight.value?.groupKey === groupKey ? highlight.value : null;
+            return (
+              <AnnotationGroupSection
+                key={groupKey}
+                id={groupElementId(groupKey)}
+                group={group}
+                ownAnnotations={ownAnnotations}
+                annotations={annotations}
+                modals={modals}
+                toast={toast}
+                login={login}
+                bibleData={bibleData}
+                tabs={tabs}
+                panes={panes}
+                onReferenceClick={onReferenceClick}
+                otherPeoplePresent={otherPeoplePresent}
+                highlighted={
+                  !!groupHighlight && groupHighlight.threadId === null
+                }
+                highlightedThreadId={groupHighlight?.threadId}
+                threadElementId={threadElementId}
+                onNoteOpened={onNoteOpened}
+              />
+            );
+          })}
+        </div>
+      )}
+    </DiscoverSection>
+  );
+}
+
+/**
+ * The notes of the Custom Branding being viewed, apart from the user's own
+ * and their friends'. They read as written by the branding, and can't be
+ * replied to. Its team can edit and delete them. Shows nothing when there's
+ * no branding with notes on this chapter.
+ */
+export function BrandingAnnotationsSection(props: {
+  tab: ReaderTab;
+  annotations: AnnotationsManager;
+  modals: ModalManager;
+  toast: SeedBibleState["app"]["toast"];
+  login: LoginManager;
+  bibleData: BibleDataManager;
+  tabs: TabsManager;
+  panes: PanesManager;
+  onReferenceClick?: (ref: VerseRef) => void;
+  /** See `AnnotationsSection`. */
+  onNoteOpened?: () => void;
+}) {
+  const { tab, annotations } = props;
+  const { t } = useI18n();
+  const branding = annotations.activeBranding.value;
+  const bookId = tab.readingState.bookId.value;
+  const chapterNumber = tab.readingState.chapterNumber.value;
+  if (!branding || !bookId || !chapterNumber) {
+    return null;
+  }
+  const notes = annotations.brandingAnnotationsForChapter(
+    bookId,
+    chapterNumber
+  );
+  if (notes.length === 0) {
+    return null;
+  }
+  const editable = annotations.canEditBrandingNotes(branding.recordName)
+    ? new Set(notes)
+    : new Set<Annotation>();
+
+  return (
+    <DiscoverSection
+      title={t("branding-notes", {
+        name: branding.name,
+        defaultValue: "Notes from {{name}}",
+      })}
+      className="sb-annotations-section"
+    >
+      <div className="sb-annotation-groups">
+        {groupAnnotationsByVerseRange(notes).map((group) => {
           const groupKey = `${group.startVerseNumber ?? "chapter"}-${
             group.endVerseNumber ?? "chapter"
           }`;
           return (
             <AnnotationGroupSection
               key={groupKey}
-              id={groupElementId(groupKey)}
+              id={`sb-branding-annotation-group-${tab.id}-${groupKey}`}
               group={group}
-              ownAnnotations={ownAnnotations}
+              ownAnnotations={editable}
               annotations={annotations}
-              modals={modals}
-              toast={toast}
-              login={login}
-              bibleData={bibleData}
-              tabs={tabs}
-              panes={panes}
-              onReferenceClick={onReferenceClick}
-              otherPeoplePresent={otherPeoplePresent}
-              highlighted={groupKey === highlightedGroupKey.value}
-              onNoteOpened={onNoteOpened}
+              modals={props.modals}
+              toast={props.toast}
+              login={props.login}
+              bibleData={props.bibleData}
+              tabs={props.tabs}
+              panes={props.panes}
+              onReferenceClick={props.onReferenceClick}
+              onNoteOpened={props.onNoteOpened}
+              threadElementId={(threadId) =>
+                `sb-branding-annotation-thread-${tab.id}-${threadId}`
+              }
+              branding={branding}
             />
           );
-        })
-      )}
+        })}
+      </div>
     </DiscoverSection>
   );
 }

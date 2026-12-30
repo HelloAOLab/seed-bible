@@ -30,6 +30,7 @@ import {
 } from "@packages/seed-bible/seed-bible/i18n/I18nManager";
 import { loadLegalText } from "@packages/seed-bible/seed-bible/components/LegalDialog/LegalDialog";
 import { getTodayPageRedirect } from "@packages/seed-bible/seed-bible/managers/TodayManager";
+import { getShowcaseRedirect } from "@packages/seed-bible/seed-bible/managers/ShowcasePath";
 import {
   composeThemeStyleText,
   THEME_PRESET_STYLE_TEXT,
@@ -201,6 +202,25 @@ function isFaviconLinkTag(tag: string): boolean {
  */
 export function stripDefaultFaviconLinks(html: string): string {
   return html.replace(LINK_TAG_RE, (tag) => (isFaviconLinkTag(tag) ? "" : tag));
+}
+
+/**
+ * Makes the page wait for the app's own stylesheets before it's first drawn.
+ * The build loads them without blocking (`script/lib/inlineCriticalCss.ts`),
+ * since the CSS the reader's first paint needs is inlined; a page whose CSS
+ * isn't would be drawn unstyled, then jump into place. Google's font
+ * stylesheets stay as they are: a slow font shouldn't hold the page back.
+ */
+export function blockOnAppStylesheets(html: string): string {
+  return html.replace(LINK_TAG_RE, (tag) =>
+    /\brel="preload"/.test(tag) &&
+    /\bas="style"/.test(tag) &&
+    !tag.includes("//fonts.googleapis.com/")
+      ? tag
+          .replace(/\brel="preload"\s+as="style"/, 'rel="stylesheet"')
+          .replace(/\s+onload="[^"]*"/, "")
+      : tag
+  );
 }
 
 /** Query params that only ever described a reading position. */
@@ -581,6 +601,29 @@ export function todayPageRedirect(
 }
 
 /**
+ * Redirects a showcase link that isn't the page's own address (one that
+ * names no language, `/showcase/{token}`, or an old
+ * `/?customization=…&showcase={token}`) to `/{lang}/showcase/{token}`
+ * (see `getShowcaseRedirect`). The language comes
+ * from the URL when it names one, else from `Accept-Language`, so the answer
+ * is a 302 that varies on it.
+ */
+export function showcaseLinkRedirect(
+  path: string,
+  basePath: string,
+  acceptedLanguages: string[]
+): string | null {
+  const url = new URL(path, "http://ssr.local");
+  return getShowcaseRedirect(
+    url,
+    basePath,
+    getUrlLanguage(url, basePath) ??
+      getPreferredSupportedLanguage(acceptedLanguages) ??
+      DEFAULT_UI_LANGUAGE
+  );
+}
+
+/**
  * Server-side renders the app to a complete HTML document.
  *
  * Verse content is part of that document, not filled in later: the reader
@@ -600,6 +643,22 @@ export async function render(options: RenderOptions): Promise<
   | string
 > {
   const { config: injectedConfig } = options;
+
+  // Before every other redirect: an old showcase link also names a
+  // customization, and maybe a reading position, which the showcase drops,
+  // and `/showcase/{token}` would read as a book and chapter.
+  const showcaseRedirectTo = showcaseLinkRedirect(
+    options.path,
+    injectedConfig.basePath,
+    injectedConfig.acceptedLanguages
+  );
+  if (showcaseRedirectTo) {
+    return {
+      redirectTo: showcaseRedirectTo,
+      redirectStatus: 302,
+      vary: "Accept-Language",
+    };
+  }
 
   // Before the reading-path redirects: the target isn't a reading path, and
   // correcting the chapter first would only add a second hop.
@@ -752,7 +811,16 @@ async function renderState(
       state.friendLinkPreview.initialLoadPromise
     ),
     // So a showcase page arrives drawn whole: its note, frames and sections.
-    timer.wait("ssr.wait.showcase", state.showcase?.initialLoadPromise),
+    timer.wait("ssr.wait.showcase", state.showcase.value?.initialLoadPromise),
+    // `Main` suspends on this otherwise, and a subtree that suspended is
+    // wrapped in marker comments that make hydration move its custom font's
+    // stylesheet, which drops the font until it loads again.
+    timer.wait(
+      "ssr.wait.customization",
+      state.customizations.initialCustomizationLoadSettled.value
+        ? undefined
+        : state.customizations.initialCustomizationLoadPromise
+    ),
   ]);
   // A reload mid-playlist names only its step, not the chapter; the reader
   // moves there once the playlist has loaded, so wait for that too before
@@ -909,7 +977,7 @@ async function renderState(
     JSON.stringify(state.readingPlans.getReadingPlanPageSeed())
   );
   const showcaseSeedJson = escapeForScript(
-    JSON.stringify(state.showcase?.getSeed() ?? null)
+    JSON.stringify(state.showcase.value?.getSeed() ?? null)
   );
   const friendLinkSeedJson = escapeForScript(
     JSON.stringify(state.friendLinkPreview.getSeed())
@@ -937,9 +1005,12 @@ async function renderState(
   const withSocialImage = socialImage
     ? stripDefaultOgImageMeta(options.html)
     : options.html;
-  const baseHtml = customizationFavicons
+  const withFavicons = customizationFavicons
     ? stripDefaultFaviconLinks(withSocialImage)
     : withSocialImage;
+  const baseHtml = state.showcase.value
+    ? blockOnAppStylesheets(withFavicons)
+    : withFavicons;
 
   // A shared playlist or reading plan link whose record doesn't exist is a
   // 404 like an unknown book is. One whose load merely failed or timed out is
@@ -955,7 +1026,7 @@ async function renderState(
       baseHtml
     ),
     ...(notFound || sharedPageNotFound ? { notFound: true as const } : {}),
-    ...(state.app.isSamplePage.value || state.showcase
+    ...(state.app.isSamplePage.value || state.showcase.value
       ? { headers: SAMPLE_PAGE_HEADERS }
       : {}),
   };

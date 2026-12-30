@@ -235,6 +235,29 @@ describe("useModalLayer", () => {
     expect(closeDialog).toHaveBeenCalledTimes(1);
   });
 
+  it("leaves focus where the person put it when the layer closes after a click elsewhere", () => {
+    const field = document.createElement("input");
+    document.body.append(field);
+    act(() => render(<Layer name="Menu" />, lower));
+    expect(lower.contains(document.activeElement)).toBe(true);
+
+    // A click on a text field elsewhere moves focus, then the layer closes.
+    act(() => field.focus());
+    act(() => render(null, lower));
+
+    expect(document.activeElement).toBe(field);
+    field.remove();
+  });
+
+  it("still returns focus to the opener when the layer closes with focus inside it", () => {
+    act(() => render(<Layer name="Menu" />, lower));
+    expect(lower.contains(document.activeElement)).toBe(true);
+
+    act(() => render(null, lower));
+
+    expect(document.activeElement).toBe(opener);
+  });
+
   it("returns focus to the control in the sheet that opened a dialog over it", () => {
     open(lower, <Layer name="Sheet" />);
     button("Sheet last").focus();

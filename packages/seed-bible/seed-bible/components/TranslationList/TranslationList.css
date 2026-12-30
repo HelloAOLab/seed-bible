@@ -14,6 +14,10 @@
   overflow-y: auto;
   scrollbar-width: none;
   font-family: system-ui, sans-serif;
+  /* Set by a surface that draws something over the bottom of the list (the
+     reader's custom translations footer): the last rows scroll clear of it. */
+  padding-bottom: var(--sb-translation-footer-covered, 0px);
+  scroll-padding-bottom: var(--sb-translation-footer-covered, 0px);
 }
 
 /* Collapsible language header row. */
@@ -91,6 +95,11 @@
   cursor: pointer;
 }
 
+.sb-translation-list-expand-button:focus-visible {
+  outline: 2px solid var(--sb-primary-color);
+  outline-offset: 2px;
+}
+
 .sb-translation-list-load-more {
   display: flex;
   align-items: center;
@@ -166,7 +175,7 @@
   outline-offset: -2px;
 }
 
-.sb-translation-list-info-btn {
+.sb-translation-info-button {
   display: inline-flex;
   border: none;
   background: none;
@@ -176,7 +185,7 @@
   color: inherit;
 }
 
-.sb-translation-list-info-btn:focus-visible {
+.sb-translation-info-button:focus-visible {
   outline: 2px solid var(--sb-primary-color);
   border-radius: var(--sb-radius-sm);
 }
