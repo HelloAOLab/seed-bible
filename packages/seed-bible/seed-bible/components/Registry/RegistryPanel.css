@@ -60,3 +60,11 @@
   background: var(--sb-reader-background);
   color: var(--sb-font-color);
 }
+
+.sb-registry-history {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}

@@ -18,6 +18,8 @@ export type RegistryStatus =
 
 export interface ExtensionRegistry {
   baseUrl: string | null;
+  /** Includes an authoritative empty response, even during revalidation. */
+  hasCatalog: ReadonlySignal<boolean>;
   listings: ReadonlySignal<readonly RegistryListing[]>;
   status: ReadonlySignal<RegistryStatus>;
   refresh(): Promise<boolean>;
@@ -188,7 +190,7 @@ export function createExtensionRegistry(
   const status = signal<RegistryStatus>(
     !url ? "disabled" : legacy ? "stale" : "idle"
   );
-  let hasCatalog = !!legacy;
+  const hasCatalog = signal(!!legacy);
   let networkLoaded = false;
   // Serialize migration and refresh writes without blocking live approvals.
   let writes = Promise.resolve();
@@ -200,7 +202,7 @@ export function createExtensionRegistry(
       // A network refresh can finish before this asynchronous read.
       if (networkLoaded) return;
       if (cached) {
-        hasCatalog = true;
+        hasCatalog.value = true;
         batch(() => {
           listings.value = cached.listings;
           if (status.peek() !== "loading") status.value = "stale";
@@ -222,11 +224,11 @@ export function createExtensionRegistry(
         batch(() => {
           pending = undefined;
           if (!next) {
-            status.value = hasCatalog ? "stale" : "error";
+            status.value = hasCatalog.peek() ? "stale" : "error";
             return;
           }
           networkLoaded = true;
-          hasCatalog = true;
+          hasCatalog.value = true;
           persist(next);
           listings.value = next.listings;
           status.value = "ready";
@@ -265,7 +267,15 @@ export function createExtensionRegistry(
       ? release
       : null;
   }
-  return { baseUrl, listings, status, refresh, getRelease, getCurrentRelease };
+  return {
+    baseUrl,
+    hasCatalog,
+    listings,
+    status,
+    refresh,
+    getRelease,
+    getCurrentRelease,
+  };
 }
 
 // A public mirror is never a destination for a Seed Bible session key.

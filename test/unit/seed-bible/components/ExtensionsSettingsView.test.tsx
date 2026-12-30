@@ -1,3 +1,4 @@
+import { localCatalog } from "./extensionCatalogFixture";
 import { render, type ComponentChildren } from "preact";
 import { act } from "preact/test-utils";
 import { signal, type Signal } from "@preact/signals";
@@ -50,12 +51,17 @@ function createMockState(entries: ExtensionListEntry[]): SeedBibleState {
   // Kept as a signal the tests can drive: the Settings tab reads the flags
   // for the extension whose page is open.
   const extensionSaveErrors = signal<Record<string, boolean>>({});
-  return {
+  const state = {
     sidebar: {
       requestedSettingsView: signal<string>("extensions"),
     },
     extensions: {
       extensions: signal<ExtensionListEntry[]>(entries),
+      getRegistryCatalog: (): ReturnType<typeof localCatalog> =>
+        localCatalog(
+          state.extensions.extensions.value,
+          state.customizations.getActiveExtensionAvailability
+        ),
       loadExtension: vi.fn().mockResolvedValue(undefined),
       unloadExtension: vi.fn(),
       getAllExtensionsAsSet: vi.fn().mockReturnValue(null),
@@ -107,6 +113,7 @@ function createMockState(entries: ExtensionListEntry[]): SeedBibleState {
       }),
     },
   } as unknown as SeedBibleState;
+  return state;
 }
 
 describe("ExtensionsSettingsView", () => {
@@ -410,115 +417,82 @@ describe("ExtensionsSettingsView", () => {
     );
   });
 
-  describe("adding extensions from a link", () => {
-    let dialog: HTMLDivElement;
-
-    beforeEach(() => {
-      dialog = document.createElement("div");
-      document.body.appendChild(dialog);
+  it("clears a removed selection before a mobile entry reappears", () => {
+    const entry = makeEntry("guide", true);
+    const state = renderExtensions([entry]);
+    openExtension("guide");
+    expect(pageTitle()).toBe("guide");
+    act(() => {
+      state.extensions.extensions.value = [];
     });
-
-    afterEach(() => {
-      render(null, dialog);
-      dialog.remove();
+    act(() => {
+      state.extensions.extensions.value = [entry];
     });
+    expect(pageTitle()).toBeNull();
+    expect(rowNames()).toEqual(["guide"]);
+  });
 
-    /** Opens the dialog and renders it the way ModalHost does. */
-    function openDialog(state: SeedBibleState) {
-      act(() => {
-        container
-          .querySelector<HTMLButtonElement>(".sb-extensions-add-link-button")!
-          .click();
-      });
-      const registration = vi.mocked(state.modals.openModal).mock.calls[0]![0];
-      const content = registration.content as (props: {
-        t: (key: string) => string;
-      }) => ComponentChildren;
-      act(() => {
-        render(<>{content({ t: (key) => key })}</>, dialog);
-      });
-      return registration;
-    }
-
-    async function submitLink(url: string) {
-      const input = dialog.querySelector<HTMLInputElement>("input")!;
-      act(() => {
-        input.value = url;
-        input.dispatchEvent(new Event("input", { bubbles: true }));
-      });
-      await act(async () => {
-        dialog
-          .querySelector("form")!
-          .dispatchEvent(new Event("submit", { bubbles: true }));
-      });
-    }
-
-    const set = (...ids: string[]) => ({
-      id: "set",
-      extensions: ids.map((id) => ({
-        url: `https://ext.example.com/${id}.js`,
-        meta: { id, translations: { en: { title: id, description: "" } } },
-      })),
+  it("refreshes the mobile catalog and preserves the search and selection across details", () => {
+    const state = createMockState([
+      makeEntry("rivers", false),
+      makeEntry("towns", true),
+    ]);
+    const refresh = vi.fn();
+    Object.assign(state.extensions, {
+      registry: { status: signal("ready"), refresh },
     });
-
-    it("opens a dialog for the link from a button below the list", () => {
-      const state = renderExtensions([makeEntry("one", true)]);
-
-      const registration = openDialog(state);
-
-      expect(registration.title).toMatchObject({
-        key: "extension-add-link-label",
-      });
-      expect(dialog.querySelector('input[type="url"]')).not.toBeNull();
+    extensionStrings.set("rivers:description", "Lieux et rivières");
+    act(() => render(<SettingsPage state={state} />, container));
+    expect(refresh).toHaveBeenCalledOnce();
+    const select = container.querySelector("select")!;
+    act(() => {
+      select.value = "available";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
     });
+    search("RIVIÈRES");
+    expect(rowNames()).toEqual(["rivers"]);
+    openExtension("rivers");
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>(".sb-settings-breadcrumbs-back")!
+        .click()
+    );
+    expect(container.querySelector("select")?.value).toBe("available");
+    expect(container.querySelector("input")?.value).toBe("RIVIÈRES");
+    expect(rowNames()).toEqual(["rivers"]);
+  });
 
-    it("isn't offered in the iPhone and Android apps", () => {
-      vi.stubEnv("MODE", "native");
-      onTestFinished(() => void vi.unstubAllEnvs());
-      renderExtensions([makeEntry("one", true)]);
-
-      expect(
-        container.querySelector(".sb-extensions-add-link-button[href]")
-      ).not.toBeNull();
-      expect(
-        container.querySelector(".sb-extensions-add-link-button:not([href])")
-      ).toBeNull();
+  it("opens account sign-in from My submissions and returns to mobile search", () => {
+    const state = createMockState([makeEntry("audio", true)]);
+    Object.assign(state, { os: { sessionKey: signal(null) } });
+    Object.assign(state.extensions, {
+      registry: {
+        baseUrl: location.origin + "/extension-registry/v1/",
+        status: signal("ready"),
+        refresh: vi.fn(),
+      },
     });
+    act(() => render(<SettingsPage state={state} />, container));
+    search("audio");
+    const click = (selector: string) =>
+      act(() => container.querySelector<HTMLButtonElement>(selector)!.click());
+    click(".sb-store-publisher-trigger");
+    expect(container.querySelector("input[type=file]")).toBeNull();
+    click(".sb-store-publisher > button");
+    expect(state.login.login).toHaveBeenCalledOnce();
+    click(".sb-settings-breadcrumbs-back");
+    expect(container.querySelector("input")?.value).toBe("audio");
+    expect(rowNames()).toEqual(["audio"]);
+  });
 
-    it("goes straight to the page of the one extension a link adds", async () => {
-      const state = renderExtensions([
-        makeEntry("one", true),
-        makeEntry("linked", false),
-      ]);
-      vi.mocked(state.extensions.discoverExtensionSet).mockResolvedValue(
-        set("linked")
-      );
-      const registration = openDialog(state);
-
-      await submitLink("https://ext.example.com/set.json");
-
-      expect(state.extensions.discoverExtensionSet).toHaveBeenCalledWith(
-        "https://ext.example.com/set.json"
-      );
-      expect(state.modals.closeModal).toHaveBeenCalledWith(registration.id);
-      expect(pageTitle()).toBe("linked");
-    });
-
-    it("stays open to say how many it added when a link has several", async () => {
-      const state = renderExtensions([makeEntry("one", true)]);
-      vi.mocked(state.extensions.discoverExtensionSet).mockResolvedValue(
-        set("a", "b")
-      );
-      openDialog(state);
-
-      await submitLink("https://ext.example.com/set.json");
-
-      expect(state.modals.closeModal).not.toHaveBeenCalled();
-      expect(
-        dialog.querySelector(".sb-extension-add-link-status")?.textContent
-      ).toBe("extension-add-link-added");
-      expect(pageTitle()).toBeNull();
-    });
+  it("removes manual link entry on the web", () => {
+    renderExtensions([makeEntry("audio", true)]);
+    expect(container.textContent).not.toContain("extension-add-link-label");
+    expect(
+      container.querySelector(
+        '.sb-extensions-add-link-button, input[type="url"]'
+      )
+    ).toBeNull();
   });
 
   it("shows the outer empty state (no sections) when there are no extensions at all", () => {
@@ -676,7 +650,12 @@ describe("ExtensionsSettingsView", () => {
       const details = Array.from(
         container.querySelectorAll(".sb-extension-info-details dd")
       ).map((dd) => dd.textContent);
-      expect(details).toEqual(["1.2.0", source, "linked"]);
+      expect(details).toEqual([
+        "store-origin-direct",
+        "1.2.0",
+        source,
+        "linked",
+      ]);
     });
 
     it("shows a running extension's permissions on their own tab", () => {
