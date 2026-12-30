@@ -87,6 +87,8 @@ If your site has a Content Security Policy, allow `https://seedbible.org` in `sc
 | `data-heading`       | No               | Your own heading for this page, in place of the card's usual title. See [Using your own words](#using-your-own-words). At most 60 characters; anything longer is shortened with a warning.                                                   |
 | `data-message`       | No               | Your own message for this page, in place of the card's usual description. At most 140 characters; anything longer is shortened with a warning.                                                                                               |
 | `data-name`          | No               | What to call Seed Bible, such as `Grace Church Bible` for your Custom Branding: **Open in Grace Church Bible**. At most 60 characters.                                                                                                       |
+| `data-logo`          | No               | The `https://` address of your logo, to show in place of the Seed Bible icon in every layout.                                                                                                                                                |
+| `data-dark-logo`     | No               | Another for dark visitors, such as a white logo.                                                                                                                                                                                             |
 | `data-image`         | No               | A picture for the card, in place of the Seed Bible icon. See [Using your own picture and colors](#using-your-own-picture-and-colors).                                                                                                        |
 | `data-colors`        | No               | Your own colors, in place of black and white.                                                                                                                                                                                                |
 | `data-layout`        | No               | `widget` (the default), `inline`, `icon-widget` or `icon-inline`: a card or just an icon, in the corner of the window or in your page. See [Choosing a layout](#choosing-a-layout).                                                          |
@@ -213,7 +215,7 @@ By default the card says the same thing on every page. To say something that fit
 
 ## Using your own picture and colors
 
-The card can show your logo and use your colors. The builder fills these in when you paste a link to your Custom Branding, a playlist with a cover, or a friend link:
+The widget can show your logo and use your name and colors. The builder fills these in when you paste a link to your Custom Branding, a playlist with a cover, or a friend link:
 
 ```html
 <script
@@ -221,18 +223,19 @@ The card can show your logo and use your colors. The builder fills these in when
   data-link="https://seedbible.org/?customization=…"
   data-name="Grace Church Bible"
   data-heading="Grace Church"
-  data-image="https://example.org/logo.png"
-  data-dark-image="https://example.org/logo-white.png"
+  data-logo="https://example.org/logo.png"
+  data-dark-logo="https://example.org/logo-white.png"
   data-colors="#f7f7f6 #363c38 #ba0c2f #ffffff"
   data-dark-colors="#1b1b1b #f4f4f4 #e0526b #111111"
   async
 ></script>
 ```
 
-- **`data-image`** is a link starting with `https://`. It's shown in a small square, so a square picture works best. If it can't be loaded, the card shows the Seed Bible icon.
+- **`data-logo`** replaces the Seed Bible icon everywhere: on the card, the badge and the icon-only layouts. It's shown whole, on the first of your `data-colors`. If it can't be loaded, the Seed Bible icon comes back.
+- **`data-image`** is a picture for the card only, such as a cover or a photo, shown instead of the logo beside the text. Both are links starting with `https://`, in a small square, so a square picture works best.
 - **`data-image-style`** says how it fits: `logo` (the default) shows all of it, `cover` fills the square, and `round` fills a circle, for a photo of a person.
 - **`data-colors`** is four colors, each as `#` and six digits: the background, the text, the button and the button's text. They're also used by the badge and the icon. Choose colors that are easy to read together, because the widget uses them as they are.
-- **`data-dark-image`** and **`data-dark-colors`** are for visitors whose device is set to dark. Without them, everyone gets the same ones.
+- **`data-dark-logo`**, **`data-dark-image`** and **`data-dark-colors`** are for visitors whose device is set to dark. Without them, everyone gets the same ones.
 - **With an extension**, the card shows the extension's own icon instead of `data-image`.
 
 ## Languages

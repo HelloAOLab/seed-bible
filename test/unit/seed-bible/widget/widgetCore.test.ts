@@ -92,6 +92,7 @@ const config = (overrides: Partial<WidgetConfig> = {}): WidgetConfig => ({
   heading: null,
   message: null,
   name: "Seed Bible",
+  logo: null,
   image: null,
   colors: null,
   layout: "widget",
@@ -736,6 +737,48 @@ describe("startWidget", () => {
     expect(badge.shadowRoot!.querySelector(".long")!.textContent).toBe(
       `Open in ${name}`
     );
+  });
+
+  describe("a Custom Branding's logo", () => {
+    const LOGO = {
+      logo: "https://example.org/logo.png",
+      darkLogo: "https://example.org/white.png",
+    };
+
+    it.each(["widget", "inline", "icon-widget", "icon-inline"])(
+      "takes the place of every Seed Bible icon on %s",
+      async (layout) => {
+        const root = (await start(makeScript({ ...LOGO, layout })))!
+          .shadowRoot!;
+
+        expect(root.querySelector(".mark")).toBeNull();
+        const link = root.querySelector<HTMLElement>("a.with-logo")!;
+        expect(link.querySelector("img")!.src).toBe(LOGO.logo);
+        expect(link.querySelector("source")!.srcset).toBe(LOGO.darkLogo);
+      }
+    );
+
+    it("is the card's picture too, unless it has its own", async () => {
+      const pictureOf = async (dataset: Record<string, string>) =>
+        (await start(
+          makeScript(dataset)
+        ))!.shadowRoot!.querySelector<HTMLImageElement>("img.icon")!.src;
+
+      expect(await pictureOf(LOGO)).toBe(LOGO.logo);
+      const image = "https://example.org/cover.jpg";
+      expect(await pictureOf({ ...LOGO, image })).toBe(image);
+    });
+
+    it("gives way to Seed Bible's when it can't be loaded", async () => {
+      const root = (await start(
+        makeScript({ ...LOGO, layout: "icon-inline" })
+      ))!.shadowRoot!;
+
+      root.querySelector("img")!.dispatchEvent(new Event("error"));
+
+      expect(root.querySelector(".mark")).not.toBeNull();
+      expect(root.querySelector(".with-logo")).toBeNull();
+    });
   });
 
   describe("a site's own picture and colors", () => {

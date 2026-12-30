@@ -106,7 +106,9 @@ export interface WidgetConfig {
   message: string | null;
   /** What to call Seed Bible, such as a Custom Branding's name. */
   name: string;
-  /** A picture for the card in place of the Seed Bible icon, or null. */
+  /** A Custom Branding's logo in place of Seed Bible's icon, or null. */
+  logo: Pick<WidgetImage, "url" | "darkUrl"> | null;
+  /** A picture for the card in place of the icon, or null. */
   image: WidgetImage | null;
   /** The site's own colors, or null for Seed Bible's. */
   colors: { light: WidgetPalette; dark: WidgetPalette } | null;
@@ -301,6 +303,13 @@ function readImage(data: DOMStringMap): WidgetImage | null {
   };
 }
 
+function readLogo(data: DOMStringMap): WidgetConfig["logo"] {
+  const url = readUrl("data-logo", data.logo);
+  return url
+    ? { url, darkUrl: readUrl("data-dark-logo", data.darkLogo) }
+    : null;
+}
+
 function readPalette(
   attribute: string,
   value: string | undefined
@@ -373,6 +382,7 @@ export function readWidgetConfig(
     name:
       readCustomText("data-name", data.name, MAX_NAME_LENGTH) ??
       SEED_BIBLE_NAME,
+    logo: readLogo(data),
     image: readImage(data),
     colors: readColors(data),
     layout,
@@ -644,6 +654,22 @@ const WIDGET_CSS = `
 picture {
   display: contents;
 }
+/* A site's logo, on the color it was made for rather than the button's. */
+.logo-mark {
+  flex: none;
+  box-sizing: border-box;
+  width: 36px;
+  height: 36px;
+  padding: 4px;
+  border-radius: 8px;
+  background: var(--bg);
+}
+.logo-mark img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
 /* Or it would take a place of its own in the card's grid. */
 source {
   display: none;
@@ -699,6 +725,7 @@ source {
 }
 .brand,
 .source .mark,
+.source .logo-mark,
 .short {
   display: none;
 }
@@ -789,6 +816,14 @@ source {
 .icon-link .mark {
   width: 32px;
 }
+.icon-link.with-logo {
+  border-color: var(--border);
+  background: var(--bg);
+}
+.icon-link .logo-mark {
+  padding: 0;
+  border-radius: 0;
+}
 .corner-icon {
   width: 56px;
   height: 56px;
@@ -824,22 +859,22 @@ source {
     gap: 2px;
     margin: 10px 12px;
   }
-  .title,
-  .source span {
+  .title {
     display: -webkit-box;
     -webkit-box-orient: vertical;
     overflow: hidden;
-  }
-  .title {
     font-size: 14px;
     -webkit-line-clamp: 2;
   }
-  .source span {
-    -webkit-line-clamp: 1;
+  .byline {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .description,
   .add .long,
   .add .mark,
+  .add .logo-mark,
   .arrow {
     display: none;
   }
@@ -852,6 +887,13 @@ source {
   .text .mark {
     display: block;
     height: 11px;
+  }
+  .text .logo-mark {
+    display: block;
+    width: 16px;
+    height: 16px;
+    padding: 0;
+    border-radius: 0;
   }
   .add {
     grid-column: 3;
@@ -1001,6 +1043,9 @@ function textElement(
 const ANIMATION_CSS = `
 @media (prefers-reduced-motion: no-preference) {
   ${MARK_ANIMATION_CSS}
+  /* How long the mark takes to grow. A logo is whole from the start. */
+  :host { --wait: 1.05s; }
+  :host([data-logo]) { --wait: 0.6s; }
   :host([data-animate="waiting"]) * {
     animation-play-state: paused !important;
   }
@@ -1011,12 +1056,14 @@ const ANIMATION_CSS = `
   .badge {
     animation:
       box-in 0.25s cubic-bezier(0.34, 1.56, 0.64, 1) backwards,
-      badge-widen 0.55s cubic-bezier(0.65, 0, 0.2, 1) 1.05s backwards;
+      badge-widen 0.55s cubic-bezier(0.65, 0, 0.2, 1) var(--wait) backwards;
   }
   .badge .mark,
-  .add .mark {
+  .badge .logo-mark,
+  .add .mark,
+  .add .logo-mark {
     position: relative;
-    animation: mark-slide 0.55s cubic-bezier(0.65, 0, 0.2, 1) 1.05s backwards;
+    animation: mark-slide 0.55s cubic-bezier(0.65, 0, 0.2, 1) var(--wait) backwards;
   }
   .badge .mark {
     --from: calc(50% - 22px);
@@ -1027,19 +1074,33 @@ const ANIMATION_CSS = `
   :host([dir="rtl"]) .add .mark {
     --from: -7px;
   }
+  .badge .logo-mark {
+    --from: calc(50% - 17px);
+  }
+  .add .logo-mark {
+    --from: calc(100% - 34px);
+  }
+  :host([dir="rtl"]) .add .logo-mark {
+    --from: -2px;
+  }
+  .badge .logo-mark img,
+  .add .logo-mark img,
+  .icon-link .logo-mark img {
+    animation: logo-pop 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) 0.1s backwards;
+  }
   .long {
-    animation: fade-in 0.35s ease-out 1.3s backwards;
+    animation: fade-in 0.35s ease-out calc(var(--wait) + 0.25s) backwards;
   }
   .add .long {
-    animation-delay: 1.45s;
+    animation-delay: calc(var(--wait) + 0.4s);
   }
   .arrow {
-    animation: fade-in 0.35s ease-out 1.45s backwards;
+    animation: fade-in 0.35s ease-out calc(var(--wait) + 0.4s) backwards;
   }
   .card {
     animation:
       fade-in 0.15s ease-out backwards,
-      card-open 1s 1.05s backwards;
+      card-open 1s var(--wait) backwards;
   }
   @media (max-width: ${SLIM_BAR_MAX_WIDTH}) {
     .card {
@@ -1048,6 +1109,9 @@ const ANIMATION_CSS = `
       animation-duration: 0.15s, 0.55s;
       animation-timing-function: ease-out, cubic-bezier(0.65, 0, 0.2, 1);
     }
+    picture .icon {
+      animation: logo-pop 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) 0.1s backwards;
+    }
     :host([dir="rtl"]) .card {
       --bar-from: inset(calc(50% - 18px) 13px calc(50% - 18px) calc(100% - 49px) round 8px);
     }
@@ -1055,6 +1119,9 @@ const ANIMATION_CSS = `
 }
 @keyframes fade-in {
   from { opacity: 0; }
+}
+@keyframes logo-pop {
+  from { opacity: 0; transform: scale(0.4); }
 }
 @keyframes box-in {
   from { opacity: 0; transform: scale(0.6); }
@@ -1108,6 +1175,7 @@ function playWhenVisible(host: HTMLElement) {
 interface WidgetContent {
   lang: string;
   dir: "ltr" | "rtl";
+  theme: WidgetConfig["theme"];
   /** What the widget calls Seed Bible. */
   name: string;
   /** The badge's words, with a placeholder for the name. */
@@ -1118,6 +1186,8 @@ interface WidgetContent {
   action: string;
   title: string;
   description: string;
+  /** In place of Seed Bible's mark. */
+  logo: WidgetConfig["logo"];
   /** What stands for the subject beside the text. */
   icon: WidgetImage | { initials: string } | "seed-bible";
   /** Named under the site's own heading, so it's clear what is added. */
@@ -1134,8 +1204,8 @@ function contentOf(
   bookName: string | null
 ): WidgetContent {
   const { dismiss, newTab } = words;
-  const { name, animated } = config;
-  const common = { lang, dir, dismiss, newTab, animated, name };
+  const { name, logo, theme, animated } = config;
+  const common = { lang, dir, dismiss, newTab, animated, name, logo, theme };
   if (!info) {
     const { passage } = config;
     const title = !passage
@@ -1152,7 +1222,7 @@ function contentOf(
       description:
         config.message ??
         words.description.replace(SEED_BIBLE_NAME, () => name),
-      icon: config.image ?? "seed-bible",
+      icon: config.image ?? (logo ? { ...logo, style: "logo" } : "seed-bible"),
       source: null,
     };
   }
@@ -1170,6 +1240,48 @@ function contentOf(
   };
 }
 
+/** An image with its dark version, unless the site chose one theme. */
+function createThemedImage(
+  doc: Document,
+  { url, darkUrl }: Pick<WidgetImage, "url" | "darkUrl">,
+  theme: WidgetConfig["theme"],
+  onError: () => void
+): { picture: HTMLPictureElement; img: HTMLImageElement } {
+  const picture = doc.createElement("picture");
+  const img = doc.createElement("img");
+  img.alt = "";
+  img.referrerPolicy = "no-referrer";
+  // It can be deleted or moved long after the site added the tag.
+  img.addEventListener("error", onError);
+  if (darkUrl && theme === null) {
+    const source = doc.createElement("source");
+    source.media = "(prefers-color-scheme: dark)";
+    source.srcset = darkUrl;
+    picture.append(source);
+  }
+  img.src = darkUrl && theme === "dark" ? darkUrl : url;
+  picture.append(img);
+  return { picture, img };
+}
+
+/** The site's logo, or Seed Bible's mark without one that loads. */
+function createMark(
+  doc: Document,
+  { logo, theme, animated }: Pick<WidgetContent, "logo" | "theme" | "animated">
+): Element {
+  if (!logo) {
+    return createSeedBibleMark(doc, animated);
+  }
+  const mark = doc.createElement("span");
+  mark.className = "logo-mark";
+  const { picture } = createThemedImage(doc, logo, theme, () => {
+    mark.parentElement?.classList.remove("with-logo");
+    mark.replaceWith(createSeedBibleMark(doc, animated));
+  });
+  mark.append(picture);
+  return mark;
+}
+
 /** The link to Seed Bible, showing its mark. */
 function createMarkLink(
   doc: Document,
@@ -1178,12 +1290,12 @@ function createMarkLink(
   content: WidgetContent
 ): HTMLAnchorElement {
   const add = doc.createElement("a");
-  add.className = className;
+  add.className = content.logo ? `${className} with-logo` : className;
   add.href = href;
   add.target = "_blank";
   add.rel = "noopener noreferrer";
   add.setAttribute("aria-label", `${content.action} ${content.newTab}`);
-  add.append(createSeedBibleMark(doc, content.animated));
+  add.append(createMark(doc, content));
   return add;
 }
 
@@ -1247,7 +1359,6 @@ function createCard(
   doc: Document,
   href: string,
   content: WidgetContent,
-  theme: WidgetConfig["theme"],
   onDismiss: () => void
 ): HTMLElement {
   const card = doc.createElement("aside");
@@ -1264,22 +1375,13 @@ function createCard(
   if (content.icon === "seed-bible") {
     icon = createAppIcon();
   } else if ("url" in content.icon) {
-    const { url, darkUrl, style } = content.icon;
-    const picture = doc.createElement("picture");
-    const img = doc.createElement("img");
-    img.alt = "";
-    img.className = `icon ${style}`;
-    img.referrerPolicy = "no-referrer";
-    // The picture can be deleted or moved long after the site added the tag.
-    img.addEventListener("error", () => picture.replaceWith(createAppIcon()));
-    if (darkUrl && theme === null) {
-      const source = doc.createElement("source");
-      source.media = "(prefers-color-scheme: dark)";
-      source.srcset = darkUrl;
-      picture.append(source);
-    }
-    img.src = darkUrl && theme === "dark" ? darkUrl : url;
-    picture.append(img);
+    const { picture, img } = createThemedImage(
+      doc,
+      content.icon,
+      content.theme,
+      () => picture.replaceWith(createAppIcon())
+    );
+    img.className = `icon ${content.icon.style}`;
     icon = picture;
   } else {
     icon = textElement(doc, "span", "initials icon", content.icon.initials);
@@ -1289,10 +1391,13 @@ function createCard(
   // Whatever the site writes, the card still names what would be added.
   const byline = doc.createElement("p");
   byline.className = content.source ? "source" : "brand";
-  byline.append(
-    createSeedBibleMark(doc, content.animated),
-    textElement(doc, "span", "byline", content.source ?? content.name)
-  );
+  // "Grace Church" needs no "Grace Church Bible" below it.
+  if (content.source || !content.name.startsWith(content.title)) {
+    byline.append(
+      createMark(doc, content),
+      textElement(doc, "span", "byline", content.source ?? content.name)
+    );
+  }
 
   const text = doc.createElement("div");
   text.className = "text";
@@ -1353,6 +1458,7 @@ export function renderWidget(
   // On the page's element, so it also overrides a right-to-left page's own.
   host.lang = content.lang;
   host.dir = content.dir;
+  host.toggleAttribute("data-logo", config.logo !== null);
   if (config.theme) {
     host.setAttribute("data-theme", config.theme);
   }
@@ -1395,7 +1501,7 @@ export function renderWidget(
     icon.classList.add("corner-icon");
     root.append(style, icon);
   } else {
-    root.append(style, createCard(doc, href, content, config.theme, dismiss));
+    root.append(style, createCard(doc, href, content, dismiss));
   }
   pinStyles(host, {
     "pointer-events": "auto",
