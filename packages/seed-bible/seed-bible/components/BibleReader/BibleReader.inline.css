@@ -280,6 +280,11 @@
    reader becomes a flex column whose body is a horizontal 3-panel track
    (prev/current/next chapter) for swipe navigation. */
 .sb-bible-reader-mobile {
+  /* Read by readerViewport.ts too, to place a verse where the header and the
+     player will be once they finish sliding. */
+  --sb-mobile-header-height: 3.5rem;
+  --sb-inline-video-slide: 2.75rem;
+
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -307,7 +312,7 @@
      uncovering the compact scroll header. The max-height/padding transitions
      collapse the header's layout space in sync with the slide so the chapter
      content rises to fill the gap (no leftover white strip). */
-  max-height: 3.5rem;
+  max-height: var(--sb-mobile-header-height);
   overflow: hidden;
   transition:
     transform var(--sb-duration-slow) ease,
@@ -542,7 +547,7 @@
 /* Matches the mobile header's slide (see `.sb-bible-reader-mobile-header`),
    leaving the same 0.5rem above the card as below it. */
 .sb-reader-mobile-body > .sb-inline-video-slot--header-hidden {
-  transform: translateY(-2.75rem);
+  transform: translateY(calc(-1 * var(--sb-inline-video-slide)));
 }
 
 /* The chapter starts below the player; the slot publishes its height. */

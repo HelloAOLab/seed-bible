@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import {
   alignVerseToReaderTop,
+  centreVerseForHeader,
   centreVerseInReader,
   revealReadAlongVerse,
 } from "@packages/seed-bible/seed-bible/components/BibleReader/readerViewport";
@@ -499,6 +500,88 @@ describe("centreVerseInReader", () => {
     centreVerseInReader(verse, scroller);
 
     expect(scroller.scrollTop).toBe(696);
+  });
+});
+
+describe("centreVerseForHeader", () => {
+  let reader: HTMLDivElement;
+  let scroller: HTMLDivElement;
+  let verse: HTMLSpanElement;
+
+  beforeEach(() => {
+    // 800px of a chapter 3000px long, whose last 100px on screen are under
+    // the toolbar. The header is 60px tall; the player ends at 300px, and
+    // 40px higher when the header hides.
+    reader = document.createElement("div");
+    reader.className = "sb-bible-reader";
+    reader.style.setProperty("--sb-mobile-header-height", "60px");
+    reader.style.setProperty("--sb-inline-video-slide", "40px");
+    const header = document.createElement("div");
+    header.className = "sb-bible-reader-mobile-header";
+    scroller = document.createElement("div");
+    verse = document.createElement("span");
+    scroller.appendChild(verse);
+    reader.append(header, scroller);
+    document.body.appendChild(reader);
+    placeAt(scroller, 0, 800);
+    Object.defineProperty(scroller, "scrollHeight", { value: 3000 });
+    Object.defineProperty(scroller, "clientHeight", { value: 800 });
+    document.documentElement.style.setProperty(
+      "--sb-reader-bottom-inset",
+      "100px"
+    );
+  });
+
+  afterEach(() => {
+    reader.remove();
+    document.documentElement.style.removeProperty("--sb-reader-bottom-inset");
+  });
+
+  /** Opens the player, caught `offset` px into its slide. */
+  function openPlayer(offset = 0) {
+    const slot = document.createElement("div");
+    slot.className = "sb-inline-video-slot";
+    reader.appendChild(slot);
+    placeAt(slot, -offset, 300 - offset);
+  }
+
+  it.each([0, 25, 40])(
+    "centres the verse below where the player ends up, wherever it is now (%ipx up)",
+    (offset) => {
+      openPlayer(offset);
+      placeAt(verse, 1000, 1040);
+
+      // Hidden: 440px between 260 and 700, so the verse lands at 460.
+      centreVerseForHeader(verse, scroller, () => true);
+      expect(scroller.scrollTop).toBe(540);
+
+      // Showing: 400px between 300 and 700, so it lands at 480.
+      scroller.scrollTop = 0;
+      centreVerseForHeader(verse, scroller, () => false);
+      expect(scroller.scrollTop).toBe(520);
+    }
+  );
+
+  it("centres the verse below the header alone when there's no player", () => {
+    placeAt(verse, 1000, 1040);
+
+    centreVerseForHeader(verse, scroller, () => true);
+    expect(scroller.scrollTop).toBe(670);
+
+    scroller.scrollTop = 0;
+    centreVerseForHeader(verse, scroller, () => false);
+    expect(scroller.scrollTop).toBe(640);
+  });
+
+  it("keeps the verse's start clear of the player when reaching the end of the chapter shows the header again", () => {
+    openPlayer(40);
+    // As tall as the room with the header showing. With it hidden the verse
+    // would land at 280, past the end of the chapter's scroll.
+    placeAt(verse, 2490, 2890);
+
+    centreVerseForHeader(verse, scroller, (scrollTop) => scrollTop < 2196);
+
+    expect(scroller.scrollTop).toBe(2190);
   });
 });
 

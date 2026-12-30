@@ -284,6 +284,7 @@ function createMobileState(): SeedBibleState {
     discover,
     playlists: {
       playing: signal(null),
+      playingTabIds: signal([]),
       openingPlayback: signal(false),
       view: signal(null),
       actualView: signal(null),

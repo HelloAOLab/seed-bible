@@ -29,9 +29,11 @@ export function readBottomChromeCover(): number {
 }
 
 function readRootLength(name: string): number {
-  const raw = getComputedStyle(document.documentElement)
-    .getPropertyValue(name)
-    .trim();
+  return readLength(document.documentElement, name);
+}
+
+function readLength(element: Element, name: string): number {
+  const raw = getComputedStyle(element).getPropertyValue(name).trim();
   const value = parseFloat(raw);
   if (!Number.isFinite(value)) return 0;
   if (raw.endsWith("rem")) {
@@ -126,6 +128,60 @@ export function centreVerseInReader(
   const top = topOnArrival(box.top, visible.top, verse, scroller);
   const landing = top + Math.max(0, (visible.bottom - top - box.height) / 2);
   scroller.scrollTop += box.top - landing;
+}
+
+/**
+ * `centreVerseInReader` for a phone, where the scroll itself can hide or show
+ * the header, and the player over the chapter slides with it: centres the
+ * verse in what can be seen once they settle, not in what can be seen now.
+ *
+ * `headerHiddenAt` says whether scrolling to an offset leaves the header
+ * hidden. Near the end of a chapter neither place can agree with it: the one
+ * for a hidden header reaches the end, which shows it, and the one for a
+ * showing header stops short, which hides it. The second is used then, as it
+ * leaves spare room above the verse where the first would cover its start.
+ */
+export function centreVerseForHeader(
+  verse: HTMLElement,
+  scroller: HTMLElement,
+  headerHiddenAt: (scrollTop: number) => boolean
+): void {
+  const { bottom } = measureVisibleReaderBounds(verse, scroller);
+  const box = verse.getBoundingClientRect();
+  const end = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+  const offsetWith = (headerHidden: boolean) => {
+    const top = settledReaderTop(verse, scroller, headerHidden);
+    const landing = top + Math.max(0, (bottom - top - box.height) / 2);
+    return Math.min(end, Math.max(0, scroller.scrollTop + box.top - landing));
+  };
+  const hiddenOffset = offsetWith(true);
+  scroller.scrollTop = headerHiddenAt(hiddenOffset)
+    ? hiddenOffset
+    : offsetWith(false);
+}
+
+/**
+ * Where the visible reader starts on a phone once its header has finished
+ * hiding or showing. Worked out from sizes the slide doesn't change, since
+ * measuring the header or the player catches them wherever they are now.
+ */
+function settledReaderTop(
+  within: HTMLElement,
+  scroller: HTMLElement,
+  headerHidden: boolean
+): number {
+  const { top } = scroller.getBoundingClientRect();
+  const header = findMobileHeader(within);
+  const headerHeight =
+    header && !headerHidden
+      ? readLength(header, "--sb-mobile-header-height")
+      : 0;
+  const player = playerAcross(within);
+  const slide =
+    player && headerHidden
+      ? readLength(scroller, "--sb-inline-video-slide")
+      : 0;
+  return top + Math.max(headerHeight, (player?.height ?? 0) - slide);
 }
 
 /** The part of the chapter content box that is on screen, in content px. */

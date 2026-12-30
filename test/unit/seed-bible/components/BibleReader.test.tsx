@@ -501,6 +501,7 @@ function createMobileState(selectorState?: BibleSelectorState): SeedBibleState {
     },
     playlists: {
       playing: signal(null),
+      playingTabIds: signal([]),
       openingPlayback: signal(false),
       view: signal(null),
       actualView: signal(null),
@@ -8203,7 +8204,7 @@ describe("BibleReader", () => {
       playerRoom = 260;
     }
 
-    function renderAtVerse() {
+    function renderAtVerse(state = createMobileState()) {
       const { slot, selectorState, readingState, chapterData } =
         createFixture();
       chapterData.value = {
@@ -8221,7 +8222,7 @@ describe("BibleReader", () => {
       try {
         renderMobileReader(
           { slot, selectorState, readingState },
-          createMobileState(),
+          state,
           container
         );
       } finally {
@@ -8279,6 +8280,39 @@ describe("BibleReader", () => {
       // reader's bottom.
       expect(verseBox().top).toBe(410);
       expect(verseBox().bottom).toBeLessThanOrEqual(500);
+    });
+
+    it("allows for the header hiding on the way there while a playlist plays", () => {
+      const isHeaderHidden = () =>
+        container
+          .querySelector(".sb-bible-reader-mobile-header")!
+          .classList.contains("sb-bible-reader-mobile-header-hidden");
+      const scrollHeight = vi
+        .spyOn(HTMLElement.prototype, "scrollHeight", "get")
+        .mockReturnValue(3000);
+      const clientHeight = vi
+        .spyOn(HTMLElement.prototype, "clientHeight", "get")
+        .mockReturnValue(400);
+      try {
+        const state = createMobileState();
+        renderAtVerse({
+          ...state,
+          playlists: {
+            ...state.playlists,
+            playingTabIds: signal(["tab-1"]),
+          },
+        } as unknown as SeedBibleState);
+        act(() => {
+          scroller().dispatchEvent(new Event("scroll"));
+        });
+
+        expect(isHeaderHidden()).toBe(true);
+        // In the middle of the whole 400px, the header being out of the way.
+        expect(verseBox().top).toBe(280);
+      } finally {
+        scrollHeight.mockRestore();
+        clientHeight.mockRestore();
+      }
     });
 
     it("lets go of it once the reader touches the chapter", () => {
