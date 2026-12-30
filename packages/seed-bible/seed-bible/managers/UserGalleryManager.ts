@@ -4,6 +4,7 @@ import { v4 as uuid } from "uuid";
 import type { CasualOSManager } from "./OsManager";
 import type { LoginManager } from "./LoginManager";
 import { uploadPublicFile } from "./uploadPublicFile";
+import { safeLocalStorage } from "../app/localStorage";
 
 export const USER_GALLERY_MARKER = "publicRead:userGallery";
 export const USER_GALLERY_CACHE_PREFIX = "seed-bible:user-gallery:";
@@ -68,11 +69,10 @@ export function mergeGalleryPhotos(
 }
 
 function readCachedGallery(userId: string): GalleryPhoto[] {
-  if (typeof localStorage === "undefined") {
-    return [];
-  }
   try {
-    const raw = localStorage.getItem(USER_GALLERY_CACHE_PREFIX + userId);
+    const raw = safeLocalStorage.getItem(
+      `${USER_GALLERY_CACHE_PREFIX}${userId}`
+    );
     if (!raw) {
       return [];
     }
@@ -84,17 +84,10 @@ function readCachedGallery(userId: string): GalleryPhoto[] {
 }
 
 function writeCachedGallery(userId: string, photos: readonly GalleryPhoto[]) {
-  if (typeof localStorage === "undefined") {
-    return;
-  }
-  try {
-    localStorage.setItem(
-      USER_GALLERY_CACHE_PREFIX + userId,
-      JSON.stringify(photos.slice(0, MAX_RECENT_GALLERY_PHOTOS))
-    );
-  } catch {
-    // Best-effort; CasualOS records are the durable source of truth.
-  }
+  safeLocalStorage.setItem(
+    `${USER_GALLERY_CACHE_PREFIX}${userId}`,
+    JSON.stringify(photos.slice(0, MAX_RECENT_GALLERY_PHOTOS))
+  );
 }
 
 function commitPhotos(userId: string, next: GalleryPhoto[]): GalleryPhoto[] {

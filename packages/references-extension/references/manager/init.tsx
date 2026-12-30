@@ -25,11 +25,10 @@ export default function initReferencesExtension() {
           ns: "ext_references",
           defaultValue: "References",
         },
-        // A card for every verse would bury everything else in "All", so the
-        // cards wait for their chip, as the People/Places/Events types do.
-        hiddenByDefault: true,
         layout: "custom",
-        priority: 130,
+        // A card for every verse would bury everything else in "All", so this
+        // comes last, after core's People, Places and similar sections.
+        priority: 400,
       });
 
       yield context.discover.registerDiscoverProvider(

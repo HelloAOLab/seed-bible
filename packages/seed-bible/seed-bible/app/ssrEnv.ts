@@ -48,41 +48,41 @@ export function isWebKit(ssrRenderedAsWebKit: boolean): boolean {
     : isWebKitUserAgent(navigator.userAgent);
 }
 
-/**
- * SSR-safe `localStorage`. On the server (and in any environment where
- * `localStorage` is unavailable) reads return null and writes are no-ops, so
- * persistence logic can run unconditionally during render.
- */
-export const safeLocalStorage = {
-  getItem(key: string): string | null {
-    return typeof localStorage !== "undefined"
-      ? localStorage.getItem(key)
-      : null;
-  },
-  setItem(key: string, value: string): void {
-    if (typeof localStorage !== "undefined") localStorage.setItem(key, value);
-  },
-  removeItem(key: string): void {
-    if (typeof localStorage !== "undefined") localStorage.removeItem(key);
-  },
-};
+/** Null on the server, and where the browser blocks site data (reading the global throws there). */
+function sessionStore(): Storage | null {
+  try {
+    return typeof sessionStorage === "undefined" ? null : sessionStorage;
+  } catch {
+    return null;
+  }
+}
 
 /**
- * SSR-safe `sessionStorage`, with the same read-null/write-no-op contract as
- * `safeLocalStorage`. Used for state that should reset when the tab closes —
- * e.g. a prompt that may only appear once per session.
+ * `sessionStorage` that never throws: where it is missing (the server),
+ * blocked or full, reads return null and writes do nothing. Used for state
+ * that should reset when the tab closes, e.g. a prompt that may only appear
+ * once per session. `localStorage` has its own module, `localStorage.ts`.
  */
 export const safeSessionStorage = {
   getItem(key: string): string | null {
-    return typeof sessionStorage !== "undefined"
-      ? sessionStorage.getItem(key)
-      : null;
+    try {
+      return sessionStore()?.getItem(key) ?? null;
+    } catch {
+      return null;
+    }
   },
   setItem(key: string, value: string): void {
-    if (typeof sessionStorage !== "undefined")
-      sessionStorage.setItem(key, value);
+    try {
+      sessionStore()?.setItem(key, value);
+    } catch {
+      // Not remembered for the rest of the session.
+    }
   },
   removeItem(key: string): void {
-    if (typeof sessionStorage !== "undefined") sessionStorage.removeItem(key);
+    try {
+      sessionStore()?.removeItem(key);
+    } catch {
+      // Blocked storage holds nothing to remove.
+    }
   },
 };

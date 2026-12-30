@@ -20,6 +20,7 @@ import { extractExplicitRefs as extractExplicitRefsLib } from "./explicit";
 import { inferRefs as inferRefsLib, type InferSegment } from "./infer";
 import { type SeedBibleState } from "seed-bible";
 import openDonationDialog from "./donation";
+import { safeLocalStorage } from "@packages/seed-bible/seed-bible/app/localStorage";
 
 const STREAM_MAX_ATTEMPTS = 3;
 
@@ -84,7 +85,7 @@ function createTranscriptionManager(
   const inferEnabled = signal(true);
   const error = signal<string | null>(null);
   const askedForDonation = signal(
-    window.localStorage?.askedForDonation === "true" || false
+    safeLocalStorage.getItem("askedForDonation") === "true"
   );
 
   // --- Live (microphone) mode ----------------------------------------------
@@ -570,7 +571,7 @@ function createTranscriptionManager(
         void openDonationDialog({
           onSuccess: () => {
             askedForDonation.value = true;
-            window.localStorage.setItem("askedForDonation", "true");
+            safeLocalStorage.setItem("askedForDonation", "true");
           },
           context: seedBibleState,
         });
