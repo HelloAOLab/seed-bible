@@ -1,3 +1,4 @@
+import { useLayoutEffect } from "preact/hooks";
 import { useI18n } from "../../i18n/I18nManager";
 import type { Playlist } from "../../managers/PlaylistManager";
 import {
@@ -11,6 +12,14 @@ import {
 } from "../PlaylistOverview/PlaylistOverview";
 import { IconButton } from "../IconButton/IconButton";
 import { SaveStarIcon, savePlaylistLabel } from "../Tabs/Tabs";
+
+/**
+ * On `<html>` while a signed-in reader's playlist page is still the server's,
+ * which says Start Reading whether or not they're partway through. Starting
+ * would replace their saved place, so index.html ignores clicks on it until
+ * the app has loaded and knows.
+ */
+export const EARLY_PLAYLIST_ATTR = "data-sb-early-playlist";
 
 /**
  * What a playlist's link (or its play button) opens on, filling the screen:
@@ -51,6 +60,9 @@ export function PlaylistPagePane(props: {
 }) {
   const { playlist, resolveBookName } = props;
   const { t } = useI18n();
+  useLayoutEffect(() => {
+    document.documentElement.removeAttribute(EARLY_PLAYLIST_ATTR);
+  }, []);
 
   return (
     <PlaylistOverview

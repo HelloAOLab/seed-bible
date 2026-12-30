@@ -5455,11 +5455,19 @@ describe("BibleReaderToolbar — the mobile bottom tab bar", () => {
       "/en/today?customization=rec.abc"
     );
     expect(tabButton("Discover")!.getAttribute("href")).toBe(
-      "/en/AAB/john/3?customization=rec.abc&discover=open"
+      "/en/AAB/john/3?customization=rec.abc&discover=open&verse=5"
     );
     // Neither has an address that would show what the tab opens.
     expect(tabButton("You")!.tagName).toBe("BUTTON");
     expect(tabButton("Bible")!.tagName).toBe("BUTTON");
+  });
+
+  it("doesn't link Today in a shared session, which a page load would join and leave Today for", async () => {
+    const { state } = await renderToolbar();
+    await act(async () => {
+      state.navigation.replace("/en/AAB/john/3?sessionId=session-1");
+    });
+    expect(tabButton("Today")!.hasAttribute("href")).toBe(false);
   });
 
   it("doesn't link Discover from Today, or an older address, where the path has no chapter", async () => {

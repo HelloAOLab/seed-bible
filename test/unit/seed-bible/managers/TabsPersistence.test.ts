@@ -185,6 +185,32 @@ describe("reconcileStoredTabs", () => {
     expect(result.tabs[1]).toMatchObject({ bookId: "JHN", chapterNumber: 3 });
   });
 
+  it("reuses only a tab already at the chapter for a new-tab link", () => {
+    const state = makeState({
+      tabs: [
+        { id: "tab-1", translationId: "AAB", bookId: "ROM", chapterNumber: 8 },
+        { id: "tab-2", translationId: "AAB", bookId: "JHN", chapterNumber: 1 },
+      ],
+      selectedTabId: "tab-1",
+    });
+
+    const result = reconcileStoredTabs(
+      state,
+      {
+        translationId: "AAB",
+        bookId: "JHN",
+        chapter: 1,
+        specified: true,
+        languageOnly: false,
+      },
+      DEFAULT_TRANSLATION,
+      { inNewTab: true }
+    );
+
+    expect(result.tabs).toEqual(state.tabs);
+    expect(result.selectedTabId).toBe("tab-2");
+  });
+
   it("prefers the selected tab when several share the query translation", () => {
     const state = makeState({
       tabs: [

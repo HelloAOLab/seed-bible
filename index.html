@@ -111,6 +111,44 @@
         }
       })(document.documentElement);
     </script>
+    <script>
+      // Taps made before the app has loaded that must not follow their link.
+      (function (root) {
+        try {
+          // See EARLY_PLAYLIST_ATTR in PlaylistPagePane.tsx.
+          var sessionKey =
+            /\/playlist\//.test(window.location.pathname) &&
+            localStorage.getItem("sessionKey");
+          if (sessionKey && sessionKey.indexOf("vSK1.") === 0) {
+            root.setAttribute("data-sb-early-playlist", "signed-in");
+          }
+        } catch (e) {
+          // Unreadable storage: nobody is signed in.
+        }
+        document.addEventListener(
+          "click",
+          function (event) {
+            if (!event.target.closest) return;
+            if (
+              (root.hasAttribute("data-sb-early-playlist") &&
+                event.target.closest(".sb-playlist-page-start")) ||
+              // The phone tab for the screen already showing would only start
+              // the page over. The app's own handler still runs.
+              (!event.ctrlKey &&
+                !event.metaKey &&
+                !event.shiftKey &&
+                !event.altKey &&
+                event.target.closest(
+                  "a.sb-reader-toolbar-mobile-tab-button-active"
+                ))
+            ) {
+              event.preventDefault();
+            }
+          },
+          true
+        );
+      })(document.documentElement);
+    </script>
     <meta name="referrer" content="origin" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta

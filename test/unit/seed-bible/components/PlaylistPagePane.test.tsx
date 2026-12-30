@@ -1,6 +1,9 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { PlaylistPagePane } from "@packages/seed-bible/seed-bible/components/PlaylistPagePane/PlaylistPagePane";
+import {
+  EARLY_PLAYLIST_ATTR,
+  PlaylistPagePane,
+} from "@packages/seed-bible/seed-bible/components/PlaylistPagePane/PlaylistPagePane";
 import {
   PlaylistSchema,
   type Playlist,
@@ -181,6 +184,14 @@ describe("PlaylistPagePane", () => {
       act(() => menuItem("Delete")!.click());
       expect(onDelete).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it("takes the early mark off the page once it can answer taps itself", () => {
+    document.documentElement.setAttribute(EARLY_PLAYLIST_ATTR, "signed-in");
+    renderPane(makePlaylist());
+    expect(document.documentElement.hasAttribute(EARLY_PLAYLIST_ATTR)).toBe(
+      false
+    );
   });
 
   it("puts the title under the cover, out of the header's way", () => {

@@ -1,8 +1,10 @@
 import { READING_ONLY_PARAMS } from "./ReadingUrlPath";
 
 /**
- * Query params that say what is open on the current page, or name something
- * the page was opened for. They'd be wrong on a link to another page.
+ * Query params that say what is open on the current page, so they'd be wrong
+ * on a link to another page. Invites (`?addFriend=`, `?friendRequest=`,
+ * `?claim=`) aren't here: the app answers them on whichever page it loads, and
+ * a tap made before that has to bring them along.
  */
 const OPEN_ON_PAGE_PARAMS = [
   "today",
@@ -13,14 +15,13 @@ const OPEN_ON_PAGE_PARAMS = [
   "content",
   "friends",
   "person",
-  "addFriend",
-  "friendRequest",
   "notifications",
   "playlist-history",
   "playlist",
   "playlistStep",
   "readingPlan",
   "extensions",
+  "extension",
   "admin",
   "edit-branding",
   "branding-theme",
@@ -30,7 +31,9 @@ const OPEN_ON_PAGE_PARAMS = [
   "terms",
   "privacy",
   "conduct",
-  "claim",
+  "tutorial",
+  "tutorialStep",
+  "selector",
 ];
 
 /**
@@ -44,15 +47,19 @@ export function buildPageHref(options: {
   basePath: string;
   /** Without `basePath`, as the path builders return it. */
   pathname: string;
-  /** Params to set on the new page. */
-  params?: Record<string, string>;
+  /** Params to set on the new page, or with null, to leave out. */
+  params?: Record<string, string | null>;
 }): string {
   const params = new URLSearchParams(options.currentUrl.search);
   for (const key of [...READING_ONLY_PARAMS, ...OPEN_ON_PAGE_PARAMS]) {
     params.delete(key);
   }
   for (const [key, value] of Object.entries(options.params ?? {})) {
-    params.set(key, value);
+    if (value === null) {
+      params.delete(key);
+    } else {
+      params.set(key, value);
+    }
   }
   const query = params.toString();
   return `${options.basePath}${options.pathname}${query ? `?${query}` : ""}`;
