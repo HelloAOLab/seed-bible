@@ -1828,6 +1828,7 @@ describe("render() server-rendered meta tags", () => {
         label: "John 3:16-17",
       },
       playlist: null,
+      readingPlan: null,
       claimed: false,
       createdAt: 1,
       updatedAt: 1,
@@ -1958,6 +1959,7 @@ describe("render() server-rendered meta tags", () => {
         status: "ready",
         showcase: showcaseBody(),
         playlist: null,
+        readingPlan: null,
         contactPicture: null,
         complete: true,
       });
@@ -1988,6 +1990,7 @@ describe("render() server-rendered meta tags", () => {
         status: "notFound",
         showcase: null,
         playlist: null,
+        readingPlan: null,
         contactPicture: null,
         complete: true,
       });

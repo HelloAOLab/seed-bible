@@ -230,6 +230,38 @@ describe("showcase pages", () => {
     expect(unnamed.status).toBe(400);
   });
 
+  it("features a reading plan beside a playlist, each taken off on its own", async () => {
+    const { worker, craigKey } = await registered();
+    const { token } = (
+      await create(worker, craigKey, {
+        playlist: "user.craig.series_john",
+        readingPlan: "user.craig.plan_john",
+      })
+    ).body;
+    const read = async () =>
+      (await call(worker, "GET", `/showcases/${token}`)).body;
+
+    expect(await read()).toMatchObject({
+      playlist: "user.craig.series_john",
+      readingPlan: "user.craig.plan_john",
+    });
+
+    await call(worker, "PATCH", `/samples/${STUDIO}/showcase`, {
+      key: craigKey,
+      body: { playlist: null },
+    });
+    expect(await read()).toMatchObject({
+      playlist: null,
+      readingPlan: "user.craig.plan_john",
+    });
+
+    await call(worker, "PATCH", `/samples/${STUDIO}/showcase`, {
+      key: craigKey,
+      body: { readingPlan: null },
+    });
+    expect((await read()).readingPlan).toBeNull();
+  });
+
   it("keeps the contact's account, so the page can show their picture", async () => {
     const { worker, craigKey } = await registered();
     const { token } = (
