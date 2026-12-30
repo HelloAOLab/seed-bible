@@ -6,8 +6,38 @@ import type {
   TutorialPlacement,
   TutorialStep,
 } from "../../managers/TutorialManager";
-import { useEffect, useRef } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useRef } from "preact/hooks";
 import { useModalLayer } from "../useModalFocus";
+
+// The picker and the page mount separate tips. Pass the requested action
+// across that boundary once, scoped to the tour that initiated the move.
+const pendingAction = new WeakMap<TutorialManager, "back" | "next">();
+
+export function useTutorialFocus(
+  tutorial: TutorialManager | undefined,
+  step: TutorialStep | null,
+  popover: { current: HTMLDivElement | null }
+) {
+  const initialFocus = useRef<HTMLElement | null>(null);
+  // Resolve the new button before useModalLayer opens the dialog.
+  useLayoutEffect(() => {
+    const card = popover.current;
+    const alreadyOpen = !!initialFocus.current;
+    initialFocus.current = card;
+    if (!tutorial || !step || !card) return;
+    const action = pendingAction.get(tutorial);
+    if (!action) return;
+    pendingAction.delete(tutorial);
+    const button =
+      card.querySelector<HTMLButtonElement>(".sb-tour-btn-" + action) ??
+      card.querySelector<HTMLButtonElement>(".sb-tour-btn-next");
+    if (!button) return;
+    initialFocus.current = button;
+    // Back disappears on the first step even if the dialog stayed open.
+    if (alreadyOpen) button.focus();
+  }, [tutorial, step, popover]);
+  return initialFocus;
+}
 
 export interface Rect {
   top: number;
@@ -68,9 +98,15 @@ export function Tutorial({
   const popoverRef = useRef<HTMLDivElement | null>(null);
   // The overlay blocks the page, so the keyboard belongs to the tip, even
   // over a sheet that keeps Tab inside itself.
+  const tipId = useId();
+  const initialFocusRef = useTutorialFocus(
+    tutorial,
+    running && matchesFilter ? step : null,
+    popoverRef
+  );
   useModalLayer(overlayRef, {
     enabled: running && !!step && matchesFilter,
-    initialFocusRef: popoverRef,
+    initialFocusRef,
   });
 
   useEffect(() => {
@@ -198,6 +234,8 @@ export function Tutorial({
       } ${className}`}
       role="dialog"
       aria-modal="true"
+      aria-labelledby={tipId + "-title"}
+      aria-describedby={tipId + "-body"}
     >
       {spotlight && (
         <div
@@ -227,6 +265,7 @@ export function Tutorial({
         )}
 
         <TutorialPopoverContent
+          tipId={tipId}
           step={step}
           tutorial={tutorial}
           isLastStep={isLast}
@@ -244,11 +283,13 @@ export function Tutorial({
  * the card itself but reuses this markup so the two layouts can't drift apart.
  */
 export function TutorialPopoverContent({
+  tipId,
   step,
   tutorial,
   isLastStep,
   canGoBack,
 }: {
+  tipId: string;
   step: TutorialStep;
   tutorial: TutorialManager;
   isLastStep: boolean;
@@ -258,7 +299,11 @@ export function TutorialPopoverContent({
   return (
     <>
       <div className="sb-tour-popover-header">
-        <h3 className="sb-tour-popover-title">
+        <h3
+          id={tipId + "-title"}
+          aria-live="polite"
+          className="sb-tour-popover-title"
+        >
           {t(step.titleKey, { defaultValue: step.titleDefault })}
         </h3>
         <button
@@ -269,7 +314,11 @@ export function TutorialPopoverContent({
           {t("tutorial.skip", { defaultValue: "Skip" })}
         </button>
       </div>
-      <p className="sb-tour-popover-body">
+      <p
+        id={tipId + "-body"}
+        aria-live="polite"
+        className="sb-tour-popover-body"
+      >
         {t(step.bodyKey, { defaultValue: step.bodyDefault })}
       </p>
 
@@ -278,7 +327,10 @@ export function TutorialPopoverContent({
           <button
             type="button"
             className="sb-tour-btn sb-tour-btn-back"
-            onClick={tutorial.prev}
+            onClick={() => {
+              pendingAction.set(tutorial, "back");
+              tutorial.prev();
+            }}
           >
             {/* Mirrors next's arrow, so the dots between them look centered. */}
             <span className="sb-tour-back-arrow" dir="ltr" aria-hidden="true">
@@ -310,7 +362,10 @@ export function TutorialPopoverContent({
         <button
           type="button"
           className="sb-tour-btn sb-tour-btn-next"
-          onClick={tutorial.next}
+          onClick={() => {
+            if (!isLastStep) pendingAction.set(tutorial, "next");
+            tutorial.next();
+          }}
         >
           {isLastStep
             ? t("tutorial.done", { defaultValue: "Done" })
