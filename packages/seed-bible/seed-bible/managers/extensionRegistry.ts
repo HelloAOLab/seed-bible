@@ -267,3 +267,15 @@ export function createExtensionRegistry(
   }
   return { baseUrl, listings, status, refresh, getRelease, getCurrentRelease };
 }
+
+// A public mirror is never a destination for a Seed Bible session key.
+// Route this path to the MCP worker on the app's own domain.
+export function registryManagementPath(
+  base: string | null | undefined,
+  origin: string
+) {
+  return origin.startsWith("https://") &&
+    base === origin + "/extension-registry/v1/"
+    ? "/extension-registry/v1/manage"
+    : null;
+}

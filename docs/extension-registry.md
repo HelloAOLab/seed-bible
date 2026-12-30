@@ -1,6 +1,6 @@
 # Extension registry reader
 
-See the [publisher and maintainer guide](https://github.com/HelloAOLab/seed-bible/blob/c1811a87b16243abb876030e2d43009cad532094/registry/README.md) for submission, review, deployment and recovery.
+See the [publisher and maintainer guide](https://github.com/HelloAOLab/seed-bible/pull/2448) for submission, review, deployment and recovery.
 
 Set the build variable `EXTENSION_REGISTRY_URL` to a public HTTPS directory such as
 `https://seedbible.org/extension-registry/v1/`. The deployment workflow reads
@@ -63,9 +63,9 @@ SHA-512 algorithm before decoding and executing the code.
 
 ## Publication and recovery
 
-Reviewers approve stored snapshots from Admin. The host validates each file,
+Reviewers approve stored snapshots from Admin. The MCP worker validates each file,
 then commits the public catalog and archive references together. Unlisting
-retains prior releases. See the [operations guide](https://github.com/HelloAOLab/seed-bible/blob/c1811a87b16243abb876030e2d43009cad532094/registry/README.md)
+retains prior releases. See the [operations guide](https://github.com/HelloAOLab/seed-bible/pull/2448)
 for hosting and recovery.
 
 The configured origin and approved publication workflow are trusted to choose the

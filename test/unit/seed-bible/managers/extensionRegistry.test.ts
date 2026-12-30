@@ -1,4 +1,5 @@
 import {
+  registryManagementPath,
   createExtensionRegistry,
   readRegistryRelease,
   fetchRegistryBundle,
@@ -349,4 +350,16 @@ describe("static registry", () => {
       expect.objectContaining({ credentials: "omit", redirect: "error" })
     );
   });
+});
+
+it("keeps signed-in MCP operations off catalog mirrors", () => {
+  const origin = "https://seedbible.org";
+  const path = "/extension-registry/v1/";
+  expect(registryManagementPath(origin + path, origin)).toBe(path + "manage");
+  for (const base of [
+    null,
+    origin + ".example.org" + path,
+    origin + "/mirror/",
+  ])
+    expect(registryManagementPath(base, origin)).toBeNull();
 });

@@ -1,8 +1,8 @@
 ## Context
 
 Publishers sign in to Seed Bible. CasualOS authenticates sessions and stores
-private audit records and existing verification decisions. The existing Bun host
-owns validation and moderation. A conditional private S3 index avoids operating
+private audit records and existing verification decisions. The Seed Bible MCP worker
+owns validation and moderation. A conditional private R2 index avoids operating
 a separate service or database. Ordinary Records upserts lack revision checks.
 A managed CasualOS Database Record could replace that index if the deployment
 supports it and the review queue outgrows a single object.
@@ -27,9 +27,9 @@ introducing a search service.
 
 A direct upload has an account-scoped source. External publishers prove control
 of their directory with an expiring one-use challenge bound to the exact release.
-No source repository access is required. The host validates the manifest, origins,
+No source repository access is required. The MCP worker validates the manifest, origins,
 permissions, media and bundle without running code. Private storage retains
-the submitted snapshot. The [operations guide](https://github.com/HelloAOLab/seed-bible/blob/c1811a87b16243abb876030e2d43009cad532094/registry/README.md)
+the submitted snapshot. The [operations guide](https://github.com/HelloAOLab/seed-bible/pull/2448)
 defines credentials, browser access and recovery.
 
 Only the authenticated publisher and studio administrators see the submission
@@ -41,7 +41,7 @@ fresh read. Approved files remain accessible after unlisting.
 
 ```mermaid
 flowchart LR
-  Publisher[Extensions] --> Host[Seed Bible host]
+  Publisher[Extensions] --> Host[Seed Bible MCP worker]
   Reviewer[Admin] --> Host
   Host --> Records[CasualOS sessions, roles and private events]
   Host --> Storage[Private frozen files]
@@ -71,5 +71,5 @@ the pin manageable for retry. A customization can cancel a pending installation.
 
 Ship with discovery disabled until publication, CORS and retained artifact paths
 are verified. Test signed-out access, a second-device restore, failed updates,
-unlisting and a catalog rollback. See the [deployment guide in #2448](https://github.com/HelloAOLab/seed-bible/blob/c1811a87b16243abb876030e2d43009cad532094/registry/README.md) for cache policy and
+unlisting and a catalog rollback. See the [deployment guide in #2448](https://github.com/HelloAOLab/seed-bible/pull/2448) for cache policy and
 rollback. The storefront and Bible Atlas promotion follow separately.
