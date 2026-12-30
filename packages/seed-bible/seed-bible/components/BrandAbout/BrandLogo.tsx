@@ -15,8 +15,8 @@ import { BrandAboutCard, type BrandLiveNow } from "./BrandAboutCard";
  * About card it opens the card (a pop-up beside it, or a sheet from the
  * bottom on a phone); with only a website it goes straight there; otherwise
  * it's just the picture. While the brand has a session running it's ringed
- * in red with a "Live" badge, and opens the card, which leads with ways to
- * join.
+ * in the brand's live color with a "Live" badge, and opens the card, which
+ * leads with ways to join.
  */
 export function BrandLogo(props: {
   customization: SeedBibleCustomization;

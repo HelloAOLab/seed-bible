@@ -19,7 +19,11 @@ export type BrandLiveNow = {
    * Plays a session's stream in the reader's video player. Without it,
    * Watch the stream opens the link in a new tab.
    */
-  onWatch?: (stream: { title: string; streamUrl: string }) => void;
+  onWatch?: (stream: {
+    title: string;
+    streamUrl: string;
+    sessionId?: string;
+  }) => void;
 };
 
 export type BrandAboutCardProps = {

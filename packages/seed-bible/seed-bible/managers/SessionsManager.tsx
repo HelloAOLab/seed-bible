@@ -44,6 +44,7 @@ import type { DiscoverManager } from "./DiscoverManager";
 import type { SettingsManager } from "./SettingsManager";
 import { toShareableUrl } from "../app/publicLinks";
 import { trimmedOrNull } from "./Utils";
+import { webUrlSchema } from "./customizationModel";
 import {
   type ConnectionSessionUserVisual,
   getUserAnimalVisual,
@@ -764,6 +765,14 @@ const PUBLISH_DEBOUNCE_MS = 150;
 const RANGE_PUBLISH_DEBOUNCE_MS = 500;
 
 /** What describes a session to the people in it, which can change while it runs. */
+function toWebUrlOrNull(value: unknown): string | null {
+  const parsed = webUrlSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
+
+/** How long changing a session's details waits for the server to store them. */
+export const SESSION_DETAILS_SAVE_TIMEOUT_MS = 10000;
+
 const SESSION_DETAIL_OPTIONS = ["title", "streamUrl", "thumbnailUrl"] as const;
 
 export type SessionDetails = Pick<
@@ -901,7 +910,9 @@ function getSessionOptionsFromMap(
     coHostUserIds: toStringArrayOrNull(optionsMap.get("coHostUserIds")) ?? [],
     followMode: parseFollowMode(optionsMap.get("followMode")),
     title: toStringOrNull(optionsMap.get("title")),
-    streamUrl: toStringOrNull(optionsMap.get("streamUrl")),
+    // Anyone in the session can write its options, so the link is checked
+    // before it's put in a link or a player.
+    streamUrl: toWebUrlOrNull(optionsMap.get("streamUrl")),
     thumbnailUrl: toStringOrNull(optionsMap.get("thumbnailUrl")),
     customization: toStringOrNull(optionsMap.get("customization")),
   };
@@ -3895,18 +3906,36 @@ export function createSessionsManager(
     const document = await os.getSharedDocument(null, id, "session_data", {
       timeoutMs: 10000,
     });
+    const watch = os.watchSharedDocumentSaved(null, id, "session_data");
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const optionsMap = document.getMap<SessionOptionValue>("options");
+      let changed = false;
       document.transact(() => {
         for (const key of SESSION_DETAIL_OPTIONS) {
           if (toStringOrNull(optionsMap.get(key)) !== details[key]) {
             optionsMap.set(key, details[key]);
+            changed = true;
           }
         }
       });
+      if (changed) {
+        await Promise.race([
+          watch.saved,
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(
+              () =>
+                reject(
+                  new Error("The server didn't confirm the session's details")
+                ),
+              SESSION_DETAILS_SAVE_TIMEOUT_MS
+            );
+          }),
+        ]);
+      }
     } finally {
-      // The inst client sends the change as it's made and keeps retrying it,
-      // so the document can go straight away.
+      clearTimeout(timer);
+      watch.stop();
       document.unsubscribe();
     }
   };

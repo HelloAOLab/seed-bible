@@ -1,8 +1,9 @@
 import { signal } from "@preact/signals";
 import {
   createBrandingLiveSessionsManager,
-  LIVE_NOW_MAX_AGE_MS,
   LIVE_NOW_REFRESH_MS,
+  LIVE_SESSION_HEARTBEAT_MS,
+  LIVE_SESSION_STALE_MS,
   type BrandingLiveSession,
 } from "@packages/seed-bible/seed-bible/managers/BrandingLiveSessionsManager";
 import { CasualOSManager } from "@packages/seed-bible/seed-bible/managers/OsManager";
@@ -127,6 +128,7 @@ describe("BrandingLiveSessionsManager", () => {
         streamUrl: "https://youtube.com/live/abc",
         thumbnailUrl: "https://files.example/sunday.jpg",
         startedAt: expect.any(Number),
+        lastSeenAt: expect.any(Number),
       },
     ]);
   });
@@ -280,7 +282,7 @@ describe("BrandingLiveSessionsManager", () => {
     expect(await manager.listLiveNow("studio-1.brand-1")).toEqual([]);
   });
 
-  it("shows only this branding's sessions, and not ones started too long ago", async () => {
+  it("shows only this branding's sessions, and not ones nobody has been seen in for a while", async () => {
     const { manager } = setup();
     await manager.save(BRANDING, entry({ sessionId: "mine" }));
     await manager.save(
@@ -291,12 +293,62 @@ describe("BrandingLiveSessionsManager", () => {
       BRANDING,
       entry({
         sessionId: "forgotten",
-        startedAt: Date.now() - LIVE_NOW_MAX_AGE_MS - 1000,
+        startedAt: Date.now() - LIVE_SESSION_STALE_MS - 1000,
+      })
+    );
+    // Started long ago, but a member's device in it said so just now.
+    await manager.save(
+      BRANDING,
+      entry({
+        sessionId: "long-service",
+        startedAt: Date.now() - 3 * LIVE_SESSION_STALE_MS,
+        lastSeenAt: Date.now(),
       })
     );
 
     const live = await manager.listLiveNow("studio-1.brand-1");
-    expect(live.map((session) => session.sessionId)).toEqual(["mine"]);
+    expect(live.map((session) => session.sessionId).sort()).toEqual([
+      "long-service",
+      "mine",
+    ]);
+  });
+
+  it("doesn't link to a stream that isn't a web address", async () => {
+    const { manager, items } = setup();
+    await manager.save(BRANDING, entry());
+    const stored = items.get("studio-1/liveNow/brand-1/session-a")!;
+    stored.data = {
+      ...(stored.data as object),
+      streamUrl: "javascript:alert(1)",
+    };
+
+    const live = await manager.listLiveNow("studio-1.brand-1");
+    expect(live).toEqual([expect.objectContaining({ streamUrl: null })]);
+  });
+
+  it("keeps an ended session in the list as running when it can't come off the Today screen", async () => {
+    const { manager, os, items } = setup();
+    await manager.save(BRANDING, entry());
+    vi.mocked(os.eraseData).mockResolvedValue({
+      success: false,
+      errorCode: "server_error",
+      errorMessage: "",
+    } as never);
+
+    await expect(
+      manager.update(BRANDING, "session-a", (current) => ({
+        ...current,
+        status: "ended",
+        endedAt: Date.now(),
+      }))
+    ).rejects.toMatchObject({ code: "live_now_failed" });
+
+    // Tried a few times before giving up.
+    expect(os.eraseData).toHaveBeenCalledTimes(3);
+    expect(await manager.list(BRANDING)).toEqual([
+      expect.objectContaining({ status: "live" }),
+    ]);
+    expect(items.has("studio-1/liveNow/brand-1/session-a")).toBe(true);
   });
 
   it("says when only the Today screen's copy couldn't be written", async () => {
@@ -371,5 +423,123 @@ describe("BrandingLiveSessionsManager", () => {
     await vi.advanceTimersByTimeAsync(LIVE_NOW_REFRESH_MS);
 
     expect(live.value).toHaveLength(1);
+  });
+
+  describe("trackSession()", () => {
+    /** The session as a member's device in it sees it: running until ended. */
+    function track(
+      manager: ReturnType<typeof setup>["manager"],
+      options: { entryId?: string; onEndFailed?: () => void } = {}
+    ) {
+      const endedAt = signal<number | null>(null);
+      const stop = manager.trackSession({
+        customizationLocator: "studio-1.brand-1",
+        sessionId: "session-a",
+        endedAt,
+        ...options,
+      });
+      return { endedAt, stop };
+    }
+
+    it("marks the session ended on any member's device, finding it by the session", async () => {
+      const { manager, items } = setup();
+      await manager.save(BRANDING, entry({ id: "live_1" }));
+      // As after a reload, or on a co-host's device: not told the entry.
+      const { endedAt } = track(manager);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      endedAt.value = 1234;
+
+      await vi.waitFor(async () =>
+        expect(await manager.list(BRANDING)).toEqual([
+          expect.objectContaining({
+            status: "ended",
+            endedAt: 1234,
+          }),
+        ])
+      );
+      expect(items.has("studio-1/liveNow/brand-1/live_1")).toBe(false);
+      expect(await manager.listLiveNow("studio-1.brand-1")).toEqual([]);
+    });
+
+    it("keeps saying the session is running, so it stays on the Today screen past the time limit", async () => {
+      vi.useFakeTimers();
+      const { manager } = setup();
+      await manager.save(BRANDING, entry({ id: "live_1" }));
+      track(manager, { entryId: "live_1" });
+
+      await vi.advanceTimersByTimeAsync(LIVE_SESSION_STALE_MS * 2);
+
+      expect(await manager.listLiveNow("studio-1.brand-1")).toEqual([
+        expect.objectContaining({ id: "live_1" }),
+      ]);
+    });
+
+    it("lets a session go from the Today screen once no member's device is in it", async () => {
+      vi.useFakeTimers();
+      const { manager } = setup();
+      await manager.save(BRANDING, entry({ id: "live_1" }));
+      const { stop } = track(manager, { entryId: "live_1" });
+      await vi.advanceTimersByTimeAsync(LIVE_SESSION_HEARTBEAT_MS);
+
+      stop();
+      await vi.advanceTimersByTimeAsync(LIVE_SESSION_STALE_MS + 1000);
+
+      expect(await manager.listLiveNow("studio-1.brand-1")).toEqual([]);
+      // Still in the members' list, which says it went quiet.
+      expect(await manager.list(BRANDING)).toEqual([
+        expect.objectContaining({ status: "live" }),
+      ]);
+    });
+
+    it("leaves a session another member removed, or started again, alone", async () => {
+      const { manager } = setup();
+      await manager.save(BRANDING, entry({ id: "live_1" }));
+      const { endedAt } = track(manager, { entryId: "live_1" });
+      await manager.update(BRANDING, "live_1", (current) => ({
+        ...current,
+        sessionId: "session-b",
+      }));
+
+      endedAt.value = 1234;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(await manager.list(BRANDING)).toEqual([
+        expect.objectContaining({ status: "live", sessionId: "session-b" }),
+      ]);
+    });
+
+    it("does nothing for someone who can't see the branding's list", async () => {
+      const { manager, os } = setup();
+      await manager.save(BRANDING, entry({ id: "live_1" }));
+      vi.mocked(os.listDataWithPrefix).mockRejectedValue(
+        new Error("not_authorized")
+      );
+      vi.mocked(os.recordData).mockClear();
+      const { endedAt } = track(manager);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      endedAt.value = 1234;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(os.recordData).not.toHaveBeenCalled();
+    });
+
+    it("says when an ended session may still be on the Today screen", async () => {
+      const { manager, os } = setup();
+      await manager.save(BRANDING, entry({ id: "live_1" }));
+      vi.mocked(os.eraseData).mockResolvedValue({
+        success: false,
+        errorCode: "server_error",
+        errorMessage: "",
+      } as never);
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const onEndFailed = vi.fn();
+      const { endedAt } = track(manager, { entryId: "live_1", onEndFailed });
+
+      endedAt.value = 1234;
+
+      await vi.waitFor(() => expect(onEndFailed).toHaveBeenCalled());
+    });
   });
 });

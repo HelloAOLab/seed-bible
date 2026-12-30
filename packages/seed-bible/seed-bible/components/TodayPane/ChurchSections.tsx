@@ -53,7 +53,11 @@ export interface TodayChurchSources {
   /** Leaves Today for a running session, joining it if this reader isn't in it yet. */
   onJoinLiveSession: (sessionId: string) => void;
   /** Leaves Today to play a running session's stream in the reader. */
-  onWatchLiveStream: (stream: { title: string; streamUrl: string }) => void;
+  onWatchLiveStream: (stream: {
+    title: string;
+    streamUrl: string;
+    sessionId?: string;
+  }) => void;
   /**
    * Opens something the library features: a playlist or reading plan's page,
    * or an item beside its passage, playing its video there.

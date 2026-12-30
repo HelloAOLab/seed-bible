@@ -9,6 +9,7 @@ import {
 import { v4 as uuid } from "uuid";
 import {
   BrandingLiveSessionsError,
+  isLiveSessionStale,
   MAX_LIVE_SESSION_DESCRIPTION_LENGTH,
   MAX_LIVE_SESSION_TITLE_LENGTH,
   type BrandingLiveSession,
@@ -16,6 +17,7 @@ import {
   liveSessionThumbnail,
 } from "../../managers/BrandingLiveSessionsManager";
 import { useI18n } from "../../i18n/I18nManager";
+import { openConfirmDeleteModal } from "../ConfirmDeleteModal/ConfirmDeleteModal";
 import { Button } from "../Button/Button";
 import { IconButton } from "../IconButton/IconButton";
 import { TextField } from "../TextField/TextField";
@@ -69,7 +71,10 @@ function detailsOf(entry: BrandingLiveSession): BrandingLiveSessionDetails {
 
 /**
  * Starts a session from what the setup page or a draft holds, then leaves the
- * editor for its tab. Stays, and says so, when it can't start.
+ * editor for its tab. Stays, and says so, when it can't start. `onBusy` is
+ * told when starting begins and ends, which is only once any unsaved edits
+ * to the branding are settled; backing out of that question starts nothing.
+ * `onDraftGone` runs when another member started or removed the draft first.
  */
 function startLiveSession(
   state: SeedBibleState,
@@ -77,10 +82,15 @@ function startLiveSession(
   record: SeedBibleCustomization,
   details: BrandingLiveSessionDetails,
   draft: BrandingLiveSession | null,
-  failedMessage: string,
-  onSettled?: () => void
+  options: {
+    t: Translate;
+    onBusy: (busy: boolean) => void;
+    onDraftGone: () => void;
+  }
 ): void {
+  const { t } = options;
   leaveEditorFor(async () => {
+    options.onBusy(true);
     try {
       await state.app.startBrandingLiveSession(
         record,
@@ -90,11 +100,51 @@ function startLiveSession(
       editingLiveSession.value = null;
       return true;
     } catch (error) {
+      if (
+        error instanceof BrandingLiveSessionsError &&
+        error.code === "draft_gone"
+      ) {
+        state.app.toast(draftGoneMessage(t));
+        options.onDraftGone();
+        return false;
+      }
       console.error("Failed to start a live session:", error);
-      state.app.toast(failedMessage);
+      state.app.toast(
+        t("customization-live-start-failed", {
+          defaultValue: "Couldn't start the session. Please try again.",
+        })
+      );
       return false;
     } finally {
-      onSettled?.();
+      options.onBusy(false);
+    }
+  });
+}
+
+type Translate = ReturnType<typeof useI18n>["t"];
+
+function draftGoneMessage(t: Translate): string {
+  return t("customization-live-draft-gone", {
+    defaultValue: "Someone else already started or removed this draft",
+  });
+}
+
+/**
+ * Joins a running session, or shows its tab if this device is in it
+ * already, then leaves the editor for it.
+ */
+function joinLiveSession(
+  state: SeedBibleState,
+  leaveEditorFor: LeaveEditorFor,
+  sessionId: string,
+  onBusy: (busy: boolean) => void
+): void {
+  leaveEditorFor(async () => {
+    onBusy(true);
+    try {
+      return await state.app.joinBrandingLiveSession(sessionId);
+    } finally {
+      onBusy(false);
     }
   });
 }
@@ -113,6 +163,9 @@ export function CustomizationLiveView(props: {
   const sessions = useSignal<BrandingLiveSession[] | null>(null);
   const loadFailed = useSignal(false);
   const removing = useSignal<string | null>(null);
+  // The entry a Start or Join is under way for, so a second click doesn't
+  // start or join it twice.
+  const starting = useSignal<string | null>(null);
 
   const reload = async (customization: SeedBibleCustomization) => {
     try {
@@ -138,27 +191,9 @@ export function CustomizationLiveView(props: {
     return null;
   }
 
-  const join = (sessionId: string) =>
-    leaveEditorFor(async () => {
-      const open = state.tabs.tabs
-        .peek()
-        .find((tab) => tab.sharedSession?.id === sessionId);
-      if (open) {
-        state.app.selectTab(open.id);
-        return true;
-      }
-      try {
-        await state.app.joinSharedSession(sessionId);
-        return true;
-      } catch (error) {
-        console.error("Failed to join a live session:", error);
-        state.app.toast(
-          t("session-join-failed", {
-            defaultValue: "Couldn't join the shared session",
-          })
-        );
-        return false;
-      }
+  const join = (entry: BrandingLiveSession, sessionId: string) =>
+    joinLiveSession(state, leaveEditorFor, sessionId, (busy) => {
+      starting.value = busy ? entry.id : null;
     });
 
   const copyLink = async (sessionId: string) => {
@@ -182,48 +217,81 @@ export function CustomizationLiveView(props: {
     );
   };
 
-  const remove = async (entry: BrandingLiveSession) => {
-    removing.value = entry.id;
-    try {
-      await state.brandingLiveSessions.remove(record, entry.id);
-      sessions.value = (sessions.value ?? []).filter(
-        (item) => item.id !== entry.id
-      );
-    } catch (error) {
-      console.error("Failed to remove a live session:", error);
-      state.app.toast(
-        t("customization-live-remove-failed", {
+  const remove = (entry: BrandingLiveSession) =>
+    openConfirmDeleteModal(state.modals, {
+      id: `remove-live-session-${entry.id}`,
+      title: {
+        key: "customization-live-remove-title",
+        defaultValue: "Remove session?",
+      },
+      message: (translate) =>
+        entry.status === "live" && !isLiveSessionStale(entry)
+          ? translate("customization-live-remove-live-message", {
+              title: entry.title,
+              defaultValue:
+                "{{title}} keeps running for the people in it, but it comes off this list and the Today screen, so nobody else can find it to join.",
+            })
+          : entry.status === "draft"
+            ? translate("customization-live-remove-draft-message", {
+                title: entry.title,
+                defaultValue: "Delete the draft {{title}}?",
+              })
+            : translate("customization-live-remove-past-message", {
+                title: entry.title,
+                defaultValue: "Remove {{title}} from the list?",
+              }),
+      onConfirm: async () => {
+        removing.value = entry.id;
+        try {
+          await state.brandingLiveSessions.remove(record, entry.id);
+          sessions.value = (sessions.value ?? []).filter(
+            (item) => item.id !== entry.id
+          );
+        } catch (error) {
+          console.error("Failed to remove a live session:", error);
+          throw error;
+        } finally {
+          removing.value = null;
+        }
+      },
+      failedMessage: (translate) =>
+        translate("customization-live-remove-failed", {
           defaultValue: "Couldn't remove the session from the list",
-        })
-      );
-    } finally {
-      removing.value = null;
-    }
-  };
+        }),
+      toast: state.app.toast,
+    });
 
   const startDraft = (draft: BrandingLiveSession) =>
-    startLiveSession(
-      state,
-      leaveEditorFor,
-      record,
-      detailsOf(draft),
-      draft,
-      t("customization-live-start-failed", {
-        defaultValue: "Couldn't start the session. Please try again.",
-      })
-    );
+    startLiveSession(state, leaveEditorFor, record, detailsOf(draft), draft, {
+      t,
+      onBusy: (busy) => {
+        starting.value = busy ? draft.id : null;
+      },
+      onDraftGone: () => void reload(record),
+    });
 
   const now = Date.now();
   const all = sessions.value ?? [];
-  const live = all.filter((item) => item.status === "live");
+  // One no member's device has said is running for a while has probably
+  // ended without anyone able to mark it; it's no longer on the Today
+  // screen either, so it's listed with the past ones.
+  const quiet = (item: BrandingLiveSession) =>
+    item.status === "live" && isLiveSessionStale(item, now);
+  const live = all.filter((item) => item.status === "live" && !quiet(item));
   const drafts = all.filter((item) => item.status === "draft");
-  const past = all.filter((item) => item.status === "ended");
+  const past = all.filter((item) => item.status === "ended" || quiet(item));
 
   const describe = (entry: BrandingLiveSession): string => {
     if (entry.status === "draft" || entry.startedAt === null) {
       return t("customization-live-draft-edited", {
         time: formatUpdated(entry.updatedAt, language, now),
         defaultValue: "Draft · edited {{time}}",
+      });
+    }
+    if (quiet(entry)) {
+      return t("customization-live-quiet", {
+        time: formatUpdated(entry.lastSeenAt ?? entry.startedAt, language, now),
+        defaultValue: "No one who can edit this has been in it since {{time}}",
       });
     }
     const started = formatUpdated(entry.startedAt, language, now);
@@ -239,6 +307,7 @@ export function CustomizationLiveView(props: {
         });
   };
 
+  const busy = starting.value !== null || removing.value !== null;
   const renderSession = (entry: BrandingLiveSession) => {
     const sessionId = entry.status === "live" ? entry.sessionId : null;
     const thumbnail = liveSessionThumbnail(entry);
@@ -289,7 +358,12 @@ export function CustomizationLiveView(props: {
                 })}
                 onClick={() => void copyLink(sessionId)}
               />
-              <Button size="sm" onClick={() => join(sessionId)}>
+              <Button
+                size="sm"
+                disabled={busy}
+                loading={starting.value === entry.id}
+                onClick={() => join(entry, sessionId)}
+              >
                 {t("customization-live-join", { defaultValue: "Join" })}
               </Button>
             </>
@@ -304,7 +378,12 @@ export function CustomizationLiveView(props: {
                 })}
                 onClick={() => openLiveSetup(state, entry)}
               />
-              <Button size="sm" onClick={() => startDraft(entry)}>
+              <Button
+                size="sm"
+                disabled={busy}
+                loading={starting.value === entry.id}
+                onClick={() => startDraft(entry)}
+              >
                 {t("customization-live-start-draft", {
                   defaultValue: "Start",
                 })}
@@ -317,8 +396,8 @@ export function CustomizationLiveView(props: {
               title: entry.title,
               defaultValue: "Remove {{title}} from the list",
             })}
-            disabled={removing.value !== null}
-            onClick={() => void remove(entry)}
+            disabled={busy}
+            onClick={() => remove(entry)}
           />
         </span>
       </li>
@@ -332,7 +411,7 @@ export function CustomizationLiveView(props: {
           <p>
             {t("customization-live-explainer", {
               defaultValue:
-                "Lead a group through the Bible in a shared session. Only you move between passages, highlight and play audio, and everyone who joins sees this Custom Branding.",
+                "Lead a group through the Bible in a shared session. Only you move between passages, highlight and play audio, and everyone who opens its link sees this Custom Branding.",
             })}
           </p>
           <Button
@@ -480,19 +559,37 @@ export function CustomizationLiveSetupView(props: {
     busy.value = "draft";
     const now = Date.now();
     try {
-      await state.brandingLiveSessions.save(record, {
-        id: draft?.id ?? `live_${uuid()}`,
-        customizationId: record.id,
-        status: "draft",
-        sessionId: null,
-        ...details,
-        createdAt: draft?.createdAt ?? now,
-        updatedAt: now,
-        startedAt: null,
-        startedBy: null,
-        startedByName: null,
-        endedAt: null,
-      });
+      if (draft) {
+        // From the draft as stored now: another member may have started
+        // it, and saving over that would take their session off the list.
+        const saved = await state.brandingLiveSessions.update(
+          record,
+          draft.id,
+          (current) =>
+            current.status === "draft"
+              ? { ...current, ...details, updatedAt: now }
+              : null
+        );
+        if (!saved) {
+          state.app.toast(draftGoneMessage(t));
+          backToList();
+          return;
+        }
+      } else {
+        await state.brandingLiveSessions.save(record, {
+          id: `live_${uuid()}`,
+          customizationId: record.id,
+          status: "draft",
+          sessionId: null,
+          ...details,
+          createdAt: now,
+          updatedAt: now,
+          startedAt: null,
+          startedBy: null,
+          startedByName: null,
+          endedAt: null,
+        });
+      }
       state.app.toast(
         t("customization-live-draft-saved", { defaultValue: "Draft saved" })
       );
@@ -550,20 +647,13 @@ export function CustomizationLiveSetupView(props: {
     if (!details) {
       return;
     }
-    busy.value = "start";
-    startLiveSession(
-      state,
-      leaveEditorFor,
-      record,
-      details,
-      draft,
-      t("customization-live-start-failed", {
-        defaultValue: "Couldn't start the session. Please try again.",
-      }),
-      () => {
-        busy.value = null;
-      }
-    );
+    startLiveSession(state, leaveEditorFor, record, details, draft, {
+      t,
+      onBusy: (isBusy) => {
+        busy.value = isBusy ? "start" : null;
+      },
+      onDraftGone: backToList,
+    });
   };
 
   return (

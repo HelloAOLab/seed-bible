@@ -771,6 +771,15 @@ function ShowcaseTodayScreen({
       },
       onOpenPassage: (target) => openInNewTab(passageUrl(target)),
       church: {
+        onJoinLiveSession: (sessionId) => {
+          const url = new URL(
+            passageUrl({ bookId: passage.book, chapter: passage.chapter }),
+            window.location.href
+          );
+          url.searchParams.set("sessionId", sessionId);
+          openInNewTab(url.toString());
+        },
+        onWatchLiveStream: (stream) => openInNewTab(stream.streamUrl),
         onOpenReadingPlan: (plan) =>
           openInNewTab(
             sharedPageUrl(

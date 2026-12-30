@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type { SessionOptions } from "@packages/seed-bible/seed-bible/managers/SessionsManager";
 import {
   ABOUT_PANE_ID,
   MOBILE_BREAKPOINT,
@@ -300,12 +301,6 @@ const FULL_TOAST_MS = 3500;
 const TAPPABLE_TOAST_MS = 6000;
 
 /**
- * Every toast message that stays on screen for some time, in the order it was
- * shown. A toast replaced in the same instant it appeared is never painted, so
- * it is left out. Needs fake timers, so that "same instant" means "no timer
- * advanced in between".
- */
-/**
  * CasualOS's data records kept in memory for `state`, so a test can read back
  * what was stored, or change it the way another member's device would.
  */
@@ -338,6 +333,12 @@ function memoryRecords(state: SeedBibleState) {
   return { items, recordData, eraseData };
 }
 
+/**
+ * Every toast message that stays on screen for some time, in the order it was
+ * shown. A toast replaced in the same instant it appeared is never painted, so
+ * it is left out. Needs fake timers, so that "same instant" means "no timer
+ * advanced in between".
+ */
 function recordShownToasts(state: SeedBibleState) {
   const shown: string[] = [];
   let lastShownAt: number | null = null;
@@ -350,7 +351,10 @@ function recordShownToasts(state: SeedBibleState) {
   return shown;
 }
 
-function createMockSharedSession(id: string) {
+function createMockSharedSession(
+  id: string,
+  options: Partial<SessionOptions> = {}
+) {
   return {
     id,
     readingState: {
@@ -384,6 +388,7 @@ function createMockSharedSession(id: string) {
       hostUserId: null,
       highlightDurationSeconds: 16,
       endedAt: null,
+      ...options,
     }),
     connectedUsers: signal([]),
     isSynced: signal(true),
@@ -391,6 +396,11 @@ function createMockSharedSession(id: string) {
     removeSharedDecoration: vi.fn(),
     dispose: vi.fn(),
   } as any;
+}
+
+/** A session started for the branding `studio-1.brand-1`, as it's created. */
+function brandedSession(id: string) {
+  return createMockSharedSession(id, { customization: "studio-1.brand-1" });
 }
 
 async function createStateWithOptions(
@@ -711,7 +721,7 @@ describe("createSeedBibleState", () => {
 
     it("starts a session for a large group led by this user, with the branding on its join link, and lists it for the branding's members", async () => {
       const state = await createState();
-      const session = createMockSharedSession("session-live");
+      const session = brandedSession("session-live");
       mockSessionsManager.createSession.mockResolvedValue(session);
       const recordData = vi
         .spyOn(state.os, "recordData")
@@ -759,7 +769,7 @@ describe("createSeedBibleState", () => {
     it("starts a draft as that same entry, so it moves from Drafts to Live now", async () => {
       const state = await createState();
       mockSessionsManager.createSession.mockResolvedValue(
-        createMockSharedSession("session-live")
+        brandedSession("session-live")
       );
       const recordData = vi
         .spyOn(state.os, "recordData")
@@ -780,6 +790,11 @@ describe("createSeedBibleState", () => {
         startedByName: null,
         endedAt: null,
       };
+
+      vi.spyOn(state.os, "getData").mockResolvedValue({
+        success: true,
+        data: draft,
+      } as never);
 
       await state.app.startBrandingLiveSession(
         BRANDING,
@@ -817,7 +832,7 @@ describe("createSeedBibleState", () => {
 
     it("marks the listed session ended once the session ends, keeping changes other members made", async () => {
       const state = await createState();
-      const session = createMockSharedSession("session-live");
+      const session = brandedSession("session-live");
       mockSessionsManager.createSession.mockResolvedValue(session);
       const { items, eraseData } = memoryRecords(state);
       await state.app.startBrandingLiveSession(BRANDING, {
@@ -834,8 +849,11 @@ describe("createSeedBibleState", () => {
       });
 
       session.options.value = { ...session.options.value, endedAt: 1234 };
-      await waitFor(() => eraseData.mock.calls.length > 0);
+      await waitFor(
+        () => (items.get(address) as { status?: string })?.status === "ended"
+      );
 
+      expect(eraseData).toHaveBeenCalled();
       expect(items.get(address)).toEqual(
         expect.objectContaining({
           status: "ended",
@@ -849,7 +867,7 @@ describe("createSeedBibleState", () => {
 
     it("leaves a session another member removed off the list when it ends", async () => {
       const state = await createState();
-      const session = createMockSharedSession("session-live");
+      const session = brandedSession("session-live");
       mockSessionsManager.createSession.mockResolvedValue(session);
       const { items } = memoryRecords(state);
       await state.app.startBrandingLiveSession(BRANDING, {
@@ -872,7 +890,7 @@ describe("createSeedBibleState", () => {
     it("shows the session to visitors of the branding's Today screen while it runs", async () => {
       const state = await createState();
       mockSessionsManager.createSession.mockResolvedValue(
-        createMockSharedSession("session-live")
+        brandedSession("session-live")
       );
       const recordData = vi
         .spyOn(state.os, "recordData")
@@ -897,6 +915,7 @@ describe("createSeedBibleState", () => {
           streamUrl: null,
           thumbnailUrl: null,
           startedAt: expect.any(Number),
+          lastSeenAt: expect.any(Number),
         },
         { marker: "publicRead:seedBibleLiveNow" }
       );
@@ -906,7 +925,7 @@ describe("createSeedBibleState", () => {
       const state = await createState();
       const toasts = recordShownToasts(state);
       mockSessionsManager.createSession.mockResolvedValue(
-        createMockSharedSession("session-live")
+        brandedSession("session-live")
       );
       vi.spyOn(state.os, "recordData")
         .mockResolvedValueOnce({ success: true } as never)
@@ -932,7 +951,7 @@ describe("createSeedBibleState", () => {
 
     it("joins a session from the Today screen, leaving Today for its tab", async () => {
       const state = await createState();
-      const session = createMockSharedSession("session-live");
+      const session = brandedSession("session-live");
       mockSessionsManager.joinSession.mockResolvedValue(session);
       state.today.open();
 
@@ -946,6 +965,150 @@ describe("createSeedBibleState", () => {
         undefined
       );
       expect(state.today.isOpen.value).toBe(false);
+    });
+
+    it("marks the session ended from a member's device that joined it, as after a reload or on a co-host's device", async () => {
+      const state = await createState();
+      const { items } = memoryRecords(state);
+      vi.spyOn(state.os, "listDataWithPrefix").mockImplementation(
+        async (recordName, prefix) =>
+          Array.from(items.entries())
+            .filter(([key]) => key.startsWith(`${recordName}/${prefix}`))
+            .map(([address, data]) => ({ address, data })) as never
+      );
+      // Started on another device, or before this one reloaded.
+      await state.brandingLiveSessions.save(BRANDING, {
+        id: "live_1",
+        customizationId: "brand-1",
+        status: "live",
+        sessionId: "session-live",
+        title: "Sunday service",
+        description: null,
+        streamUrl: null,
+        thumbnailUrl: null,
+        createdAt: 100,
+        updatedAt: 100,
+        startedAt: 100,
+        startedBy: "user-2",
+        startedByName: "Ann",
+        endedAt: null,
+      });
+      const session = brandedSession("session-live");
+      mockSessionsManager.joinSession.mockResolvedValue(session);
+      await state.app.joinSharedSession("session-live");
+      await waitFor(
+        () => vi.mocked(state.os.listDataWithPrefix).mock.calls.length > 0
+      );
+
+      session.options.value = { ...session.options.value, endedAt: 1234 };
+
+      const address = "studio-1/liveSession/brand-1/live_1";
+      await waitFor(
+        () => (items.get(address) as { status?: string })?.status === "ended"
+      );
+      expect(items.has("studio-1/liveNow/brand-1/live_1")).toBe(false);
+    });
+
+    it("doesn't start a draft another member already started", async () => {
+      const state = await createState();
+      const { items } = memoryRecords(state);
+      const draft = {
+        id: "draft-easter",
+        customizationId: "brand-1",
+        status: "draft" as const,
+        sessionId: null,
+        title: "Easter service",
+        description: null,
+        streamUrl: null,
+        thumbnailUrl: null,
+        createdAt: 100,
+        updatedAt: 200,
+        startedAt: null,
+        startedBy: null,
+        startedByName: null,
+        endedAt: null,
+      };
+      const started = {
+        ...draft,
+        status: "live" as const,
+        sessionId: "their-session",
+        startedAt: 300,
+      };
+      items.set("studio-1/liveSession/brand-1/draft-easter", started);
+
+      await expect(
+        state.app.startBrandingLiveSession(
+          BRANDING,
+          {
+            title: draft.title,
+            description: null,
+            streamUrl: null,
+            thumbnailUrl: null,
+          },
+          draft
+        )
+      ).rejects.toMatchObject({ code: "draft_gone" });
+
+      expect(mockSessionsManager.createSession).not.toHaveBeenCalled();
+      expect(items.get("studio-1/liveSession/brand-1/draft-easter")).toEqual(
+        started
+      );
+    });
+
+    it("shows a session this device is already in from the Today screen, over any full page, without joining again", async () => {
+      const state = await createState();
+      const session = brandedSession("session-live");
+      // Somewhere to read, so leaving Today has a reader address to go to.
+      session.readingState.translationId.value = "BSB";
+      session.readingState.getUrlQueryParams.mockReturnValue({
+        book: "JHN",
+        chapter: "1",
+      });
+      mockSessionsManager.joinSession.mockResolvedValue(session);
+      await state.app.joinSharedSession("session-live");
+      const sessionTab = state.tabs.tabs.value.at(-1)!;
+      const otherTab = state.tabs.addTab();
+      state.tabs.selectTab(otherTab.id);
+      state.tabsLayout.setSelectedSlotTab(otherTab.id);
+      const fullPage = state.panes.openPane({
+        placement: "fullscreen",
+        title: "Full page",
+        component: () => null,
+      });
+      mockSessionsManager.joinSession.mockClear();
+      state.today.open();
+
+      await state
+        .getTodayScreenProps()
+        .church.onJoinLiveSession("session-live");
+
+      expect(state.tabs.selectedTabId.value).toBe(sessionTab.id);
+      expect(state.today.isOpen.value).toBe(false);
+      expect(
+        state.panes.panes.value.some((pane) => pane.id === fullPage.id)
+      ).toBe(false);
+      expect(mockSessionsManager.joinSession).not.toHaveBeenCalled();
+    });
+
+    it("plays a session's stream over any full page, so it can be seen", async () => {
+      const state = await createState();
+      const fullPage = state.panes.openPane({
+        placement: "fullscreen",
+        title: "Full page",
+        component: () => null,
+      });
+
+      state.getTodayScreenProps().church.onWatchLiveStream({
+        title: "Sunday service",
+        streamUrl: "https://youtube.com/live/abc",
+      });
+
+      expect(
+        state.panes.panes.value.some((pane) => pane.id === fullPage.id)
+      ).toBe(false);
+      expect(state.discover.inlineVideo.value).toMatchObject({
+        url: "https://youtube.com/live/abc",
+      });
     });
 
     it("plays a session's stream from the Today screen in the reader's video player, without joining", async () => {
@@ -968,7 +1131,7 @@ describe("createSeedBibleState", () => {
     it("keeps the session going, and says members won't see it, when it can't be listed", async () => {
       const state = await createState();
       const toasts = recordShownToasts(state);
-      const session = createMockSharedSession("session-live");
+      const session = brandedSession("session-live");
       mockSessionsManager.createSession.mockResolvedValue(session);
       vi.spyOn(state.os, "recordData").mockResolvedValue({
         success: false,
@@ -1007,7 +1170,7 @@ describe("createSeedBibleState", () => {
 
     /** A session started for the branding, then closed on this device. */
     async function startElsewhere(state: SeedBibleState) {
-      const session = createMockSharedSession("session-live");
+      const session = brandedSession("session-live");
       mockSessionsManager.createSession.mockResolvedValue(session);
       await state.app.startBrandingLiveSession(BRANDING, {
         title: "Sunday",
@@ -1058,7 +1221,7 @@ describe("createSeedBibleState", () => {
     it("changes the session this device has open directly", async () => {
       const state = await createState();
       memoryRecords(state);
-      const session = createMockSharedSession("session-live");
+      const session = brandedSession("session-live");
       mockSessionsManager.createSession.mockResolvedValue(session);
       await state.app.startBrandingLiveSession(BRANDING, {
         title: "Sunday",
@@ -1084,9 +1247,13 @@ describe("createSeedBibleState", () => {
     it("refuses to bring back a session that has ended", async () => {
       const state = await createState();
       const { items } = memoryRecords(state);
-      const session = await startElsewhere(state);
-      session.options.value = { ...session.options.value, endedAt: 1234 };
-      await waitFor(() => !items.has("studio-1/liveNow/brand-1/session-live"));
+      await startElsewhere(state);
+      // Ended on the device still in it.
+      await state.brandingLiveSessions.update(
+        BRANDING,
+        "session-live",
+        (current) => ({ ...current, status: "ended", endedAt: 1234 })
+      );
 
       await expect(
         state.app.updateBrandingLiveSession(BRANDING, "session-live", CHANGES)

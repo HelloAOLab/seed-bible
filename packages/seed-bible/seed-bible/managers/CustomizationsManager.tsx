@@ -562,6 +562,12 @@ export interface CustomizationsManager {
    */
   discardEditingCustomization: () => void;
   /**
+   * Throws away the draft's unsaved changes like
+   * `discardEditingCustomization`, but keeps the branding open in the
+   * editor, back as it was last saved.
+   */
+  revertEditingCustomization: () => void;
+  /**
    * True while `editingCustomization` differs from what's actually
    * persisted (a pending or in-flight auto-save). `false` when there's no
    * open draft.
@@ -1686,6 +1692,17 @@ export function createCustomizationsManager(
     editingCustomization.value = null;
     editingVariantId.value = null;
     saveConflict.value = null;
+  };
+
+  const revertEditingCustomization = (): void => {
+    const draft = editingCustomization.peek();
+    if (autoSaveTimer !== null) {
+      clearTimeout(autoSaveTimer);
+      autoSaveTimer = null;
+    }
+    if (draft) {
+      startEditing(draft.id);
+    }
   };
 
   /** Files copied into a studio by a share, old URL to new. */
@@ -3394,6 +3411,7 @@ export function createCustomizationsManager(
     startEditing,
     stopEditing,
     discardEditingCustomization,
+    revertEditingCustomization,
     hasUnsavedChanges,
     saveEditingCustomization,
     remove,

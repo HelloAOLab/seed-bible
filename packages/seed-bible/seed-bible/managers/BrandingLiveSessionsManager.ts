@@ -8,6 +8,7 @@ import {
   type SeedBibleCustomization,
 } from "./CustomizationsManager";
 import { parseRecordLocator } from "./SharedPagePath";
+import { webUrlSchema } from "./customizationModel";
 import { videoThumbnailUrl } from "./resolveLinkMedia";
 
 /** The longest title a live session can have. */
@@ -30,11 +31,28 @@ const LIVE_SESSION_MARKER = "private";
 const LIVE_NOW_MARKER = "publicRead:seedBibleLiveNow";
 
 /**
- * How long after it started a session still shows on the Today screen. A
- * session whose starter's device went away before marking it ended would
- * otherwise show as live forever.
+ * How often a member's device in a running session says it's still running,
+ * by refreshing the session's `lastSeenAt`.
  */
-export const LIVE_NOW_MAX_AGE_MS = 12 * 60 * 60 * 1000;
+export const LIVE_SESSION_HEARTBEAT_MS = 4 * 60 * 1000;
+
+/**
+ * How long a running session shows as live without a member's device in it
+ * saying so. A session whose end nobody who could mark it saw (the host's
+ * device died, or only non-members were left) would otherwise show as live
+ * forever. Several heartbeats long, so one missed doesn't hide it.
+ */
+export const LIVE_SESSION_STALE_MS = 15 * 60 * 1000;
+
+/** How many times ending a session tries to take it off the Today screen. */
+const END_ATTEMPTS = 3;
+
+/**
+ * A stream link as stored: a public web address or nothing. The setup form
+ * only saves those, but a session's details can be written by anyone in it,
+ * so what's read back is checked before it's put in a link.
+ */
+const streamUrlSchema = webUrlSchema.nullable().catch(null);
 
 /** How often an open Today screen checks for sessions starting or ending. */
 export const LIVE_NOW_REFRESH_MS = 60_000;
@@ -45,9 +63,11 @@ const liveNowSchema = z.object({
   customizationId: z.string().min(1),
   title: z.string(),
   description: z.string().nullable().default(null),
-  streamUrl: z.string().nullable(),
+  streamUrl: streamUrlSchema,
   thumbnailUrl: z.string().nullable(),
   startedAt: z.number(),
+  /** When a member's device in the session last said it was running. */
+  lastSeenAt: z.number().optional(),
 });
 
 /** A branding's running session, as visitors to its Today screen see it. */
@@ -87,7 +107,7 @@ const liveSessionSchema = z.object({
   sessionId: z.string().min(1).nullable(),
   title: z.string(),
   description: z.string().nullable().default(null),
-  streamUrl: z.string().nullable(),
+  streamUrl: streamUrlSchema,
   thumbnailUrl: z.string().nullable(),
   createdAt: z.number(),
   updatedAt: z.number(),
@@ -95,10 +115,31 @@ const liveSessionSchema = z.object({
   startedBy: z.string().nullable(),
   startedByName: z.string().nullable(),
   endedAt: z.number().nullable(),
+  /** When a member's device in the session last said it was running. */
+  lastSeenAt: z.number().optional(),
 });
 
 /** A shared session members prepared or started for a Custom Branding. */
 export type BrandingLiveSession = z.infer<typeof liveSessionSchema>;
+
+/**
+ * Whether a session marked live has gone quiet: no member's device in it
+ * has said it's running for `LIVE_SESSION_STALE_MS`. It may have ended
+ * without anyone able to mark it so.
+ */
+export function isLiveSessionStale(
+  session: {
+    startedAt: number | null;
+    lastSeenAt?: number;
+    updatedAt?: number;
+  },
+  now = Date.now()
+): boolean {
+  const seen = session.lastSeenAt ?? session.startedAt ?? session.updatedAt;
+  return seen === undefined || seen === null
+    ? false
+    : now - seen > LIVE_SESSION_STALE_MS;
+}
 
 /** What a member fills in when setting a session up, or changes later. */
 export interface BrandingLiveSessionDetails {
@@ -109,6 +150,12 @@ export interface BrandingLiveSessionDetails {
 }
 
 type BrandingRef = Pick<SeedBibleCustomization, "id" | "studioId">;
+
+/** Where a branding's sessions are kept: its record, and its id there. */
+interface BrandingPlace {
+  recordName: string;
+  customizationId: string;
+}
 
 function liveSessionsPrefix(customizationId: string): string {
   return `liveSession/${customizationId}/`;
@@ -144,6 +191,11 @@ export interface BrandingLiveSessionsManager {
     customization: BrandingRef,
     entry: BrandingLiveSession
   ) => Promise<void>;
+  /** The session as stored now, or null when it's gone. */
+  get: (
+    customization: BrandingRef,
+    id: string
+  ) => Promise<BrandingLiveSession | null>;
   /**
    * Saves what `apply` makes of the session as it's stored now, so a change
    * made elsewhere in the meantime isn't lost. Nothing is saved when `apply`
@@ -167,6 +219,26 @@ export interface BrandingLiveSessionsManager {
    */
   listLiveNow: (customizationLocator: string) => Promise<LiveNowSession[]>;
   /**
+   * Keeps a branding session's listing in step with the session while this
+   * device is in it: refreshes its `lastSeenAt` every
+   * `LIVE_SESSION_HEARTBEAT_MS`, and marks it ended once `endedAt` is set,
+   * taking it off the Today screen first. Works on any member's device in
+   * the session, so a reload or a co-host taking over doesn't leave it
+   * showing as live; on anyone else's it quietly does nothing, since they
+   * can't change the branding's list. `onEndFailed` runs when the session
+   * ended but may still show on the Today screen. Returns a function that
+   * stops it, without marking anything.
+   */
+  trackSession: (options: {
+    /** The session's `customization`, a `recordName.id` locator. */
+    customizationLocator: string;
+    sessionId: string;
+    /** The listing's id, when known; found by `sessionId` otherwise. */
+    entryId?: string;
+    endedAt: ReadonlySignal<number | null>;
+    onEndFailed?: () => void;
+  }) => () => void;
+  /**
    * Keeps the running sessions of the branding `customizationLocator` names
    * up to date while `active` is true, checking every
    * `LIVE_NOW_REFRESH_MS`, and as last seen while it's false. Empty without
@@ -189,13 +261,17 @@ export function createBrandingLiveSessionsManager(
     }
     return customizationRecordName(customization, userId ?? "");
   };
+  const placeOf = (customization: BrandingRef): BrandingPlace => ({
+    recordName: recordNameFor(customization),
+    customizationId: customization.id,
+  });
 
-  const list = async (
-    customization: BrandingRef
+  const listIn = async (
+    place: BrandingPlace
   ): Promise<BrandingLiveSession[]> => {
     const items = await os.listDataWithPrefix(
-      recordNameFor(customization),
-      liveSessionsPrefix(customization.id)
+      place.recordName,
+      liveSessionsPrefix(place.customizationId)
     );
     const sessions: BrandingLiveSession[] = [];
     for (const item of items) {
@@ -206,14 +282,48 @@ export function createBrandingLiveSessionsManager(
     }
     return sessions.sort((a, b) => b.updatedAt - a.updatedAt);
   };
+  const list = (customization: BrandingRef) => listIn(placeOf(customization));
 
-  const save = async (
-    customization: BrandingRef,
+  const eraseLiveNow = async (
+    place: BrandingPlace,
+    id: string,
+    attempts = 1
+  ): Promise<void> => {
+    let lastError: string | null = null;
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      const result = await os.eraseData(
+        place.recordName,
+        liveNowAddress(place.customizationId, id)
+      );
+      if (result.success || result.errorCode === "data_not_found") {
+        return;
+      }
+      lastError = result.errorMessage ?? null;
+    }
+    throw new BrandingLiveSessionsError(
+      lastError ?? "Failed to update the Today screen",
+      "live_now_failed"
+    );
+  };
+
+  const saveIn = async (
+    place: BrandingPlace,
     entry: BrandingLiveSession
   ): Promise<void> => {
+    const isLive = entry.status === "live" && !!entry.sessionId;
+    // Off the Today screen first, so visitors are never sent to a session
+    // the members' list already calls over. When that fails, the list is
+    // left as it was, so it still matches what visitors see.
+    if (!isLive) {
+      await eraseLiveNow(
+        place,
+        entry.id,
+        entry.status === "ended" ? END_ATTEMPTS : 1
+      );
+    }
     const result = await os.recordData(
-      recordNameFor(customization),
-      liveSessionAddress(customization.id, entry.id),
+      place.recordName,
+      liveSessionAddress(place.customizationId, entry.id),
       entry,
       { marker: LIVE_SESSION_MARKER }
     );
@@ -223,42 +333,42 @@ export function createBrandingLiveSessionsManager(
         result.errorCode ?? null
       );
     }
-    const recordName = recordNameFor(customization);
-    const address = liveNowAddress(customization.id, entry.id);
-    const publicResult =
-      entry.status === "live" && entry.sessionId
-        ? await os.recordData(
-            recordName,
-            address,
-            {
-              id: entry.id,
-              sessionId: entry.sessionId,
-              customizationId: entry.customizationId,
-              title: entry.title,
-              description: entry.description,
-              streamUrl: entry.streamUrl,
-              thumbnailUrl: entry.thumbnailUrl,
-              startedAt: entry.startedAt ?? entry.updatedAt,
-            } satisfies LiveNowSession,
-            { marker: LIVE_NOW_MARKER }
-          )
-        : await os.eraseData(recordName, address);
-    if (!publicResult.success && publicResult.errorCode !== "data_not_found") {
+    if (!isLive) {
+      return;
+    }
+    const publicResult = await os.recordData(
+      place.recordName,
+      liveNowAddress(place.customizationId, entry.id),
+      {
+        id: entry.id,
+        sessionId: entry.sessionId!,
+        customizationId: entry.customizationId,
+        title: entry.title,
+        description: entry.description,
+        streamUrl: entry.streamUrl,
+        thumbnailUrl: entry.thumbnailUrl,
+        startedAt: entry.startedAt ?? entry.updatedAt,
+        lastSeenAt: entry.lastSeenAt ?? entry.startedAt ?? entry.updatedAt,
+      } satisfies LiveNowSession,
+      { marker: LIVE_NOW_MARKER }
+    );
+    if (!publicResult.success) {
       throw new BrandingLiveSessionsError(
         publicResult.errorMessage ?? "Failed to update the Today screen",
         "live_now_failed"
       );
     }
   };
+  const save = (customization: BrandingRef, entry: BrandingLiveSession) =>
+    saveIn(placeOf(customization), entry);
 
-  const update = async (
-    customization: BrandingRef,
-    id: string,
-    apply: (current: BrandingLiveSession) => BrandingLiveSession | null
+  const getIn = async (
+    place: BrandingPlace,
+    id: string
   ): Promise<BrandingLiveSession | null> => {
     const result = await os.getData(
-      recordNameFor(customization),
-      liveSessionAddress(customization.id, id)
+      place.recordName,
+      liveSessionAddress(place.customizationId, id)
     );
     if (!result.success) {
       if (result.errorCode === "data_not_found") {
@@ -270,15 +380,28 @@ export function createBrandingLiveSessionsManager(
       );
     }
     const parsed = liveSessionSchema.safeParse(result.data);
-    if (!parsed.success) {
-      return null;
-    }
-    const next = apply(parsed.data);
+    return parsed.success ? parsed.data : null;
+  };
+  const get = (customization: BrandingRef, id: string) =>
+    getIn(placeOf(customization), id);
+
+  const updateIn = async (
+    place: BrandingPlace,
+    id: string,
+    apply: (current: BrandingLiveSession) => BrandingLiveSession | null
+  ): Promise<BrandingLiveSession | null> => {
+    const current = await getIn(place, id);
+    const next = current ? apply(current) : null;
     if (next) {
-      await save(customization, next);
+      await saveIn(place, next);
     }
     return next;
   };
+  const update = (
+    customization: BrandingRef,
+    id: string,
+    apply: (current: BrandingLiveSession) => BrandingLiveSession | null
+  ) => updateIn(placeOf(customization), id, apply);
 
   const remove = async (
     customization: BrandingRef,
@@ -324,14 +447,14 @@ export function createBrandingLiveSessionsManager(
     if (!result.success) {
       throw new BrandingLiveSessionsError("Failed to list live sessions");
     }
-    const oldest = Date.now() - LIVE_NOW_MAX_AGE_MS;
+    const now = Date.now();
     const sessions: LiveNowSession[] = [];
     for (const item of result.items) {
       const parsed = liveNowSchema.safeParse(item.data);
       if (
         parsed.success &&
         parsed.data.customizationId === locator.address &&
-        parsed.data.startedAt >= oldest
+        !isLiveSessionStale(parsed.data, now)
       ) {
         sessions.push(parsed.data);
       }
@@ -378,13 +501,117 @@ export function createBrandingLiveSessionsManager(
     return sessions;
   };
 
+  const trackSession: BrandingLiveSessionsManager["trackSession"] = ({
+    customizationLocator,
+    sessionId,
+    entryId,
+    endedAt,
+    onEndFailed,
+  }) => {
+    const locator = parseRecordLocator(customizationLocator);
+    if (!locator) {
+      return () => undefined;
+    }
+    const place: BrandingPlace = {
+      recordName: locator.recordName,
+      customizationId: locator.address,
+    };
+    const isThisSession = (current: BrandingLiveSession) =>
+      current.status === "live" && current.sessionId === sessionId;
+    // Set once the entry is found, or found missing (null).
+    let id: string | null | undefined = entryId;
+    let left = false;
+    let ending = false;
+    let timer: ReturnType<typeof setInterval> | null = null;
+    let stopWatching: (() => void) | null = null;
+    const quiet = () => {
+      if (timer !== null) clearInterval(timer);
+      timer = null;
+      stopWatching?.();
+      stopWatching = null;
+    };
+
+    // From the stored entry, which other members may have edited since,
+    // and not at all if they removed it or another device in the session
+    // already marked it.
+    const end = (at: number) => {
+      if (ending || !id) return;
+      ending = true;
+      quiet();
+      updateIn(place, id, (current) =>
+        isThisSession(current)
+          ? { ...current, status: "ended", updatedAt: at, endedAt: at }
+          : null
+      ).catch((error) => {
+        console.error("Failed to mark the live session ended:", error);
+        onEndFailed?.();
+      });
+    };
+
+    const begin = () => {
+      if (!id) return;
+      const at = endedAt.peek();
+      if (at !== null) {
+        end(at);
+        return;
+      }
+      if (left) return;
+      timer = setInterval(() => {
+        if (!id) return;
+        updateIn(place, id, (current) =>
+          isThisSession(current) ? { ...current, lastSeenAt: Date.now() } : null
+        ).then(
+          (saved) => {
+            if (!saved) quiet();
+          },
+          (error) => {
+            console.error("Failed to refresh the live session:", error);
+          }
+        );
+      }, LIVE_SESSION_HEARTBEAT_MS);
+      stopWatching = endedAt.subscribe((value) => {
+        if (value !== null) end(value);
+      });
+    };
+
+    if (id) {
+      begin();
+    } else {
+      // Someone who isn't a member can't read the list, and has nothing to
+      // keep in step.
+      listIn(place).then(
+        (entries) => {
+          id = entries.find(isThisSession)?.id ?? null;
+          begin();
+        },
+        () => {
+          id = null;
+        }
+      );
+    }
+
+    // Leaving a session that has ended (its tab closes as soon as it ends,
+    // maybe before the end was seen here) still marks it.
+    return () => {
+      left = true;
+      const at = endedAt.peek();
+      if (at !== null) {
+        end(at);
+      } else {
+        quiet();
+      }
+    };
+  };
+
   return {
     list,
     save,
+    get,
     update,
     remove,
     uploadThumbnail,
     listLiveNow,
     watchLiveNow,
+    trackSession,
   };
 }

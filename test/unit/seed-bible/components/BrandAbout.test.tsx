@@ -420,6 +420,7 @@ describe("BrandLogo", () => {
     expect(onWatch).toHaveBeenCalledWith({
       title: "Sunday service",
       streamUrl: "https://youtube.com/live/abc",
+      sessionId: "session-sunday",
     });
     expect(card()).toBeNull();
   });

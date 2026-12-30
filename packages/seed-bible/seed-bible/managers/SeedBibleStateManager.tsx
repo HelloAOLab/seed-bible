@@ -626,18 +626,22 @@ export interface AppState {
   ) => Promise<BrandingLiveSession>;
   /**
    * Joins a running branding session from outside the reader (Today, the
-   * branding's logo): shows its tab if it's open, else joins it, and says
-   * so when it can't.
+   * branding's logo, its editor): selects its tab if it's open, else joins
+   * it, closing whatever covers the reader; says so when it can't. Resolves
+   * whether the session is showing.
    */
-  joinBrandingLiveSession: (sessionId: string) => Promise<void>;
+  joinBrandingLiveSession: (sessionId: string) => Promise<boolean>;
   /**
    * Plays a running branding session's stream in the reader's video player
-   * from outside the reader (Today, the branding's logo), closing Today so
-   * it can be seen. Doesn't join the session.
+   * from outside the reader (Today, the branding's logo, a session's tab),
+   * closing Today and any full page so it can be seen. Doesn't join the
+   * session. With `sessionId`, a session this device is in, it plays beside
+   * that session's tab, selecting it first.
    */
   watchBrandingLiveStream: (stream: {
     title: string;
     streamUrl: string;
+    sessionId?: string;
   }) => void;
   /** True while one or more shared sessions are being joined. */
   isJoiningSession: ReadonlySignal<boolean>;
@@ -3988,6 +3992,36 @@ export function createSeedBibleState(
   // Participants watch for `endedAt` and auto-close their tab (see the
   // effect below), which is the behavior the host expects when they end
   // or close a shared tab.
+  // Branding sessions this device keeps the branding's live list in step
+  // with (see `BrandingLiveSessionsManager.trackSession`), by session id.
+  const brandingSessionTrackers = new Map<string, () => void>();
+  const trackBrandingSession = (
+    session: BibleReadingSession,
+    entryId?: string
+  ) => {
+    const customizationLocator = session.options.peek().customization;
+    if (!customizationLocator || brandingSessionTrackers.has(session.id)) {
+      return;
+    }
+    const endedAt = computed(() => session.options.value.endedAt);
+    brandingSessionTrackers.set(
+      session.id,
+      brandingLiveSessions.trackSession({
+        customizationLocator,
+        sessionId: session.id,
+        entryId,
+        endedAt,
+        onEndFailed: () =>
+          toast(
+            i18n.t("customization-live-end-failed", {
+              defaultValue:
+                "The session ended, but it may still show as live for a few minutes",
+            })
+          ),
+      })
+    );
+  };
+
   const wrapSessionLifecycle = (
     session: BibleReadingSession
   ): BibleReadingSession => {
@@ -4027,6 +4061,9 @@ export function createSeedBibleState(
         }
       }
 
+      // After the end above is written, so the tracker marks it.
+      brandingSessionTrackers.get(session.id)?.();
+      brandingSessionTrackers.delete(session.id);
       locallyHostedSessionIds.delete(session.id);
       void invitations.unpublishSession(session.id);
       originalDispose();
@@ -4418,6 +4455,17 @@ export function createSeedBibleState(
       customizationRecordName(customization, userId ?? ""),
       customization.id
     );
+    // Another member may have started or removed the draft since it was
+    // shown; starting it again would replace their session in the list.
+    if (draft) {
+      const current = await brandingLiveSessions.get(customization, draft.id);
+      if (current?.status !== "draft") {
+        throw new BrandingLiveSessionsError(
+          "The draft was started or removed",
+          "draft_gone"
+        );
+      }
+    }
     const session = await createSharedSessionWith({
       ...largeGroupSessionOptions(),
       title: details.title,
@@ -4438,6 +4486,7 @@ export function createSeedBibleState(
       startedBy: userId ?? os.connectionId,
       startedByName: login.profile.peek()?.name || null,
       endedAt: null,
+      lastSeenAt: now,
     };
     try {
       await brandingLiveSessions.save(customization, entry);
@@ -4462,29 +4511,7 @@ export function createSeedBibleState(
         return session;
       }
     }
-    // Ending the session takes it off the branding's live list. Watched
-    // here, on the starter's device, since other people in the session may
-    // not be members of the branding and can't change its list.
-    let ended = false;
-    const stopWatching = effect(() => {
-      const endedAt = session.options.value.endedAt;
-      if (ended || endedAt === null) {
-        return;
-      }
-      ended = true;
-      queueMicrotask(() => stopWatching());
-      // From the stored entry, which other members may have edited since,
-      // and not at all if they removed it.
-      brandingLiveSessions
-        .update(customization, entry.id, (current) =>
-          current.status === "live" && current.sessionId === session.id
-            ? { ...current, status: "ended", updatedAt: endedAt, endedAt }
-            : null
-        )
-        .catch((error) => {
-          console.error("Failed to mark the live session ended:", error);
-        });
-    });
+    trackBrandingSession(session, entry.id);
     return session;
   };
 
@@ -4579,6 +4606,7 @@ export function createSeedBibleState(
       });
 
       wrapSessionLifecycle(session);
+      trackBrandingSession(session);
 
       const tab = tabs.addTab(session);
       tabsLayout.setSelectedSlotTab(tab.id);
@@ -5443,11 +5471,13 @@ export function createSeedBibleState(
       .peek()
       .find((tab) => tab.sharedSession?.id === sessionId);
     if (open) {
-      tabsLayout.setSelectedSlotTab(open.id);
-      return;
+      handleSelectTab(open.id);
+      return true;
     }
     try {
+      panes.closeFullscreenPanes();
       await handleJoinSharedSession(sessionId);
+      return true;
     } catch (error) {
       console.error("Failed to join a live session:", error);
       const { t } = i18n;
@@ -5456,13 +5486,25 @@ export function createSeedBibleState(
           defaultValue: "Couldn't join the shared session",
         })
       );
+      return false;
     }
   };
   const watchBrandingLiveStream = (stream: {
     title: string;
     streamUrl: string;
+    sessionId?: string;
   }) => {
     today.close();
+    const open = stream.sessionId
+      ? tabs.tabs
+          .peek()
+          .find((tab) => tab.sharedSession?.id === stream.sessionId)
+      : undefined;
+    if (open) {
+      handleSelectTab(open.id);
+    } else {
+      panes.closeFullscreenPanes();
+    }
     discover.openMedia({
       title: stream.title,
       media: { url: stream.streamUrl },

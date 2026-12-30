@@ -2,9 +2,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
 import { SessionStreamButton } from "@packages/seed-bible/seed-bible/components/SessionLiveStream/SessionLiveStream";
-import { createDiscoverManager } from "@packages/seed-bible/seed-bible/managers/DiscoverManager";
-import { createModalManager } from "@packages/seed-bible/seed-bible/managers/ModalManager";
-import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
+import { createTestSeedBibleState } from "../testUtils/createTestSeedBibleState";
 import type {
   BibleReadingSession,
   SessionOptions,
@@ -30,10 +28,8 @@ describe("Watch the stream in a shared session", () => {
     container.remove();
   });
 
-  function setup(options: Partial<SessionOptions>) {
-    const modals = createModalManager();
-    const discover = createDiscoverManager({ modals });
-    const state = { discover, modals } as unknown as SeedBibleState;
+  async function setup(options: Partial<SessionOptions>) {
+    const state = await createTestSeedBibleState();
     const sessionOptions = signal({
       title: null,
       streamUrl: null,
@@ -41,13 +37,14 @@ describe("Watch the stream in a shared session", () => {
       ...options,
     } as SessionOptions);
     const session = {
+      id: "session-live",
       options: sessionOptions,
     } as unknown as BibleReadingSession;
-    return { state, session, sessionOptions, discover, modals };
+    return { state, session, sessionOptions };
   }
 
-  it("has the participants' Watch the stream button play it in the reader too", () => {
-    const { state, session, discover } = setup({
+  it("has the participants' Watch the stream button play it in the reader too, over any full page", async () => {
+    const { state, session } = await setup({
       title: "Sunday",
       streamUrl: YOUTUBE_LIVE,
     });
@@ -61,13 +58,21 @@ describe("Watch the stream in a shared session", () => {
     const button = container.querySelector<HTMLElement>("button")!;
     expect(button.textContent).toContain("Watch the stream");
 
+    const fullPage = state.panes.openPane({
+      placement: "fullscreen",
+      title: "Full page",
+      component: () => null,
+    });
     act(() => button.click());
-    expect(discover.inlineVideo.value?.url).toBe(YOUTUBE_LIVE);
+    expect(state.discover.inlineVideo.value?.url).toBe(YOUTUBE_LIVE);
+    expect(
+      state.panes.panes.value.some((pane) => pane.id === fullPage.id)
+    ).toBe(false);
     expect(onPlay).toHaveBeenCalled();
   });
 
-  it("keeps Watch the stream as a link for a stream the player can't show", () => {
-    const { state, session } = setup({
+  it("keeps Watch the stream as a link for a stream the player can't show", async () => {
+    const { state, session } = await setup({
       streamUrl: "https://facebook.com/ourchurch/live",
     });
     act(() =>

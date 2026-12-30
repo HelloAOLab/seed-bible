@@ -11,6 +11,7 @@ import {
   isConnectedUserHost,
   largeGroupSessionOptions,
   resolveViewingAreaVisibility,
+  SESSION_DETAILS_SAVE_TIMEOUT_MS,
   sharedAudioClockNow,
   type BibleReadingSession,
   type SharedAudioPlayback,
@@ -351,6 +352,7 @@ async function idleTicks(count: number): Promise<void> {
 
 describe("SessionsManager", () => {
   let getSharedDocumentMock: Mock;
+  let watchSavedMock: Mock;
   let sampleServerTimeMock: Mock;
   let mockMap: ReturnType<typeof createMockSharedMap>;
   let mockOptionsMap: ReturnType<typeof createMockSharedMap>;
@@ -485,6 +487,13 @@ describe("SessionsManager", () => {
     // trigger a real network connection whose async events fire after the
     // test has finished and crash an unrelated, later test.
     vi.spyOn(os, "clearBranchDeviceCache").mockImplementation(() => undefined);
+    // Same reason: the server's confirmations come over that websocket.
+    watchSavedMock = vi
+      .spyOn(os, "watchSharedDocumentSaved")
+      .mockImplementation(() => ({
+        saved: Promise.resolve(),
+        stop: vi.fn(),
+      }));
     // Same reason: the server clock samples over that websocket. Unanswered,
     // the clock stays unsynced unless a test answers it.
     sampleServerTimeMock = vi
@@ -568,6 +577,80 @@ describe("SessionsManager", () => {
     ]);
     expect(mockOptionsMap.get("hostUserId")).toBe("host-1");
     expect(mockDocument.unsubscribe).toHaveBeenCalled();
+  });
+
+  it("updateSessionDetails() keeps the session's document open until the server has the change", async () => {
+    mockOptionsMap.set("title", "Sunday");
+    let confirm!: () => void;
+    watchSavedMock.mockImplementation(() => ({
+      saved: new Promise<void>((resolve) => {
+        confirm = resolve;
+      }),
+      stop: vi.fn(),
+    }));
+    const manager = createSessionsManager(
+      os,
+      mockDataManager as any,
+      mockLoginManager as any,
+      mockHighlightsManager as any,
+      i18n,
+      discoverManager
+    );
+
+    let done = false;
+    const updating = manager
+      .updateSessionDetails("session-live", {
+        title: "Sunday evening",
+        streamUrl: null,
+        thumbnailUrl: null,
+      })
+      .then(() => {
+        done = true;
+      });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(watchSavedMock).toHaveBeenCalledWith(
+      null,
+      "session-live",
+      "session_data"
+    );
+    expect(done).toBe(false);
+    expect(mockDocument.unsubscribe).not.toHaveBeenCalled();
+
+    confirm();
+    await updating;
+    expect(mockDocument.unsubscribe).toHaveBeenCalled();
+  });
+
+  it("updateSessionDetails() fails, letting the document go, when the server doesn't confirm the change in time", async () => {
+    vi.useFakeTimers();
+    try {
+      mockOptionsMap.set("title", "Sunday");
+      watchSavedMock.mockImplementation(() => ({
+        saved: new Promise<void>(() => undefined),
+        stop: vi.fn(),
+      }));
+      const manager = createSessionsManager(
+        os,
+        mockDataManager as any,
+        mockLoginManager as any,
+        mockHighlightsManager as any,
+        i18n,
+        discoverManager
+      );
+
+      const updating = manager.updateSessionDetails("session-live", {
+        title: "Sunday evening",
+        streamUrl: null,
+        thumbnailUrl: null,
+      });
+      const failed = expect(updating).rejects.toThrow("didn't confirm");
+      await vi.advanceTimersByTimeAsync(SESSION_DETAILS_SAVE_TIMEOUT_MS);
+
+      await failed;
+      expect(mockDocument.unsubscribe).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("updateSessionDetails() lets the session's document go even when the change fails", async () => {
@@ -676,6 +759,26 @@ describe("SessionsManager", () => {
       "streamUrl",
       "https://youtube.com/live/abc"
     );
+  });
+
+  it("ignores a session's stream link that isn't a web address", async () => {
+    const manager = createSessionsManager(
+      os,
+      mockDataManager as any,
+      mockLoginManager as any,
+      mockHighlightsManager as any,
+      i18n,
+      discoverManager
+    );
+
+    // Anyone in a session can write its options, not only the setup form.
+    const session = await manager.createSession(undefined, {
+      title: "Sunday service",
+      streamUrl: "javascript:alert(document.cookie)",
+    });
+
+    expect(session.options.value.streamUrl).toBeNull();
+    expect(session.options.value.title).toBe("Sunday service");
   });
 
   it("getSessionUrl() keeps the session's Custom Branding on the join link", async () => {

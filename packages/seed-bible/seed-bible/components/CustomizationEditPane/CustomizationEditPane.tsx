@@ -757,19 +757,40 @@ function whenEditsSettled(state: SeedBibleState, leave: () => void): void {
 
 /**
  * Runs `run` once the draft's edits are settled, and closes the editor if it
- * resolves true, so whatever it opened shows.
+ * resolves true, so whatever it opened shows. "Discard changes" puts the
+ * branding back as it was saved but leaves it open, so when `run` fails the
+ * editor is still there, with what the page was showing.
  */
 function leaveEditorFor(
   state: SeedBibleState,
   run: Parameters<LeaveEditorFor>[0]
 ): void {
-  whenEditsSettled(state, () => {
+  const go = () => {
     void run().then((done) => {
       if (done) {
         closeCustomizationEditor(state);
       }
     });
-  });
+  };
+  if (!state.customizations.hasUnsavedChanges.peek()) {
+    go();
+    return;
+  }
+  openUnsavedChangesConfirm(
+    state.modals,
+    () => {
+      state.customizations.revertEditingCustomization();
+      go();
+    },
+    () => {
+      void (async () => {
+        // A failed save leaves the editor open so the changes aren't lost.
+        if (await saveCustomizationOrToast(state)) {
+          go();
+        }
+      })();
+    }
+  );
 }
 
 /**

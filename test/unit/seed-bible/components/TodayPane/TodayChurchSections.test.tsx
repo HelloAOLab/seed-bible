@@ -609,6 +609,7 @@ describe("Church sections on Today", () => {
       expect(props.church.onWatchLiveStream).toHaveBeenCalledWith({
         title: "Sunday service",
         streamUrl: "https://youtube.com/live/abc",
+        sessionId: "session-sunday",
       });
       const join = [...container.querySelectorAll("button")].find((button) =>
         button.textContent?.includes("Join")

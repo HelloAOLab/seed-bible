@@ -23,6 +23,7 @@ import type { LoginManager } from "@packages/seed-bible/seed-bible/managers/Logi
 import type { SettingsManager } from "@packages/seed-bible/seed-bible/managers/SettingsManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import { createTheme } from "@packages/seed-bible/seed-bible/managers/ThemeManager";
+import { createModalManager } from "@packages/seed-bible/seed-bible/managers/ModalManager";
 
 vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
   const { mockI18nManager } = await import("../testUtils/mockI18n");
@@ -116,10 +117,17 @@ async function renderLive(options: {
   sessions?: BrandingLiveSession[];
   listFails?: boolean;
   startFails?: boolean;
+  /** Whether joining a session shows it (the app says why when not). */
+  joinFails?: boolean;
   /** How saving a running session's changes fails, if it does. */
   updateFails?: "not_live" | "error";
   /** The draft or running session the setup page was opened on. */
   draft?: BrandingLiveSession;
+  /**
+   * Whether leaving the editor goes ahead, or is backed out of at its
+   * unsaved-changes question.
+   */
+  backsOutOfLeaving?: boolean;
 }) {
   const customization = options.customization ?? makeCustomization();
   const recordName = customization.studioId ?? "user-1";
@@ -154,11 +162,15 @@ async function renderLive(options: {
         ? [{ address: customization.id, data: customization }]
         : [],
   }));
-  vi.spyOn(os, "getData").mockResolvedValue({
-    success: false,
-    errorCode: "data_not_found",
-    errorMessage: "",
-  });
+  vi.spyOn(os, "getData").mockImplementation(async (record, address) =>
+    records.get(record)?.has(address)
+      ? ({ success: true, data: records.get(record)!.get(address) } as never)
+      : ({
+          success: false,
+          errorCode: "data_not_found",
+          errorMessage: "",
+        } as never)
+  );
   vi.spyOn(os, "listDataWithPrefix").mockImplementation(
     async (record, prefix) => {
       if (options.listFails) {
@@ -207,7 +219,9 @@ async function renderLive(options: {
   customizations.startEditing(customization.id);
 
   const toast = vi.fn();
-  const joinSharedSession = vi.fn(async (id: string) => ({ id }));
+  const joinBrandingLiveSession = vi.fn(
+    async (_id: string) => !options.joinFails
+  );
   const startBrandingLiveSession = vi.fn(async () => {
     if (options.startFails) {
       throw new Error("couldn't connect");
@@ -224,17 +238,18 @@ async function renderLive(options: {
     return options.draft;
   });
   const showCustomizationEditorSection = vi.fn();
+  const modals = createModalManager();
   const state = {
     customizations,
     brandingLiveSessions: createBrandingLiveSessionsManager(os, login),
     login,
     tabs: { tabs: signal([]) },
-    modals: { openModal: vi.fn(), closeModal: vi.fn() },
+    modals,
     gallery: { photos: signal([]), rememberPhoto: vi.fn() },
     showCustomizationEditorSection,
     app: {
       toast,
-      joinSharedSession,
+      joinBrandingLiveSession,
       startBrandingLiveSession,
       updateBrandingLiveSession,
       selectTab: vi.fn(),
@@ -246,7 +261,9 @@ async function renderLive(options: {
   /** What the editor did with the last "leave for" request: closed or stayed. */
   let left: Promise<boolean> | null = null;
   const leaveEditorFor = (run: () => Promise<boolean>) => {
-    left = run();
+    if (!options.backsOutOfLeaving) {
+      left = run();
+    }
   };
 
   const container = document.createElement("div");
@@ -304,7 +321,8 @@ async function renderLive(options: {
     recordName,
     toast,
     eraseData,
-    joinSharedSession,
+    modals,
+    joinBrandingLiveSession,
     startBrandingLiveSession,
     updateBrandingLiveSession,
     showCustomizationEditorSection,
@@ -420,23 +438,80 @@ describe("CustomizationLiveView", () => {
       view.buttonNamed("Join")!.click();
     });
     expect(await view.leftEditor()).toBe(true);
-    expect(view.joinSharedSession).toHaveBeenCalledWith("session-live");
+    expect(view.joinBrandingLiveSession).toHaveBeenCalledWith("session-live");
   });
 
-  it("stays in the editor and says so when joining fails", async () => {
+  it("stays in the editor when joining fails", async () => {
     const view = await renderLive({
       view: "live",
       sessions: [makeSession({ sessionId: "session-live" })],
+      joinFails: true,
     });
     cleanup = view.cleanup;
-    view.joinSharedSession.mockRejectedValueOnce(new Error("gone"));
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
 
     await act(async () => {
       view.buttonNamed("Join")!.click();
     });
     expect(await view.leftEditor()).toBe(false);
-    expect(view.toast).toHaveBeenCalledWith("Couldn't join the shared session");
+  });
+
+  it("won't join or start twice while the first click is still going", async () => {
+    const view = await renderLive({
+      view: "live",
+      sessions: [
+        makeSession({ sessionId: "session-live", title: "Sunday" }),
+        makeDraft(),
+      ],
+    });
+    cleanup = view.cleanup;
+    let finish!: (joined: boolean) => void;
+    view.joinBrandingLiveSession.mockImplementationOnce(
+      () =>
+        new Promise<boolean>((resolve) => {
+          finish = resolve;
+        })
+    );
+
+    await act(async () => {
+      view.buttonNamed("Join")!.click();
+    });
+    expect(view.buttonNamed("Join")!.disabled).toBe(true);
+    expect(view.buttonNamed("Start")!.disabled).toBe(true);
+    await act(async () => {
+      view.buttonNamed("Join")!.click();
+      view.buttonNamed("Start")!.click();
+    });
+    expect(view.joinBrandingLiveSession).toHaveBeenCalledTimes(1);
+    expect(view.startBrandingLiveSession).not.toHaveBeenCalled();
+
+    await act(async () => {
+      finish(false);
+    });
+    await settle();
+    expect(view.buttonNamed("Join")!.disabled).toBe(false);
+  });
+
+  it("lists a session no member has been in for a while with the past ones", async () => {
+    const longAgo = Date.now() - 2 * 60 * 60 * 1000;
+    const view = await renderLive({
+      view: "live",
+      sessions: [
+        makeSession({
+          sessionId: "session-quiet",
+          title: "Quiet",
+          startedAt: longAgo,
+          updatedAt: longAgo,
+          lastSeenAt: longAgo,
+        }),
+      ],
+    });
+    cleanup = view.cleanup;
+
+    expect(view.container.textContent).toContain("No sessions are running.");
+    expect(view.container.textContent).toContain("Past sessions");
+    expect(view.container.textContent).toContain(
+      "No one who can edit this has been in it since"
+    );
   });
 
   it("takes a session off the list for every member", async () => {
@@ -456,7 +531,28 @@ describe("CustomizationLiveView", () => {
     await act(async () => {
       view.buttonNamed("Remove Old from the list")!.click();
     });
+    // Asks first, and removes nothing until it's confirmed.
+    const modal = view.modals.modals.value.at(-1)!;
+    expect(view.records.get(view.recordName)?.size).toBe(1);
+    const modalContainer = document.createElement("div");
+    document.body.appendChild(modalContainer);
+    act(() => {
+      render(
+        modal.content({
+          t: (key, options) => (options?.defaultValue as string) ?? key,
+        }),
+        modalContainer
+      );
+    });
+    expect(modalContainer.textContent).toContain("Remove Old from the list?");
+    await act(async () => {
+      modalContainer
+        .querySelector<HTMLButtonElement>(".sb-session-settings-end")!
+        .click();
+    });
     await settle();
+    render(null, modalContainer);
+    modalContainer.remove();
 
     expect(view.container.textContent).toContain("No sessions are running.");
     expect(view.records.get(view.recordName)?.size).toBe(0);
@@ -692,6 +788,65 @@ describe("CustomizationLiveSetupView", () => {
     expect(saved.some(([key]) => key.startsWith("liveNow/"))).toBe(false);
   });
 
+  it("won't save over a draft another member started in the meantime", async () => {
+    const draft = makeDraft();
+    const started = {
+      ...draft,
+      status: "live" as const,
+      sessionId: "their-session",
+      startedAt: Date.now(),
+    };
+    const view = await renderLive({
+      view: "setup",
+      draft,
+      sessions: [started],
+    });
+    cleanup = view.cleanup;
+
+    await view.type("Title", "Easter Sunday");
+    await act(async () => {
+      view.buttonNamed("Save draft")!.click();
+    });
+    await settle();
+
+    expect(view.toast).toHaveBeenCalledWith(
+      "Someone else already started or removed this draft"
+    );
+    expect(view.showCustomizationEditorSection).toHaveBeenCalledWith("live");
+    expect(
+      view.records.get(view.recordName)!.get("liveSession/brand-1/draft-a")
+    ).toEqual(started);
+  });
+
+  it("goes back to the list, and says why, when the draft was started elsewhere before Start", async () => {
+    const draft = makeDraft();
+    const view = await renderLive({ view: "setup", draft, sessions: [draft] });
+    cleanup = view.cleanup;
+    view.startBrandingLiveSession.mockRejectedValueOnce(
+      new BrandingLiveSessionsError("gone", "draft_gone")
+    );
+
+    await view.submit();
+
+    expect(await view.leftEditor()).toBe(false);
+    expect(view.toast).toHaveBeenCalledWith(
+      "Someone else already started or removed this draft"
+    );
+    expect(view.showCustomizationEditorSection).toHaveBeenCalledWith("live");
+  });
+
+  it("can still start after backing out of the question about unsaved branding changes", async () => {
+    const view = await renderLive({ view: "setup", backsOutOfLeaving: true });
+    cleanup = view.cleanup;
+
+    await view.type("Title", "Sunday service");
+    await view.submit();
+
+    expect(view.startBrandingLiveSession).not.toHaveBeenCalled();
+    expect(view.buttonNamed("Start session")!.disabled).toBe(false);
+    expect(view.buttonNamed("Save draft")!.disabled).toBe(false);
+  });
+
   it("asks for a title before saving a draft", async () => {
     const view = await renderLive({ view: "setup" });
     cleanup = view.cleanup;
@@ -710,7 +865,7 @@ describe("CustomizationLiveSetupView", () => {
       streamUrl: "https://youtube.com/live/e",
       thumbnailUrl: "https://files.example/easter.jpg",
     });
-    const view = await renderLive({ view: "setup", draft });
+    const view = await renderLive({ view: "setup", draft, sessions: [draft] });
     cleanup = view.cleanup;
 
     const inputs = view.container.querySelectorAll("input");

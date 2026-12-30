@@ -198,7 +198,10 @@ export function createShowcaseTodayDemo(options: {
   onOpenPassage: TodayScreenProps["onOpenPassage"];
   church: Pick<
     TodayScreenProps["church"],
-    "onOpenReadingPlan" | "onOpenFeatured"
+    | "onOpenReadingPlan"
+    | "onOpenFeatured"
+    | "onJoinLiveSession"
+    | "onWatchLiveStream"
   >;
   /** Unix milliseconds; the made-up reading leads up to it. */
   now?: number;

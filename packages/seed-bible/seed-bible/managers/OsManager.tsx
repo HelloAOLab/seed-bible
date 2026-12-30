@@ -523,6 +523,41 @@ export function CasualOSManager(
   }
 
   /**
+   * Starts watching for the server to confirm it has stored every change
+   * made so far to a shared document (`getSharedDocument`'s `recordName`,
+   * `inst` and `docName`). The server's confirmation is only taken in while
+   * the document is open, and a change it never confirmed isn't sent again
+   * until the document is next opened, so keep the document open until
+   * `saved` resolves. Call it before making the change; `stop` ends the
+   * watch, as when nothing was changed and there's nothing to confirm.
+   */
+  function watchSharedDocumentSaved(
+    recordName: string | null,
+    inst: string,
+    docName: string
+  ): { saved: Promise<void>; stop: () => void } {
+    const branch = `doc/${docName}`;
+    let resolve!: () => void;
+    const saved = new Promise<void>((done) => {
+      resolve = done;
+    });
+    const subscription = getInstClient().onSyncUpdatesEvent.subscribe(
+      (event) => {
+        if (
+          event.type === "synced" &&
+          event.recordName === recordName &&
+          event.inst === inst &&
+          event.branch === branch
+        ) {
+          subscription.unsubscribe();
+          resolve();
+        }
+      }
+    );
+    return { saved, stop: () => subscription.unsubscribe() };
+  }
+
+  /**
    * Forgets which peers the inst client thinks are connected to a shared
    * document's branch, so the next `repo/watch_branch_devices` is treated as
    * a fresh start.
@@ -1270,6 +1305,7 @@ export function CasualOSManager(
     },
 
     getSharedDocument,
+    watchSharedDocumentSaved,
 
     /**
      * Times one round trip to the records server over the inst websocket,

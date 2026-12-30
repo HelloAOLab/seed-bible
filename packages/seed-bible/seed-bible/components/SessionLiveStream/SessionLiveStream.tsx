@@ -4,23 +4,23 @@ import type { BibleReadingSession } from "../../managers/SessionsManager";
 import { isPlayableVideo } from "../../managers/resolveLinkMedia";
 import { Button } from "../Button/Button";
 
-/** Plays a livestream in the reader's video player, as a video found in Discover plays. */
-function playStream(
-  state: SeedBibleState,
-  streamUrl: string,
-  title: string
-): void {
-  state.discover.openMedia({ title, media: { url: streamUrl } });
-}
-
 /**
  * "Watch the stream" for a stream link: `onWatch` plays it in the reader's
  * video player, when that player can show it. A link it can't show (or with
  * no `onWatch`) opens in a new tab instead. Nothing without a link.
  */
 export function WatchStreamButton(props: {
-  session: { title: string | null; streamUrl: string | null };
-  onWatch?: (session: { title: string; streamUrl: string }) => void;
+  session: {
+    title: string | null;
+    streamUrl: string | null;
+    /** The shared session the stream goes with, passed on to `onWatch`. */
+    sessionId?: string;
+  };
+  onWatch?: (stream: {
+    title: string;
+    streamUrl: string;
+    sessionId?: string;
+  }) => void;
   variant?: "ghost" | "secondary";
   className?: string;
 }) {
@@ -58,6 +58,7 @@ export function WatchStreamButton(props: {
             session.title ||
             t("session-live-stream", { defaultValue: "Live stream" }),
           streamUrl,
+          ...(session.sessionId ? { sessionId: session.sessionId } : {}),
         })
       }
     >
@@ -81,10 +82,10 @@ export function SessionStreamButton(props: {
   const { state, session, className, onPlay } = props;
   return (
     <WatchStreamButton
-      session={session.options.value}
+      session={{ ...session.options.value, sessionId: session.id }}
       className={className}
-      onWatch={({ title, streamUrl }) => {
-        playStream(state, streamUrl, title);
+      onWatch={(stream) => {
+        state.app.watchBrandingLiveStream(stream);
         onPlay?.();
       }}
     />

@@ -986,7 +986,7 @@ export const BRAND_ABOUT_LIMITS = {
   serviceTime: 100,
 } as const;
 
-const webUrlSchema = z
+export const webUrlSchema = z
   .url({ protocol: /^https?$/ })
   .max(MAX_WEBSITE_URL_LENGTH);
 
