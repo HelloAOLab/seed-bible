@@ -439,6 +439,7 @@ describe("registry installations", () => {
         installedExtensions: [],
         installedExtensionsMeta: {
           installedAtMs: {},
+          uninstalledAtMs: { [id]: Date.now() + 1000 },
           updatedAtMs: Date.now() + 1000,
         },
       },
@@ -576,6 +577,7 @@ describe("registry installations", () => {
         installedExtensions: [],
         installedExtensionsMeta: {
           installedAtMs: {},
+          uninstalledAtMs: { [id]: Date.now() + 1000 },
           updatedAtMs: Date.now() + 1000,
         },
       },
