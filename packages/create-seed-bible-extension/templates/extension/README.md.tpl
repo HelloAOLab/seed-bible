@@ -29,10 +29,9 @@ in `src/init.tsx`. Every call is checked against the permissions in
 - `npm run package`: checks, tests, builds, and writes `dist/site/`: the
   files to host yourself (see "Hosting it" below).
 - `npm run publish`: builds, uploads the bundle and a small manifest
-  describing it (an `ExtensionSet`), and prints that manifest's link. Anyone
-  can paste the link into Seed Bible's Settings > Extensions > "Add
-  extensions from a link" to install it. The link stays the same each time
-  you publish, so people who installed it get new versions automatically.
+  describing it (an `ExtensionSet`), and prints a direct install link to
+  share with readers. Seed Bible asks them to review permissions before
+  installing. Store submissions use the packaged site described below.
   The first run prompts you to log in
   once (an email and the code it sends you) and prints a
   `SEED_BIBLE_RECORD_KEY` to save for non-interactive publishes after that
@@ -69,9 +68,14 @@ Then pick a host:
   takes care of that on Cloudflare and Netlify, and GitHub Pages does it
   already.
 
-Share the hosted page, or its `extension-set.json` link. People who
-installed the extension get each new upload the next time they open Seed
-Bible.
+Share the hosted page. Readers choose **Install in Seed Bible** to open
+the permission prompt. Direct installs follow updates on your host. Store
+installations follow releases approved by a reviewer.
+
+For store review, sign in to Seed Bible and open **Extensions → My submissions**.
+Select `extension-set.json`, the compiled JavaScript and referenced images together
+from `dist/site/`. Check for private data before submitting. An administrator
+reviews each release. Return to **My submissions** for feedback.
 
 ## Permissions
 
