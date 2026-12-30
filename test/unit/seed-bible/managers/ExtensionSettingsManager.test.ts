@@ -341,6 +341,20 @@ describe("ExtensionSettingsManager", () => {
     expect(manager.getValue("ext-1", "greeting")).toBe("Loaded");
   });
 
+  it("handles the server being unreachable while loading", async () => {
+    vi.useRealTimers();
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    getDataMock.mockRejectedValue(new TypeError("Failed to fetch"));
+    const manager = create();
+    // Node reports an unhandled rejection only after a full turn.
+    await new Promise((resolve) => setImmediate(resolve));
+    process.off("unhandledRejection", unhandled);
+
+    expect(unhandled).not.toHaveBeenCalled();
+    expect(manager.getValue("ext-1", "count")).toBe(5);
+  });
+
   // Regression test: revert `extensionSettingValuesPayloadSchema` to `z.any()`
   // (or otherwise skip validation) and this fails, since the corrupt payload
   // would then be stored and surfaced as-is rather than discarded.

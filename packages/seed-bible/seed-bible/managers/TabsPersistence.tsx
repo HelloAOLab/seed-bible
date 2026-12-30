@@ -4,10 +4,11 @@ import {
   DEFAULT_CHAPTER_NUMBER,
 } from "../managers/BibleReadingManager";
 import type { TabSlotLayoutId } from "../managers/TabsLayoutManager";
+import { safeLocalStorage } from "../app/localStorage";
 
 // localStorage key holding the reader's non-ephemeral tab state so it survives a
 // browser refresh or a later revisit. Mirrors the pattern in ConfigManager.
-const TABS_STORAGE_KEY = "sb-tabs-state";
+export const TABS_STORAGE_KEY = "sb-tabs-state";
 
 // Bump when the persisted shape changes incompatibly; a stored blob with a
 // different version is ignored (treated as "no stored state").
@@ -108,18 +109,15 @@ export interface QueryReadingParams {
  * version — the caller then falls back to the default single-tab behavior.
  */
 export function readStoredTabsState(): PersistedTabsState | null {
-  if (typeof window === "undefined") {
-    return null;
-  }
   try {
-    const raw = window.localStorage.getItem(TABS_STORAGE_KEY);
+    const raw = safeLocalStorage.getItem(TABS_STORAGE_KEY);
     if (!raw) {
       return null;
     }
     const parsed = PersistedTabsStateSchema.safeParse(JSON.parse(raw));
     return parsed.success ? parsed.data : null;
   } catch {
-    // Ignore malformed/unavailable storage.
+    // Ignore malformed storage.
     return null;
   }
 }
@@ -132,18 +130,11 @@ export type PersistableTabsState = Omit<PersistedTabsState, "version">;
  * Best-effort: no-op during SSR or on storage errors.
  */
 export function writeStoredTabsState(state: PersistableTabsState): void {
-  if (typeof window === "undefined") {
-    return;
-  }
-  try {
-    const payload: PersistedTabsState = {
-      ...state,
-      version: TABS_STORAGE_VERSION,
-    };
-    window.localStorage.setItem(TABS_STORAGE_KEY, JSON.stringify(payload));
-  } catch {
-    // Best-effort; losing the cache only means a default load next time.
-  }
+  const payload: PersistedTabsState = {
+    ...state,
+    version: TABS_STORAGE_VERSION,
+  };
+  safeLocalStorage.setItem(TABS_STORAGE_KEY, JSON.stringify(payload));
 }
 
 /**
@@ -196,27 +187,16 @@ const APP_LAST_ACTIVE_KEY = "sb-app-last-active";
 
 /** When the app was last active on this device, or null if never recorded. */
 export function readAppLastActive(): number | null {
-  if (typeof window === "undefined") {
-    return null;
-  }
-  try {
-    const value = Number(window.localStorage.getItem(APP_LAST_ACTIVE_KEY));
-    return Number.isFinite(value) && value > 0 ? value : null;
-  } catch {
-    return null;
-  }
+  const value = Number(safeLocalStorage.getItem(APP_LAST_ACTIVE_KEY));
+  return Number.isFinite(value) && value > 0 ? value : null;
 }
 
-/** Records that the app is active now. Best-effort. */
+/**
+ * Records that the app is active now. Best-effort: without it, the newest tab
+ * use stands in (see {@link recordAbsenceSinceLastVisit}).
+ */
 export function writeAppLastActive(time: number): void {
-  if (typeof window === "undefined") {
-    return;
-  }
-  try {
-    window.localStorage.setItem(APP_LAST_ACTIVE_KEY, String(time));
-  } catch {
-    // Without it, the newest tab use stands in (see below).
-  }
+  safeLocalStorage.setItem(APP_LAST_ACTIVE_KEY, String(time));
 }
 
 /** A stretch of time the app wasn't in use, which doesn't age tabs. */
@@ -239,11 +219,8 @@ const awayPeriodsSchema = z.array(
 
 /** The times the app was away, oldest first, without overlaps. */
 export function readAwayPeriods(): AwayPeriod[] {
-  if (typeof window === "undefined") {
-    return [];
-  }
   try {
-    const raw = window.localStorage.getItem(APP_AWAY_KEY);
+    const raw = safeLocalStorage.getItem(APP_AWAY_KEY);
     const parsed = awayPeriodsSchema.safeParse(raw ? JSON.parse(raw) : []);
     return parsed.success ? parsed.data : [];
   } catch {
@@ -274,11 +251,8 @@ export function recordAbsence(since: number, now: number): void {
       merged.push({ ...period });
     }
   }
-  try {
-    window.localStorage.setItem(APP_AWAY_KEY, JSON.stringify(merged));
-  } catch {
-    // Without it, the time away counts against the tabs.
-  }
+  // If this isn't saved, the time away counts against the tabs.
+  safeLocalStorage.setItem(APP_AWAY_KEY, JSON.stringify(merged));
 }
 
 /**

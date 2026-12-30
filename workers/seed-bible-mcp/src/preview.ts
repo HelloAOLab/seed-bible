@@ -3,7 +3,10 @@
 // nothing; it reports what's set, what's missing, and links to open.
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import * as z from "zod/v4";
-import { fillSchemeDefaults } from "../../../packages/seed-bible/seed-bible/managers/customizationModel";
+import {
+  fillSchemeDefaults,
+  MIN_READABLE_CONTRAST_RATIO,
+} from "../../../packages/seed-bible/seed-bible/managers/customizationModel";
 import {
   chapterCoverage,
   countPublishedChapters,
@@ -15,6 +18,7 @@ import {
   type ContentItemStatus,
 } from "../../../packages/seed-bible/seed-bible/managers/customContent/schema";
 import {
+  baseThemeOf,
   kindOf,
   shareLink,
   claimLink,
@@ -22,6 +26,7 @@ import {
   type StoredVariant,
 } from "./branding";
 import { runStructured } from "./branding-tools";
+import { themeContrastWarnings, themeUnmeasuredPairs } from "./contrast";
 import type { ContentService } from "./content-service";
 import { seedBibleLinks } from "./seed-bible-link";
 
@@ -40,6 +45,7 @@ const CHECK_IDS = [
   "logo",
   "lightTheme",
   "darkTheme",
+  "contrast",
   "defaultTranslation",
   "about",
   "website",
@@ -93,6 +99,32 @@ export const previewOutputSchema = {
     })
     .describe(
       "The theme and logo readers see in light and dark mode. Look at each logo against its theme to check it reads clearly."
+    ),
+  contrast: z
+    .array(
+      z.object({
+        themeId: z.string(),
+        theme: z.string(),
+        pair: z.string(),
+        foreground: z.object({ key: z.string(), color: z.string() }),
+        background: z.object({ key: z.string(), color: z.string() }),
+        ratio: z.number(),
+        nearestContrastFixedKey: z
+          .string()
+          .describe(
+            "The color key nearestContrastFixedColor was measured on: a secondary or tertiary surface before a text color, and the primary color only when no surface shade reaches 4.5:1."
+          ),
+        nearestContrastFixedColor: z
+          .string()
+          .nullable()
+          .describe(
+            "The shade of that key's hue nearest its current color that reaches 4.5:1. Null when no shade of it does."
+          ),
+        detail: z.string(),
+      })
+    )
+    .describe(
+      `Text in each theme with less than ${MIN_READABLE_CONTRAST_RATIO}:1 contrast against what it sits on (WCAG AA), worst first within each theme. Fix each with updateCustomBrandingTheme().`
     ),
   content: z
     .object({
@@ -179,6 +211,24 @@ export function buildBrandingPreview(
   };
   const fallback = c.variants.find((v) => v.id === c.defaultVariantId);
 
+  const contrast = c.variants.flatMap((v) =>
+    themeContrastWarnings(v, baseThemeOf(v)).map((w) => ({
+      themeId: v.id,
+      theme: v.name,
+      ...w,
+    }))
+  );
+  const themesWithIssues = [...new Set(contrast.map((w) => w.theme))];
+  const unmeasured = c.variants.flatMap((v) =>
+    themeUnmeasuredPairs(v, baseThemeOf(v)).map(
+      (pair) => `${pair} in “${v.name}”`
+    )
+  );
+  const unmeasuredNote =
+    unmeasured.length > 0
+      ? ` Not measured, because a color is transparent, inherited or see-through: ${unmeasured.join("; ")}.`
+      : "";
+
   const content = items ? describeContent(items, c, locator) : null;
   const published = content?.items.byStatus.published ?? 0;
   const waiting = content
@@ -204,6 +254,12 @@ export function buildBrandingPreview(
       !!looks.dark,
       `Dark mode uses “${looks.dark?.theme}”.`,
       `No theme is built on the dark base, so dark mode falls back to “${fallback?.name ?? "the default"}”. Add one with addCustomBrandingTheme().`
+    ),
+    check(
+      "contrast",
+      contrast.length === 0,
+      `Text the themes change has at least ${MIN_READABLE_CONTRAST_RATIO}:1 contrast with what it sits on.${unmeasuredNote}`,
+      `${contrast.length} color pair${contrast.length === 1 ? " is" : "s are"} hard to read (under ${MIN_READABLE_CONTRAST_RATIO}:1) in ${themesWithIssues.map((t) => `“${t}”`).join(", ")}. contrast lists each pair, with the nearest shade of one of its colors that reaches it.${unmeasuredNote}`
     ),
     check(
       "defaultTranslation",
@@ -253,6 +309,7 @@ export function buildBrandingPreview(
     ready: checks.every((x) => x.ok),
     checks,
     looks,
+    contrast,
     content,
   };
 }
@@ -325,7 +382,7 @@ export function registerPreviewTool(
     "getCustomBrandingPreview",
     {
       description:
-        "Check how ready a Custom Branding is to show someone: what’s set and what’s missing (logo, light and dark themes, default translation, About card, website, published content), the theme and logo readers get in light and dark mode, content coverage by book, items tied to no passage, and the chapters with the most published items, with links that open each with the branding. Call it before showing a branding or a sample to the user.",
+        "Check how ready a Custom Branding is to show someone: what’s set and what’s missing (logo, light and dark themes, default translation, About card, website, published content), text in any theme too low in contrast to read (with the nearest shade of one of its colors that reads), the theme and logo readers get in light and dark mode, content coverage by book, items tied to no passage, and the chapters with the most published items, with links that open each with the branding. Call it before showing a branding or a sample to the user.",
       inputSchema: {
         brandingId: z
           .string()

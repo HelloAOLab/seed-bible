@@ -85,6 +85,12 @@ Test what a person can see and do in the app, not how the code is built.
 - One behavior per test. Aim for about 5–15 tests in total; a tiny fix may need 2–3. Order them so earlier tests set up later ones (for example, create a note before the test that deletes one) and say so in `before`.
 - Steps are exact actions with exact text to type ("Open **John 3**", "Type `Testing`"). Use the button and menu names the app shows. Give keyboard shortcuts for both Mac and Windows.
 - Each expected result is something the tester can see on screen, not "it works" or "the record is saved".
+- **Put each expected result with the steps that cause it.** The page shows it right under them, so testers never have to work out which result goes with which step. A test's `groups` each hold some `steps` and the `expected` results to check once those steps are done:
+  - End the group as soon as there's something worth checking, before the next step changes the screen or sends the tester to look somewhere else, like another browser or device. For example, "Click **Invite** in Ada's browser" ends with what Ada's browser shows, before "Look at your browser" starts a new group. If a result shows up partway through a step, split the step.
+  - A step with nothing worth checking goes in the same group as the next step that has something. Don't make up a result to give a step its own group ("The menu opens").
+  - A last step that only puts things back ("Turn Wi-Fi back on", "Change the language back to English") gets its own group. Never add it to the group before it, or the tester undoes what they're meant to look at before checking it. Its result is what shows things are back to normal ("The menus are in English again.").
+  - A result that describes several moments ("With no name, … With a name but no verse, …") is several results. Put each with its own steps.
+  - Many tests need only one group. Don't split a test just to have more.
 - List anything that can't be checked through the app (refactors, build or CI changes, logic fully covered by unit tests) in `notCovered`, in plain words.
 
 **The issue decides what should happen; the code supplies the details.** An expected result copied from the code passes no matter what, so it can't show the PR falling short of the issue. Most issues state the goal in general terms, so use the code and `en.json` for the exact labels and messages, and check that the issue's ask is met in substance:
@@ -106,6 +112,7 @@ The plain checklist in the PR comment leaves out `why`, so anything a tester mus
 3. **Read testers' results for earlier plans.** They're PR comments starting with `### 🧪 Manual test results`, and their `[Test plan](…?plan=seed-bible/<n>/<commit>)` link says which plan they used. Test IDs like `T3` refer to **that** plan's numbering, so match them to test titles in that plan's file. Also read any other comments where people describe testing the PR by hand.
 4. **Write the new plan:**
    - Keep tests whose feature didn't change, with the same wording and order, so returning testers recognize them. But fix any that pass where the code falls short of the issue (see "The issue decides what should happen" above), starting `why` with "Changed since commit `<earlier short commit>`: now checks what issue <number> asks for."
+   - If the earlier plan is `"version": 1`, its tests have one `steps` list and one `expected` list. Sort them into `groups` by working out which step causes each result, not by matching positions in the two lists. Regrouping alone doesn't make a test "changed".
    - Update tests whose feature changed, and add tests for new behavior. Start their `why` with "New since commit `<earlier short commit>`." or "Changed since commit `<earlier short commit>`: <what changed>."
    - Make sure everything that **failed or was blocked** in earlier results gets tested again, whether or not the new commits touched it. Start its `why` with "Failed on the plan for commit `<earlier short commit>`: <the tester's note, shortened>." (or "Blocked on …"). If the new commits were meant to fix it, say so.
    - Drop tests for behavior the PR no longer includes, and mention it in the summary.
@@ -127,7 +134,7 @@ Write the plan to `plans/seed-bible/<n>/<short commit>.json` in the `pr-test-pla
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "project": "Seed Bible",
   "title": "<PR title as on GitHub>",
   "summary": "Two or three plain sentences: what changed for the user and why.",
@@ -166,8 +173,19 @@ Write the plan to `plans/seed-bible/<n>/<short commit>.json` in the `pr-test-pla
           "title": "What this test checks, as a short sentence",
           "why": "Optional: why it matters / which part of the change it covers.",
           "before": "Optional: anything that must be true first.",
-          "steps": ["Exact action one.", "Exact action two."],
-          "expected": ["What appears on screen."]
+          "groups": [
+            {
+              "steps": ["Exact action one.", "Exact action two."],
+              "expected": ["What appears after action two."]
+            },
+            {
+              "steps": ["Exact action three."],
+              "expected": [
+                "What appears after action three.",
+                "Something else that appears."
+              ]
+            }
+          ]
         }
       ]
     }
@@ -177,7 +195,8 @@ Write the plan to `plans/seed-bible/<n>/<short commit>.json` in the `pr-test-pla
 ```
 
 - Text fields are plain text with three extras: `` `code` ``, `**bold**`, and bare `https://` links. HTML is shown as literal text, and every link must be `https://`.
-- Don't number tests yourself. The page numbers them T1, T2, … in reading order.
+- Every group needs at least one step and one expected result.
+- Don't number tests or steps yourself. The page numbers tests T1, T2, … in reading order, and steps 1, 2, … through the whole test, across its groups.
 - Never edit or delete another plan file, even an earlier plan for the same PR.
 
 Check it from the `pr-test-plans` checkout, and fix the JSON until it passes:
@@ -204,7 +223,7 @@ Go straight on to the comment once the push succeeds; don't wait for the site to
 
 ## 7. If the site can't be used
 
-If cloning, committing, or pushing fails, don't retry in other ways (no other repos, no file hosts, no artifacts). Post or update the comment without the link: keep the heading, note, marker and the plain checklist, and say in one line that the interactive page couldn't be published and why (the error, in plain words). If you couldn't clone the repo, write the checklist by hand in the same shape as `tools/plan.mjs checklist` produces. Either way, write the files into the scratch folder step 8 describes.
+If cloning, committing, or pushing fails, don't retry in other ways (no other repos, no file hosts, no artifacts). Post or update the comment without the link: keep the heading, note, marker and the plain checklist, and say in one line that the interactive page couldn't be published and why (the error, in plain words). If you couldn't clone the repo, write the checklist by hand in the same shape as `tools/plan.mjs checklist` produces: each test as a task (`- [ ] **T1 · <title>**`), then a `First: <before>` line if it has one, then each group's steps (numbered through the whole test, not restarting in each group) followed by a `- You should see: …` line. Either way, write the files into the scratch folder step 8 describes.
 
 ## 8. Post or update the comment
 

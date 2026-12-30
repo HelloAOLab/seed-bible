@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import escapeHtml from "escape-html";
 import type { ExtensionProjectMeta } from "./project.js";
 import { withScreenshotSrcs, type ImageFile } from "./images.js";
 
@@ -118,13 +119,6 @@ const HEADERS = `/${SET_FILE}
 /screenshot-*
   Cache-Control: public, max-age=31536000, immutable
 `;
-
-const escapeHtml = (text: string) =>
-  text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
 
 /**
  * A page for people who follow a link to the extension. The install link is

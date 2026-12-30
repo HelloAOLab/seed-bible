@@ -7,7 +7,11 @@ import {
 } from "@packages/seed-bible/seed-bible/managers/InactiveTabsManager";
 import { createTabs } from "@packages/seed-bible/seed-bible/managers/TabsManager";
 import { createTabsLayout } from "@packages/seed-bible/seed-bible/managers/TabsLayoutManager";
-import { createSavesManager } from "@packages/seed-bible/seed-bible/managers/SavesManager";
+import {
+  createSavesManager,
+  type SavesPayload,
+} from "@packages/seed-bible/seed-bible/managers/SavesManager";
+import { createInMemoryRecordStore } from "@packages/seed-bible/seed-bible/managers/OfflineRecordStore";
 import { createSettings } from "@packages/seed-bible/seed-bible/managers/SettingsManager";
 import { createFeaturesManager } from "@packages/seed-bible/seed-bible/managers/FeaturesManager";
 import { createBibleDataManager } from "@packages/seed-bible/seed-bible/managers/BibleDataManager";
@@ -110,9 +114,15 @@ describe("InactiveTabsManager", () => {
       signedIn?: boolean;
       config?: Record<string, unknown>;
       experiment?: boolean;
+      deviceStorage?: boolean;
     } = {}
   ) {
-    const { signedIn = true, config = {}, experiment = true } = options;
+    const {
+      signedIn = true,
+      config = {},
+      experiment = true,
+      deviceStorage = true,
+    } = options;
     const profile = signal<UserProfile | null>(
       signedIn ? ({ name: "Reader", config } as UserProfile) : null
     );
@@ -145,7 +155,12 @@ describe("InactiveTabsManager", () => {
       login
     );
     const tabsLayout = createTabsLayout(tabs, signal(true));
-    const saves = createSavesManager(os, login);
+    const saves = createSavesManager(
+      os,
+      login,
+      // jsdom has no IndexedDB, so leaving this out means no device storage.
+      deviceStorage ? { store: createInMemoryRecordStore<SavesPayload>() } : {}
+    );
     const settings = createSettings(os, login, navigation);
     const features = createFeaturesManager({
       isFeatureEnabled: () => experiment,
@@ -313,20 +328,14 @@ describe("InactiveTabsManager", () => {
     expect(manager.movedCount.value).toBe(0);
   });
 
-  it("keeps the tabs open when the save can't be stored", async () => {
+  it("keeps the tabs open when the device can't store the save", async () => {
     storeTabs([
       { bookId: "GEN", chapterNumber: 1, idleDays: 1 },
       { bookId: "EXO", chapterNumber: 2, idleDays: 25 },
     ]);
-    recordDataMock.mockResolvedValue({
-      success: false,
-      errorCode: "server_error",
-      errorMessage: "Server error.",
-    } as never);
-    const { manager, load, openChapters } = setup();
+    const { manager, load, openChapters } = setup({ deviceStorage: false });
 
     load();
-    await waitFor(() => recordDataMock.mock.calls.length > 0);
     await settle();
 
     expect(openChapters()).toEqual(["GEN 1", "EXO 2"]);

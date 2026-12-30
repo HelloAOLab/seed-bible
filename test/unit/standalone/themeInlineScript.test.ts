@@ -25,12 +25,14 @@ function readInlineThemeScript(): string {
 }
 
 /** The server-rendered head as the script sees it: Light, whatever the device. */
-function installServerRenderedHead(): void {
+function installServerRenderedHead(
+  presets: Record<string, string> = THEME_PRESET_STYLE_TEXT
+): void {
   document.head.innerHTML = [
     `<meta name="theme-color" id="sb-theme-color" content="${LIGHT_THEME.variables.background}" />`,
     `<style id="sb-theme-styles">${THEME_PRESET_STYLE_TEXT.light}</style>`,
     `<script type="application/json" id="sb-theme-presets">${JSON.stringify(
-      THEME_PRESET_STYLE_TEXT
+      presets
     )}</script>`,
   ].join("");
 }
@@ -205,5 +207,100 @@ describe("index.html pre-hydration theme script", () => {
 
     expect(runInlineThemeScript).not.toThrow();
     expect(paintedBackground()).toBe(LIGHT_THEME.variables.background);
+  });
+
+  it("falls back to the device scheme on a dark device when a saved theme is no longer in presets", () => {
+    installServerRenderedHead({
+      light: THEME_PRESET_STYLE_TEXT.light!,
+      dark: THEME_PRESET_STYLE_TEXT.dark!,
+    });
+    stubColorScheme(true);
+    localStorage.setItem(
+      "sb-profile-config-local",
+      JSON.stringify({ themeId: "christmas" })
+    );
+
+    runInlineThemeScript();
+
+    expect(document.getElementById("sb-theme-styles")?.textContent).toContain(
+      `--sb-background: ${DARK_THEME.variables.background};`
+    );
+    expect(paintedBackground()).toBe(DARK_THEME.variables.background);
+  });
+
+  it("falls back to the device scheme when a signed-in account's cached theme is no longer in presets", () => {
+    installServerRenderedHead({
+      light: THEME_PRESET_STYLE_TEXT.light!,
+      dark: THEME_PRESET_STYLE_TEXT.dark!,
+    });
+    stubColorScheme(true);
+    signInWithCachedProfile("user-1", { themeId: "christmas" });
+
+    runInlineThemeScript();
+
+    expect(paintedBackground()).toBe(DARK_THEME.variables.background);
+  });
+
+  it("keeps Light on a light device when a saved theme is no longer in presets", () => {
+    installServerRenderedHead({
+      light: THEME_PRESET_STYLE_TEXT.light!,
+      dark: THEME_PRESET_STYLE_TEXT.dark!,
+    });
+    stubColorScheme(false);
+    localStorage.setItem(
+      "sb-profile-config-local",
+      JSON.stringify({ themeId: "christmas" })
+    );
+
+    runInlineThemeScript();
+
+    expect(paintedBackground()).toBe(LIGHT_THEME.variables.background);
+  });
+
+  it("paints the theme a reader had before a seasonal theme that is no longer in presets", () => {
+    installServerRenderedHead({
+      light: THEME_PRESET_STYLE_TEXT.light!,
+      dark: THEME_PRESET_STYLE_TEXT.dark!,
+    });
+    stubColorScheme(false);
+    localStorage.setItem(
+      "sb-profile-config-local",
+      JSON.stringify({ themeId: "christmas", themeIdBeforeSeasonal: "dark" })
+    );
+
+    runInlineThemeScript();
+
+    expect(paintedBackground()).toBe(DARK_THEME.variables.background);
+  });
+
+  it("paints a signed-in account's theme from before a removed seasonal theme", () => {
+    installServerRenderedHead({
+      light: THEME_PRESET_STYLE_TEXT.light!,
+      dark: THEME_PRESET_STYLE_TEXT.dark!,
+    });
+    stubColorScheme(false);
+    signInWithCachedProfile("user-1", {
+      themeId: "christmas",
+      themeIdBeforeSeasonal: "dark",
+    });
+
+    runInlineThemeScript();
+
+    expect(paintedBackground()).toBe(DARK_THEME.variables.background);
+  });
+
+  it("keeps painting the seasonal theme while it is still in presets", () => {
+    installServerRenderedHead();
+    stubColorScheme(false);
+    localStorage.setItem(
+      "sb-profile-config-local",
+      JSON.stringify({ themeId: "christmas", themeIdBeforeSeasonal: "dark" })
+    );
+
+    runInlineThemeScript();
+
+    expect(document.getElementById("sb-theme-styles")?.textContent).toBe(
+      THEME_PRESET_STYLE_TEXT.christmas
+    );
   });
 });

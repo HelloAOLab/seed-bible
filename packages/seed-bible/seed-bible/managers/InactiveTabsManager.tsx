@@ -1,5 +1,6 @@
 import { computed, effect, signal, type ReadonlySignal } from "@preact/signals";
 import { z } from "zod";
+import { safeLocalStorage } from "../app/localStorage";
 import type { FeaturesManager } from "./FeaturesManager";
 import type { LoginManager } from "./LoginManager";
 import {
@@ -115,23 +116,16 @@ export interface InactiveTabsManager {
 }
 
 function readUnseenCount(): number {
-  try {
-    const value = Number(window.localStorage.getItem(UNSEEN_COUNT_KEY));
-    return Number.isInteger(value) && value > 0 ? value : 0;
-  } catch {
-    return 0;
-  }
+  const value = Number(safeLocalStorage.getItem(UNSEEN_COUNT_KEY));
+  return Number.isInteger(value) && value > 0 ? value : 0;
 }
 
 function writeUnseenCount(count: number): void {
-  try {
-    if (count > 0) {
-      window.localStorage.setItem(UNSEEN_COUNT_KEY, String(count));
-    } else {
-      window.localStorage.removeItem(UNSEEN_COUNT_KEY);
-    }
-  } catch {
-    // Best-effort; the notice still shows for this load.
+  // Best-effort; if it isn't saved, the notice still shows for this load.
+  if (count > 0) {
+    safeLocalStorage.setItem(UNSEEN_COUNT_KEY, String(count));
+  } else {
+    safeLocalStorage.removeItem(UNSEEN_COUNT_KEY);
   }
 }
 
@@ -230,12 +224,9 @@ export function createInactiveTabsManager(deps: {
     for (const tab of moved) {
       tabs.removeTab(tab.id);
     }
-    try {
-      window.localStorage.setItem(MOVED_TABS_KEY, JSON.stringify(movedTabs));
-    } catch {
-      // Another open window may then write these tabs back; they're saved
-      // in the folder either way.
-    }
+    // If this isn't saved, another open window may write these tabs back;
+    // they're saved in the folder either way.
+    safeLocalStorage.setItem(MOVED_TABS_KEY, JSON.stringify(movedTabs));
     setMovedCount(movedCount.peek() + moved.length);
     captureEvent("inactive_tabs_moved", { count: moved.length });
   };

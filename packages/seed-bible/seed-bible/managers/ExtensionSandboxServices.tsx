@@ -64,6 +64,7 @@ import type {
   SandboxState,
 } from "../extensions/protocol";
 import { Button } from "../components/Button/Button";
+import escapeHtml from "escape-html";
 
 /**
  * An id for a person that's stable per extension but reveals neither: the
@@ -508,14 +509,6 @@ function htmlToText(html: string): string {
   return html.replace(/<[^>]*>/g, "").trim();
 }
 
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
 /** Plain text as the note editor's HTML: a paragraph per blank-line block. */
 function textToHtml(text: string): string {
   return text
@@ -845,6 +838,8 @@ export function createSandboxServices(
           return null;
         }
         const isVideo = result.type === "video";
+        const image = allowedImage(isVideo ? result.thumbnail : result.image);
+        const durationSeconds = isVideo ? result.durationSeconds : undefined;
         return {
           type: "content",
           contentType: isVideo
@@ -855,12 +850,14 @@ export function createSandboxServices(
           reference: toDiscoverReference(result.reference),
           verses: result.verses,
           author: result.author ?? extensionTitle,
-          image: allowedImage(isVideo ? result.thumbnail : result.image),
+          image,
+          durationSeconds,
           content: (
             <LinkDetails
               url={url}
               author={result.author}
-              durationSeconds={isVideo ? result.durationSeconds : undefined}
+              // A thumbnail shows the duration itself.
+              durationSeconds={image ? undefined : durationSeconds}
             />
           ),
           ...(isVideo

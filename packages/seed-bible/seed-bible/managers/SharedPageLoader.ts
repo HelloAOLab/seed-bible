@@ -3,6 +3,10 @@ import type { CasualOSManager } from "./OsManager";
 import type { NavigationManager } from "./NavigationManager";
 import { userProfileSchema } from "./LoginManager";
 import {
+  findCustomizationByLocator,
+  type LoadedCustomizationLookup,
+} from "./customizationLookup";
+import {
   parseRecordLocator,
   parseSharedPagePath,
   type SharedPageKind,
@@ -79,12 +83,23 @@ interface Schema<T> {
 const SSR_SHARED_PAGE_TIMEOUT_MS = 5000;
 
 /**
+ * Who a shared playlist or reading plan is credited to: the user who made it,
+ * the record it's stored in, and the Custom Branding whose content library
+ * it says holds it.
+ */
+export interface SharedPageAuthor {
+  authorUserId: string;
+  recordName: string;
+  customizationLocator?: string;
+}
+
+/**
  * Reads a user's display name from their public profile record. Null when
  * they have none, or it couldn't be read. Read straight from the record
  * rather than through `LoginManager.getUserProfile`, which is written for
  * the signed-in user's own profile.
  */
-export async function loadSharedPageAuthorName(
+async function loadProfileName(
   os: CasualOSManager,
   userId: string
 ): Promise<string | null> {
@@ -102,6 +117,40 @@ export async function loadSharedPageAuthorName(
 }
 
 /**
+ * The name a shared playlist or reading plan is shown "By": its Custom
+ * Branding's name when it's from one's content library, since it's the
+ * ministry's and not whoever on its team happened to make it; otherwise its
+ * author's display name. Its author writes `customizationLocator`, so the
+ * branding is only credited when it's stored in that branding's library;
+ * otherwise anyone could put a ministry's name on their own playlist. Falls
+ * back to the author when the branding can't be read, or doesn't own the
+ * record. Null when neither has a name. `findLoadedCustomization` saves
+ * reading the branding again when it's the one the app already has, as it
+ * usually is: a library's share links open in its branding.
+ */
+export async function loadSharedPageAuthorName(
+  os: CasualOSManager,
+  author: SharedPageAuthor,
+  findLoadedCustomization?: LoadedCustomizationLookup
+): Promise<string | null> {
+  const locator = author.customizationLocator;
+  if (locator) {
+    const customization = await (findLoadedCustomization?.(locator) ??
+      findCustomizationByLocator(os, locator).then(
+        (found) => found?.customization ?? null
+      ));
+    const name =
+      customization?.contentRecordName === author.recordName
+        ? customization.name.trim()
+        : null;
+    if (name) {
+      return name;
+    }
+  }
+  return loadProfileName(os, author.authorUserId);
+}
+
+/**
  * Loads the record behind a shared content page of one `kind` whenever the
  * URL is on one, plus its author's name.
  */
@@ -110,10 +159,22 @@ export function createSharedPageLoader<T>(options: {
   navigation: Pick<NavigationManager, "currentUrl" | "initialUrl" | "basePath">;
   kind: SharedPageKind;
   schema: Schema<T>;
-  authorUserId: (item: T) => string;
+  author: (item: T) => SharedPageAuthor;
   initialSeed?: SharedPageSeed<T>;
+  /** The branding the app already has, so a library's isn't read again. */
+  findLoadedCustomization?: LoadedCustomizationLookup;
 }): SharedPageLoader<T> {
-  const { os, navigation, kind, schema, authorUserId, initialSeed } = options;
+  const {
+    os,
+    navigation,
+    kind,
+    schema,
+    author,
+    initialSeed,
+    findLoadedCustomization,
+  } = options;
+  const loadAuthorName = (item: T) =>
+    loadSharedPageAuthorName(os, author(item), findLoadedCustomization);
 
   const locatorFor = (url: URL): string | null => {
     const parsed = parseSharedPagePath(url.pathname, navigation.basePath);
@@ -173,7 +234,7 @@ export function createSharedPageLoader<T>(options: {
       return {
         locator,
         item,
-        authorName: await loadSharedPageAuthorName(os, authorUserId(item)),
+        authorName: await loadAuthorName(item),
       };
     } catch (err) {
       console.error(`Failed to load ${kind} page:`, err);
@@ -292,7 +353,7 @@ export function createSharedPageLoader<T>(options: {
     requestedLocator = locator;
     failedLocator.value = null;
     result.value = { locator, item, authorName: null };
-    void loadSharedPageAuthorName(os, authorUserId(item)).then((authorName) => {
+    void loadAuthorName(item).then((authorName) => {
       const current = result.peek();
       if (authorName && current?.locator === locator && current.item === item) {
         result.value = { ...current, authorName };

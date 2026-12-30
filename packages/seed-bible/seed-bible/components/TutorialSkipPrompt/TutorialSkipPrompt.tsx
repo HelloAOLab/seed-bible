@@ -1,4 +1,5 @@
 import "./TutorialSkipPrompt.css";
+import { useRef } from "preact/hooks";
 import { useI18n } from "../../i18n/I18nManager";
 import type { TutorialManager } from "../../managers/TutorialManager";
 import { Button } from "../Button/Button";
@@ -18,6 +19,7 @@ export function TutorialSkipPrompt({
   className?: string;
 }) {
   const { t } = useI18n();
+  const firstButtonRef = useRef<HTMLButtonElement | null>(null);
 
   if (!tutorial.skipPromptVisible.value) {
     return null;
@@ -30,10 +32,15 @@ export function TutorialSkipPrompt({
         defaultValue: "Turn off tutorials?",
       })}
       showClose={false}
+      initialFocusRef={firstButtonRef}
       onClose={tutorial.keepTutorials}
       footer={
         <div className="sb-tutorial-skip-prompt-actions">
-          <Button variant="ghost" onClick={tutorial.keepTutorials}>
+          <Button
+            variant="ghost"
+            buttonRef={firstButtonRef}
+            onClick={tutorial.keepTutorials}
+          >
             {t("tutorial.skipPromptKeep", { defaultValue: "Just this one" })}
           </Button>
           <Button variant="primary" onClick={tutorial.optOut}>

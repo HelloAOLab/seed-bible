@@ -23,6 +23,7 @@ export type PersonalTodaySectionType =
 export const CHURCH_TODAY_SECTION_TYPES = [
   "announcement",
   "recentContent",
+  "featuredContent",
   "readingPlan",
 ] as const;
 
@@ -101,6 +102,13 @@ const recentContentSchema = z.object({
     .catch(TODAY_LAYOUT_LIMITS.defaultItems),
 });
 
+/** Everything the library features, so it has nothing to choose. */
+const featuredContentSchema = z.object({
+  ...sectionBase,
+  type: z.literal("featuredContent"),
+  heading: headingSchema,
+});
+
 const readingPlanSchema = z.object({
   ...sectionBase,
   type: z.literal("readingPlan"),
@@ -112,12 +120,14 @@ const readingPlanSchema = z.object({
 const churchSectionSchema = z.discriminatedUnion("type", [
   announcementSchema,
   recentContentSchema,
+  featuredContentSchema,
   readingPlanSchema,
 ]);
 
 export type PersonalTodaySection = z.infer<typeof personalSectionSchema>;
 export type AnnouncementTodaySection = z.infer<typeof announcementSchema>;
 export type RecentContentTodaySection = z.infer<typeof recentContentSchema>;
+export type FeaturedContentTodaySection = z.infer<typeof featuredContentSchema>;
 export type ReadingPlanTodaySection = z.infer<typeof readingPlanSchema>;
 export type ChurchTodaySection = z.infer<typeof churchSectionSchema>;
 

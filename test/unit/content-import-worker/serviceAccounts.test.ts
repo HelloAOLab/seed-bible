@@ -820,12 +820,13 @@ describe("the importer's status, and putting it back", () => {
     const { casualos, worker, adminKey, memberKey } = setup();
     expect(await importer(worker, memberKey)).toEqual({
       status: 200,
-      body: { status: "none" },
+      body: { status: "none", userId: null },
     });
 
     await startImport(worker, adminKey, ["https://example.org/a"]);
     expect((await importer(worker, memberKey)).body).toEqual({
       status: "active",
+      userId: "service-1",
     });
     expect((await importer(worker, casualos.signIn("outsider"))).status).toBe(
       403
@@ -838,6 +839,7 @@ describe("the importer's status, and putting it back", () => {
 
     expect((await importer(worker, adminKey)).body).toEqual({
       status: "none",
+      userId: null,
     });
   });
 
@@ -849,6 +851,7 @@ describe("the importer's status, and putting it back", () => {
 
     expect((await importer(worker, memberKey)).body).toEqual({
       status: "removed",
+      userId: null,
     });
     const later = await startImport(worker, adminKey, [
       "https://example.org/b",
@@ -870,7 +873,7 @@ describe("the importer's status, and putting it back", () => {
 
     expect(await importer(worker, adminKey, "POST")).toEqual({
       status: 200,
-      body: { status: "active" },
+      body: { status: "active", userId: "service-1" },
     });
     expect(accountsInStudio(casualos)).toEqual([["service-1", "member"]]);
     expect(callsTo(casualos, "addStudioMember").at(-1)?.sessionKey).toBe(
@@ -925,6 +928,7 @@ describe("the importer's status, and putting it back", () => {
     expect(accountsInStudio(casualos)).toEqual([]);
     expect((await importer(worker, memberKey)).body).toEqual({
       status: "removed",
+      userId: null,
     });
   });
 
@@ -944,6 +948,7 @@ describe("the importer's status, and putting it back", () => {
     });
     expect((await importer(worker, adminKey)).body).toEqual({
       status: "removed",
+      userId: null,
     });
     const later = await startImport(worker, adminKey, [
       "https://example.org/b",
@@ -966,6 +971,7 @@ describe("the importer's status, and putting it back", () => {
 
     expect((await importer(worker, adminKey, "POST")).body).toEqual({
       status: "active",
+      userId: "service-1",
     });
     expect(accountsInStudio(casualos)).toEqual([["service-1", "member"]]);
   });
