@@ -151,15 +151,10 @@ function applyChatFirstDesktopTools(
 const LEADING_NAV_TOOL_IDS = new Set(["previous-chapter", "previous-item"]);
 
 /** Places in the desktop toolbar's primary group, the More button included. */
-const DESKTOP_PRIMARY_SLOTS = 4;
+const DESKTOP_PRIMARY_SLOTS = 6;
 
 /** Navigation tools that sit after More at the end of the desktop toolbar. */
 const TRAILING_NAV_TOOL_IDS = new Set(["next-chapter", "next-item"]);
-
-/** `findIndex` result, with "not found" mapped to the end of `list`. */
-function indexOrEnd(index: number, list: readonly unknown[]): number {
-  return index === -1 ? list.length : index;
-}
 
 /**
  * Breathing room between the reader's last content and the bottom chrome, in
@@ -1109,90 +1104,57 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       props.state.app.isCompactReader?.value ?? props.state.app.isMobile.value
   );
 
-  // Controllable tools that keep their own button instead of going into the
-  // More menu. On mobile that's just Discover (it has its own bottom tab).
-  // Chat is not kept out even under chat-first: the mobile bar is fixed at
-  // five tabs, so the More menu is chat's only home there. On desktop it's
-  // Discover
-  // plus Chat under chat-first — Books is not controllable, so it always
-  // stays. Everything else, including every extension tool, goes into More on
-  // mobile; on desktop it goes into More unless it all fits in the primary
-  // group (see `desktopToolsFit`).
-  const primaryToolIds = useComputed(
-    () =>
-      new Set(
-        !isSmallScreen.value && isChatFirst
-          ? ["open-discover", "open-chat"]
-          : ["open-discover"]
-      )
+  const visibleToolbarTools = useComputed(() =>
+    tools.value.filter((tool) => tool.visible.value)
   );
 
-  const moreTools = useComputed(() =>
-    tools.value.filter(
-      (tool) =>
-        tool.visible.value &&
-        tool.isControllable &&
-        !primaryToolIds.value.has(tool.id)
-    )
-  );
-
-  // Chapter navigation and other non-controllable tools, plus the primary ones.
-  const primaryBarTools = useComputed(() =>
-    tools.value.filter(
-      (tool) =>
-        tool.visible.value &&
-        (!tool.isControllable || primaryToolIds.value.has(tool.id))
-    )
-  );
-
-  // Whether every desktop tool fits on the bar. Like the mobile bar, the
-  // primary group (Today plus every non-navigation tool) has
-  // DESKTOP_PRIMARY_SLOTS places: when everything fits, More would only stand
-  // in for the last tool, so the tool itself is shown; when it doesn't, More
-  // takes the last place and holds the rest.
-  const desktopToolsFit = useComputed(() => {
-    if (isSmallScreen.value) return false;
-    const barToolCount = primaryBarTools.value.filter(
+  // The desktop toolbar's middle group (everything between the chapter or
+  // playlist navigation, apart from Today and More), in the order it fills up:
+  // tools that can't move into More (Books), then Discover and Chat, then the
+  // rest by priority. Chat-first puts Chat ahead of Discover.
+  const desktopGroupTools = useComputed(() => {
+    const leadingIds = isChatFirst
+      ? ["open-chat", "open-discover"]
+      : ["open-discover", "open-chat"];
+    const group = visibleToolbarTools.value.filter(
       (tool) =>
         !LEADING_NAV_TOOL_IDS.has(tool.id) &&
         !TRAILING_NAV_TOOL_IDS.has(tool.id)
-    ).length;
-    // The extra 1 is Today.
-    return 1 + barToolCount + moreTools.value.length <= DESKTOP_PRIMARY_SLOTS;
+    );
+    return [
+      ...group.filter((tool) => !tool.isControllable),
+      ...leadingIds.flatMap((id) =>
+        group.filter((tool) => tool.isControllable && tool.id === id)
+      ),
+      ...group.filter(
+        (tool) => tool.isControllable && !leadingIds.includes(tool.id)
+      ),
+    ];
   });
 
-  // The controllable tools that keep their own desktop button. Under
-  // chat-first, a full bar has room for only one of Search and Chat next to
-  // More, so Chat keeps its place and Search moves into More.
-  const desktopPinnedToolIds = useComputed(() =>
-    !desktopToolsFit.value &&
-    primaryBarTools.value.some((tool) => tool.id === "open-chat")
-      ? new Set(["open-chat"])
-      : primaryToolIds.value
-  );
-
-  // The tools shown directly in the desktop toolbar, apart from the More tools
-  // that fit (see `desktopToolsFit`).
-  const desktopBarTools = useComputed(() =>
-    tools.value.filter(
-      (tool) =>
-        tool.visible.value &&
-        (!tool.isControllable || desktopPinnedToolIds.value.has(tool.id))
-    )
-  );
-
-  // The tools in the More menu, or none when the menu (and its button) is not
-  // shown.
-  const moreMenuTools = useComputed(() => {
-    if (isSmallScreen.value) return moreTools.value;
-    if (desktopToolsFit.value) return [];
-    return tools.value.filter(
-      (tool) =>
-        tool.visible.value &&
-        tool.isControllable &&
-        !desktopPinnedToolIds.value.has(tool.id)
+  // How many of those get their own button. When they all fit beside Today,
+  // More would only stand in for the last one, so that tool is shown instead;
+  // when they don't, More takes the last place and holds the rest.
+  const desktopBarCount = useComputed(() => {
+    const group = desktopGroupTools.value;
+    // The 1 is Today.
+    if (1 + group.length <= DESKTOP_PRIMARY_SLOTS) return group.length;
+    return Math.max(
+      group.filter((tool) => !tool.isControllable).length,
+      DESKTOP_PRIMARY_SLOTS - 2
     );
   });
+
+  // The tools in the More menu, or none when the menu (and its button) is not
+  // shown. The mobile bar is fixed at five tabs, so there every tool without
+  // a tab of its own goes in, Chat included, even under chat-first.
+  const moreMenuTools = useComputed(() =>
+    isSmallScreen.value
+      ? visibleToolbarTools.value.filter(
+          (tool) => tool.isControllable && tool.id !== "open-discover"
+        )
+      : desktopGroupTools.value.slice(desktopBarCount.value)
+  );
 
   // Whether the chat tool is inside the More menu. Its unread badge is hidden
   // until the menu is opened, so the More button itself has to carry the
@@ -3388,7 +3350,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
 
                     {isMoreMenuOpen.value && (
                       <MoreMenu
-                        tools={moreTools.value}
+                        tools={moreMenuTools.value}
                         unreadChatIndicator={unreadChatIndicator.value}
                         chatWasMentioned={chats.wasMentioned.value}
                         hasTypingInChats={hasTypingInChats.value}
@@ -3432,36 +3394,17 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
                   )}
                   {audioPlayback.value &&
                     renderDesktopAudioControls(audioPlayback.value)}
-                  {(() => {
-                    const bar = desktopBarTools.value;
-                    // Today leads the primary group, right after the leading
-                    // chapter/playlist navigation; More closes it, right
-                    // before the trailing navigation.
-                    const todayIndex = indexOrEnd(
-                      bar.findIndex(
-                        (tool) => !LEADING_NAV_TOOL_IDS.has(tool.id)
-                      ),
-                      bar
-                    );
-                    const moreIndex = indexOrEnd(
-                      bar.findIndex((tool) =>
-                        TRAILING_NAV_TOOL_IDS.has(tool.id)
-                      ),
-                      bar
-                    );
-                    return [
-                      ...bar.slice(0, todayIndex).flatMap(renderDesktopTool),
-                      desktopTodayButton,
-                      ...bar
-                        .slice(todayIndex, moreIndex)
-                        .flatMap(renderDesktopTool),
-                      ...(desktopToolsFit.value
-                        ? moreTools.value.flatMap(renderDesktopTool)
-                        : []),
-                      moreMenuTools.value.length > 0 ? desktopMoreButton : null,
-                      ...bar.slice(moreIndex).flatMap(renderDesktopTool),
-                    ];
-                  })()}
+                  {visibleToolbarTools.value
+                    .filter((tool) => LEADING_NAV_TOOL_IDS.has(tool.id))
+                    .flatMap(renderDesktopTool)}
+                  {desktopTodayButton}
+                  {desktopGroupTools.value
+                    .slice(0, desktopBarCount.value)
+                    .flatMap(renderDesktopTool)}
+                  {moreMenuTools.value.length > 0 ? desktopMoreButton : null}
+                  {visibleToolbarTools.value
+                    .filter((tool) => TRAILING_NAV_TOOL_IDS.has(tool.id))
+                    .flatMap(renderDesktopTool)}
                 </>
               )}
             </div>

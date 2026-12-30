@@ -1976,6 +1976,12 @@ describe("BibleReaderToolbar mobile More menu", () => {
 });
 
 describe("BibleReaderToolbar — desktop toolbar and More menu", () => {
+  const EXTRA_TOOLS = [
+    ["extra-tool", "Extra Tool"],
+    ["extra-tool-two", "Extra Tool Two"],
+    ["extra-tool-three", "Extra Tool Three"],
+  ] as const;
+
   let container: HTMLDivElement;
   let originalInnerWidth: number;
   let originalInnerHeight: number;
@@ -2003,17 +2009,11 @@ describe("BibleReaderToolbar — desktop toolbar and More menu", () => {
     });
     expect(state.app.isMobile.value).toBe(false);
 
-    // Stands in for the tool that used to sit beside Search before Search
-    // and Discover became one button, so the bar still holds four tools and
-    // one more sends the fourth into More.
-    state.tools.registerToolbarTool({
-      id: "extra-tool",
-      priority: 120,
-      title: "Extra Tool",
-      icon: () => <span>extra</span>,
-      isVisible: () => true,
-      onSelect: vi.fn(),
-    });
+    // With Today, Books and Discover these fill the bar's six places, so one
+    // more tool sends the last of them into More.
+    EXTRA_TOOLS.forEach(([id, title], index) =>
+      registerExtensionTool(state, id, title, vi.fn(), 130 + index)
+    );
 
     await act(async () => {
       render(
@@ -2031,8 +2031,8 @@ describe("BibleReaderToolbar — desktop toolbar and More menu", () => {
     id: string,
     title: string,
     onSelect: () => void = vi.fn(),
-    // Lower than every built-in tool, so priority alone would put it first.
-    priority = 1
+    // After the extra tools, so it's the first to go into More.
+    priority = 200
   ) {
     state.tools.registerToolbarTool({
       id,
@@ -2070,7 +2070,7 @@ describe("BibleReaderToolbar — desktop toolbar and More menu", () => {
     expect(container.querySelector(".sb-more-menu")).not.toBeNull();
   }
 
-  it("puts extension tools in the More menu instead of the toolbar", async () => {
+  it("puts extension tools that don't fit in the More menu instead of the toolbar", async () => {
     const state = await renderToolbar();
 
     await act(async () => {
@@ -2097,7 +2097,7 @@ describe("BibleReaderToolbar — desktop toolbar and More menu", () => {
     const state = await renderToolbar();
 
     await act(async () => {
-      state.tools.unregisterToolbarTool("extra-tool");
+      for (const [id] of EXTRA_TOOLS) state.tools.unregisterToolbarTool(id);
     });
 
     expect(moreButton()).toBeNull();
@@ -2167,29 +2167,35 @@ describe("BibleReaderToolbar — desktop toolbar and More menu", () => {
     expect(state.sidebar.isSearchPanelOpen.value).toBe(false);
   });
 
-  it("shows Chat's unread count on the More button while Chat is inside the closed menu", async () => {
+  it("keeps Chat and its unread count on the bar however many extension tools there are", async () => {
     const state = await renderToolbar();
     await act(async () => {
+      // Lower than every built-in tool, so priority alone would put them first.
+      registerExtensionTool(state, "ext-one", "Extension One", vi.fn(), 1);
+      registerExtensionTool(state, "ext-two", "Extension Two", vi.fn(), 2);
       const chat = state.chats.createLocalSession();
       chat.appendMessage({ type: "text", text: "Hello" }, ["someone-else"]);
     });
     expect(state.chats.numberOfUnreadMessages.value).toBe(1);
 
-    // Chat is in More, not on the bar, so the badge has to be on More.
-    expect(barLabels()).not.toContain("Chat");
+    expect(barLabels()).toEqual([
+      "Previous Chapter",
+      "Today",
+      "Books",
+      "Discover",
+      "Chat",
+      "Extension One",
+      "More",
+      "Next Chapter",
+    ]);
     expect(
-      moreButton()!.querySelector(".sb-reader-toolbar-unread-indicator")
-        ?.textContent
+      container.querySelector(
+        '.sb-reader-toolbar-labeled button[aria-label="Chat"] .sb-reader-toolbar-unread-indicator'
+      )?.textContent
     ).toBe("1");
-
-    // Once the menu is open, the Chat entry carries the badge instead.
-    await openMenu();
     expect(
       moreButton()!.querySelector(".sb-reader-toolbar-unread-indicator")
     ).toBeNull();
-    expect(
-      container.querySelector(".sb-more-menu-unread-indicator")?.textContent
-    ).toBe("1");
   });
 
   it("lists the items of a tool with a submenu in the More menu, and runs the one picked", async () => {
@@ -2199,7 +2205,7 @@ describe("BibleReaderToolbar — desktop toolbar and More menu", () => {
     await act(async () => {
       state.tools.registerToolbarTool({
         id: "ext-menu",
-        priority: 1,
+        priority: 300,
         title: "Extension Menu",
         icon: () => <span>menu</span>,
         isVisible: () => true,
@@ -2244,7 +2250,7 @@ describe("BibleReaderToolbar — desktop toolbar and More menu", () => {
     expect(container.querySelector(".sb-more-menu")).toBeNull();
   });
 
-  it("shows the fourth tool itself instead of More when only four fit", async () => {
+  it("shows the sixth tool itself instead of More when exactly six fit", async () => {
     await renderToolbar();
 
     expect(moreButton()).toBeNull();
@@ -2254,11 +2260,13 @@ describe("BibleReaderToolbar — desktop toolbar and More menu", () => {
       "Books",
       "Discover",
       "Extra Tool",
+      "Extra Tool Two",
+      "Extra Tool Three",
       "Next Chapter",
     ]);
   });
 
-  it("swaps the fourth tool for More, holding it and the rest, when there are more than four", async () => {
+  it("swaps the sixth tool for More, holding it and the rest, when there are more than six", async () => {
     const state = await renderToolbar();
 
     await act(async () => {
@@ -2270,13 +2278,13 @@ describe("BibleReaderToolbar — desktop toolbar and More menu", () => {
       "Today",
       "Books",
       "Discover",
+      "Extra Tool",
+      "Extra Tool Two",
       "More",
       "Next Chapter",
     ]);
     await openMenu();
-    expect(menuLabels()).toEqual(
-      expect.arrayContaining(["Extra Tool", "Extension One"])
-    );
+    expect(menuLabels().sort()).toEqual(["Extension One", "Extra Tool Three"]);
   });
 
   it("shows Chat's unread count on the Chat button when Chat fits on the bar", async () => {
@@ -2304,7 +2312,7 @@ describe("BibleReaderToolbar — desktop toolbar and More menu", () => {
       state.tools.unregisterToolbarTool("extra-tool");
       state.tools.registerToolbarTool({
         id: "ext-menu",
-        priority: 1,
+        priority: 300,
         title: "Extension Menu",
         icon: () => <span>menu</span>,
         isVisible: () => true,
@@ -2459,7 +2467,7 @@ describe("BibleReaderToolbar — desktop toolbar and More menu", () => {
     await act(async () => {
       state.tools.registerToolbarTool({
         id: "find-it",
-        priority: 1,
+        priority: 200,
         title: "Find it",
         icon: () => <span>find-it</span>,
         isVisible: () => true,
@@ -5707,18 +5715,28 @@ describe("BibleReaderToolbar — chat-first desktop / laptop toolbar", () => {
   it("keeps Chat on the bar and puts what doesn't fit in More", async () => {
     const { state } = await renderToolbar({ chatFirst: true });
     await act(async () => {
-      state.tools.registerToolbarTool({
-        id: "ext-one",
-        priority: 1,
-        title: "Extension One",
-        icon: () => <span>ext-one</span>,
-        isVisible: () => true,
-        onSelect: vi.fn(),
-      });
+      ["One", "Two", "Three"].forEach((name, index) =>
+        state.tools.registerToolbarTool({
+          id: `ext-${name}`,
+          priority: index + 1,
+          title: `Extension ${name}`,
+          icon: () => <span>{name}</span>,
+          isVisible: () => true,
+          onSelect: vi.fn(),
+        })
+      );
     });
 
-    expect(barLabels()).toEqual(expect.arrayContaining(["Chat", "More"]));
-    expect(barLabels()).not.toContain("Discover");
+    expect(barLabels()).toEqual([
+      "Previous Chapter",
+      "Today",
+      "Books",
+      "Chat",
+      "Discover",
+      "Extension One",
+      "More",
+      "Next Chapter",
+    ]);
 
     await act(async () => {
       toolbarButton("More")!.dispatchEvent(
@@ -5729,7 +5747,7 @@ describe("BibleReaderToolbar — chat-first desktop / laptop toolbar", () => {
       Array.from(container.querySelectorAll(".sb-more-menu-label")).map(
         (el) => el.textContent
       )
-    ).toEqual(expect.arrayContaining(["Discover", "Extension One"]));
+    ).toEqual(expect.arrayContaining(["Extension Two", "Extension Three"]));
   });
 
   it("shows Chat even when there are no providers or chats under chat-first", async () => {
