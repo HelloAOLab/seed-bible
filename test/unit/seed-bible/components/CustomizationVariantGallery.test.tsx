@@ -1,7 +1,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
-import { CustomizationVariantGallery } from "@packages/seed-bible/seed-bible/components/SettingsPage/SettingsPage";
+import { ThemeGallery } from "@packages/seed-bible/seed-bible/components/ThemeGallery/ThemeGallery";
 import {
   buildBibleThemeFromCustomizationTheme,
   createCustomizationsManager,
@@ -73,7 +73,7 @@ function makeCustomization(
   };
 }
 
-describe("CustomizationVariantGallery", () => {
+describe("ThemeGallery with a Custom Branding", () => {
   let container: HTMLDivElement;
 
   beforeEach(() => {
@@ -95,6 +95,7 @@ describe("CustomizationVariantGallery", () => {
     const selectActiveVariant = vi.fn().mockResolvedValue(undefined);
     const state = {
       customizations: {
+        activeCustomization: signal(options.customization),
         activeVariant: signal(
           options.customization.variants.find(
             (v) => v.id === options.activeVariantId
@@ -112,13 +113,7 @@ describe("CustomizationVariantGallery", () => {
     } as unknown as SeedBibleState;
 
     act(() => {
-      render(
-        <CustomizationVariantGallery
-          state={state}
-          customization={options.customization}
-        />,
-        container
-      );
+      render(<ThemeGallery state={state} />, container);
     });
     return { selectActiveVariant };
   }
@@ -272,13 +267,7 @@ function renderWithRealManager(customization: SeedBibleCustomization) {
   const container = document.createElement("div");
   document.body.appendChild(container);
   act(() => {
-    render(
-      <CustomizationVariantGallery
-        state={state}
-        customization={customization}
-      />,
-      container
-    );
+    render(<ThemeGallery state={state} />, container);
   });
   const cards = Array.from(
     container.querySelectorAll<HTMLButtonElement>(".sb-theme-ready-card")
@@ -298,7 +287,7 @@ function renderWithRealManager(customization: SeedBibleCustomization) {
   return { container, cardNamed };
 }
 
-describe("CustomizationVariantGallery theme colors", () => {
+describe("ThemeGallery with a Custom Branding theme colors", () => {
   let cleanup: (() => void) | undefined;
 
   afterEach(() => {

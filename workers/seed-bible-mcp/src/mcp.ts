@@ -29,7 +29,6 @@ import {
   FONT_SIZES,
   SETTINGS_VIEWS,
   THEMES,
-  UI_SIZES,
   seedBibleIframe,
   seedBibleLinks,
   sessionIdFrom,
@@ -390,10 +389,6 @@ export function createBibleMcpServer(
           .enum(FONT_SIZES)
           .optional()
           .describe("The size of the Bible text."),
-        uiSize: z
-          .enum(UI_SIZES)
-          .optional()
-          .describe("The size of the menus and buttons."),
         keepScreenAwake: z
           .boolean()
           .optional()

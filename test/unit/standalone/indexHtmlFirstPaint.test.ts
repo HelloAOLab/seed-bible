@@ -17,7 +17,6 @@ import {
   MAX_SCRIPTURE_WIDTH,
   MIN_SCRIPTURE_WIDTH,
   READER_SETTINGS_MIRROR_KEY,
-  UI_SIZE_SCALE_MAP,
 } from "@packages/seed-bible/seed-bible/managers/SettingsManager";
 import { EARLY_TODAY_ATTR } from "@packages/seed-bible/seed-bible/components/TodayPane/TodayPane";
 import { LAYOUT_ATTRIBUTE } from "@packages/seed-bible/seed-bible/app/layoutAttribute";
@@ -80,15 +79,13 @@ describe("index.html early reader config script", () => {
     window.history.replaceState({}, "", "/");
   });
 
-  it("applies the saved UI size, font size, width and line height before the app loads", () => {
+  it("applies the saved font size, width and line height before the app loads", () => {
     const html = runEarlyConfig({
-      uiSize: "L",
       fontSize: "XL",
       scriptureWidth: 80,
       textConfig: { verse: { lineHeight: 2.1 } },
     });
 
-    expect(html.style.getPropertyValue("--sb-ui-scale")).toBe("1.15");
     expect(html.style.getPropertyValue("--sb-early-font-size")).toBe("20px");
     expect(html.style.getPropertyValue("--sb-scripture-width")).toBe("80ch");
     expect(html.style.getPropertyValue("--text-verse-line-height")).toBe("2.1");
@@ -115,7 +112,6 @@ describe("index.html early reader config script", () => {
 
   it("ignores values the settings parser would reject", () => {
     const html = runEarlyConfig({
-      uiSize: "HUGE",
       fontSize: "gigantic",
       scriptureWidth: 5000,
       textConfig: { verse: { lineHeight: "tall" } },
@@ -164,21 +160,19 @@ describe("index.html early config script: what gets marked as applied", () => {
     expect(html.hasAttribute("data-sb-early-config")).toBe(true);
   });
 
-  it("marks the page when only the UI size was saved", () => {
+  it("ignores a UI size saved before that setting was removed", () => {
     const html = runEarlyConfig({ uiSize: "XL" });
 
-    expect(html.style.getPropertyValue("--sb-ui-scale")).toBe("1.3");
-    expect(html.hasAttribute("data-sb-early-config")).toBe(true);
+    expect(html.getAttribute("style")).toBeNull();
+    expect(html.hasAttribute("data-sb-early-config")).toBe(false);
   });
 
   it("keeps earlier values, and the mark, when the text config is corrupt", () => {
     const html = runEarlyConfig({
-      uiSize: "L",
       scriptureWidth: 70,
       textConfig: "{not json",
     });
 
-    expect(html.style.getPropertyValue("--sb-ui-scale")).toBe("1.15");
     expect(html.style.getPropertyValue("--sb-scripture-width")).toBe("70ch");
     expect(html.hasAttribute("data-sb-early-config")).toBe(true);
   });
@@ -196,7 +190,6 @@ describe("index.html early config script: signed-in readers", () => {
     localStorage.setItem(
       READER_SETTINGS_MIRROR_KEY,
       JSON.stringify({
-        uiSize: "L",
         fontSize: "XXL",
         scriptureWidth: 100,
         verseLineHeight: 2,
@@ -205,7 +198,6 @@ describe("index.html early config script: signed-in readers", () => {
     new Function(earlyConfigScript())();
 
     const style = document.documentElement.style;
-    expect(style.getPropertyValue("--sb-ui-scale")).toBe("1.15");
     expect(style.getPropertyValue("--sb-early-font-size")).toBe("22px");
     expect(style.getPropertyValue("--sb-scripture-width")).toBe("100ch");
     expect(style.getPropertyValue("--text-verse-line-height")).toBe("2");
@@ -214,17 +206,17 @@ describe("index.html early config script: signed-in readers", () => {
   it("prefers the settings copy over the anonymous local config", () => {
     localStorage.setItem(
       "sb-profile-config-local",
-      JSON.stringify({ uiSize: "S" })
+      JSON.stringify({ fontSize: "S" })
     );
     localStorage.setItem(
       READER_SETTINGS_MIRROR_KEY,
-      JSON.stringify({ uiSize: "XL" })
+      JSON.stringify({ fontSize: "XL" })
     );
     new Function(earlyConfigScript())();
 
     expect(
-      document.documentElement.style.getPropertyValue("--sb-ui-scale")
-    ).toBe("1.3");
+      document.documentElement.style.getPropertyValue("--sb-early-font-size")
+    ).toBe("20px");
   });
 });
 
@@ -240,14 +232,13 @@ describe("index.html early config script: signed-in reader's cached profile", ()
       "sb-profile-cache-user-1",
       JSON.stringify({
         name: "Test",
-        config: { scriptureWidth: 40, uiSize: "L", fontSize: "XL" },
+        config: { scriptureWidth: 40, fontSize: "XL" },
       })
     );
     new Function(earlyConfigScript())();
 
     const html = document.documentElement;
     expect(html.style.getPropertyValue("--sb-scripture-width")).toBe("40ch");
-    expect(html.style.getPropertyValue("--sb-ui-scale")).toBe("1.15");
     expect(html.hasAttribute("data-sb-early-config")).toBe(true);
   });
 
@@ -303,14 +294,14 @@ describe("index.html early config script: limits and tables", () => {
   });
 
   it("ignores a local config the app itself would treat as corrupt", () => {
-    const tooManyKeys: Record<string, unknown> = { uiSize: "XL" };
+    const tooManyKeys: Record<string, unknown> = { fontSize: "XL" };
     for (let i = 0; i <= MAX_LOCAL_CONFIG_KEYS; i++) tooManyKeys[`k${i}`] = i;
     const html = runEarlyConfig(tooManyKeys);
     expect(html.hasAttribute("data-sb-early-config")).toBe(false);
     expect(html.getAttribute("style")).toBeNull();
 
     const tooLong = {
-      uiSize: "XL",
+      fontSize: "XL",
       pad: "x".repeat(MAX_LOCAL_CONFIG_JSON_LENGTH),
     };
     expect(runEarlyConfig(tooLong).getAttribute("style")).toBeNull();
@@ -322,8 +313,6 @@ describe("index.html early config script: limits and tables", () => {
       new Function(
         `return ${new RegExp(`var ${name} = (\\{[^}]*\\});`).exec(script)![1]}`
       )();
-
-    expect(table("uiScales")).toEqual(UI_SIZE_SCALE_MAP);
 
     const cssSizes: Record<string, number> = {};
     for (const m of baseCss.matchAll(

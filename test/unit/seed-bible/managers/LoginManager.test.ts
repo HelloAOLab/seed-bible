@@ -2040,12 +2040,12 @@ describe("createLoginManager", () => {
     it("hydrateLocalConfig() merges the disk read under the current in-memory value, not over it", () => {
       localStorage.setItem(
         "sb-profile-config-local",
-        JSON.stringify({ fontSize: "XL", uiSize: "L" })
+        JSON.stringify({ fontSize: "XL", bookOrientation: "tanakh" })
       );
       const manager = createLoginManager({ os });
       manager.hydrateLocalConfig();
       // Sets fontSize in memory (and, via the persist effect, on disk too).
-      manager.localConfig.value = { fontSize: "S", uiSize: "L" };
+      manager.localConfig.value = { fontSize: "S", bookOrientation: "tanakh" };
 
       // Simulate disk changing out from under this instance (e.g. another
       // tab writing concurrently) without going through this manager, so
@@ -2061,7 +2061,7 @@ describe("createLoginManager", () => {
       expect(manager.localConfig.value).toEqual({
         fontSize: "S",
         newKey: "z",
-        uiSize: "L",
+        bookOrientation: "tanakh",
       });
     });
 

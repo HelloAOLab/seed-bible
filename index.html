@@ -259,7 +259,7 @@
       })();
     </script>
     <script>
-      // Applies the device's saved reader settings (UI size, reader font
+      // Applies the device's saved reader settings (reader font
       // size, scripture width, verse line height, scripture font) before
       // first paint. The
       // app seeds its settings with the defaults so hydration matches the
@@ -271,7 +271,7 @@
       // since those win over saved settings.
       //
       // The values come from the copy SettingsManager keeps of just these
-      // five settings (it is written signed in or out), falling back to the
+      // four settings (it is written signed in or out), falling back to the
       // anonymous local config, which is emptied as soon as someone signs in.
       (function () {
         try {
@@ -334,11 +334,7 @@
             root.style.setProperty(name, value);
             applied = true;
           };
-          var uiScales = { S: 0.85, M: 1, L: 1.15, XL: 1.3 };
           var fontSizes = { XS: 12, S: 14, M: 16, L: 18, XL: 20, XXL: 22 };
-          if (uiScales.hasOwnProperty(config.uiSize)) {
-            apply("--sb-ui-scale", String(uiScales[config.uiSize]));
-          }
           if (fontSizes.hasOwnProperty(config.fontSize)) {
             apply("--sb-early-font-size", fontSizes[config.fontSize] + "px");
           }

@@ -1,7 +1,6 @@
 import { EmptyState } from "../EmptyState/EmptyState";
 import { TooltipTrigger } from "../TooltipTrigger/TooltipTrigger";
 import "./SettingsPage.css";
-import { localizedThemeName } from "./localizedThemeName";
 import { useSignal } from "@preact/signals";
 import { useEffect } from "preact/hooks";
 import { lazy, Suspense } from "preact/compat";
@@ -13,25 +12,14 @@ import { ScriptureLineHeightIcon } from "../icons";
 import { SearchBar } from "../SearchBar/SearchBar";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import {
-  UI_SIZE_OPTIONS,
   VERSE_LINE_HEIGHT_OPTIONS,
   type BookOrientation,
   type TextSize,
-  type UISize,
   type VerseSelectionEffects,
   type ViewingAreaIndicators,
 } from "../../managers/SettingsManager";
 import { VIEWING_AREA_HOSTS_ONLY_MIN_USERS } from "../../managers/SessionsManager";
-import {
-  DARK_THEME,
-  LIGHT_THEME,
-  CHRISTMAS_THEME,
-  SYSTEM_THEME_ID,
-} from "../../managers/ThemeManager";
-import {
-  CUSTOMIZATION_FONT_PRESETS,
-  type SeedBibleCustomization,
-} from "../../managers/CustomizationsManager";
+import { CUSTOMIZATION_FONT_PRESETS } from "../../managers/CustomizationsManager";
 import { UnusedSensitiveSettingsList } from "../ExtensionSettingsForm/SensitiveSettingsForm";
 import {
   linkedExtensionsSupported,
@@ -46,7 +34,6 @@ import {
   ThemeIcon,
 } from "../../components/icons";
 import { SearchableSelect } from "../SearchableSelect/SearchableSelect";
-import { handleGridKeyNav } from "../../app/keyboardNav";
 import { buildStaticPagePath } from "../../managers/StaticPagePath";
 import type { RequestedSettingsView } from "../../managers/SidebarManager";
 
@@ -64,6 +51,7 @@ import { IconButton } from "../IconButton/IconButton";
 import { SettingRow } from "../SettingRow/SettingRow";
 import { Switch } from "../Switch/Switch";
 import { SelectField } from "../Select/Select";
+import { ThemeGallery } from "../ThemeGallery/ThemeGallery";
 
 function FlagImg({ cc }: { cc: string }) {
   return (
@@ -189,265 +177,6 @@ export function SettingsHero(props: {
   );
 }
 
-function ThemeCardLabel(props: { name: string; isSelected: boolean }) {
-  const { t } = useI18n();
-  return (
-    <div className="sb-theme-ready-label">
-      <span>{props.name}</span>
-      <span
-        className={`material-symbols-outlined sb-theme-ready-check${
-          props.isSelected ? "" : " sb-theme-ready-check-hidden"
-        }`}
-        aria-hidden={!props.isSelected}
-        aria-label={
-          props.isSelected
-            ? t("selected", { defaultValue: "Selected" })
-            : undefined
-        }
-      >
-        check_circle
-      </span>
-    </div>
-  );
-}
-
-function ThemesGallerySection(props: { state: SeedBibleState }) {
-  const { themes, selectedThemeId, setTheme } = props.state.theme;
-  const { t } = useI18n();
-
-  if (themes.value.length <= 1) {
-    return null;
-  }
-
-  return (
-    <section className="sb-settings-section">
-      <h3 className="sb-settings-subheading">
-        {t("themes", { defaultValue: "Themes" })}
-      </h3>
-      <div
-        className="sb-theme-ready-gallery"
-        role="radiogroup"
-        onKeyDown={(event) => {
-          handleGridKeyNav(event, event.currentTarget);
-        }}
-      >
-        {themes.value.map((theme) => {
-          const isSelected = theme.id === selectedThemeId.value;
-          const vars = theme.variables;
-          return (
-            <button
-              key={theme.id}
-              type="button"
-              className={`sb-theme-ready-card${
-                isSelected ? " sb-theme-ready-card-selected" : ""
-              }`}
-              onClick={() => setTheme(theme.id)}
-            >
-              <div
-                className={`sb-theme-ready-preview${
-                  theme.id === CHRISTMAS_THEME.id
-                    ? " sb-theme-ready-preview-christmas"
-                    : ""
-                }`}
-                style={{
-                  background: vars.readerBackground ?? vars.background,
-                }}
-              >
-                <div
-                  className="sb-theme-ready-swatch sb-theme-ready-swatch-a"
-                  style={{ background: vars.primaryColor }}
-                />
-                <div
-                  className="sb-theme-ready-swatch sb-theme-ready-swatch-b"
-                  style={{ background: vars.secondaryColor }}
-                />
-                <div
-                  className="sb-theme-ready-swatch sb-theme-ready-swatch-c"
-                  style={{ background: vars.tertiaryColor }}
-                />
-              </div>
-              <ThemeCardLabel
-                name={localizedThemeName(t, theme)}
-                isSelected={isSelected}
-              />
-            </button>
-          );
-        })}
-        <button
-          type="button"
-          className={`sb-theme-ready-card${
-            selectedThemeId.value === SYSTEM_THEME_ID
-              ? " sb-theme-ready-card-selected"
-              : ""
-          }`}
-          onClick={() => setTheme(SYSTEM_THEME_ID)}
-        >
-          <div className="sb-theme-ready-preview sb-theme-ready-preview-system">
-            {[LIGHT_THEME, DARK_THEME].map((half) => (
-              <div
-                key={half.id}
-                className="sb-theme-ready-system-half"
-                style={{
-                  background:
-                    half.variables.readerBackground ??
-                    half.variables.background,
-                }}
-              >
-                <div
-                  className="sb-theme-ready-swatch sb-theme-ready-swatch-a"
-                  style={{ background: half.variables.primaryColor }}
-                />
-              </div>
-            ))}
-          </div>
-          <ThemeCardLabel
-            name={localizedThemeName(t, {
-              id: SYSTEM_THEME_ID,
-              name: "System",
-            })}
-            isSelected={selectedThemeId.value === SYSTEM_THEME_ID}
-          />
-        </button>
-      </div>
-    </section>
-  );
-}
-
-export function CustomizationVariantGallery(props: {
-  state: SeedBibleState;
-  customization: SeedBibleCustomization;
-}) {
-  const { state, customization } = props;
-  const { customizations } = state;
-  const { t } = useI18n();
-
-  return (
-    <section className="sb-settings-section">
-      <h3 className="sb-settings-subheading">
-        {t("variants", { defaultValue: "Themes" })}
-      </h3>
-      <div
-        className="sb-theme-ready-gallery"
-        role="radiogroup"
-        onKeyDown={(event) => {
-          handleGridKeyNav(event, event.currentTarget);
-        }}
-      >
-        {customization.variants.map((variant) => {
-          const isSelected =
-            !customizations.isFollowingSystemScheme.value &&
-            variant.id === customizations.activeVariant.value?.id;
-          // `variant.themes` holds only the fields this theme overrides;
-          // everything else comes from the preset it's based on.
-          const colors =
-            customizations.resolveEditingVariantTheme(variant).variables;
-          return (
-            <button
-              key={variant.id}
-              type="button"
-              className={`sb-theme-ready-card${
-                isSelected ? " sb-theme-ready-card-selected" : ""
-              }`}
-              onClick={() =>
-                void customizations.selectActiveVariant(variant.id)
-              }
-            >
-              <div
-                className="sb-theme-ready-preview"
-                style={{ background: colors.tertiaryColor }}
-              >
-                <div
-                  className="sb-theme-ready-swatch sb-theme-ready-swatch-a"
-                  style={{ background: colors.primaryColor }}
-                />
-                <div
-                  className="sb-theme-ready-swatch sb-theme-ready-swatch-b"
-                  style={{ background: colors.secondaryColor }}
-                />
-                <div
-                  className="sb-theme-ready-swatch sb-theme-ready-swatch-c"
-                  style={{ background: colors.fontColor }}
-                />
-              </div>
-              <ThemeCardLabel name={variant.name} isSelected={isSelected} />
-            </button>
-          );
-        })}
-        {customizations.canFollowSystemScheme.value && (
-          <CustomizationSystemCard
-            state={state}
-            customization={customization}
-          />
-        )}
-      </div>
-    </section>
-  );
-}
-
-/**
- * Follows the device between a customization's Light-based and Dark-based
- * variants instead of pinning one. Rendered only when it has both — see
- * `canFollowSystemScheme`.
- */
-function CustomizationSystemCard(props: {
-  state: SeedBibleState;
-  customization: SeedBibleCustomization;
-}) {
-  const { customizations } = props.state;
-  const { t } = useI18n();
-  const isSelected = customizations.isFollowingSystemScheme.value;
-
-  const halves = [
-    {
-      presetId: LIGHT_THEME.id,
-      variantId: props.customization.defaultLightVariantId,
-    },
-    {
-      presetId: DARK_THEME.id,
-      variantId: props.customization.defaultDarkVariantId,
-    },
-  ].map(({ presetId, variantId }) => {
-    const variant = props.customization.variants.find(
-      (v) => v.id === variantId
-    );
-    return {
-      presetId,
-      colors: variant
-        ? customizations.resolveEditingVariantTheme(variant).variables
-        : undefined,
-    };
-  });
-
-  return (
-    <button
-      type="button"
-      className={`sb-theme-ready-card${
-        isSelected ? " sb-theme-ready-card-selected" : ""
-      }`}
-      onClick={() => void customizations.selectActiveVariant(SYSTEM_THEME_ID)}
-    >
-      <div className="sb-theme-ready-preview sb-theme-ready-preview-system">
-        {halves.map(({ presetId, colors }) => (
-          <div
-            key={presetId}
-            className="sb-theme-ready-system-half"
-            style={{ background: colors?.tertiaryColor }}
-          >
-            <div
-              className="sb-theme-ready-swatch sb-theme-ready-swatch-a"
-              style={{ background: colors?.primaryColor }}
-            />
-          </div>
-        ))}
-      </div>
-      <ThemeCardLabel
-        name={localizedThemeName(t, { id: SYSTEM_THEME_ID, name: "System" })}
-        isSelected={isSelected}
-      />
-    </button>
-  );
-}
-
 function DisplayAndThemeSettingsView(props: { state: SeedBibleState }) {
   const { state } = props;
   const settings = state.settings;
@@ -516,14 +245,11 @@ function DisplayAndThemeSettingsView(props: { state: SeedBibleState }) {
         })}
       />
 
-      {state.customizations.activeCustomization.value ? (
-        <CustomizationVariantGallery
-          state={state}
-          customization={state.customizations.activeCustomization.value}
-        />
-      ) : (
-        <ThemesGallerySection state={state} />
-      )}
+      <ThemeGallery
+        state={state}
+        className="sb-settings-section"
+        headingClassName="sb-settings-subheading"
+      />
 
       <section className="sb-settings-section">
         <h3 className="sb-settings-subheading">
@@ -813,22 +539,6 @@ function DisplayAndThemeSettingsView(props: { state: SeedBibleState }) {
         <h3 className="sb-settings-subheading">
           {t("display", { defaultValue: "Display" })}
         </h3>
-
-        <SelectField
-          id="sb-ui-size-select"
-          className="sb-settings-select-field"
-          label={t("ui-size", { defaultValue: "UI size" })}
-          value={current.uiSize}
-          onValueChange={(value) => {
-            settings.setUISize(value as UISize);
-          }}
-        >
-          {UI_SIZE_OPTIONS.map((size) => (
-            <option key={size} value={size}>
-              {size}
-            </option>
-          ))}
-        </SelectField>
 
         <SelectField
           id="sb-book-orientation-select"

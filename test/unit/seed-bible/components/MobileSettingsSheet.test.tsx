@@ -3,7 +3,11 @@ import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
 import { MobileSettingsSheet } from "@packages/seed-bible/seed-bible/components/MobileSettingsSheet/MobileSettingsSheet";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
-import { DEFAULT_VERSE_LINE_HEIGHT } from "@packages/seed-bible/seed-bible/managers/SettingsManager";
+import {
+  DEFAULT_VERSE_LINE_HEIGHT,
+  type SettingsManager,
+} from "@packages/seed-bible/seed-bible/managers/SettingsManager";
+import { createTheme } from "@packages/seed-bible/seed-bible/managers/ThemeManager";
 
 vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
   const { mockI18nManager } = await import("../testUtils/mockI18n");
@@ -11,22 +15,28 @@ vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
 });
 
 function createSheetState(isMinimalEmbed: boolean): SeedBibleState {
+  const current = signal({
+    fontSize: "M",
+    keepScreenAwake: false,
+    verseLineHeight: DEFAULT_VERSE_LINE_HEIGHT,
+    themeId: "light",
+  });
+  const settings = {
+    settings: current,
+    setFontSize: vi.fn(),
+    setVerseLineHeight: vi.fn(),
+    setKeepScreenAwake: vi.fn(),
+    setThemeId: (themeId: string) => {
+      current.value = { ...current.value, themeId };
+    },
+  } as unknown as SettingsManager;
   return {
     app: {
       isMinimalEmbed: signal(isMinimalEmbed),
     },
-    settings: {
-      settings: signal({
-        fontSize: "M",
-        uiSize: "M",
-        keepScreenAwake: false,
-        verseLineHeight: DEFAULT_VERSE_LINE_HEIGHT,
-      }),
-      setFontSize: vi.fn(),
-      setUISize: vi.fn(),
-      setVerseLineHeight: vi.fn(),
-      setKeepScreenAwake: vi.fn(),
-    },
+    settings,
+    theme: createTheme(settings),
+    customizations: { activeCustomization: signal(null) },
   } as unknown as SeedBibleState;
 }
 
@@ -58,6 +68,21 @@ describe("MobileSettingsSheet — compact embed", () => {
     expect(
       document.querySelector(".sb-mobile-settings-sheet-all-settings")
     ).toBeNull();
+  });
+
+  it("leaves the theme to the site showing the embed", () => {
+    act(() => {
+      render(
+        <MobileSettingsSheet
+          state={createSheetState(true)}
+          onClose={() => {}}
+          onOpenAllSettings={() => {}}
+        />,
+        container
+      );
+    });
+
+    expect(document.querySelector(".sb-theme-ready-card")).toBeNull();
   });
 
   it("keeps Go to all settings on the phone reader", () => {
@@ -95,12 +120,12 @@ describe("MobileSettingsSheet — sheet", () => {
     container.remove();
   });
 
-  function renderSheet() {
+  function renderSheet(state = createSheetState(false)) {
     const onClose = vi.fn();
     act(() => {
       render(
         <MobileSettingsSheet
-          state={createSheetState(false)}
+          state={state}
           onClose={onClose}
           onOpenAllSettings={() => {}}
         />,
@@ -122,6 +147,30 @@ describe("MobileSettingsSheet — sheet", () => {
     ).toContain("Theme & text");
     expect(sheet()!.textContent).toContain("Scripture settings");
     expect(sheet()!.textContent).toContain("Keep screen awake");
+  });
+
+  it("has no UI size", () => {
+    renderSheet();
+    expect(sheet()!.textContent).not.toContain("UI size");
+  });
+
+  it("changes the theme and marks the chosen one, without closing", () => {
+    const state = createSheetState(false);
+    const onClose = renderSheet(state);
+    const selected = () =>
+      sheet()!.querySelector(
+        ".sb-theme-ready-card-selected .sb-theme-ready-label span"
+      )?.textContent;
+    expect(selected()).toBe("Light");
+
+    const dark = [
+      ...sheet()!.querySelectorAll<HTMLButtonElement>(".sb-theme-ready-card"),
+    ].find((card) => card.textContent?.includes("Dark"))!;
+    act(() => dark.click());
+
+    expect(state.settings.settings.value.themeId).toBe("dark");
+    expect(selected()).toBe("Dark");
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it("closes from the ✕ button", () => {
@@ -173,7 +222,7 @@ describe("MobileSettingsSheet — sheet", () => {
     act(() => {
       sheet()!
         .querySelector<HTMLButtonElement>(
-          ".sb-mobile-settings-sheet-size-button"
+          ".sb-mobile-settings-sheet-scripture-button"
         )!
         .click();
     });

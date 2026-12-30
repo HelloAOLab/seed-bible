@@ -229,12 +229,7 @@ export interface PanesManager {
    * floating placement both width and height change; fullscreen panes ignore
    * this call.
    */
-  resizePane: (
-    paneId: string,
-    deltaWidth: number,
-    deltaHeight: number,
-    uiScale: number
-  ) => void;
+  resizePane: (paneId: string, deltaWidth: number, deltaHeight: number) => void;
 }
 
 function createPaneFactory() {
@@ -420,8 +415,7 @@ export function createPanes(isMobile?: ReadonlySignal<boolean>): PanesManager {
   const resizePane = (
     paneId: string,
     deltaWidth: number,
-    deltaHeight: number,
-    uiScale: number
+    deltaHeight: number
   ) => {
     panes.value = panes.peek().map((pane) => {
       if (pane.id !== paneId) {
@@ -435,14 +429,14 @@ export function createPanes(isMobile?: ReadonlySignal<boolean>): PanesManager {
       if (pane.placement === "side") {
         return {
           ...pane,
-          width: Math.max(320 * uiScale, pane.width + deltaWidth),
+          width: Math.max(320, pane.width + deltaWidth),
         };
       }
 
       return {
         ...pane,
-        width: Math.max(280 * uiScale, pane.width + deltaWidth),
-        height: Math.max(180 * uiScale, pane.height + deltaHeight),
+        width: Math.max(280, pane.width + deltaWidth),
+        height: Math.max(180, pane.height + deltaHeight),
       };
     });
   };

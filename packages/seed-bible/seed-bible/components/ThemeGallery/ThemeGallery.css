@@ -1,0 +1,118 @@
+/* The theme picker's cards. A smaller surface sets these to fit more in less
+   height:
+   - `--sb-theme-gallery-columns`: how many cards sit in a row.
+   - `--sb-theme-preview-aspect-ratio`: the shape of each card's preview. */
+.sb-theme-ready-gallery {
+  display: grid;
+  grid-template-columns: repeat(
+    var(--sb-theme-gallery-columns, 2),
+    minmax(0, 1fr)
+  );
+  gap: 0.75rem;
+  padding: 0.25rem 0.125rem 0.75rem;
+}
+
+.sb-theme-ready-card {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  font-family: inherit;
+  color: var(--sb-font-color);
+  text-align: left;
+}
+
+.sb-theme-ready-preview {
+  width: 100%;
+  aspect-ratio: var(--sb-theme-preview-aspect-ratio, 1.2);
+  border-radius: var(--sb-radius-lg);
+  border: 2px solid color-mix(in srgb, var(--sb-font-color), transparent 85%);
+  padding: 0.625rem;
+  display: flex;
+  align-items: flex-end;
+  gap: 0.375rem;
+  transition:
+    border-color var(--sb-duration-base) ease,
+    transform 0.1s ease;
+}
+
+.sb-theme-ready-preview-system {
+  padding: 0;
+  gap: 0;
+  align-items: stretch;
+  overflow: hidden;
+}
+
+/* The Christmas card shows a tiny string of lights and a few flakes, a hint of
+   the decorations the theme adds. Painted backgrounds only, so nothing moves. */
+.sb-theme-ready-preview-christmas {
+  position: relative;
+  overflow: hidden;
+}
+
+.sb-theme-ready-preview-christmas::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 14% 12%, #ff4d5e 0 0.16rem, transparent 0.2rem),
+    radial-gradient(circle at 32% 17%, #3fd47a 0 0.16rem, transparent 0.2rem),
+    radial-gradient(circle at 50% 12%, #ffd166 0 0.16rem, transparent 0.2rem),
+    radial-gradient(circle at 68% 17%, #5aa9ff 0 0.16rem, transparent 0.2rem),
+    radial-gradient(circle at 86% 12%, #fff6e0 0 0.16rem, transparent 0.2rem),
+    radial-gradient(circle at 22% 45%, #fff 0 0.07rem, transparent 0.1rem),
+    radial-gradient(circle at 61% 36%, #fff 0 0.09rem, transparent 0.12rem),
+    radial-gradient(circle at 80% 58%, #fff 0 0.06rem, transparent 0.09rem),
+    radial-gradient(circle at 40% 66%, #fff 0 0.08rem, transparent 0.11rem);
+}
+
+.sb-theme-ready-system-half {
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 0.625rem;
+}
+
+.sb-theme-ready-card:hover .sb-theme-ready-preview {
+  border-color: color-mix(in srgb, var(--sb-font-color), transparent 70%);
+}
+
+.sb-theme-ready-card-selected .sb-theme-ready-preview {
+  border-color: var(--sb-primary-color);
+}
+
+.sb-theme-ready-swatch {
+  width: 1.125rem;
+  height: 1.125rem;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, black, transparent 80%);
+}
+
+.sb-theme-ready-swatch-a {
+  width: 1.75rem;
+  height: 1.75rem;
+}
+
+.sb-theme-ready-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--sb-font-size-13);
+  font-weight: 500;
+  padding: 0 0.25rem;
+}
+
+.sb-theme-ready-check {
+  font-size: var(--sb-font-size-16);
+  color: var(--sb-primary-color);
+}
+
+.sb-theme-ready-check-hidden {
+  visibility: hidden;
+}

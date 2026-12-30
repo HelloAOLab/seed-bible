@@ -5,7 +5,6 @@ export interface SpinnerProps {
   /**
    * CSS length for the glyph, such as `"0.875rem"` or `"1em"`.
    * Defaults to `1em`, so it matches the text it sits beside.
-   * Prefer `rem` when it should follow the UI size setting.
    */
   size?: string;
   /** Extra classes for layout (margins, color). The spin itself stays here. */

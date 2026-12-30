@@ -97,6 +97,12 @@ describe("Display & Theme settings view", () => {
     expect(container.textContent).not.toContain("All settings");
   });
 
+  it("no longer offers a UI size", () => {
+    renderView();
+
+    expect(container.textContent).not.toContain("UI size");
+  });
+
   it("offers Default followed by the customization font presets", () => {
     renderView();
 

@@ -250,7 +250,7 @@ describe("createPanes", () => {
       });
       // Resized so the check below shows the pane was reused, not recreated
       // at the default width.
-      panes.resizePane("editor", 100, 0, 1);
+      panes.resizePane("editor", 100, 0);
       panes.openPane({
         placement: "floating",
         title: "Floating",
@@ -1019,7 +1019,7 @@ describe("createPanes", () => {
         component: componentReturning("Atlas"),
         size: { width: 760, height: 620 },
       });
-      panes.resizePane("atlas", 100, 100, 1);
+      panes.resizePane("atlas", 100, 100);
 
       const reopened = panes.openPane({
         id: "atlas",
@@ -1044,7 +1044,7 @@ describe("createPanes", () => {
       });
       const originalHeight = pane.height;
 
-      panes.resizePane(pane.id, 50, 60, 1);
+      panes.resizePane(pane.id, 50, 60);
 
       const resized = panes.panes.value.find((p) => p.id === pane.id);
       expect(resized?.width).toBe(pane.width + 50);
@@ -1059,7 +1059,7 @@ describe("createPanes", () => {
         component: componentReturning("Side"),
       });
 
-      panes.resizePane(pane.id, -10000, 0, 1);
+      panes.resizePane(pane.id, -10000, 0);
 
       const resized = panes.panes.value.find((p) => p.id === pane.id);
       expect(resized?.width).toBe(320);
@@ -1073,7 +1073,7 @@ describe("createPanes", () => {
         component: componentReturning("Notes"),
       });
 
-      panes.resizePane(pane.id, 50, 60, 1);
+      panes.resizePane(pane.id, 50, 60);
 
       const resized = panes.panes.value.find((p) => p.id === pane.id);
       expect(resized?.width).toBe(pane.width + 50);
@@ -1088,7 +1088,7 @@ describe("createPanes", () => {
         component: componentReturning("Notes"),
       });
 
-      panes.resizePane(pane.id, -10000, -10000, 1);
+      panes.resizePane(pane.id, -10000, -10000);
 
       const resized = panes.panes.value.find((p) => p.id === pane.id);
       expect(resized?.width).toBe(280);
@@ -1103,7 +1103,7 @@ describe("createPanes", () => {
         component: componentReturning("Full"),
       });
 
-      panes.resizePane(pane.id, 50, 60, 1);
+      panes.resizePane(pane.id, 50, 60);
 
       const resized = panes.panes.value.find((p) => p.id === pane.id);
       expect(resized?.width).toBe(pane.width);
@@ -1119,7 +1119,7 @@ describe("createPanes", () => {
       });
       const before = panes.panes.value;
 
-      panes.resizePane("does-not-exist", 50, 60, 1);
+      panes.resizePane("does-not-exist", 50, 60);
 
       expect(panes.panes.value).toEqual(before);
     });

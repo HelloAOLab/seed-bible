@@ -1,15 +1,12 @@
 import "./MobileSettingsSheet.css";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
-import {
-  UI_SIZE_OPTIONS,
-  VERSE_LINE_HEIGHT_OPTIONS,
-  type UISize,
-} from "../../managers/SettingsManager";
+import { VERSE_LINE_HEIGHT_OPTIONS } from "../../managers/SettingsManager";
 import { useI18n } from "../../i18n/I18nManager";
 import { ScriptureLineHeightIcon, SettingsIcon } from "../icons";
 import { BottomSheet } from "../BottomSheet/BottomSheet";
 import { SettingRow } from "../SettingRow/SettingRow";
 import { Switch } from "../Switch/Switch";
+import { ThemeGallery } from "../ThemeGallery/ThemeGallery";
 
 const FONT_SIZE_OPTIONS = ["XS", "S", "M", "L", "XL", "XXL"] as const;
 
@@ -103,27 +100,15 @@ export function MobileSettingsSheet(props: MobileSettingsSheetProps) {
           <ScriptureLineHeightIcon index={lineHeightIndex} />
         </button>
       </div>
-      <div className="sb-mobile-settings-sheet-section-label">
-        {t("ui-size", { defaultValue: "UI size" })}
-      </div>
-      <div className="sb-mobile-settings-sheet-size-row">
-        {UI_SIZE_OPTIONS.map((size, i) => (
-          <button
-            key={size}
-            type="button"
-            className={`sb-mobile-settings-sheet-size-button${
-              current.uiSize === size
-                ? " sb-mobile-settings-sheet-size-button-selected"
-                : ""
-            }`}
-            onClick={() => settings.setUISize(size as UISize)}
-            style={{ fontSize: `${(12 + i * 2) / 16}rem` }}
-            aria-label={size}
-          >
-            {size}
-          </button>
-        ))}
-      </div>
+      {/* An embed's look belongs to the site showing it, so it has no theme
+          picker. */}
+      {!state.app.isMinimalEmbed?.value && (
+        <ThemeGallery
+          state={state}
+          className="sb-mobile-settings-sheet-themes"
+          headingClassName="sb-mobile-settings-sheet-section-label"
+        />
+      )}
 
       <SettingRow
         className="sb-mobile-settings-sheet-toggle-row"

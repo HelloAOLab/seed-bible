@@ -14,7 +14,6 @@ export const SEED_BIBLE_BASE = "https://seedbible.org";
 
 export const THEMES = ["light", "dark", "system"] as const;
 export const FONT_SIZES = ["XS", "S", "M", "L", "XL", "XXL"] as const;
-export const UI_SIZES = ["S", "M", "L", "XL"] as const;
 export const SETTINGS_VIEWS = [
   "main",
   "display-and-theme",
@@ -28,7 +27,6 @@ export interface SeedBibleLinkOptions {
   lang?: string;
   theme?: (typeof THEMES)[number];
   fontSize?: (typeof FONT_SIZES)[number];
-  uiSize?: (typeof UI_SIZES)[number];
   keepScreenAwake?: boolean;
   settingsView?: (typeof SETTINGS_VIEWS)[number];
   /** A session id, not a link: see {@link sessionIdFrom}. */
@@ -130,7 +128,6 @@ function sectionLink(
   if (options.lang) params.push(["lang", options.lang]);
   if (options.theme) params.push(["app.themeId", options.theme]);
   if (options.fontSize) params.push(["app.fontSize", options.fontSize]);
-  if (options.uiSize) params.push(["app.uiSize", options.uiSize]);
   if (options.keepScreenAwake) params.push(["app.keepScreenAwake", "true"]);
   if (options.settingsView) params.push(["settingsView", options.settingsView]);
   if (options.sessionId) params.push(["sessionId", options.sessionId]);

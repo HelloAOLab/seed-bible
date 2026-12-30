@@ -17,7 +17,6 @@ import { CUSTOMIZATION_FONT_PRESETS } from "./CustomizationsManager";
 import { safeLocalStorage } from "../app/localStorage";
 
 export type BookOrientation = "traditional" | "tanakh";
-export type UISize = "S" | "M" | "L" | "XL";
 
 export type TextSize = "XS" | "S" | "M" | "L" | "XL" | "XXL";
 
@@ -122,7 +121,6 @@ export interface AppSettings {
   fontSize: TextSize;
   disablePanels: boolean;
   bookOrientation: BookOrientation;
-  uiSize: UISize;
   selectionUI: SelectionUIBehavior;
   scriptureElements: ScriptureElementsBehavior;
   verseLineHeight: number;
@@ -178,7 +176,7 @@ export const MAX_CUSTOM_HIGHLIGHT_COLORS = 3;
 export const EARLY_CONFIG_ATTR = "data-sb-early-config";
 
 /**
- * Device-local copy of the five settings `index.html`'s early-config script
+ * Device-local copy of the four settings `index.html`'s early-config script
  * paints before first paint. The anonymous local config can't serve: it is
  * emptied once someone signs in, and signed-in readers are the ones most
  * likely to have customised these.
@@ -188,7 +186,6 @@ export const READER_SETTINGS_MIRROR_KEY = "sb-reader-settings-early";
 const TAG_FONT_SIZE = "app.fontSize";
 const TAG_DISABLE_PANELS = "app.disablePanels";
 const TAG_BOOK_ORIENTATION = "app.bookOrientation";
-const TAG_UI_SIZE = "app.uiSize";
 const TAG_SELECTION_UI = "app.selectionUI";
 const TAG_SCRIPTURE_ELEMENTS = "app.scriptureElements";
 const TAG_DISCOVERED_CONTENT = "app.discoveredContent";
@@ -209,7 +206,6 @@ const TAG_VIEWING_AREA_INDICATORS = "app.viewingAreaIndicators";
 const PROFILE_FONT_SIZE = "fontSize";
 const PROFILE_DISABLE_PANELS = "disablePanels";
 const PROFILE_BOOK_ORIENTATION = "bookOrientation";
-const PROFILE_UI_SIZE = "uiSize";
 const PROFILE_SELECTION_UI = "selectionUI";
 const PROFILE_SCRIPTURE_ELEMENTS = "scriptureElements";
 const PROFILE_DISCOVERED_CONTENT = "discoveredContent";
@@ -250,7 +246,6 @@ const DEFAULT_SETTINGS: AppSettings = {
   fontSize: "M",
   disablePanels: false,
   bookOrientation: "traditional",
-  uiSize: "M",
   selectionUI: DEFAULT_SELECTION_UI,
   scriptureElements: DEFAULT_SCRIPTURE_ELEMENTS,
   verseLineHeight: DEFAULT_VERSE_LINE_HEIGHT,
@@ -336,30 +331,11 @@ function parseViewingAreaIndicators(
     : fallback;
 }
 
-export const UI_SIZE_OPTIONS: UISize[] = ["S", "M", "L", "XL"];
-
-export const UI_SIZE_SCALE_MAP: Record<UISize, number> = {
-  S: 0.85,
-  M: 1.0,
-  L: 1.15,
-  XL: 1.3,
-};
-
 function parseBookOrientation(
   value: unknown,
   fallback: BookOrientation
 ): BookOrientation {
   return value === "tanakh" || value === "traditional" ? value : fallback;
-}
-
-function parseUISize(value: unknown, fallback: UISize): UISize {
-  if (typeof value !== "string") {
-    return fallback;
-  }
-  const normalized = value.trim().toUpperCase();
-  return UI_SIZE_OPTIONS.includes(normalized as UISize)
-    ? (normalized as UISize)
-    : fallback;
 }
 
 function parseSelectionUI(
@@ -522,7 +498,6 @@ export interface SettingsManager {
    */
   persistLanguage: (language: string) => void;
   setBookOrientation: (orientation: BookOrientation) => void;
-  setUISize: (size: UISize) => void;
   setSelectionUI: (patch: Partial<SelectionUIBehavior>) => void;
   setScriptureElements: (patch: Partial<ScriptureElementsBehavior>) => void;
   setDiscoveredContent: (patch: Partial<DiscoveredContentBehavior>) => void;
@@ -662,10 +637,6 @@ export function createSettings(
       bookOrientation: parseBookOrientation(
         read(PROFILE_BOOK_ORIENTATION, TAG_BOOK_ORIENTATION),
         DEFAULT_SETTINGS.bookOrientation
-      ),
-      uiSize: parseUISize(
-        read(PROFILE_UI_SIZE, TAG_UI_SIZE),
-        DEFAULT_SETTINGS.uiSize
       ),
       selectionUI: parseSelectionUI(
         read(PROFILE_SELECTION_UI, TAG_SELECTION_UI),
@@ -814,12 +785,6 @@ export function createSettings(
     settings.value = { ...settings.value, bookOrientation: orientation };
     sessionOverrides[TAG_BOOK_ORIENTATION] = orientation;
     saveProfileConfigValue(login, PROFILE_BOOK_ORIENTATION, orientation);
-  };
-
-  const setUISize = (size: UISize) => {
-    settings.value = { ...settings.value, uiSize: size };
-    sessionOverrides[TAG_UI_SIZE] = size;
-    saveProfileConfigValue(login, PROFILE_UI_SIZE, size);
   };
 
   const setSelectionUI = (patch: Partial<SelectionUIBehavior>) => {
@@ -977,7 +942,6 @@ export function createSettings(
     sessionOverrides[TAG_FONT_SIZE] = DEFAULT_SETTINGS.fontSize;
     sessionOverrides[TAG_DISABLE_PANELS] = DEFAULT_SETTINGS.disablePanels;
     sessionOverrides[TAG_BOOK_ORIENTATION] = DEFAULT_SETTINGS.bookOrientation;
-    sessionOverrides[TAG_UI_SIZE] = DEFAULT_SETTINGS.uiSize;
     sessionOverrides[TAG_SELECTION_UI] = DEFAULT_SETTINGS.selectionUI;
     sessionOverrides[TAG_SCRIPTURE_ELEMENTS] =
       DEFAULT_SETTINGS.scriptureElements;
@@ -1011,7 +975,6 @@ export function createSettings(
       PROFILE_BOOK_ORIENTATION,
       DEFAULT_SETTINGS.bookOrientation
     );
-    saveProfileConfigValue(login, PROFILE_UI_SIZE, DEFAULT_SETTINGS.uiSize);
     saveProfileConfigValue(
       login,
       PROFILE_SELECTION_UI,
@@ -1072,7 +1035,7 @@ export function createSettings(
   };
 
   // `index.html`'s early-config script may already have painted the device's
-  // saved UI size, reader font size, scripture width, line height and
+  // saved reader font size, scripture width, line height and
   // scripture font straight from localStorage. This manager's first run still
   // sees the SSR-matching defaults (see `LoginManager.localConfig`), so
   // writing them would undo that until `hydrateLocalConfig()` re-derives the settings a moment later, and
@@ -1107,21 +1070,6 @@ export function createSettings(
       return skip;
     };
   };
-
-  // Scale UI surfaces via `--sb-ui-scale`, which drives `html { font-size }`
-  // (see app/styles/base.inline.css). Chrome sized in `rem` tracks this; reader
-  // text keeps its own font-size knob (`.sb-bible-reader` carries
-  // `.sb-reader-font-size-*`), so it stays independent without the old
-  // root-`zoom` + counter-zoom hack.
-  const skipUiScaleWrite = skipFirstWriteAfterEarlyConfig();
-  effect(() => {
-    if (typeof document === "undefined") {
-      return;
-    }
-    const scale = UI_SIZE_SCALE_MAP[settings.value.uiSize];
-    if (skipUiScaleWrite()) return;
-    document.documentElement.style.setProperty("--sb-ui-scale", String(scale));
-  });
 
   const skipFontOverrideWrite = skipFirstWriteAfterEarlyConfig();
   effect(() => {
@@ -1186,7 +1134,6 @@ export function createSettings(
     const signedInWithoutProfile =
       login.userId.value !== null && login.profile.value === null;
     const snapshot = {
-      uiSize: current.uiSize,
       fontSize: current.fontSize,
       scriptureWidth: current.scriptureWidth,
       verseLineHeight: current.verseLineHeight,
@@ -1227,7 +1174,6 @@ export function createSettings(
     setAskToSwitchUiLanguage,
     persistLanguage,
     setBookOrientation,
-    setUISize: setUISize,
     setSelectionUI,
     setScriptureElements,
     setDiscoveredContent,
