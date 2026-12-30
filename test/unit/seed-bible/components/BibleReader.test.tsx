@@ -8281,6 +8281,25 @@ describe("BibleReader", () => {
       expect(verseBox().bottom).toBeLessThanOrEqual(500);
     });
 
+    it("keeps the header showing on arrival, until the reader scrolls down", () => {
+      const isHeaderHidden = () =>
+        container
+          .querySelector(".sb-bible-reader-mobile-header")!
+          .classList.contains("sb-bible-reader-mobile-header-hidden");
+      renderAtVerse();
+      act(() => {
+        scroller().dispatchEvent(new Event("scroll"));
+      });
+      expect(scroller().scrollTop).toBeGreaterThan(50);
+      expect(isHeaderHidden()).toBe(false);
+
+      act(() => {
+        scroller().scrollTop += 60;
+        scroller().dispatchEvent(new Event("scroll"));
+      });
+      expect(isHeaderHidden()).toBe(true);
+    });
+
     it("lets go of it once the reader touches the chapter", () => {
       renderAtVerse();
       const centred = scroller().scrollTop;

@@ -113,7 +113,9 @@ export function measureVisibleReaderBounds(
 /**
  * Scrolls `scroller` so `verse` sits in the middle of the part of the reader
  * that can be seen (see `measureVisibleReaderBounds`), or at its top when the
- * verse is taller than that. Moves the reader alone: `scrollIntoView` would
+ * verse is taller than that. Leaves room for the phone header and the player
+ * under it as they are with the header showing, even while it's hidden, so
+ * the caller has to show it. Moves the reader alone: `scrollIntoView` would
  * also scroll every page around it, and a same-site frame's page (a showcase
  * page's reader frames) would jump to the frame on load.
  */
@@ -123,7 +125,11 @@ export function centreVerseInReader(
 ): void {
   const visible = measureVisibleReaderBounds(verse, scroller);
   const box = verse.getBoundingClientRect();
-  const top = topOnArrival(box.top, visible.top, verse, scroller);
+  const top = Math.max(
+    visible.top,
+    headerTopAfterScrollingUp(verse, scroller),
+    shownHeaderBottom(verse, scroller)
+  );
   const landing = top + Math.max(0, (visible.bottom - top - box.height) / 2);
   scroller.scrollTop += box.top - landing;
 }
@@ -311,6 +317,23 @@ function headerTopAfterScrollingUp(
     header.getBoundingClientRect().bottom,
     scroller.getBoundingClientRect().top + reserved
   );
+}
+
+/**
+ * Where the phone header ends when it's showing, whether or not it is now.
+ * Measured on a copy: a hidden header has no height, and making the real one
+ * show in order to measure it would cut its slide short.
+ */
+function shownHeaderBottom(within: HTMLElement, scroller: HTMLElement): number {
+  const header = findMobileHeader(within);
+  if (!(header instanceof HTMLElement)) return 0;
+  const copy = header.cloneNode(true) as HTMLElement;
+  copy.classList.remove("sb-bible-reader-mobile-header-hidden");
+  copy.style.visibility = "hidden";
+  header.after(copy);
+  const height = copy.offsetHeight;
+  copy.remove();
+  return scroller.getBoundingClientRect().top + height;
 }
 
 /**

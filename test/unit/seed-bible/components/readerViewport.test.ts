@@ -487,6 +487,29 @@ describe("centreVerseInReader", () => {
     expect(scroller.scrollTop).toBe(940);
   });
 
+  it("centres a verse further down below where the player will be once the header comes back", () => {
+    placeAt(reader.querySelector(".sb-bible-reader-mobile-header")!, 0, 0);
+    openPlayer(0, 300);
+    scroller.style.paddingTop = "304px";
+    placeAt(verse, 1000, 1040);
+
+    centreVerseInReader(verse, scroller);
+
+    // 396px between the player at 304 and the toolbar: it lands at 482.
+    expect(scroller.scrollTop).toBe(518);
+  });
+
+  it("lines up a tall verse further down below where the player will be once the header comes back", () => {
+    placeAt(reader.querySelector(".sb-bible-reader-mobile-header")!, 0, 0);
+    openPlayer(0, 300);
+    scroller.style.paddingTop = "304px";
+    placeAt(verse, 1000, 1900);
+
+    centreVerseInReader(verse, scroller);
+
+    expect(scroller.scrollTop).toBe(696);
+  });
+
   it("lines up a tall verse above the screen below where the player will be once the header comes back", () => {
     // The header hid while scrolling down, taking the player up with it: the
     // player now ends at 260px, and the scroller keeps its 304px free.
