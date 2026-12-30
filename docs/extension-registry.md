@@ -1,6 +1,6 @@
 # Extension registry reader
 
-See the [publisher and maintainer guide](../registry/README.md) for submission, review, deployment and recovery.
+See the [publisher and maintainer guide](https://github.com/HelloAOLab/seed-bible/pull/2448) for submission, review, deployment and recovery.
 
 Set the build variable `EXTENSION_REGISTRY_URL` to a public HTTPS directory such as
 `https://seedbible.org/extension-registry/v1/`. The deployment workflow reads
@@ -19,6 +19,12 @@ process, database or registry key is required in the reader.
 | `catalog.json`              | Latest complete catalog, revalidated on each refresh    | 4 MiB         |
 | `releases/<releaseId>.json` | Immutable release with inline manifest and translations | 1 MiB         |
 | `bundles/<digest>.js`       | Immutable UTF-8 sandbox code                            | 10 MiB        |
+
+The reader aborts a request after 15 seconds without headers or new bytes.
+Downloads can take longer while data keeps arriving. The reader stores the last
+validated catalog in the browser Cache API, keyed by catalog URL. If that cache
+is unavailable, the current session can still browse live results. Cached
+listings never authorize a new installation.
 
 A minimal valid catalog with one built-in listing looks like this.
 
@@ -57,9 +63,9 @@ SHA-512 algorithm before decoding and executing the code.
 
 ## Publication and recovery
 
-Reviewers approve stored snapshots from Admin. The host validates each file,
+Reviewers approve stored snapshots from Admin. The MCP worker validates each file,
 then commits the public catalog and archive references together. Unlisting
-retains prior releases. See the [operations guide](../registry/README.md)
+retains prior releases. See the [operations guide](https://github.com/HelloAOLab/seed-bible/pull/2448)
 for hosting and recovery.
 
 The configured origin and approved publication workflow are trusted to choose the
