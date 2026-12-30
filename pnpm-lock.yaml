@@ -405,6 +405,12 @@ importers:
       jsdom:
         specifier: ^29.1.1
         version: 29.1.1
+      postcss:
+        specifier: ^8.5.32
+        version: 8.5.32
+      postcss-selector-parser:
+        specifier: ^7.1.7
+        version: 7.1.7
       preact:
         specifier: 'catalog:'
         version: 10.29.8(preact-render-to-string@6.7.0)

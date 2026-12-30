@@ -1,3 +1,4 @@
+import "./styles/sharedComponentStyles";
 import "./initPostHog";
 import { Main } from "../app/main";
 import { render } from "preact";

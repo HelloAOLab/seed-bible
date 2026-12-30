@@ -229,15 +229,6 @@
   --sb-reader-toolbar-arrow-size: 2.5rem;
   --sb-reader-toolbar-arrow-padding: 0.5rem;
 
-  --sb-reader-toolbar-floating-button-top: -4.25rem;
-  --sb-reader-toolbar-floating-button-width: 3rem;
-  --sb-reader-toolbar-floating-button-height: 3rem;
-  --sb-reader-toolbar-floating-button-border: 1px solid #00000024;
-  --sb-reader-toolbar-floating-button-border-radius: var(--sb-radius-full);
-  --sb-reader-toolbar-floating-button-background: #fff;
-  --sb-reader-toolbar-floating-button-font-color: #333;
-  --sb-reader-toolbar-floating-button-box-shadow: 0 10px 24px #0000001a;
-
   --sb-verse-toolbar-gap: 0.125rem;
   --sb-verse-toolbar-padding: 0.25rem 0.5rem;
   --sb-verse-toolbar-border-radius: var(--sb-radius-md);
@@ -254,8 +245,6 @@
   --sb-reader-toolbar-mobile-layout-center-button-height: 2.625rem;
   --sb-reader-toolbar-mobile-layout-button-border-radius: var(--sb-radius-full);
   --sb-reader-toolbar-mobile-tabs-label-font-size: var(--sb-font-size-12);
-
-  --sb-reader-toolbar-floating-button-side-offset: 1rem;
 
   /* Space reserved at the bottom of scrollable reader content so the last
    * verses / end-of-chapter controls clear the fixed bottom chrome (reader

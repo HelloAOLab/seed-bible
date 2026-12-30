@@ -1,8 +1,6 @@
 import type { ComponentChildren } from "preact";
 import type { BibleTheme, HighlightId } from "../../managers/ThemeManager";
-import type { SeedBibleCustomization } from "../../managers/CustomizationsManager";
-import type { Translation } from "../../managers/FreeUseBibleAPI";
-import { useI18n, type I18nHook } from "../../i18n/I18nManager";
+import { useI18n } from "../../i18n/I18nManager";
 
 /**
  * Theme values that aren't a paintable color on their own (a sidebar that
@@ -20,34 +18,6 @@ export function isPaintableColor(
   value: string | null | undefined
 ): value is string {
   return !!value && !NON_PAINTABLE_COLORS.has(value.trim().toLowerCase());
-}
-
-/**
- * How a customization's default translation reads in the editor and on its
- * card. The saved id can be absent from the catalog — a translation later
- * removed, or simply the brief window before `availableTranslations` has
- * loaded — in which case there's nothing to name it by except the raw id.
- */
-export function getDefaultTranslationLabel(
-  t: I18nHook["t"],
-  record: SeedBibleCustomization,
-  translations: Translation[]
-): string {
-  if (!record.defaultTranslationId) {
-    return t("customization-default-translation-none", {
-      defaultValue: "Seed Bible's default",
-    });
-  }
-  const translation = translations.find(
-    (tr) => tr.id === record.defaultTranslationId
-  );
-  if (translation) {
-    return `${translation.name} (${translation.shortName})`;
-  }
-  return t("customization-default-translation-unavailable", {
-    id: record.defaultTranslationId,
-    defaultValue: "{{id}} (unavailable)",
-  });
 }
 
 /**
@@ -72,56 +42,6 @@ export function ThemeThumbnail(props: { theme: BibleTheme }) {
         <span style={{ background: v.primaryColor }} />
         <span style={{ background: v.secondaryColor }} />
       </span>
-    </div>
-  );
-}
-
-/**
- * The banner on a customization's card in the list: a sketch of its default
- * theme's reader (a chapter heading over a few lines of text) beside a strip
- * showing its primary and secondary colors.
- */
-export function CustomizationCardPreview(props: {
-  theme: BibleTheme;
-  logoUrl?: string | null;
-  heading: string;
-}) {
-  const v = props.theme.variables;
-  return (
-    <div
-      className="sb-cz-card-preview"
-      aria-hidden="true"
-      style={{ background: v.background }}
-    >
-      <div
-        className="sb-cz-card-preview-reader"
-        style={{ background: v.readerBackground }}
-      >
-        <span
-          className="sb-cz-card-preview-heading"
-          style={{
-            color: v.chapterHeadingFontColor,
-            fontFamily: v.bookTitleFontFamily,
-          }}
-        >
-          {props.heading}
-        </span>
-        <span
-          className="sb-cz-card-preview-line"
-          style={{ background: v.verseFontColor }}
-        />
-        <span
-          className="sb-cz-card-preview-line sb-cz-card-preview-line-short"
-          style={{ background: v.verseFontColor }}
-        />
-      </div>
-      <div className="sb-cz-card-preview-strip">
-        {props.logoUrl ? (
-          <img className="sb-cz-card-preview-logo" src={props.logoUrl} alt="" />
-        ) : null}
-        <span style={{ background: v.primaryColor }} />
-        <span style={{ background: v.secondaryColor }} />
-      </div>
     </div>
   );
 }

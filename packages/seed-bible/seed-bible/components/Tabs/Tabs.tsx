@@ -3289,7 +3289,7 @@ export function Sidebar(props: SidebarProps) {
   const resizing = animateToggle || isResizing.value;
 
   // In the compact-desktop band an expanded sidebar floats over the reader as
-  // an overlay (see Tabs.css). When it does, we render a scrim behind it so
+  // an overlay (see Tabs.inline.css). When it does, we render a scrim behind it so
   // that (a) input to the reader below is blocked while the overlay is up and
   // (b) clicking anywhere outside the sidebar collapses it back to the rail.
   const isOverlay = app.isCompactDesktop.value && !effectivelyCollapsed;

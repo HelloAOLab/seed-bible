@@ -10,6 +10,7 @@ import { patternPlugin } from "./script/lib/vite-plugin-patterns";
 import {
   selectAndRelocateCoreAssets,
   selectCoreAssetFiles,
+  OFFLINE_LAZY_MODULES,
   type PrecacheManifestEntry,
   type ViteManifestChunk,
 } from "./script/lib/precacheManifest";
@@ -110,7 +111,7 @@ function readCoreAssetFiles(): Set<string> {
     string,
     ViteManifestChunk
   >;
-  return selectCoreAssetFiles(manifest);
+  return selectCoreAssetFiles(manifest, OFFLINE_LAZY_MODULES);
 }
 
 /**
@@ -485,6 +486,19 @@ export default defineConfig(({ isSsrBuild, mode }) => ({
                   // shipped on first paint. Tagging keeps one long-cacheable
                   // vendor chunk for boot-path libraries and lets everything
                   // else land in the lazy chunk that actually needs it.
+                  tags: ["$initial"],
+                },
+                {
+                  // Everything of ours the first page needs, in one file (and
+                  // one stylesheet). Left alone, rolldown gives each set of
+                  // modules a lazy chunk also imports a file of its own, so
+                  // every screen moved behind `import()` split the startup
+                  // code further (46 files by the second one). Lazy chunks
+                  // import what they share from here instead, which is always
+                  // loaded by then. It costs no caching: each build's files
+                  // have their own URLs, so none outlive a deploy anyway.
+                  test: /[\\/]packages[\\/]/,
+                  name: "app",
                   tags: ["$initial"],
                 },
               ],

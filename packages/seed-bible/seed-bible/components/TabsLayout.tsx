@@ -24,9 +24,9 @@ import {
 } from "./BibleReader/readerViewport";
 import {
   isPlaylistEditorTab,
-  PlaylistEditorWorkspace,
   playlistEditorScriptureStep,
-} from "./PlaylistEditor/PlaylistEditorWorkspace";
+} from "./PlaylistEditor/playlistEditorTab";
+import { LazyPlaylistEditorWorkspace } from "./PlaylistEditor/lazyPlaylistEditor";
 
 interface TabSlotReaderProps {
   slot: TabSlot;
@@ -1102,17 +1102,11 @@ export function TabSlotReader(props: TabSlotReaderProps) {
     </div>
   );
 
-  if (editingPlaylistHere) {
-    return (
-      <PlaylistEditorWorkspace
-        state={state}
-        compact={state.app.isCompactPlaylistEditor.value}
-      >
-        {reader}
-      </PlaylistEditorWorkspace>
-    );
-  }
-  return <div className="sb-pane-reader-outer">{reader}</div>;
+  return (
+    <LazyPlaylistEditorWorkspace state={state} editing={editingPlaylistHere}>
+      {reader}
+    </LazyPlaylistEditorWorkspace>
+  );
 }
 
 function EmptySlotToolbar({

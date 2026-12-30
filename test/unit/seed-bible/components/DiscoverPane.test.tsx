@@ -9,6 +9,7 @@ import {
   DISCOVER_PANE_ID,
   EditPlaylistWithAiButton,
 } from "@packages/seed-bible/seed-bible/components/Discover/DiscoverPane";
+import { playlistEditorUi } from "@packages/seed-bible/seed-bible/components/PlaylistEditor/lazyPlaylistEditor";
 import { createModalManager } from "@packages/seed-bible/seed-bible/managers/ModalManager";
 import {
   createPlayingState,
@@ -152,6 +153,8 @@ function createMockState(
 }
 
 describe("DiscoverPane", () => {
+  beforeAll(() => playlistEditorUi.load());
+
   let container: HTMLDivElement;
 
   beforeEach(() => {

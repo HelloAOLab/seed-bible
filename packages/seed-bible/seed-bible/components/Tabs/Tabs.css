@@ -14,20 +14,9 @@
   --sb-icon-button-icon-size: 1.375rem;
 }
 
+/* Its box is in Tabs.inline.css, which also hides it until these styles are
+   in. */
 .sb-tabs-sidebar {
-  width: 20rem;
-  padding: 0.875rem 1rem 1rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.875rem;
-  background: var(--sb-sidebar-background);
-  color: var(--sb-font-color);
-  flex-shrink: 0;
-  position: relative;
-  user-select: none;
-  min-height: 0;
-
-  /* Sidebar is hidden by inline styles */
   opacity: 1;
   transition: opacity var(--sb-duration-slow) ease;
 }
@@ -79,54 +68,6 @@
     align-self: flex-start;
     margin-top: 0.25rem;
     margin-inline-start: 0.5rem;
-  }
-}
-
-/* Compact desktop (just above the mobile breakpoint): the row is too narrow
-   to dock a 320px sidebar beside the reader without squashing it. So the
-   *expanded* sidebar floats over the reader (fixed, full-height, anchored to
-   the inline-start edge) instead of taking layout space. The collapsed rail
-   stays in flow so the expand button remains reachable. Mirrors the
-   SIDEBAR_OVERLAY_MAX_WIDTH band in SeedBibleStateManager. */
-@media (max-width: 768px) {
-  :where(html:not([data-sb-app-layout="mobile"]))
-    .sb-tabs-sidebar:not(.sb-tabs-sidebar-collapsed) {
-    position: fixed;
-    inset-block: 0;
-    inset-inline-start: 0;
-    z-index: calc(var(--sb-layer-chrome) + 21);
-    height: 100%;
-    box-shadow: 0 0 24px rgba(0, 0, 0, 0.18);
-    /* Docked, the sidebar paints `--sb-sidebar-background` over the page
-       background (in the light theme it's transparent, so the page shows
-       through). Floating over the reader there's text behind it, so paint
-       both layers here to look the same as docked — same as the mobile
-       drawer (`.sb-tabs-sidebar-mobile-open`). */
-    background:
-      linear-gradient(
-        var(--sb-sidebar-background),
-        var(--sb-sidebar-background)
-      ),
-      var(--sb-background);
-  }
-}
-
-/* Until the app starts, the sidebar the server drew expanded takes the rail's
-   place when index.html's early script knows the app will collapse it, so
-   the reader beside it starts where it will stay. Its expanded contents are
-   hidden rather than squeezed; the rail's own appear once the app renders. */
-:where(html[data-sb-early-sidebar="collapsed"])
-  .sb-tabs-sidebar:not(.sb-tabs-sidebar-collapsed) {
-  position: relative;
-  width: 4.1rem;
-  height: auto;
-  padding: 0.625rem 0.5rem 1rem;
-  overflow: hidden;
-  box-shadow: none;
-  background: var(--sb-sidebar-background);
-
-  > * {
-    visibility: hidden;
   }
 }
 
@@ -1240,31 +1181,12 @@
   font-size: 2rem;
 }
 
-.sb-tab-title {
-  font-size: var(--sb-font-size-12);
-  opacity: 0.75;
-}
-
 /* `.sb-tab-add-button` itself has no styles: the class is what the
    "add-tab" tutorial step targets. The rail's "+" spans the rail, so the
    whole row is its tap area. */
 .sb-icon-button.sb-collapsed-tab-add-button {
   width: 100%;
   margin-top: 0.25rem;
-}
-
-.sb-tab-pane-count {
-  min-width: 1.25rem;
-  height: 1.25rem;
-  border-radius: var(--sb-radius-full);
-  background: color-mix(in srgb, var(--sb-primary-color), white 25%);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: var(--sb-font-size-11);
-  font-weight: 700;
-  padding: 0 0.375rem;
-  margin-right: 1.75rem;
 }
 
 .sb-tab-menu {

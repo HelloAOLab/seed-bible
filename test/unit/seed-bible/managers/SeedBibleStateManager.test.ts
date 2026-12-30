@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { playlistEditorUi } from "@packages/seed-bible/seed-bible/components/PlaylistEditor/lazyPlaylistEditor";
 import {
   ABOUT_PANE_ID,
   MOBILE_BREAKPOINT,
@@ -5410,6 +5411,8 @@ describe("continuing a playlist from Profile", () => {
 });
 
 describe("editors opened from Profile and Your content", () => {
+  beforeAll(() => playlistEditorUi.load());
+
   let container: HTMLDivElement;
   let active: SeedBibleState | null = null;
 

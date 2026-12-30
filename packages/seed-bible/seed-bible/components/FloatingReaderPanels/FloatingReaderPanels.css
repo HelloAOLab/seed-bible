@@ -107,26 +107,6 @@
   color: var(--sb-menu-font-color);
 }
 
-.sb-floating-chat-members-avatar {
-  width: 1.5rem;
-  height: 1.5rem;
-  border-radius: var(--sb-radius-full);
-  object-fit: cover;
-  flex: 0 0 auto;
-}
-
-.sb-floating-chat-members-avatar-fallback {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: color-mix(in srgb, var(--sb-font-color), transparent 87%);
-  color: color-mix(in srgb, var(--sb-font-color), transparent 14%);
-  font-size: var(--sb-font-size-10);
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-}
-
 .sb-floating-chat-members-name {
   min-width: 0;
   white-space: nowrap;
@@ -397,12 +377,6 @@
 }
 .sb-floating-chat-empty {
   --sb-empty-state-padding: 1.25rem 1rem 3.5rem;
-}
-.sb-floating-chat-empty-body {
-  margin: 0;
-  font-size: var(--sb-font-size-13);
-  line-height: 1.5;
-  color: color-mix(in srgb, var(--sb-font-color), transparent 35%);
 }
 
 /* Kept in step with CHAT_PANEL_CENTERED_MAX_WIDTH in ChatView.tsx. */

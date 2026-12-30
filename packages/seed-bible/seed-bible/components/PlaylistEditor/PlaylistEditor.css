@@ -195,17 +195,6 @@
 
 /* ---------- Step list (side pane on desktop, sheet on a phone) ---------- */
 
-.sb-pane-side-shell.sb-pe-pane-shell {
-  margin: 11px 10px 10px 0;
-  border: none;
-  border-radius: 10px;
-  overflow: hidden;
-  /* Outside `.sb-pe`, so it can't use the editor's shadow variable. */
-  box-shadow: 0 0 14px
-    color-mix(in srgb, var(--sb-shadow-color) 70%, transparent);
-  height: calc(100% - 21px);
-}
-
 .sb-pe-panel {
   display: flex;
   flex-direction: column;
@@ -728,35 +717,6 @@
   text-overflow: ellipsis;
 }
 
-.sb-pe-toggle-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  width: 100%;
-  padding: 12px 14px;
-  border: 1px solid var(--pe-border);
-  border-radius: 10px;
-  text-align: start;
-}
-
-.sb-pe-toggle-row-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.sb-pe-toggle-row-name {
-  font-size: 13px;
-  line-height: 16px;
-}
-
-.sb-pe-toggle-row-desc {
-  font-size: 11px;
-  line-height: 14px;
-  color: var(--pe-muted);
-}
-
 /* Compare: the page a compare step plays as, made editable
    (PlaylistCompareEditor). It isn't inside `.sb-pe`, so it draws on the
    reader's colors; the bars and buttons that are carry that class. */
@@ -1204,10 +1164,6 @@
   white-space: nowrap;
 }
 
-.sb-pe-pickbar-ref {
-  color: var(--pe-accent-text);
-}
-
 /* ---------- Phone ---------- */
 
 .sb-pe-mobile-header {
@@ -1375,20 +1331,8 @@
   max-height: 70vh;
 }
 
-/* Desktop: the scripture step's banners and note, stacked above the reader's
-   toolbar (8px above it: PE_TOOLBAR_STACK_GAP_PX in BibleReaderToolbar).
-   PlaylistEditorToolbarStack narrows it to fit the reader. */
+/* The stack itself is in lazyPlaylistEditor.css. */
 .sb-pe-toolbar-stack {
-  position: absolute;
-  bottom: calc(100% + 8px);
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  width: min(480px, calc(100vw - 32px));
-
   & .sb-pe-note-sheet {
     position: static;
     align-self: stretch;

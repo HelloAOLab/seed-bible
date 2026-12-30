@@ -203,10 +203,6 @@
   filter: invert(var(--sb-toolbar-icon-invert));
 }
 
-.sb-reader-toolbar-center-item {
-  margin: 0 auto;
-}
-
 .sb-reader-toolbar-more-anchor {
   position: relative;
 }
@@ -305,16 +301,6 @@
 
 .sb-tool-context-menu-item:hover {
   background: var(--sb-secondary-color);
-}
-
-.sb-tool-context-menu-inline {
-  position: static;
-  min-width: 0;
-  margin-top: 0.25rem;
-}
-
-.sb-reader-toolbar-floating-button {
-  display: none;
 }
 
 /* Full-width floating bar above the bottom nav: play (audio reader) on the
@@ -678,12 +664,6 @@
   z-index: calc(var(--sb-layer-chrome) + 1);
 }
 
-:where(html[data-sb-app-layout="mobile"]) .sb-action-btns {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
 :where(html[data-sb-app-layout="mobile"])
   .sb-reader-toolbar.sb-reader-toolbar-mobile-layout {
   position: static;
@@ -783,34 +763,6 @@
   text-align: center;
   line-height: 1;
   color: inherit;
-}
-
-:where(html[data-sb-app-layout="mobile"]) .sb-reader-toolbar-floating-button {
-  position: absolute;
-  top: var(--sb-reader-toolbar-floating-button-top);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--sb-reader-toolbar-floating-button-width);
-  height: var(--sb-reader-toolbar-floating-button-height);
-  border: var(--sb-reader-toolbar-floating-button-border);
-  border-radius: var(--sb-reader-toolbar-floating-button-border-radius);
-  background: var(--sb-reader-toolbar-floating-button-background);
-  color: var(--sb-reader-toolbar-floating-button-font-color);
-  box-shadow: var(--sb-reader-toolbar-floating-button-box-shadow);
-  cursor: pointer;
-  user-select: none;
-  -webkit-user-select: none;
-}
-
-:where(html[data-sb-app-layout="mobile"])
-  .sb-reader-toolbar-floating-button-left {
-  inset-inline-start: var(--sb-reader-toolbar-floating-button-side-offset);
-}
-
-:where(html[data-sb-app-layout="mobile"])
-  .sb-reader-toolbar-floating-button-right {
-  inset-inline-end: var(--sb-reader-toolbar-floating-button-side-offset);
 }
 
 /* When the user scrolls down on a mobile reader, slide the wrap down by
@@ -1566,38 +1518,6 @@
 .sb-verse-toolbar-mobile .sb-verse-toolbar-cards .sb-tool-context-menu-below {
   bottom: auto;
   top: calc(100% + 0.375rem);
-}
-
-/* Inline highlight swatches grouped as their own rounded pill, set off from the
-   action buttons (Save / Copy / Share). */
-.sb-verse-toolbar-colors-inline {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  flex: none;
-  padding: 0.125rem 0.375rem;
-  margin-right: 0.25rem;
-  border-radius: var(--sb-radius-full);
-  background: color-mix(in srgb, var(--sb-font-color), transparent 92%);
-}
-
-/* "More colors" swatch — a multi-hue circle that opens the full picker. */
-.sb-verse-toolbar-more-colors-swatch {
-  background: conic-gradient(
-    var(--sb-highlight-yellow-color),
-    var(--sb-highlight-green-color),
-    var(--sb-highlight-cyan-color),
-    var(--sb-highlight-blue-color),
-    var(--sb-highlight-red-color),
-    var(--sb-highlight-magenta-color),
-    var(--sb-highlight-pink-color),
-    var(--sb-highlight-purple-color),
-    var(--sb-highlight-orange-color),
-    var(--sb-highlight-cream-color),
-    var(--sb-highlight-gray-color),
-    var(--sb-highlight-tan-color),
-    var(--sb-highlight-yellow-color)
-  );
 }
 
 /* Desktop narration controls. The progress row takes a line of its own along

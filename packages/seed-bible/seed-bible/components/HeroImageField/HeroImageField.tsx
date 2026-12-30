@@ -1,3 +1,4 @@
+import "./HeroImage.inline.css";
 import "./HeroImage.css";
 import { lazy, Suspense } from "preact/compat";
 import { useSignal } from "@preact/signals";

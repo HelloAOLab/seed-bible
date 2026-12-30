@@ -52,6 +52,20 @@ describe("DisplayNamePrompt", () => {
     container.remove();
   });
 
+  const dialog = () =>
+    document.body.querySelector<HTMLElement>('[role="dialog"]');
+  const button = (label: string) =>
+    Array.from(dialog()!.querySelectorAll("button")).find(
+      (el) => el.textContent === label
+    )!;
+  const typeName = (name: string) => {
+    const input = dialog()!.querySelector("input")!;
+    act(() => {
+      input.value = name;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+
   const mount = () => {
     act(() => {
       render(
@@ -67,45 +81,64 @@ describe("DisplayNamePrompt", () => {
       getUserAnimalVisual(USER_ID),
       mockTranslate
     );
-    expect(container.textContent).toContain(expected);
-    expect(container.textContent).toContain("Choose a display name");
+    expect(document.body.textContent).toContain(expected);
+    expect(dialog()?.textContent).toContain("Choose a display name");
   });
 
   it("stays hidden while onboarding is still up", () => {
     onboardingStep.value = "install";
     mount();
-    expect(container.textContent).toBe("");
+    expect(dialog()).toBeNull();
   });
 
   it("stays hidden when the prompt flag is off", () => {
     needsDisplayNamePrompt.value = false;
     mount();
-    expect(container.textContent).toBe("");
+    expect(dialog()).toBeNull();
   });
 
   it("saves an empty profile when keeping the default, so the account has a record on the next load", () => {
     mount();
-    const keep = Array.from(container.querySelectorAll("button")).find(
-      (el) => el.textContent === "Keep default"
-    );
-    act(() => keep!.click());
+    act(() => button("Keep default").click());
     expect(updateProfile).toHaveBeenCalledWith({ name: "" });
     expect(dismissDisplayNamePrompt).not.toHaveBeenCalled();
   });
 
   it("saves a typed name onto the profile", () => {
     mount();
-    const input = container.querySelector(
-      "#sb-display-name-input"
-    ) as HTMLInputElement;
-    act(() => {
-      input.value = "Ada";
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    const save = Array.from(container.querySelectorAll("button")).find(
-      (el) => el.textContent === "Save name"
-    );
-    act(() => save!.click());
+    typeName("Ada");
+    act(() => button("Save name").click());
     expect(updateProfile).toHaveBeenCalledWith({ name: "Ada" });
+  });
+
+  it("is a modal window over a dimmed page, with the cursor in the name box", () => {
+    mount();
+    expect(dialog()?.getAttribute("aria-modal")).toBe("true");
+    expect(dialog()?.closest(".sb-dialog-backdrop")).not.toBeNull();
+    expect(document.activeElement).toBe(dialog()!.querySelector("input"));
+  });
+
+  it("keeps the default on Escape", () => {
+    mount();
+    typeName("Ada");
+    act(() => {
+      document.activeElement!.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+      );
+    });
+    expect(updateProfile).toHaveBeenCalledExactlyOnceWith({ name: "" });
+  });
+
+  it("doesn't take a tap outside as an answer, which would drop the typed name", () => {
+    mount();
+    typeName("Ada");
+    const backdrop = dialog()!.parentElement!;
+    act(() => {
+      for (const type of ["pointerdown", "mousedown", "click"]) {
+        backdrop.dispatchEvent(new MouseEvent(type, { bubbles: true }));
+      }
+    });
+    expect(updateProfile).not.toHaveBeenCalled();
+    expect(dialog()!.querySelector("input")!.value).toBe("Ada");
   });
 });

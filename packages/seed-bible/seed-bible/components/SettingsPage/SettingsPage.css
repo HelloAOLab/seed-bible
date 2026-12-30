@@ -20,13 +20,6 @@
   text-transform: uppercase;
   color: color-mix(in srgb, var(--sb-font-color), transparent 45%);
 }
-
-.sb-settings-divider {
-  height: 1px;
-  background-color: color-mix(in srgb, var(--sb-font-color), transparent 85%);
-  margin: 0.25rem 0;
-  border: 0;
-}
 .sb-settings-empty-state {
   --sb-empty-state-padding: 0.625rem 0.75rem;
   --sb-empty-state-border: 1px solid var(--sb-divider-color);
@@ -50,10 +43,6 @@
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-}
-
-.sb-extensions-list-disabled {
-  opacity: 0.5;
 }
 
 .sb-extension-row {
@@ -133,53 +122,6 @@
   margin: 0;
   font-size: var(--sb-font-size-13);
   opacity: 0.75;
-}
-
-.sb-extension-footer-actions {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 0.5rem;
-  margin-top: 0.75rem;
-}
-
-.sb-settings-title {
-  margin: 0 0 0.625rem 0.25rem;
-  font-size: var(--sb-font-size-18);
-  font-weight: 600;
-  color: var(--sb-font-color);
-  letter-spacing: -0.01em;
-}
-
-.sb-settings-theme-options {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-bottom: 0.25rem;
-}
-
-.sb-settings-theme-button {
-  border: 1px solid color-mix(in srgb, var(--sb-font-color), transparent 85%);
-  border-radius: var(--sb-radius-md);
-  padding: 0.625rem 1rem;
-  background: transparent;
-  color: var(--sb-font-color);
-  font-size: var(--sb-font-size-14);
-  font-weight: 500;
-  font-family: inherit;
-  cursor: pointer;
-  transition: all var(--sb-duration-base) ease;
-}
-
-.sb-settings-theme-button:hover {
-  background: color-mix(in srgb, var(--sb-font-color), transparent 92%);
-}
-
-.sb-settings-theme-button-selected,
-.sb-settings-theme-button-selected:hover {
-  background: var(--sb-primary-color);
-  color: var(--sb-primary-font-color);
-  border-color: var(--sb-primary-color);
-  font-weight: 600;
 }
 
 .sb-settings-field-row {
@@ -442,60 +384,6 @@
 .sb-settings-nav-label {
   flex: 1;
   text-align: left;
-}
-
-/** Current-value preview shown after a nav row's label (e.g. the picked translation). */
-.sb-settings-nav-value {
-  color: color-mix(in srgb, var(--sb-font-color), transparent 40%);
-  font-weight: 400;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 45%;
-}
-
-.sb-settings-subpage-header {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin-bottom: 0.75rem;
-  padding: 0 0.25rem;
-}
-
-.sb-settings-back-button {
-  border: none;
-  border-radius: 50%;
-  background: transparent;
-  color: color-mix(in srgb, var(--sb-font-color), transparent 30%);
-  cursor: pointer;
-  width: 2rem;
-  height: 2rem;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  flex-shrink: 0;
-  transition: background-color var(--sb-duration-base) ease;
-}
-
-.sb-settings-back-button:hover {
-  background: color-mix(in srgb, var(--sb-font-color), transparent 86%);
-  color: var(--sb-font-color);
-}
-
-.sb-settings-subpage-title {
-  margin: 0;
-  font-size: var(--sb-font-size-18);
-  font-weight: 600;
-  color: var(--sb-font-color);
-}
-
-.sb-settings-actions {
-  margin-top: 0.875rem;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.625rem;
 }
 
 /* Breadcrumb row at the top of a settings subpage — ported from develop */
@@ -823,11 +711,6 @@
 .sb-settings-login-prompt p {
   margin: 0;
   color: var(--sb-font-color);
-}
-
-/* This can be added at main css too but that is not being used by setting bar to so avoid whole css load use here */
-:where(html[data-sb-app-layout="mobile"]) .hide-on-mobile {
-  display: none;
 }
 
 /*

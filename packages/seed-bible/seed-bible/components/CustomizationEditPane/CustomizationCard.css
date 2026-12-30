@@ -1,0 +1,126 @@
+/* Customization cards (Your content → Branding), and the surface the editor's
+   theme cards share with them. Loaded at startup, unlike the editor's CSS. */
+
+.sb-cz-card-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.sb-cz-card,
+.sb-cz-theme-card {
+  position: relative;
+  border: 1px solid color-mix(in srgb, var(--sb-font-color), transparent 85%);
+  border-radius: var(--sb-radius-lg);
+  overflow: hidden;
+  transition: border-color var(--sb-duration-base) ease;
+}
+
+.sb-cz-card:hover,
+.sb-cz-theme-card:hover {
+  border-color: color-mix(in srgb, var(--sb-font-color), transparent 70%);
+}
+
+.sb-cz-card-open,
+.sb-cz-theme-card-open {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--sb-font-color);
+  font-family: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.sb-cz-card-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-width: 0;
+  /* Leaves room for the ⋮ menu button anchored in the corner. */
+  padding: 0.625rem 2.75rem 0.75rem 0.75rem;
+}
+
+.sb-cz-card-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--sb-font-size-14);
+  font-weight: 600;
+}
+
+.sb-cz-card-subtitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--sb-font-size-12);
+  color: color-mix(in srgb, var(--sb-font-color), transparent 45%);
+}
+
+.sb-cz-card-menu {
+  position: absolute;
+  inset-inline-end: 0.375rem;
+  bottom: 0.5rem;
+}
+
+.sb-cz-card-preview {
+  display: flex;
+  gap: 0.5rem;
+  height: 5rem;
+  padding: 0.5rem 0 0 0.5rem;
+  border-bottom: 1px solid var(--sb-divider-color);
+}
+
+.sb-cz-card-preview-reader {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--sb-radius-sm) var(--sb-radius-sm) 0 0;
+  box-shadow: 0 0 0 1px color-mix(in srgb, black, transparent 92%);
+}
+
+.sb-cz-card-preview-heading {
+  font-size: var(--sb-font-size-14);
+  font-weight: 700;
+}
+
+.sb-cz-card-preview-line {
+  height: 0.1875rem;
+  width: 90%;
+  border-radius: var(--sb-radius-xl);
+  opacity: 0.35;
+}
+
+.sb-cz-card-preview-line-short {
+  width: 65%;
+}
+
+.sb-cz-card-preview-strip {
+  width: 2.5rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.25rem 0.5rem 0 0;
+}
+
+.sb-cz-card-preview-strip > span {
+  width: 100%;
+  height: 0.625rem;
+  border-radius: 0.1875rem;
+}
+
+.sb-cz-card-preview-logo {
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: var(--sb-radius-xs);
+  object-fit: cover;
+}

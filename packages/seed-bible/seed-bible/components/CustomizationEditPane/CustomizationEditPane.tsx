@@ -11,7 +11,6 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import type { ModalManager } from "../../managers/ModalManager";
-import type { PaneOpenOptions } from "../../managers/PanesManager";
 import type { CustomizationEditorSection } from "./customizationEditorSections";
 import {
   SectionNavDivider,
@@ -65,6 +64,7 @@ import { SensitiveSettingsForm } from "../ExtensionSettingsForm/SensitiveSetting
 import {
   CUSTOMIZATION_EDIT_PANE_ID,
   confirmDeleteCustomization,
+  getDefaultTranslationLabel,
 } from "./CustomizationCard";
 import { openConfirmDeleteModal } from "../ConfirmDeleteModal/ConfirmDeleteModal";
 import {
@@ -87,7 +87,6 @@ import {
 import { TranslationPickerMenuContent } from "./TranslationPickerMenu";
 import { localizedThemeName } from "../SettingsPage/localizedThemeName";
 import {
-  getDefaultTranslationLabel,
   isPaintableColor,
   ThemeLivePreview,
   ThemeThumbnail,
@@ -352,11 +351,6 @@ export function buildCustomizationTutorialSteps(
       onLeave: leaveVariantEditor,
     },
   ];
-}
-
-/** Pane header icon. Same glyph as "Custom Branding" in the Create menu. */
-export function CustomizationEditPaneIcon() {
-  return <MaterialIcon>palette</MaterialIcon>;
 }
 
 /** The sections in the editor's list, in order, with their icons. */
@@ -708,7 +702,10 @@ function closeCustomizationEditor(state: SeedBibleState): void {
  * unsaved changes. Leaving any other way (a tab or chapter change, Back in
  * the browser) saves them without asking, as closing the editor always has.
  */
-function whenEditsSettled(state: SeedBibleState, leave: () => void): void {
+export function whenEditsSettled(
+  state: SeedBibleState,
+  leave: () => void
+): void {
   if (!state.customizations.hasUnsavedChanges.peek()) {
     leave();
     return;
@@ -728,33 +725,6 @@ function whenEditsSettled(state: SeedBibleState, leave: () => void): void {
       })();
     }
   );
-}
-
-/**
- * The full-screen pane the editor opens in. The state manager opens it
- * while `customizationEditorId` is set, and clears that when it closes.
- */
-export function customizationEditorPaneOptions(
-  state: SeedBibleState
-): PaneOpenOptions {
-  return {
-    id: CUSTOMIZATION_EDIT_PANE_ID,
-    placement: "fullscreen",
-    title: () => <CustomizationEditPaneTitle state={state} />,
-    icon: () => <CustomizationEditPaneIcon />,
-    leading: () => <CustomizationEditPaneLeading state={state} />,
-    header: () => <CustomizationEditPaneActions state={state} />,
-    component: () => <CustomizationEditPane state={state} />,
-    onClose: () => {
-      state.customizations.stopEditing();
-    },
-    // The header's close (X) button asks about unsaved edits rather than
-    // silently discarding or (invisibly) auto-saving them.
-    confirmClose: () => {
-      whenEditsSettled(state, () => closeCustomizationEditor(state));
-      return false;
-    },
-  };
 }
 
 async function saveWithToast(state: SeedBibleState): Promise<void> {

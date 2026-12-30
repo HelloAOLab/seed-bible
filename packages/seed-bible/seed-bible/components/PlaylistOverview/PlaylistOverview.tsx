@@ -1,4 +1,5 @@
 import "../Discover/DiscoverPane.css";
+import "./PlaylistOverview.inline.css";
 import "./PlaylistOverview.css";
 import type { ComponentChild, ComponentChildren } from "preact";
 import { useI18n } from "../../i18n/I18nManager";

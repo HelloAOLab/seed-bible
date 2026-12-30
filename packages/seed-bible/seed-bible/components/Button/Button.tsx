@@ -1,4 +1,4 @@
-import "./Button.css";
+import "./Button.inline.css";
 import type { ComponentChild, ComponentChildren, JSX, Ref } from "preact";
 import { MaterialIcon } from "../icons";
 import { Spinner } from "../Spinner/Spinner";

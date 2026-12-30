@@ -36,6 +36,21 @@ export interface PrecacheManifestEntry {
 export const IMAGE_OR_FONT_RE =
   /\.(png|jpe?g|gif|svg|webp|avif|ico|woff2?|ttf|otf|eot)$/i;
 
+/**
+ * Lazily imported modules that must still work offline on a device that has
+ * never opened them: features that run on local data, split out only to keep
+ * the first download small. Precaching happens in the background after the
+ * page has loaded, so listing one here doesn't slow the first visit.
+ *
+ * Each is a key in the Vite manifest, i.e. a path from the repository root.
+ */
+export const OFFLINE_LAZY_MODULES = [
+  "packages/seed-bible/seed-bible/components/PlaylistEditor/playlistEditorUi.ts",
+  "packages/seed-bible/seed-bible/components/TipTapEditor/TipTapEditor.tsx",
+  // Cleans a note's HTML before it's saved, in browsers that can't themselves.
+  "packages/seed-bible/seed-bible/managers/domPurify.ts",
+];
+
 /** Where the globbed entries live, and so what a warning can be raised about. */
 const ASSET_DIR_PREFIX = "assets/";
 
@@ -49,11 +64,16 @@ const ASSET_DIR_PREFIX = "assets/";
  * now the rolldown runtime, the i18n bootstrap and the bundled `en` locale —
  * and a shell missing even one static import doesn't start offline at all.
  *
- * Anything reached through a dynamic `import()` is deliberately absent: the
- * other 23 locales, every extension. Those are runtime-cached on first use.
+ * Anything reached through a dynamic `import()` is deliberately absent unless
+ * it's in `offlineLazyModules`: the other 23 locales, every extension. Those
+ * are runtime-cached on first use.
+ *
+ * Throws when a module in `offlineLazyModules` isn't in the manifest, since a
+ * renamed file would otherwise just stop working offline.
  */
 export function selectCoreAssetFiles(
-  manifest: Record<string, ViteManifestChunk>
+  manifest: Record<string, ViteManifestChunk>,
+  offlineLazyModules: readonly string[] = []
 ): Set<string> {
   const core = new Set<string>();
   const visited = new Set<string>();
@@ -73,6 +93,15 @@ export function selectCoreAssetFiles(
 
   for (const [key, chunk] of Object.entries(manifest)) {
     if (chunk.isEntry) visit(key);
+  }
+  for (const key of offlineLazyModules) {
+    if (!manifest[key]) {
+      throw new Error(
+        `"${key}" should be precached for offline use but has no chunk of its own in the build. ` +
+          `Update OFFLINE_LAZY_MODULES in script/lib/precacheManifest.ts if it was renamed or is no longer loaded with import().`
+      );
+    }
+    visit(key);
   }
 
   return core;

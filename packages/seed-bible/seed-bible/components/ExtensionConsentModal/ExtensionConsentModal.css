@@ -440,11 +440,6 @@
   --sb-button-accent: color-mix(in srgb, var(--sb-primary-color), #000000 25%);
 }
 
-.sb-extension-permissions-name {
-  font-size: var(--sb-font-size-15);
-  font-weight: 600;
-}
-
 .sb-extension-permissions-status-saved {
   background: color-mix(in srgb, #2f7d4a, transparent 86%);
 }
@@ -473,21 +468,4 @@
 
 .sb-extension-permissions-needed .material-symbols-outlined {
   font-size: 0.9375rem;
-}
-
-.sb-extension-permissions-uninstall {
-  border: none;
-  min-height: 2.75rem;
-  padding: 0 1.25rem;
-  border-radius: var(--sb-radius-full);
-  font-size: var(--sb-font-size-15);
-  font-weight: 600;
-  font-family: inherit;
-  cursor: pointer;
-  background: transparent;
-  color: color-mix(in srgb, #c62828, var(--sb-font-color) 20%);
-}
-
-.sb-extension-permissions-uninstall:hover {
-  background: color-mix(in srgb, #c62828, transparent 90%);
 }
