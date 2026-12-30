@@ -362,7 +362,7 @@ const showcaseInput = {
     .nullable()
     .optional()
     .describe(
-      'The passage the page’s reader frames open at, within one chapter. Prefer a whole chapter, e.g. "John 3", over specific verses, e.g. "John 3:16-17". Pick one of the sample’s strongest chapters (from getCustomBrandingPreview), so its teaching shows beside the text. null opens at John 3.'
+      'The passage the page’s reader frames open at, within one chapter. Prefer a whole chapter, e.g. "John 3", over specific verses, e.g. "John 3:16-17". Pick one of the sample’s strongest chapters (from getCustomBrandingPreview), so its teaching shows beside the text, and one that the featured playlist teaches from. The chapter’s items with featured set to true (updateContent) show at the top of the reader there. null opens at John 3.'
     ),
   playlist: z
     .string()
