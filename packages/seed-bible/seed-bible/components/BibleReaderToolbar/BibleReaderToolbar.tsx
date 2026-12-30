@@ -898,25 +898,25 @@ const VERSE_SHEET_TOP_GAP_PX = 8;
 const VERSE_SHEET_PINNED_MIN_NOTE_ROOM_PX = 48;
 
 /**
- * Registered tools that come right after Highlight and Save on the mobile
- * sheet, in this order, ahead of everything else. With Highlight and Save that
- * makes the collapsed row Highlight, Save, Note, Share and starts the drawer
- * with Compare, so extension tools (Ask AI, ...) can't
- * push the core actions off the first row however low their priority.
+ * Registered tools that come right after Highlight and Save in the verse
+ * toolbar, in this order, ahead of everything else. With Highlight and Save
+ * that makes the desktop toolbar and the collapsed mobile sheet both start
+ * Highlight, Save, Note, Share, then Compare, so other tools (Ask AI,
+ * extensions) can't push the core actions back however low their priority.
  */
-const VERSE_SHEET_LEADING_TOOL_IDS = [
+const VERSE_TOOLBAR_LEADING_TOOL_IDS = [
   "annotate-verse",
   "share-verse",
   "compare-verses",
 ];
 
 /** Leading tools in their fixed order, then the rest by priority. */
-function orderVerseSheetTools<T extends { id: string }>(tools: T[]): T[] {
-  const leading = VERSE_SHEET_LEADING_TOOL_IDS.flatMap((id) =>
+function orderVerseTools<T extends { id: string }>(tools: T[]): T[] {
+  const leading = VERSE_TOOLBAR_LEADING_TOOL_IDS.flatMap((id) =>
     tools.filter((tool) => tool.id === id)
   );
   const rest = tools.filter(
-    (tool) => !VERSE_SHEET_LEADING_TOOL_IDS.includes(tool.id)
+    (tool) => !VERSE_TOOLBAR_LEADING_TOOL_IDS.includes(tool.id)
   );
   return [...leading, ...rest];
 }
@@ -4100,13 +4100,15 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
                 );
 
                 // Desktop keeps the single horizontal row (highlight, save,
-                // the registered tools, then cancel).
+                // the registered tools in the mobile sheet's order, then cancel).
                 if (!isSmallScreen.value) {
                   return (
                     <>
                       {highlightCard}
                       {saveCard}
-                      {nonCancel.map((tool) => renderTool(tool))}
+                      {orderVerseTools(nonCancel).map((tool) =>
+                        renderTool(tool)
+                      )}
                       {cancelTools.map((tool) =>
                         renderTool(tool, false, () => {
                           // Capture the element now — clearSelectedVerses runs
@@ -4131,7 +4133,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
                 // drags open. The X in the corner handles dismissal, so the
                 // Cancel tool is dropped here.
                 const builtInCards = [highlightCard, saveCard].filter(Boolean);
-                const visibleTools = orderVerseSheetTools(nonCancel).filter(
+                const visibleTools = orderVerseTools(nonCancel).filter(
                   (tool) => tool.visible.value
                 );
 
