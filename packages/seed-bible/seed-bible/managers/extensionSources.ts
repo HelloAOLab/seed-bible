@@ -1,4 +1,4 @@
-import { safeLocalStorage } from "../app/ssrEnv";
+import { safeLocalStorage } from "../app/localStorage";
 import type { LoginManager } from "./LoginManager";
 import {
   getProfileConfigValue,

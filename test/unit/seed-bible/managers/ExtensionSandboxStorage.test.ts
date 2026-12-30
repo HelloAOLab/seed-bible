@@ -172,7 +172,7 @@ describe("sandboxed extension storage sync", () => {
         throw new DOMException("Storage full", "QuotaExceededError");
       });
     try {
-      expect(() => trial.commit()).toThrow("Storage full");
+      expect(() => trial.commit()).toThrow("storage is full or blocked");
       trial.discard();
       expect(storage.get("current")).toBe("old");
       expect(storage.get("extra")).toBeNull();
