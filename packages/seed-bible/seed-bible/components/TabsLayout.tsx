@@ -132,8 +132,6 @@ export function TabSlotReader(props: TabSlotReaderProps) {
   const showMobileSettingsRef = useRef(showMobileSettings);
   showMobileSettingsRef.current = showMobileSettings;
   const [isScrolled, setIsScrolled] = useState(false);
-  // Where bringing a verse into view left the reader, until it scrolls on.
-  const arrivalScrollTopRef = useRef<number | null>(null);
 
   // Mirror scroll-direction state to a body class so chrome rendered outside
   // this component (e.g. the global BibleReaderToolbar in app/main.tsx) can
@@ -270,11 +268,6 @@ export function TabSlotReader(props: TabSlotReaderProps) {
   // player and note sheet open as its verse is centred, and the room they
   // take afterwards would push the verse down behind the bottom bars. Held
   // until the reader is touched or scrolled some other way.
-  //
-  // The phone header always shows on arrival. Hiding or showing it by the
-  // scroll's direction would slide the player after the verse was placed, and
-  // leave the same verse in a different spot depending on where the reader
-  // came from.
   useEffect(() => {
     if (!scroller) {
       return;
@@ -293,8 +286,6 @@ export function TabSlotReader(props: TabSlotReaderProps) {
         return false;
       }
       centreVerseInReader(verse, scroller);
-      arrivalScrollTopRef.current = scroller.scrollTop;
-      setIsScrolled(false);
       held = {
         verse: verseNumber,
         chapter: chapterKey(),
@@ -579,17 +570,7 @@ export function TabSlotReader(props: TabSlotReaderProps) {
       // A scroll behind something that covers the reader is the reader's own
       // (going to a note's verse, say), and the cover stops above the bottom
       // toolbar, so hiding it there would leave a gap onto the reader.
-      const arrival = arrivalScrollTopRef.current;
-      const isArrival = arrival !== null && Math.abs(scrollTop - arrival) <= 1;
-      if (!isArrival) {
-        arrivalScrollTopRef.current = null;
-      }
-      if (
-        scrollTop <= 0 ||
-        reachedBottom ||
-        isArrival ||
-        isReaderCovered(state, tab)
-      ) {
+      if (scrollTop <= 0 || reachedBottom || isReaderCovered(state, tab)) {
         setIsScrolled(false);
       } else if (scrollTop > lastScrollTopRef.current && scrollTop > 50) {
         setIsScrolled(true);
