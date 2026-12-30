@@ -1,5 +1,8 @@
 import { signal } from "@preact/signals";
-import { CreateTwitchSubState } from "@packages/twitchSub-extension/ext_twitchSub/client/twitchSubManager";
+import {
+  CreateTwitchSubState,
+  addTwitchIcon,
+} from "@packages/twitchSub-extension/ext_twitchSub/client/twitchSubManager";
 import type { Mock } from "vitest";
 
 vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", () => ({
@@ -491,5 +494,57 @@ describe("CreateTwitchSubState", () => {
     });
 
     expect(decorateVerses).not.toHaveBeenCalled();
+  });
+});
+
+describe("addTwitchIcon", () => {
+  afterEach(() => {
+    document.body.innerHTML = "";
+  });
+
+  it("goes at the end of the desktop header's buttons, not in the chapter title", async () => {
+    document.body.innerHTML = `
+      <div class="sb-bible-reader-header">
+        <div class="sb-bible-reader-actions">
+          <button class="sb-bible-reader-translation">AAB</button>
+        </div>
+      </div>
+      <h2 class="sb-bible-reader-content-title sb-bible-reader-title">Genesis 1</h2>
+    `;
+    const settingsOpened = signal(false);
+
+    await addTwitchIcon({
+      wsPaused: signal(false),
+      settingsOpened,
+      isMobile: false,
+    });
+
+    const icon = document.getElementById("twitch-extension-icon");
+    expect(icon).not.toBeNull();
+    expect(
+      document.querySelector(".sb-bible-reader-actions")?.lastElementChild
+    ).toBe(icon);
+
+    icon?.click();
+    expect(settingsOpened.value).toBe(true);
+  });
+
+  it("stays in the header's title on a phone", async () => {
+    document.body.innerHTML = `
+      <h1 class="sb-bible-reader-mobile-header-title">Genesis 1</h1>
+      <div class="sb-bible-reader-mobile-header-actions"></div>
+    `;
+
+    await addTwitchIcon({
+      wsPaused: signal(false),
+      settingsOpened: signal(false),
+      isMobile: true,
+    });
+
+    expect(
+      document.querySelector(
+        ".sb-bible-reader-mobile-header-title > #twitch-extension-icon"
+      )
+    ).not.toBeNull();
   });
 });
