@@ -1,11 +1,57 @@
 import { useSignal } from "@preact/signals";
 import { useEffect } from "preact/hooks";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
+import { parseRegistryReviewAddress } from "../../managers/ExtensionReviewsManager";
+import { readRegistryRelease } from "../../managers/extensionRegistry";
+import { splitSourcedExtensionId } from "../../managers/ExtensionPermissions";
+import type { HostedRegistryListing } from "../../managers/extensionRegistrySchema";
 import { useI18n } from "../../i18n/I18nManager";
 import { Button } from "../Button/Button";
 import { EmptyState } from "../EmptyState/EmptyState";
 import { LoadingStatus } from "../LoadingStatus/LoadingStatus";
 import { openVerifyExtensionModal } from "../ExtensionReview/ExtensionReview";
+
+type ReviewedRelease = Pick<
+  HostedRegistryListing,
+  "id" | "translations" | "version"
+>;
+
+// Resolve only the releases in the verified list. Prefer the local catalog,
+// then read missing historical snapshots one at a time while the list is open.
+function useReviewedReleases(
+  state: SeedBibleState,
+  addresses: string[] | null | false
+) {
+  const releases = useSignal(new Map<string, ReviewedRelease>());
+  const registry = state.extensions?.registry;
+  useEffect(() => {
+    if (!addresses || !registry?.baseUrl) return;
+    let active = true;
+    const baseUrl = registry.baseUrl;
+    const resolve = async () => {
+      const known = new Map<string, ReviewedRelease>();
+      for (const item of registry.listings.peek())
+        if (item.kind === "hosted") known.set(item.releaseId, item);
+      releases.value = known;
+      for (const address of addresses) {
+        const key = parseRegistryReviewAddress(address);
+        if (!key || releases.peek().has(key.releaseId)) continue;
+        const release = await readRegistryRelease(baseUrl, key.releaseId);
+        if (!active) return;
+        if (release)
+          releases.value = new Map(releases.peek()).set(
+            key.releaseId,
+            release.extension.meta
+          );
+      }
+    };
+    void resolve();
+    return () => {
+      active = false;
+    };
+  }, [addresses, registry]);
+  return releases.value;
+}
 
 /**
  * Every extension the reviews record marks verified, with what it says about
@@ -17,6 +63,7 @@ export function VerifiedExtensionsSection(props: { state: SeedBibleState }) {
   const { t, language } = useI18n();
   // The ids the record listed, in its order; null while listing, false when it failed.
   const listed = useSignal<string[] | null | false>(null);
+  const releases = useReviewedReleases(state, listed.value);
   const removing = useSignal<string | null>(null);
   const removeFailed = useSignal<string | null>(null);
   const canManage = reviews.canManage.value;
@@ -44,10 +91,43 @@ export function VerifiedExtensionsSection(props: { state: SeedBibleState }) {
     );
   }
 
-  const nameOf = (extensionId: string) =>
+  const nameOf = (id: string, defaultValue = id) =>
     // Extensions name themselves in their own namespace, once loaded.
     // eslint-disable-next-line seed-bible-i18n/translation-missing-keys
-    t("title", { ns: extensionId, defaultValue: extensionId });
+    t("title", { ns: id, defaultValue });
+
+  const labelFor = (address: string) => {
+    const key = parseRegistryReviewAddress(address);
+    if (!key) {
+      const name = nameOf(address);
+      return { name, detail: name === address ? null : address };
+    }
+    const digest = key.releaseId.slice(0, 12);
+    const release = releases.get(key.releaseId);
+    const id = key.id ?? release?.id;
+    if (!id)
+      return {
+        name: t("extension-info-version", { defaultValue: "Version" }),
+        detail: digest,
+      };
+    const source = splitSourcedExtensionId(id);
+    const declaredId = source?.declaredId ?? id;
+    const translations = release?.id === id ? release.translations : undefined;
+    const name = translations
+      ? (translations[language] ?? translations.en).title
+      : nameOf(id, declaredId);
+    // The sourced ID may be hundreds of characters long. Keep the full
+    // address for operations, and show the publisher host and release here.
+    const detail = [
+      source && new URL(source.source).host,
+      declaredId !== name && declaredId,
+      release?.version,
+      digest,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    return { name, detail };
+  };
 
   const unverify = async (extensionId: string) => {
     removing.value = extensionId;
@@ -112,15 +192,15 @@ export function VerifiedExtensionsSection(props: { state: SeedBibleState }) {
           {ids.map((extensionId) => {
             const review = reviews.reviews.value[extensionId] ?? null;
             const verified = review?.verified === true;
-            const name = nameOf(extensionId);
+            const { name, detail } = labelFor(extensionId);
             return (
               <li key={extensionId} className="sb-admin-verified-item">
                 <div className="sb-admin-verified-text">
                   <span className="sb-admin-verified-name" dir="auto">
                     {name}
                   </span>
-                  {name !== extensionId && (
-                    <span className="sb-admin-verified-id">{extensionId}</span>
+                  {detail && (
+                    <span className="sb-admin-verified-id">{detail}</span>
                   )}
                   <span className="sb-admin-verified-status">
                     {!verified

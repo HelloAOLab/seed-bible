@@ -13,7 +13,7 @@ import { createRegistryInstaller } from "./registryInstaller";
 import { MAX_SCREENSHOTS } from "../extensions/mediaLimits";
 import { effect, signal, type ReadonlySignal } from "@preact/signals";
 import type { ComponentChildren } from "preact";
-import { orderBy, union } from "es-toolkit";
+import { orderBy } from "es-toolkit";
 import type { SeedBibleState } from "../managers/SeedBibleStateManager";
 import type { LoginManager } from "../managers/LoginManager";
 import { addTranslations, i18n } from "../i18n/I18nManager";
@@ -330,6 +330,8 @@ export interface ExtensionSet {
 
 export interface ExtensionListEntry {
   id: string;
+  /** The installed snapshot, independent of any newer approved listing. */
+  registryReleaseId?: string;
   extension: Extension | null;
   extensionSet: ExtensionSet | null;
   registration: ExtensionRegistration | null;
@@ -1374,20 +1376,34 @@ export function createExtensionManager(
     const knownExtensionPackages = knownExtensionsById;
     const registeredExtensions =
       ExtensionInitalizer.getInstance().listRegisteredExtensions();
-    const allExtensionIds = union(
-      Array.from(knownExtensionPackages.keys()),
-      registeredExtensions.map((ext) => ext.id)
-    );
+    // A stopped or offline installation can have only its saved pin. Keep
+    // its review address available without creating a runnable extension.
+    const installedReleases = new Map<string, string>();
+    if (linkedExtensionsSupported() && !import.meta.env.SSR) {
+      const sources = extensionSources.read();
+      for (const id of Object.keys(sources)) {
+        if (!extensionSources.hasPin(id, sources)) continue;
+        const pin = parseRegistrySource(sources[id]);
+        if (pin) installedReleases.set(id, pin.releaseId);
+      }
+    }
+    const allExtensionIds = new Set([
+      ...knownExtensionPackages.keys(),
+      ...registeredExtensions.map((ext) => ext.id),
+      ...installedReleases.keys(),
+    ]);
 
-    return allExtensionIds.map((id) => ({
+    return Array.from(allExtensionIds, (id) => ({
       id,
       extension: knownExtensionPackages.get(id) ?? null,
       extensionSet: knownExtensionsSetsByExtensionId.get(id) ?? null,
       registration: registeredExtensions.find((ext) => ext.id === id) ?? null,
       installed:
+        installedReleases.has(id) ||
         installedExtensionIds.has(id) ||
         ExtensionInitalizer.getInstance().isExtensionRegistered(id),
       pendingInstallation: pendingInstallations.has(id),
+      registryReleaseId: installedReleases.get(id),
     }));
   };
 
@@ -1661,6 +1677,13 @@ export function createExtensionManager(
   const describeUploader = async (
     url: string
   ): Promise<SandboxUploader | undefined> => {
+    // Local uploads have a synthetic source and no CasualOS file record.
+    if (
+      import.meta.env.DEV &&
+      import.meta.env.VITE_LOCAL_REGISTRY === "true" &&
+      url.startsWith("https://registry.invalid/publishers/")
+    )
+      return undefined;
     if (!options.fileRecords) {
       return undefined;
     }
@@ -1762,6 +1785,7 @@ export function createExtensionManager(
     const translation = translations[i18n.language] ?? translations.en;
     const consentBase = {
       extensionId,
+      registryReleaseId: registryPin?.releaseId,
       title: translation.title,
       description: translation.description,
       sourceHost,
@@ -2392,7 +2416,10 @@ export function createExtensionManager(
         detachDirectExtension(id);
       }
     }
-    if (hasPins) extensionSources.write(sources);
+    if (hasPins) {
+      extensionSources.write(sources);
+      refreshExtensionsSignal();
+    }
     return savedIds;
   };
 
