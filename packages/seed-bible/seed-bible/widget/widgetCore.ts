@@ -150,6 +150,8 @@ export type WidgetExtensionLookup =
 const MAX_HEADING_LENGTH = 60;
 const MAX_MESSAGE_LENGTH = 140;
 const MAX_NAME_LENGTH = 60;
+/** Past this, a name is smaller so that it fits on one line of the card. */
+const LONG_NAME_LENGTH = 20;
 
 /**
  * Reads one of the site's own texts, or null when it's missing or blank.
@@ -775,6 +777,9 @@ source {
   line-height: 1.15;
   letter-spacing: -0.02em;
 }
+.name.is-long {
+  font-size: 15px;
+}
 .arrow {
   flex: none;
   width: 18px;
@@ -1312,7 +1317,11 @@ function createAddLink(
   const { above, below } = aroundName(content.badge);
   const lines = [
     { className: "verb", text: above },
-    { className: "name", text: content.name },
+    {
+      className:
+        content.name.length > LONG_NAME_LENGTH ? "name is-long" : "name",
+      text: content.name,
+    },
     { className: "verb", text: below },
   ].filter(({ text }) => text);
   long.append(
