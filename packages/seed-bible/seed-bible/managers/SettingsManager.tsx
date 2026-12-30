@@ -23,6 +23,8 @@ export type TextSize = "XS" | "S" | "M" | "L" | "XL" | "XXL";
 
 export type SettingsPresetId = "minimal" | "full";
 
+export const DEFAULT_FONT_SIZE: TextSize = "XL";
+
 interface FontSizePanelsPreset {
   fontSize: TextSize;
   disablePanels: boolean;
@@ -30,12 +32,12 @@ interface FontSizePanelsPreset {
 
 const FULL_CONFIG: FontSizePanelsPreset = {
   disablePanels: false,
-  fontSize: "M",
+  fontSize: DEFAULT_FONT_SIZE,
 };
 
 const MINIMAL_CONFIG: FontSizePanelsPreset = {
   disablePanels: true,
-  fontSize: "M",
+  fontSize: DEFAULT_FONT_SIZE,
 };
 
 const DEFAULT_CONFIG_PRESETS: Record<SettingsPresetId, FontSizePanelsPreset> = {
@@ -106,8 +108,8 @@ export interface DiscoveredContentBehavior {
   sharedSessionHintSeen: boolean;
 }
 
-export const VERSE_LINE_HEIGHT_OPTIONS: number[] = [1.5, 1.7, 2, 2.5];
-export const DEFAULT_VERSE_LINE_HEIGHT = 1.7;
+export const VERSE_LINE_HEIGHT_OPTIONS: number[] = [1.5, 1.8, 2, 2.5];
+export const DEFAULT_VERSE_LINE_HEIGHT = 1.8;
 
 export type VerseSelectionEffects = "default" | "enabled" | "disabled";
 
@@ -247,7 +249,7 @@ const DEFAULT_DISCOVERED_CONTENT: DiscoveredContentBehavior = {
 };
 
 const DEFAULT_SETTINGS: AppSettings = {
-  fontSize: "M",
+  fontSize: DEFAULT_FONT_SIZE,
   disablePanels: false,
   bookOrientation: "traditional",
   uiSize: "M",

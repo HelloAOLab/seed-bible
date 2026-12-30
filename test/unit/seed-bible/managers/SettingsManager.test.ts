@@ -5,6 +5,7 @@ import {
   EARLY_CONFIG_ATTR,
   READER_SETTINGS_MIRROR_KEY,
   createSettings,
+  DEFAULT_FONT_SIZE,
   DEFAULT_VERSE_LINE_HEIGHT,
 } from "@packages/seed-bible/seed-bible/managers/SettingsManager";
 import {
@@ -300,7 +301,7 @@ describe("fontSize / disablePanels (merged from ConfigManager)", () => {
     );
 
     expect(settings.settings.value.disablePanels).toBe(true);
-    expect(settings.settings.value.fontSize).toBe("M");
+    expect(settings.settings.value.fontSize).toBe(DEFAULT_FONT_SIZE);
     // Unrelated fields keep their own default, unaffected by the preset.
     expect(settings.settings.value.bookOrientation).toBe("traditional");
   });
@@ -312,7 +313,7 @@ describe("fontSize / disablePanels (merged from ConfigManager)", () => {
     } as unknown as UserProfile);
     const settings = createSettings(CasualOSManager(), login, navWith());
 
-    settings.setFontSize("XL");
+    settings.setFontSize("S");
     settings.setDisablePanels(true);
     settings.setBookOrientation("tanakh");
     settings.setThemeId("dark");
@@ -321,7 +322,7 @@ describe("fontSize / disablePanels (merged from ConfigManager)", () => {
 
     settings.resetToDefaults();
 
-    expect(settings.settings.value.fontSize).toBe("M");
+    expect(settings.settings.value.fontSize).toBe(DEFAULT_FONT_SIZE);
     expect(settings.settings.value.disablePanels).toBe(false);
     expect(settings.settings.value.bookOrientation).toBe("traditional");
     expect(settings.settings.value.themeId).toBe("system");
@@ -633,14 +634,14 @@ describe("unified anonymous fallback precedence (profile > URL > login.localConf
     login.userId.value = "user-1";
     login.cachedProfile.value = {
       name: "Test",
-      config: { themeId: "dark", fontSize: "XL" },
+      config: { themeId: "dark", fontSize: "XXL" },
     } as unknown as UserProfile;
 
     const settings = createSettings(os, login, navWith());
     login.hydrateLocalConfig();
 
     expect(settings.settings.value.themeId).toBe("dark");
-    expect(settings.settings.value.fontSize).not.toBe("XL");
+    expect(settings.settings.value.fontSize).not.toBe("XXL");
   });
 
   it("lets an embed link's theme outrank a signed-in viewer's saved theme", () => {
@@ -1036,6 +1037,17 @@ describe("removed per-section text settings", () => {
 
     expect(settings.settings.value.verseLineHeight).toBe(2);
     expect(appliedRootVar("--text-verse-line-height")).toBe("2");
+  });
+
+  it("keeps the size and line spacing a reader saved when they were the defaults", () => {
+    const settings = createSettings(
+      CasualOSManager(),
+      loggedInLogin({ fontSize: "M", verseLineHeight: 1.7 }),
+      navWith()
+    );
+
+    expect(settings.settings.value.fontSize).toBe("M");
+    expect(settings.settings.value.verseLineHeight).toBe(1.7);
   });
 
   it("defaults the verse line spacing when nothing was saved", () => {

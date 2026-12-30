@@ -278,8 +278,8 @@ registerRoute(
 );
 
 // ─── Web fonts ───────────────────────────────────────────────────────────────
-// The app's fonts (DM Sans, Newsreader, Plus Jakarta Sans, Material Symbols,
-// Satoshi) are loaded from Google Fonts and Fontshare, so they aren't in the
+// The app's fonts (DM Sans, Newsreader, Plus Jakarta Sans, Source Serif 4,
+// Material Symbols, Satoshi) are loaded from Google Fonts and Fontshare, so they aren't in the
 // build output and can't be precached — the stylesheet has to be fetched before
 // the font file URLs inside it are even known. Runtime caching gets them
 // offline from the second visit onwards.

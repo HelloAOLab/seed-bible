@@ -134,8 +134,8 @@
   --text-heading-margin-right: 0;
 
   --text-verse-font:
-    "Plus Jakarta Sans", "Plus Jakarta Sans Fallback",
-    "Plus Jakarta Sans Fallback Roboto", sans-serif;
+    "Source Serif 4", "Source Serif 4 Fallback",
+    "Source Serif 4 Fallback Noto Serif", Georgia, serif;
   --text-verse-weight: 500;
   --text-verse-color: #333;
   --text-verse-font-style: normal;
@@ -145,7 +145,7 @@
   --text-verse-margin-bottom: 0;
   --text-verse-margin-left: 0;
   --text-verse-margin-right: 0;
-  --text-verse-line-height: 1.7;
+  --text-verse-line-height: 1.8;
 
   --sb-background: #f1f1f2;
   --sb-font-family: system-ui, sans-serif;
@@ -186,8 +186,8 @@
   --sb-chapter-heading-font-style: normal;
 
   --sb-verse-font-family:
-    "Plus Jakarta Sans", "Plus Jakarta Sans Fallback",
-    "Plus Jakarta Sans Fallback Roboto", sans-serif;
+    "Source Serif 4", "Source Serif 4 Fallback",
+    "Source Serif 4 Fallback Noto Serif", Georgia, serif;
   --sb-verse-font-color: #333;
   --sb-verse-cursor: pointer;
 
@@ -452,6 +452,24 @@ html {
   line-gap-override: 0%;
 }
 
+@font-face {
+  font-family: "Source Serif 4 Fallback";
+  src: local("Georgia");
+  size-adjust: 107.9%;
+  ascent-override: 96%;
+  descent-override: 31%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: "Source Serif 4 Fallback Noto Serif";
+  src: local("Noto Serif");
+  size-adjust: 99.8%;
+  ascent-override: 103.8%;
+  descent-override: 33.6%;
+  line-gap-override: 0%;
+}
+
 /* The icon font's stylesheet loads without blocking first paint, so its base
    rule is repeated here (identical to Google's) for icons to be sized and
    shaped from the start. Until the font arrives (`sb-icons-pending`, set and
@@ -484,7 +502,7 @@ html.sb-icons-pending .material-symbols-outlined {
    exists. SettingsManager removes the attribute once the real settings are
    in. */
 html[data-sb-early-config] .sb-bible-reader {
-  font-size: var(--sb-early-font-size, 16px);
+  font-size: var(--sb-early-font-size, 20px);
 }
 
 /* Material Symbols icons ship with a fixed `font-size: 24px` from the Google

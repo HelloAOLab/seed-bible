@@ -131,32 +131,28 @@
   padding-inline: 1.5rem;
 }
 
-/* Reader header: lays the chapter title and the right-hand action cluster
-   (quick toolbar + save and bookmark buttons) in a flex row so the buttons can
-   never overlap the title, regardless of how many quick tools are registered. */
+/* Reader header: the action cluster (save, bookmark, quick toolbar and
+   translation) at the end of a row of its own above the chapter, whose title
+   sits over the text. A playlist step's own page and a comparison put their
+   title at the start of the row; the two share it in flow, so the buttons can
+   never overlap that title. */
 .sb-bible-reader-header {
   display: flex;
   align-items: flex-start;
   gap: 0.5rem;
-  margin: 0 0 1.75rem;
-  padding-bottom: 1.125rem;
-  border-bottom: 1px solid var(--sb-divider-color);
+  margin: 0 0 0.75rem;
+
+  &:has(> .sb-bible-reader-heading) {
+    margin-bottom: 1.75rem;
+  }
 }
 
-/* Chapter title and translation chip sit on one row so the chip stays beside
-   the chapter number instead of drifting over to the action cluster. */
 .sb-bible-reader-heading {
   flex: 1 1 auto;
   min-width: 0;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.625rem;
 }
 
-.sb-bible-reader-title {
-  flex: 0 1 auto;
-  min-width: 0;
+.sb-playlist-step-page-heading {
   font-family: var(
     --sb-scripture-font-override,
     var(--sb-book-title-font-family)
@@ -170,24 +166,17 @@
   margin: 0;
   font-size: 2.25rem;
   line-height: 1;
-  cursor: pointer;
   letter-spacing: 0;
 }
 
-/* Right-hand action cluster, aligned to the top of the title. Sized to its
-   contents so it pushes back on the title instead of overlapping it. */
+/* Right-hand action cluster. Sized to its contents so it pushes back on a
+   step's title instead of overlapping it. */
 .sb-bible-reader-actions {
   flex-shrink: 0;
+  margin-inline-start: auto;
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
-}
-
-.sb-bible-reader-title-sep {
-  display: inline-block;
-  margin: 0 0.18em;
-  font-weight: inherit;
-  color: inherit;
 }
 
 /* The translation chip is the same muted pill on both layouts; only its size
@@ -635,7 +624,7 @@
   opacity: 0.85;
 }
 
-.sb-bible-reader-mobile-content-title {
+.sb-bible-reader-content-title {
   /* Shrink to the text, so the tappable title's hit area is the words and not
      the full row. Applied to the previews too so they stay identical. */
   width: fit-content;
@@ -653,19 +642,24 @@
   letter-spacing: 0;
 }
 
-.sb-bible-reader-mobile-content-title-tappable {
+/* On desktop the row of actions above already sets the title off from the top. */
+.sb-bible-reader-content-title.sb-bible-reader-title {
+  margin-top: 0;
+}
+
+.sb-bible-reader-content-title-tappable {
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
 
-.sb-bible-reader-mobile-content-title .sb-bible-reader-book {
+.sb-bible-reader-content-title .sb-bible-reader-book {
   display: block;
   font-size: var(--sb-font-size-20);
   line-height: 1.15;
   opacity: 0.6;
 }
 
-.sb-bible-reader-mobile-content-title .sb-bible-reader-chapter {
+.sb-bible-reader-content-title .sb-bible-reader-chapter {
   display: block;
   margin-top: 0.75rem;
   font-size: 3rem;
@@ -681,7 +675,7 @@
 }
 
 .sb-chapter-content {
-  line-height: var(--text-verse-line-height, 1.7);
+  line-height: var(--text-verse-line-height, 1.8);
   font-family: var(--sb-scripture-font-override, var(--sb-verse-font-family));
   font-size: 1em;
   padding-inline: 0.625rem;
@@ -1187,7 +1181,7 @@
   flex-direction: column;
   /* Leave the same air between bars as the reader leaves between lines of
      verse text: the line box minus the bar itself. */
-  gap: calc(var(--text-verse-line-height, 1.7) * 1em - 0.85em);
+  gap: calc(var(--text-verse-line-height, 1.8) * 1em - 0.85em);
   margin-bottom: 1.5em;
 }
 

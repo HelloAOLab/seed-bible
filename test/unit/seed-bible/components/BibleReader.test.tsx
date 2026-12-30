@@ -765,6 +765,31 @@ describe("BibleReader", () => {
     expect(selectorState.selectingTranslation.value).toBe(false);
   });
 
+  it("titles the chapter over its text, book name and chapter number apart", () => {
+    const { slot, selectorState, readingState } = createFixture();
+
+    act(() => {
+      render(
+        <BibleReader
+          currentSlot={slot}
+          selectorState={selectorState}
+          readingState={readingState}
+        />,
+        container
+      );
+    });
+
+    const title = container.querySelector(
+      ".sb-bible-reader-main-content .sb-bible-reader-title"
+    );
+    expect(
+      Array.from(title?.children ?? [], (part) => part.textContent)
+    ).toEqual(["Genesis", "1"]);
+    expect(
+      container.querySelector(".sb-bible-reader-header")?.textContent
+    ).not.toContain("Genesis");
+  });
+
   it("opens the translation picker from the header's translation button", async () => {
     const { slot, selectorState, readingState, setOpen } = createFixture();
 
@@ -4124,7 +4149,7 @@ describe("BibleReader", () => {
     });
 
     const title = container.querySelector(
-      ".sb-reader-swipe-panel-current .sb-bible-reader-mobile-content-title"
+      ".sb-reader-swipe-panel-current .sb-bible-reader-content-title"
     );
     expect(title).not.toBeNull();
     expect(section()).not.toBeNull();
@@ -7519,7 +7544,7 @@ describe("BibleReader", () => {
 
     expect(
       text.closest('[class*="sb-reader-font-size-"]')?.classList
-    ).toContain("sb-reader-font-size-m");
+    ).toContain("sb-reader-font-size-xl");
     expect(text.closest("[dir]")?.getAttribute("dir")).toBe("rtl");
   });
 
@@ -7620,8 +7645,10 @@ describe("BibleReader", () => {
   });
 
   describe("the header's save button", () => {
-    const renderHeader = (state: SeedBibleState) => {
-      const { slot, selectorState, readingState } = createFixture();
+    const renderHeader = (state: SeedBibleState, tab?: ReaderTab) => {
+      const fixture = createFixture();
+      const { selectorState, readingState } = fixture;
+      const slot = tab ? { ...fixture.slot, tab } : fixture.slot;
       act(() => {
         render(
           <BibleReader
@@ -7788,8 +7815,38 @@ describe("BibleReader", () => {
         const cluster = container.querySelector(clusterSelector);
         expect(cluster).not.toBeNull();
         expect(cluster!.firstElementChild).toBe(saveButton());
+        expect(cluster!.lastElementChild?.textContent).toBe("BSB");
       }
     );
+
+    it("keeps the translation last, after the hint, while a playlist is edited", () => {
+      const base = createMobileState();
+      const tab = { id: "tab-1" } as ReaderTab;
+      renderHeader(
+        {
+          ...base,
+          app: {
+            ...base.app,
+            isMobile: signal(false),
+            isCompactReader: signal(false),
+          },
+          tabs: { ...base.tabs, selectedTabId: signal(tab.id) },
+          playlists: {
+            ...base.playlists,
+            view: signal("create_playlist"),
+            editingPlaylist: signal({ items: [] }),
+          },
+        } as any as SeedBibleState,
+        tab
+      );
+
+      const cluster = container.querySelector(".sb-bible-reader-actions")!;
+      expect(cluster.firstElementChild?.textContent).toContain(
+        "Tap the first word"
+      );
+      expect(cluster.lastElementChild?.textContent).toBe("BSB");
+      expect(saveButton()).toBeNull();
+    });
   });
 
   it("shows translation license notice and website when licenseNotice is present", () => {
@@ -8282,7 +8339,7 @@ describe("BibleReader", () => {
     renderMobileReader({ slot, selectorState, readingState }, state, container);
 
     const title = container.querySelector(
-      ".sb-reader-swipe-panel-current .sb-bible-reader-mobile-content-title"
+      ".sb-reader-swipe-panel-current .sb-bible-reader-content-title"
     );
     expect(title).not.toBeNull();
     expect(title?.querySelector(".sb-bible-reader-book")?.textContent).toBe(
@@ -8308,7 +8365,7 @@ describe("BibleReader", () => {
     renderMobileReader({ slot, selectorState, readingState }, state, container);
 
     const title = container.querySelector(
-      ".sb-reader-swipe-panel-current .sb-bible-reader-mobile-content-title"
+      ".sb-reader-swipe-panel-current .sb-bible-reader-content-title"
     );
     expect(title).not.toBeNull();
 
@@ -8344,7 +8401,7 @@ describe("BibleReader", () => {
       await Promise.resolve();
     });
     const sideTitles = container.querySelectorAll(
-      ".sb-reader-swipe-panel-side .sb-bible-reader-mobile-content-title"
+      ".sb-reader-swipe-panel-side .sb-bible-reader-content-title"
     );
     expect(sideTitles).toHaveLength(2);
 
@@ -8356,7 +8413,7 @@ describe("BibleReader", () => {
     expect(setOpen).not.toHaveBeenCalled();
 
     const tappable = container.querySelectorAll(
-      ".sb-bible-reader-mobile-content-title-tappable"
+      ".sb-bible-reader-content-title-tappable"
     );
     expect(tappable).toHaveLength(1);
     expect(
@@ -8401,7 +8458,7 @@ describe("BibleReader", () => {
     );
     const nextPanelTitle = () =>
       container.querySelector(
-        ".sb-reader-swipe-panel-side .sb-bible-reader-mobile-content-title"
+        ".sb-reader-swipe-panel-side .sb-bible-reader-content-title"
       )?.textContent ?? null;
 
     renderMobileReader({ slot, selectorState, readingState }, state, container);

@@ -3,7 +3,7 @@
   padding-inline: 0.625rem;
   padding-bottom: 2rem;
   font-family: var(--sb-scripture-font-override, var(--sb-verse-font-family));
-  line-height: var(--text-verse-line-height, 1.7);
+  line-height: var(--text-verse-line-height, 1.8);
 }
 
 .sb-playlist-step-page-title {

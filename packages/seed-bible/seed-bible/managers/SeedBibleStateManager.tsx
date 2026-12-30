@@ -2102,7 +2102,7 @@ export function createSeedBibleState(
     ...CUSTOMIZATION_FONT_PRESETS.map((preset) =>
       firstFontFamily(preset.value)
     ),
-    "Plus Jakarta Sans", // default bookTitle/chapterHeading/verse font in the built-in themes
+    "Plus Jakarta Sans", // default chapterHeading font in the built-in themes
   ]);
   const FONT_FAMILY_KEYS: ThemeFontFamilyKey[] = CUSTOMIZATION_FONT_FIELDS.map(
     (field) => field.key
