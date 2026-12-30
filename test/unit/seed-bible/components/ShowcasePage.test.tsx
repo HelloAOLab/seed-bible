@@ -5,6 +5,8 @@ import { ShowcasePage } from "@packages/seed-bible/seed-bible/components/Showcas
 import { createContentImportClient } from "@packages/seed-bible/seed-bible/managers/customContent/importClient";
 import type { SeedBibleCustomization } from "@packages/seed-bible/seed-bible/managers/customizationModel";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
+import { createReadingPlan } from "@packages/seed-bible/seed-bible/managers/readingPlanSchema";
+import { buildSharedPagePath } from "@packages/seed-bible/seed-bible/managers/SharedPagePath";
 import { createShowcaseManager } from "@packages/seed-bible/seed-bible/managers/ShowcaseManager";
 import type { TodayLayout } from "@packages/seed-bible/seed-bible/managers/todayLayout";
 import { todayScreenPropsStub, todayStub } from "../testUtils/todayStubs";
@@ -107,6 +109,16 @@ function seriesPlaylist(overrides: Record<string, unknown> = {}) {
     updatedAtMs: 1,
     ...overrides,
   };
+}
+
+const PLAN_ADDRESS = "plan_john";
+
+function seriesPlan(overrides: Record<string, unknown> = {}) {
+  return createReadingPlan(PLAYLIST_RECORD, "craig", PLAN_ADDRESS, 1, {
+    title: "A Week in John",
+    description: "One message a day.",
+    ...overrides,
+  });
 }
 
 function createState(
@@ -703,6 +715,71 @@ describe("ShowcasePage", () => {
       })
     );
     expect(container.textContent).not.toContain("already a playlist");
+  });
+
+  it("features a reading plan on its own, in the sample's branding", async () => {
+    const locator = `${PLAYLIST_RECORD}.${PLAN_ADDRESS}`;
+    await show(
+      createState(() => Response.json(showcaseBody({ readingPlan: locator })), {
+        records: { [`${PLAYLIST_RECORD}/${PLAN_ADDRESS}`]: seriesPlan() },
+      })
+    );
+
+    expect(container.textContent).toContain(
+      "Follow this series a day at a time"
+    );
+    expect(container.textContent).not.toContain("already a playlist");
+    const card = [...container.querySelectorAll("a")].find((a) =>
+      a.textContent?.includes("A Week in John")
+    )!;
+    expect(card.textContent).toContain("One message a day.");
+    expect(card.textContent).toContain("Open the reading plan");
+    expect(card.getAttribute("href")).toBe(
+      `${buildSharedPagePath({
+        kind: "readingPlan",
+        language: "en",
+        locator,
+        title: "A Week in John",
+      })}?customization=${STUDIO}.${BRANDING}`
+    );
+  });
+
+  it("features a playlist and a reading plan together, and either without the other's record", async () => {
+    const answer = () =>
+      Response.json(
+        showcaseBody({
+          playlist: `${PLAYLIST_RECORD}.${PLAYLIST_ID}`,
+          readingPlan: `${PLAYLIST_RECORD}.${PLAN_ADDRESS}`,
+        })
+      );
+    const playlistRecord = {
+      [`${PLAYLIST_RECORD}/${PLAYLIST_ID}`]: seriesPlaylist(),
+    };
+
+    await show(
+      createState(answer, {
+        records: {
+          ...playlistRecord,
+          [`${PLAYLIST_RECORD}/${PLAN_ADDRESS}`]: seriesPlan(),
+        },
+      })
+    );
+    expect(container.textContent).toContain("Life in His Name");
+    expect(container.textContent).toContain("A Week in John");
+
+    act(() => render(null, container));
+    await show(
+      createState(answer, {
+        records: {
+          ...playlistRecord,
+          [`${PLAYLIST_RECORD}/${PLAN_ADDRESS}`]: seriesPlan({
+            status: "draft",
+          }),
+        },
+      })
+    );
+    expect(container.textContent).toContain("Life in His Name");
+    expect(container.textContent).not.toContain("a day at a time");
   });
 
   it("shows the sample's Today screen to a made-up reader, around the branding's own sections", async () => {

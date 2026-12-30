@@ -119,43 +119,61 @@ export function sharedLocatorFrom(
 }
 
 /** What the tool checks of a playlist; the app's `PlaylistSchema` has the rest. */
-const playlistShape = z.object({
-  title: z.string().nullable(),
-  items: z.array(z.unknown()),
-  draft: z.boolean().optional(),
-});
+const playlistShape = z
+  .object({
+    title: z.string().nullable(),
+    items: z.array(z.unknown()),
+    draft: z.boolean().optional(),
+  })
+  .transform(({ title, draft }) => ({ title, draft: !!draft }));
+
+/** The same of a reading plan; the app's `ReadingPlanSchema` has the rest. */
+const readingPlanShape = z
+  .object({
+    title: z.string().nullable(),
+    sessions: z.array(z.unknown()),
+    status: z.string().optional(),
+  })
+  .transform(({ title, status }) => ({ title, draft: status === "draft" }));
+
+const FEATURED = {
+  playlist: { name: "playlist", shape: playlistShape },
+  readingPlan: { name: "reading plan", shape: readingPlanShape },
+} as const;
 
 /**
- * The locator of the playlist `text` names, once it's known to be one the
- * ministry can open: it exists and isn't a draft.
+ * The locator of the playlist or reading plan `text` names, once it's known
+ * to be one the ministry can open: it exists and isn't a draft.
  */
-async function featuredPlaylist(
+async function featuredLocator(
   client: RecordsClient,
+  kind: SharedPageKind,
   text: string
 ): Promise<string> {
-  const locator = sharedLocatorFrom("playlist", text);
+  const { name, shape } = FEATURED[kind];
+  const locator = sharedLocatorFrom(kind, text);
   const parts = locator ? parseRecordLocator(locator) : null;
   if (!locator || !parts) {
     throw new BrandingEditError(
-      `"${text}" isn’t a Seed Bible playlist. Give the playlist’s link, from its Share button in Seed Bible.`
+      `"${text}" isn’t a Seed Bible ${name}. Give the ${name}’s link, from its Share button in Seed Bible.`
     );
   }
   const result = await client.getData(parts.recordName, parts.address);
   if (!result.success) {
     if (result.errorCode === "data_not_found") {
       throw new BrandingEditError(
-        "That playlist couldn’t be found. It may have been deleted; check the link."
+        `That ${name} couldn’t be found. It may have been deleted; check the link.`
       );
     }
-    fail(result, "read the playlist");
+    fail(result, `read the ${name}`);
   }
-  const playlist = playlistShape.safeParse(result.data);
-  if (!playlist.success) {
-    throw new BrandingEditError("That link isn’t to a playlist.");
+  const found = shape.safeParse(result.data);
+  if (!found.success) {
+    throw new BrandingEditError(`That link isn’t to a ${name}.`);
   }
-  if (playlist.data.draft) {
+  if (found.data.draft) {
     throw new BrandingEditError(
-      `"${playlist.data.title ?? "That playlist"}" is a draft, so the ministry couldn’t open it. Publish it in Seed Bible first.`
+      `"${found.data.title ?? `That ${name}`}" is a draft, so the ministry couldn’t open it. Publish it first.`
     );
   }
   return locator;
@@ -216,14 +234,18 @@ async function uploadSignature(
   ).url;
 }
 
-/** A featured playlist's page, opened in the sample's branding. */
-function playlistLink(locator: string, located: LocatedCustomization): string {
+/** A featured playlist's or reading plan's page, opened in the sample's branding. */
+function featuredLink(
+  kind: SharedPageKind,
+  locator: string,
+  located: LocatedCustomization
+): string {
   const branding = new URL(
     shareLink(located.recordName, located.customization.id)
   );
   const url = new URL(
     buildSharedPagePath({
-      kind: "playlist",
+      kind,
       language: "en",
       locator,
       title: null,
@@ -264,6 +286,10 @@ const showcaseOutputSchema = {
     .string()
     .nullable()
     .describe("The playlist it features as the ministry’s current series."),
+  readingPlanLink: z
+    .string()
+    .nullable()
+    .describe("The reading plan it features."),
   claimed: z.boolean(),
 };
 
@@ -277,7 +303,10 @@ function describeShowcase(located: LocatedCustomization, showcase: Showcase) {
     contact: showcase.contact,
     passage: showcase.passage?.label ?? null,
     playlistLink: showcase.playlist
-      ? playlistLink(showcase.playlist, located)
+      ? featuredLink("playlist", showcase.playlist, located)
+      : null,
+    readingPlanLink: showcase.readingPlan
+      ? featuredLink("readingPlan", showcase.readingPlan, located)
       : null,
     claimed: showcase.claimed,
   };
@@ -373,6 +402,15 @@ const showcaseInput = {
     .describe(
       "A Seed Bible playlist the page features as the ministry’s current series: its link (seedbible.org/en/playlist/…), which the user copies from the playlist’s Share button. It must be published, since the ministry opens it signed out. The page shows its title, description and cover as they are when someone visits. null takes it off the page."
     ),
+  readingPlan: z
+    .string()
+    .min(1)
+    .max(2048)
+    .nullable()
+    .optional()
+    .describe(
+      "A Seed Bible reading plan the page features, such as one of the ministry’s current series: its link (seedbible.org/en/reading-plan/…) or id. It can go with a playlist, which shows first, or be on its own. It must be published, since the ministry opens it signed out. The page shows its title, description and cover as they are when someone visits. null takes it off the page."
+    ),
 };
 
 type ShowcaseInput = {
@@ -385,6 +423,7 @@ type ShowcaseInput = {
   contactSignature?: string | null;
   passage?: string | null;
   playlist?: string | null;
+  readingPlan?: string | null;
 };
 
 interface ShowcaseContext {
@@ -472,7 +511,13 @@ async function fieldsFrom(
     fields.playlist =
       input.playlist === null
         ? null
-        : await featuredPlaylist(client, input.playlist);
+        : await featuredLocator(client, "playlist", input.playlist);
+  }
+  if (input.readingPlan !== undefined) {
+    fields.readingPlan =
+      input.readingPlan === null
+        ? null
+        : await featuredLocator(client, "readingPlan", input.readingPlan);
   }
   if (fields.contact && input.contactSignature) {
     // Last, so an input refused above doesn't leave a stray file.
@@ -556,7 +601,7 @@ export function registerShowcaseTools(
     "updateBrandingShowcase",
     {
       description:
-        "Change a sample’s showcase page: its note heading, note, contact, passage or featured playlist. Only the fields you pass change, except that a different contactUserId replaces the whole contact; null removes one. Its link stays the same. Pass only brandingId to get the page’s link and what it shows.",
+        "Change a sample’s showcase page: its note heading, note, contact, passage, featured playlist or featured reading plan. Only the fields you pass change, except that a different contactUserId replaces the whole contact; null removes one. Its link stays the same. Pass only brandingId to get the page’s link and what it shows.",
       inputSchema: showcaseInput,
       outputSchema: showcaseOutputSchema,
       annotations: { idempotentHint: true },
@@ -576,6 +621,7 @@ export function registerShowcaseTools(
           contactSignature: input.contactSignature,
           passage: input.passage,
           playlist: input.playlist,
+          readingPlan: input.readingPlan,
         };
         if (Object.values(changes).every((value) => value === undefined)) {
           const current = await client.getStudioShowcase(

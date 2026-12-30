@@ -17,6 +17,10 @@ import {
 } from "./EmbedMode";
 import { userProfileSchema } from "./LoginManager";
 import { PlaylistSchema, type Playlist } from "./PlaylistManager";
+import {
+  ReadingPlanMetadataSchema,
+  type ReadingPlanMetadata,
+} from "./readingPlanSchema";
 import { buildReadingPath } from "./ReadingUrlPath";
 import {
   buildSharedPagePath,
@@ -204,8 +208,9 @@ export type ShowcaseRemoveFailure = "claimed" | "failed";
  * `entry-ssr.tsx`'s `<!-- SHOWCASE_JSON -->`) so the browser starts from the
  * page the server drew instead of reading it again. Only a read that
  * settled what the page shows: one that failed is read again in the browser.
- * It's embedded even when the server gave up waiting on the playlist and
- * the contact's picture (`complete: false`), since the record alone names
+ * It's embedded even when the server gave up waiting on the playlist, the
+ * reading plan and the contact's picture (`complete: false`), since the
+ * record alone names
  * the branding the page was drawn in; the browser then reads the rest.
  */
 export const showcaseSeedSchema = z.object({
@@ -213,6 +218,7 @@ export const showcaseSeedSchema = z.object({
   status: z.enum(["ready", "notFound"]),
   showcase: showcaseSchema.nullable(),
   playlist: PlaylistSchema.nullable(),
+  readingPlan: ReadingPlanMetadataSchema.nullable(),
   contactPicture: z.string().nullable(),
   complete: z.boolean(),
 });
@@ -232,6 +238,12 @@ export interface ShowcaseManager {
    * so the page leaves it out rather than link somewhere that fails.
    */
   readonly playlist: ReadonlySignal<Playlist | null>;
+  /**
+   * The reading plan the showcase features, null in the same cases as
+   * {@link playlist}. Without its sessions, which the page doesn't show and
+   * which can be hundreds of kilobytes to embed.
+   */
+  readonly readingPlan: ReadonlySignal<ReadingPlanMetadata | null>;
   /**
    * The contact's profile picture, once read. Null while it's read, and when
    * they have none or it can't be read, so the page shows their initials.
@@ -254,7 +266,8 @@ export interface ShowcaseManager {
   readonly initialLoadPromise: Promise<void>;
   /**
    * The read to embed in a server-rendered page; null if the record wasn't
-   * read. `complete` is false while the playlist or picture are still read.
+   * read. `complete` is false while the playlist, reading plan or picture are
+   * still read.
    */
   getSeed(): ShowcaseSeed | null;
   /** Reads the showcase again, as the page's "Try again" does. */
@@ -276,6 +289,7 @@ export function createShowcaseManager(deps: {
 }): ShowcaseManager {
   const showcase = signal<Showcase | null>(null);
   const playlist = signal<Playlist | null>(null);
+  const readingPlan = signal<ReadingPlanMetadata | null>(null);
   const contactPicture = signal<string | null>(null);
   const status = signal<ShowcaseStatus>("loading");
   const isRemoving = signal(false);
@@ -302,13 +316,23 @@ export function createShowcaseManager(deps: {
     }
   };
 
-  /** The playlist and the contact's picture, which `found` only names. */
+  /** The playlist, reading plan and contact's picture, which `found` only names. */
   const loadExtras = async (found: Showcase) => {
     const contactUserId = found.contact?.userId;
     await Promise.all([
       found.playlist &&
-        readPlaylist(found.playlist).then((read) => {
-          playlist.value = read;
+        readFeatured("playlist", found.playlist, PlaylistSchema).then(
+          (read) => {
+            playlist.value = read?.draft ? null : read;
+          }
+        ),
+      found.readingPlan &&
+        readFeatured(
+          "reading plan",
+          found.readingPlan,
+          ReadingPlanMetadataSchema
+        ).then((read) => {
+          readingPlan.value = read?.status === "draft" ? null : read;
         }),
       contactUserId &&
         readPicture(contactUserId).then((read) => {
@@ -317,22 +341,24 @@ export function createShowcaseManager(deps: {
     ]);
   };
 
-  const readPlaylist = async (locator: string): Promise<Playlist | null> => {
+  const readFeatured = async <T>(
+    kind: string,
+    locator: string,
+    schema: z.ZodType<T>
+  ): Promise<T | null> => {
     const parts = parseRecordLocator(locator);
     if (!parts) {
       return null;
     }
     try {
       const result = await deps.getData(parts.recordName, parts.address);
-      const parsed = result.success
-        ? PlaylistSchema.safeParse(result.data)
-        : null;
-      if (parsed?.success && !parsed.data.draft) {
+      const parsed = result.success ? schema.safeParse(result.data) : null;
+      if (parsed?.success) {
         return parsed.data;
       }
-      console.warn(`The showcase's playlist ${locator} can't be opened.`);
+      console.warn(`The showcase's ${kind} ${locator} can't be opened.`);
     } catch (error) {
-      console.warn(`Couldn't read the showcase's playlist ${locator}.`, error);
+      console.warn(`Couldn't read the showcase's ${kind} ${locator}.`, error);
     }
     return null;
   };
@@ -376,7 +402,7 @@ export function createShowcaseManager(deps: {
 
   const seed = showcaseSeedSchema.safeParse(deps.initialSeed);
   const seeded = seed.success && seed.data.token === deps.token;
-  // Whether the first read has finished, playlist and picture included, so
+  // Whether the first read has finished, extras included, so
   // a server render that gave up waiting says its seed is partial.
   let firstLoadDone = false;
   let initialLoadPromise: Promise<void>;
@@ -384,6 +410,7 @@ export function createShowcaseManager(deps: {
     const { showcase: found } = seed.data;
     showcase.value = found;
     playlist.value = seed.data.playlist;
+    readingPlan.value = seed.data.readingPlan;
     contactPicture.value = seed.data.contactPicture;
     status.value = seed.data.status;
     if (seed.data.complete || !found) {
@@ -421,6 +448,7 @@ export function createShowcaseManager(deps: {
           status: settled,
           showcase: showcase.peek(),
           playlist: playlist.peek(),
+          readingPlan: readingPlan.peek(),
           contactPicture: contactPicture.peek(),
           complete: firstLoadDone,
         }
@@ -432,6 +460,7 @@ export function createShowcaseManager(deps: {
     showcase,
     status,
     playlist,
+    readingPlan,
     contactPicture,
     isRemoving,
     removeError,
