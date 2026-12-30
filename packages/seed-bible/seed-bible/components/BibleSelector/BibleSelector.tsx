@@ -887,10 +887,15 @@ const SideBarBooks = (props: {
   );
   if (!tabStopRef.current) tabStopRef.current = signal<string | null>(null);
   const lastFocusedBook = tabStopRef.current;
+  // Whether a book has been tapped since the picker opened, for
+  // `SideBarChapters`, which is made anew for each book that opens.
+  const bookTappedRef = useRef(false);
   // The list stays mounted while the picker is closed, so without this the
-  // next open would start with the tab stop of the last one.
+  // next open would start with what the last one left behind.
   useSignalEffect(() => {
-    if (!bibleSelectorState.isOpen.value) lastFocusedBook.value = null;
+    if (bibleSelectorState.isOpen.value) return;
+    lastFocusedBook.value = null;
+    bookTappedRef.current = false;
   });
 
   const RenderBooksByTestament = computed(() => {
@@ -1026,6 +1031,7 @@ const SideBarBooks = (props: {
                 lastFocusedBook.value = book.id;
               }}
               onClick={(event: MouseEvent) => {
+                bookTappedRef.current = true;
                 const isOpening = !isSelected;
                 // A click from Enter or Space has no pointer, so detail is 0.
                 const fromKeyboard = event.detail === 0;
@@ -1212,6 +1218,7 @@ const SideBarBooks = (props: {
                 <SideBarChapters
                   app={app}
                   bibleSelectorState={bibleSelectorState}
+                  bookTappedRef={bookTappedRef}
                 />
               </div>
             )}
@@ -1421,8 +1428,10 @@ const SideBarBooks = (props: {
 const SideBarChapters = (props: {
   app: AppState;
   bibleSelectorState: BibleSelectorState;
+  /** Whether a book has been tapped since the picker opened. */
+  bookTappedRef: { readonly current: boolean };
 }) => {
-  const { app, bibleSelectorState } = props;
+  const { app, bibleSelectorState, bookTappedRef } = props;
 
   const { t } = useI18n();
 
@@ -1593,14 +1602,13 @@ const SideBarChapters = (props: {
           delta = targetRect.bottom - scrollerRect.bottom + 8;
         }
         if (Math.abs(delta) > 1) {
-          // On the book being read, which is where the picker opens, "instant"
-          // overrides `.sidebar-results { scroll-behavior: smooth }` so
-          // opening never shows a scroll. Tapping another book keeps the
-          // smooth scroll ("auto" follows the CSS), so the tapped book is easy
-          // to follow as it moves.
+          // "instant" overrides `.sidebar-results { scroll-behavior: smooth }`
+          // so opening the picker never shows a scroll. Tapping a book keeps
+          // the smooth scroll ("auto" follows the CSS), so the tapped book is
+          // easy to follow as it moves.
           scroller.scrollTo({
             top: scroller.scrollTop + delta,
-            behavior: activeChapter != null ? "instant" : "auto",
+            behavior: bookTappedRef.current ? "auto" : "instant",
           });
         }
       };
