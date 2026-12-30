@@ -289,6 +289,31 @@ describe("extension permission dialogs", () => {
       expect(container.textContent).not.toContain("hasn't reviewed");
     });
 
+    it("does not use an ID-only verification for a registry consent prompt", async () => {
+      const getData = vi.fn(async (_record: string, address: string) =>
+        address === "ext.verse-art"
+          ? { success: true, data: { verified: true } }
+          : { success: false, errorCode: "data_not_found" }
+      );
+      const reviews = createExtensionReviewsManager(
+        { getData } as unknown as Parameters<
+          typeof createExtensionReviewsManager
+        >[0],
+        { userId: signal<string | null>(null) },
+        "reviews"
+      );
+      const registryReleaseId = "a".repeat(64);
+      void ask({ registryReleaseId }, undefined, reviews);
+      await act(async () => {});
+      expect(getData).toHaveBeenCalledWith(
+        "reviews",
+        "registry/" + registryReleaseId + "/ext.verse-art"
+      );
+      expect(container.textContent).toContain(
+        "Seed Bible hasn't reviewed this extension."
+      );
+    });
+
     describe("who uploaded it to Seed Bible", () => {
       const KALLYN = {
         userId: "user-1",

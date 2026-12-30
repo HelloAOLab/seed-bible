@@ -76,6 +76,7 @@ import {
 } from "./notifications";
 import { appLinksConfigFromEnv, appLinksFileFor } from "./appLinks";
 import { BRANDING_ICONS_API_PATH } from "../packages/seed-bible/seed-bible/app/brandingIcons";
+
 import { handleBrandingIconsRequest, logoHostsFromEnv } from "./brandingIcons";
 import {
   CustomDomains,
@@ -150,6 +151,7 @@ const SSR_LOAD_FAILURE_TTL_MS = Number(
 
 const INVALIDATION_SECRET = process.env.INVALIDATION_SECRET ?? "";
 const APP_LINKS = appLinksConfigFromEnv(process.env);
+
 const customizationAnalytics = createCustomizationAnalyticsService(
   customizationAnalyticsConfigFromEnv(process.env)
 );
@@ -480,6 +482,8 @@ async function loadBuild(
       branch,
       buildId
     );
+    // The worker can exit before startBuildWorker resolves. Keep the binding available to onExit.
+    // eslint-disable-next-line prefer-const
     let loaded: ModuleEntry | undefined;
     // Evaluating a branch's SSR bundle is a cold-start cliff — the first
     // request for a build pays for it while later ones hit the cache. Give it
@@ -1388,13 +1392,29 @@ export function startProdServer(port: number = PORT): Server {
  * `express` and `vite` are imported dynamically so they are only loaded — and
  * only need to be installed — when running outside production.
  */
-async function startDevServer(): Promise<void> {
+export async function startDevServer(local?: {
+  handler: (
+    req: IncomingMessage,
+    res: ServerResponse,
+    path: string
+  ) => Promise<void>;
+  tls: { key: Buffer; cert: Buffer };
+  origin: string;
+}): Promise<void> {
+  const devRegistry = local?.handler;
   const { default: express } = await import("express");
   const { createServer: createViteServer } = await import("vite");
   const fs = await import("node:fs");
   const path = await import("node:path");
 
   const app = express();
+  if (local) {
+    const host = new URL(local.origin).host;
+    app.use((req, res, next) => {
+      if (req.headers.host !== host) return void res.sendStatus(403);
+      next();
+    });
+  }
 
   const telemetry = initTelemetry({
     allowedBranches: ALLOWED_SSR_BRANCHES,
@@ -1425,6 +1445,12 @@ async function startDevServer(): Promise<void> {
     await serveNotificationsApi(siteRelay, req, res, pathname);
   });
 
+  if (devRegistry)
+    app.use((req, res, next) => {
+      if (req.path.startsWith("/extension-registry/v1/"))
+        void devRegistry(req, res, req.path);
+      else next();
+    });
   app.use(BRANDING_ICONS_API_PATH, (req, res) => {
     void handleBrandingIconsRequest(req, res, { allowedHosts: LOGO_HOSTS });
   });
@@ -1436,8 +1462,11 @@ async function startDevServer(): Promise<void> {
   // Create Vite server in middleware mode and configure the app type as
   // 'custom', disabling Vite's own HTML serving logic so the parent server
   // can take control.
+  const secure = local
+    ? (await import("node:https")).createServer(local.tls, app)
+    : undefined;
   const vite = await createViteServer({
-    server: { middlewareMode: true },
+    server: { middlewareMode: true, ...(secure && { ws: { server: secure } }) },
     appType: "custom",
   });
 
@@ -1583,17 +1612,19 @@ async function startDevServer(): Promise<void> {
   });
 
   const envFiles = loadedEnvFiles(process.cwd(), process.env.NODE_ENV);
-  const server = app.listen(PORT, () => {
+  const ready = () => {
     console.log(
-      `Seed Bible dev server running at http://localhost:${PORT} (telemetry: ${telemetry.enabled ? "on" : "off"}, push relay: ${relay.isEnabled() ? "on" : "off"})`
+      `Seed Bible dev server running at ${local?.origin ?? `http://localhost:${PORT}`} (telemetry: ${telemetry.enabled ? "on" : "off"}, push relay: ${relay.isEnabled() ? "on" : "off"})`
     );
     console.log(
       envFiles.length > 0
         ? `Settings read from ${envFiles.join(", ")}`
         : "No .env file found; see .env.example"
     );
-  });
-
+  };
+  const server = secure
+    ? secure.listen(PORT, "127.0.0.1", ready)
+    : app.listen(PORT, ready);
   installShutdownHandlers(server, telemetry);
 }
 
@@ -1602,7 +1633,7 @@ async function startDevServer(): Promise<void> {
 if (process.env.VITEST !== "true") {
   if (IS_PRODUCTION) {
     startProdServer();
-  } else {
+  } else if (import.meta.main) {
     void startDevServer();
   }
 }

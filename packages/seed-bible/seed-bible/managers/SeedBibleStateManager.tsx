@@ -250,6 +250,7 @@ import {
   setupExtensionContext,
   type ExtensionManager,
 } from "../managers/ExtensionManager";
+import { createExtensionRegistry } from "./extensionRegistry";
 import {
   createExtensionReviewsManager,
   type ExtensionReviewsManager,
@@ -1626,6 +1627,9 @@ export function createSeedBibleState(
   );
   const extensionReviews = createExtensionReviewsManager(os, login);
   const extensions = createExtensionManager(login, {
+    registry: createExtensionRegistry(),
+    isExtensionHidden: (id) =>
+      customizations.getActiveExtensionAvailability(id) === "hidden",
     defaultExtensions: SEED_BIBLE_EXTENSIONS,
     requestSandboxConsent: (request) =>
       openExtensionConsentModal(
@@ -1658,6 +1662,11 @@ export function createSeedBibleState(
   effect(() => {
     const active = customizations.activeCustomization.value;
     const targetIds = active ? customizations.activeExtensionIds.value : null;
+    const scope = active
+      ? (customizations.activeCustomizationLocator?.value ?? active.id)
+      : undefined;
+    const previousScope =
+      customizations.previousActiveLocator?.value ?? undefined;
     const setUrls = customizations.activeExtensionSetUrls.value;
     if (targetIds === null && !hasEnteredCustomizationExtensionMode) {
       return;
@@ -1666,7 +1675,8 @@ export function createSeedBibleState(
       targetIds === null
         ? "default"
         : JSON.stringify([
-            active?.id,
+            scope,
+            previousScope,
             [...targetIds].sort(),
             [...setUrls].sort(),
           ]);
@@ -1679,7 +1689,8 @@ export function createSeedBibleState(
     }
     void extensions.reconcileInstalledExtensions(targetIds, {
       extensionSetUrls: setUrls,
-      scope: active?.id,
+      scope,
+      previousScope,
     });
   });
   // When the app is opened via a content link — a shared-session invite
@@ -6137,6 +6148,7 @@ export function createSeedBibleState(
 
   effect(() => {
     if (isExtensionsOpen.value) {
+      void extensions.registry?.refresh();
       panes.openPane({
         id: EXTENSIONS_PANE_ID,
         placement: "fullscreen",

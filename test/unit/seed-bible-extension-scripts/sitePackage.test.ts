@@ -122,6 +122,10 @@ describe("the hostable package", () => {
       "https://someone.github.io/verse-art/extension-set.json"
     );
     expect(install.searchParams.get("autoinstall-verse-art")).toBe("true");
+    expect(document.querySelector(".note")?.textContent).toContain(
+      "direct install from the publisher"
+    );
+    expect(document.body.textContent).not.toContain("Settings");
     // The title is text, not markup.
     expect(document.querySelector("h1")!.textContent).toBe("Verse <Art>");
     expect(document.querySelector("h1")!.children).toHaveLength(0);

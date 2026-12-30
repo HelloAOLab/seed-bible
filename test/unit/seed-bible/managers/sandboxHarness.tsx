@@ -674,6 +674,8 @@ export interface SandboxHarness {
     meta: Partial<ExtensionMeta> & { id: string },
     url?: string
   ) => Promise<UploadedExtension>;
+  /** Snapshot the current bundle bytes at a separate static URL. */
+  archiveBundle: (source: string, destination: string) => void;
   /** Simulates a page reload: the extension stops, but stays installed and granted. */
   reload: (id: string) => void;
   /** Hosts `extensions` as an `ExtensionSet` at `url`, as a static host would. */
@@ -743,6 +745,11 @@ export function useSandboxHarness(): SandboxHarness {
       });
     },
 
+    archiveBundle(source, destination) {
+      const code = bundles.get(source);
+      if (code === undefined) throw new Error("Missing bundle");
+      bundles.set(destination, code);
+    },
     async publish(
       definition,
       meta,
@@ -806,10 +813,7 @@ export function useSandboxHarness(): SandboxHarness {
         const code = bundles.get(url);
         return code === undefined
           ? { ok: false, status: 404, statusText: "Not Found" }
-          : {
-              ok: true,
-              arrayBuffer: async () => new TextEncoder().encode(code).buffer,
-            };
+          : new Response(code);
       })
     );
   });
