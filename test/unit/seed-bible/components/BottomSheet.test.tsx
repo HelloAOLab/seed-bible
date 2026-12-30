@@ -930,6 +930,34 @@ describe("BottomSheet", () => {
       expect(onPress).toHaveBeenCalledTimes(1);
     });
 
+    it("leaves a tiny slip to the browser, so it still counts as a tap", () => {
+      renderSheet();
+      const button = query(".first-action");
+      pointer(button, "pointerdown", 500);
+      // Cancelling a move can cost the tap its click.
+      expect(touchMoveBlocked(button, 0, 501)).toBe(false);
+      expect(touchMoveBlocked(button, 0, 504)).toBe(false);
+      // Past a slip it's a pull, which mustn't turn into a scroll.
+      expect(touchMoveBlocked(button, 0, 506)).toBe(true);
+    });
+
+    it("lets a finger extend selected text downward", () => {
+      const { onClose } = renderSheet();
+      const content = query(".content");
+      pointer(content, "pointerdown", 500);
+      // A long press selects a word before the finger moves on.
+      window.getSelection()!.selectAllChildren(content);
+      try {
+        expect(touchMoveBlocked(content, 0, 510)).toBe(false);
+        pointer(content, "pointermove", 600);
+        pointer(content, "pointerup", 600);
+        expect(sheet()!.style.transform).toBe("");
+        expect(onClose).not.toHaveBeenCalled();
+      } finally {
+        window.getSelection()!.removeAllRanges();
+      }
+    });
+
     it("follows the finger on it, not one resting on the page behind", () => {
       renderSheet({ backdrop: false });
       pointer(query(".content"), "pointerdown", 500);

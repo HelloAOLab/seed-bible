@@ -20,6 +20,12 @@ const TAP_SLOP_PX = 6;
  * Fingers often slip a little, and a tap taken for a drag does nothing.
  */
 const CONTENT_TOUCH_SLOP_PX = 12;
+/**
+ * How far a finger moves before the browser is stopped from scrolling with it.
+ * Stopping it any sooner can cost a tap its click (Safari reports even tiny
+ * slips); much later, and the browser may have started a scroll of its own.
+ */
+const SCROLL_BLOCK_SLOP_PX = 4;
 /** How far the sheet must be pushed down before releasing dismisses it. */
 const DISMISS_THRESHOLD_PX = 64;
 /**
@@ -380,23 +386,22 @@ export function BottomSheet(props: BottomSheetProps) {
    * Stops the browser scrolling with a finger that is pulling the sheet, which
    * would cancel the drag. `touch-action` can't do this inside the scrolling
    * body, where only the direction of the swipe tells the two apart. It has to
-   * be settled on the first move: once a scroll has begun it can't be stopped.
+   * be settled early: once a scroll has begun it can't be stopped.
    */
   const handleTouchMove = (event: TouchEvent) => {
     const gesture = drag.current;
     // Not `touches`, which counts a finger resting on the page behind too.
     const touch = event.targetTouches[0];
     if (!gesture || !touch || !event.cancelable) return;
-    if (
-      gesture.active ||
-      pullsSheet(
-        gesture,
-        touch.clientX - gesture.startX,
-        touch.clientY - gesture.startY
-      )
-    ) {
-      event.preventDefault();
+    if (!gesture.active) {
+      const dx = touch.clientX - gesture.startX;
+      const dy = touch.clientY - gesture.startY;
+      if (Math.max(Math.abs(dx), Math.abs(dy)) <= SCROLL_BLOCK_SLOP_PX) return;
+      if (!pullsSheet(gesture, dx, dy)) return;
+      // The finger may be extending the selection, which the sheet leaves alone.
+      if (sheetEl.current && hasSelectedText(sheetEl.current)) return;
     }
+    event.preventDefault();
   };
 
   /*
