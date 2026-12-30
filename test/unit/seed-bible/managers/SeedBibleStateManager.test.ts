@@ -5947,26 +5947,26 @@ describe("editors opened from Profile and Your content", () => {
     }
   );
 
+  /** The "+ Create" menu as the reader's compact Discover panel has it. */
+  async function renderReaderMenu(state: SeedBibleState) {
+    const Provider = await realI18nProvider();
+    act(() => {
+      render(
+        h(Provider, {
+          i18n: state.i18n,
+          children: h(CreateMenu, { state, className: "sb-dcp-create-btn" }),
+        }),
+        container
+      );
+    });
+  }
+
   // Started from the reader itself (the compact Discover panel), backing out
   // just closes the editor, rather than opening the Discover pane.
   it("goes back to the reader from a playlist or plan started in the reader", async () => {
     const state = await signedInDesktopState();
-    const Provider = await realI18nProvider();
-    const renderReaderMenu = () =>
-      act(() => {
-        render(
-          h(Provider, {
-            i18n: state.i18n,
-            children: h(CreateMenu, {
-              state,
-              className: "sb-dcp-create-btn",
-            }),
-          }),
-          container
-        );
-      });
 
-    renderReaderMenu();
+    await renderReaderMenu(state);
     pickFromCreateMenu(".sb-dcp-create-btn", "Playlist");
     await waitFor(() => state.playlists.editingPlaylist.value !== null);
     await renderPane(state, DISCOVER_PANE_ID);
@@ -5975,7 +5975,7 @@ describe("editors opened from Profile and Your content", () => {
     expect(state.playlists.editingPlaylist.value).toBeNull();
     expect(state.discover.view.value).toBeNull();
 
-    renderReaderMenu();
+    await renderReaderMenu(state);
     pickFromCreateMenu(".sb-dcp-create-btn", "Reading Plan");
     await clickReadingPlansBack(state);
 
@@ -6135,6 +6135,263 @@ describe("editors opened from Profile and Your content", () => {
     await renderYourContentLoaded(state);
     pickFromCreateMenu(".sb-content-create", "Custom Branding");
     await waitFor(() => state.customizations.customizations.value.length === 2);
+  });
+
+  /** A dialog's button, found by its text; dialogs are drawn from the state. */
+  async function clickInDialog(state: SeedBibleState, label: string) {
+    const dialog = state.modals.modals.value.at(-1);
+    if (!dialog) throw new Error("No dialog is open.");
+    const Provider = await realI18nProvider();
+    act(() => {
+      render(
+        h(Provider, {
+          i18n: state.i18n,
+          children: dialog.content({ t: state.i18n.t }),
+        }),
+        container
+      );
+    });
+    click(buttonWithText(container, label));
+  }
+
+  async function startUnsavedNote(state: SeedBibleState) {
+    await act(async () => {
+      await state.annotations.createNewAnnotation();
+    });
+    // The note form reports typed text through this.
+    state.annotations.setAnnotationEditorDirtyCheck(() => true);
+    expect(state.annotations.isAnnotationEditorDirty()).toBe(true);
+  }
+
+  /** Holds the server's answer to a new Custom Branding until `finish`. */
+  function serverMakesStudiosSlowly(state: SeedBibleState) {
+    let finish!: () => void;
+    vi.spyOn(state.os, "createStudio").mockReturnValue(
+      new Promise((resolve) => {
+        finish = () => resolve({ success: true, studioId: "studio-1" });
+      })
+    );
+    return { finish: () => finish() };
+  }
+
+  it("shows the Create button as busy while a Custom Branding is being made", async () => {
+    const state = await signedInDesktopState();
+    const createStudio = vi.spyOn(state.os, "createStudio");
+    const server = serverMakesStudiosSlowly(state);
+    await renderReaderMenu(state);
+    const isBusy = () =>
+      container
+        .querySelector(".sb-dcp-create-btn")
+        ?.getAttribute("aria-busy") === "true";
+    expect(isBusy()).toBe(false);
+
+    pickFromCreateMenu(".sb-dcp-create-btn", "Custom Branding");
+    expect(isBusy()).toBe(true);
+
+    await waitFor(() => createStudio.mock.calls.length > 0);
+    server.finish();
+    await waitFor(() => isPaneOpen(state, CUSTOMIZATION_EDIT_PANE_ID));
+    await waitFor(() => !isBusy());
+  });
+
+  it("frees the Create button again when a Custom Branding can't be made", async () => {
+    const state = await signedInDesktopState();
+    vi.spyOn(state.os, "createStudio").mockRejectedValue(new Error("offline"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const toast = vi.spyOn(state.app, "toast");
+    await renderReaderMenu(state);
+
+    pickFromCreateMenu(".sb-dcp-create-btn", "Custom Branding");
+    await waitFor(() => toast.mock.calls.length > 0);
+
+    await waitFor(
+      () =>
+        !container.querySelector<HTMLButtonElement>(".sb-dcp-create-btn")
+          ?.disabled
+    );
+  });
+
+  it("asks before a finished Custom Branding replaces a note being written, and can keep the note", async () => {
+    const state = await signedInDesktopState();
+    const createStudio = vi.spyOn(state.os, "createStudio");
+    const server = serverMakesStudiosSlowly(state);
+    await renderReaderMenu(state);
+    pickFromCreateMenu(".sb-dcp-create-btn", "Custom Branding");
+    await waitFor(() => createStudio.mock.calls.length > 0);
+    await startUnsavedNote(state);
+
+    server.finish();
+    await waitFor(() => state.modals.modals.value.length > 0);
+    expect(isPaneOpen(state, CUSTOMIZATION_EDIT_PANE_ID)).toBe(false);
+    await clickInDialog(state, "Keep editing");
+
+    expect(state.annotations.editingAnnotation.value).not.toBeNull();
+    expect(isPaneOpen(state, CUSTOMIZATION_EDIT_PANE_ID)).toBe(false);
+    // Still made, and waiting in Your content.
+    expect(state.customizations.customizations.value).toHaveLength(1);
+  });
+
+  it("opens the finished Custom Branding once the note being written is discarded", async () => {
+    const state = await signedInDesktopState();
+    const createStudio = vi.spyOn(state.os, "createStudio");
+    const server = serverMakesStudiosSlowly(state);
+    await renderReaderMenu(state);
+    pickFromCreateMenu(".sb-dcp-create-btn", "Custom Branding");
+    await waitFor(() => createStudio.mock.calls.length > 0);
+    await startUnsavedNote(state);
+
+    server.finish();
+    await waitFor(() => state.modals.modals.value.length > 0);
+    await clickInDialog(state, "Discard note");
+
+    expect(state.annotations.editingAnnotation.value).toBeNull();
+    expect(isPaneOpen(state, CUSTOMIZATION_EDIT_PANE_ID)).toBe(true);
+  });
+
+  // The Discover popup opens over a note without closing it.
+  it.each(["Playlist", "Reading Plan"])(
+    "asks before a new %s started in the Discover popup replaces a note being written",
+    async (label) => {
+      const state = await signedInDesktopState();
+      await startUnsavedNote(state);
+      await renderReaderMenu(state);
+
+      pickFromCreateMenu(".sb-dcp-create-btn", label);
+
+      expect(state.modals.modals.value).toHaveLength(1);
+      expect(state.annotations.editingAnnotation.value).not.toBeNull();
+      expect(state.playlists.editingPlaylist.value).toBeNull();
+      expect(isPaneOpen(state, READING_PLANS_PANE_ID)).toBe(false);
+    }
+  );
+
+  it("numbers a Custom Branding started from Discover after the ones already in the account", async () => {
+    const state = await phoneStateInDiscover();
+    serverMakesStudios(state);
+    const existing: SeedBibleCustomization = {
+      id: "branding-1",
+      name: "Custom Branding 1",
+      variants: [
+        {
+          id: "light-theme",
+          name: "Light",
+          baseTheme: "light",
+          themes: {},
+          highlightColors: {},
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+      defaultVariantId: "light-theme",
+      logoUrl: null,
+      createdAt: 1,
+      updatedAt: 1,
+      extensionSettings: {},
+      extensionSettingDefaults: {},
+      extensionSensitiveProxies: {},
+    };
+    vi.spyOn(state.os, "listAllDataByMarker").mockImplementation((async (
+      recordName: string,
+      marker: string
+    ) => ({
+      success: true,
+      items:
+        recordName === PLAYLIST_USER_ID && marker === CUSTOMIZATION_MARKER
+          ? [{ address: existing.id, data: existing }]
+          : [],
+    })) as never);
+    // Discover doesn't read the list itself.
+    expect(state.customizations.customizations.value).toHaveLength(0);
+
+    pickFromCreateMenu(".sb-dcp-create-btn", "Custom Branding");
+    await waitFor(() => isPaneOpen(state, CUSTOMIZATION_EDIT_PANE_ID));
+
+    expect(
+      state.customizations.customizations.value.map((c) => c.name)
+    ).toEqual(["Custom Branding 1", "Custom Branding 2"]);
+  });
+
+  /** A published plan open in the editor. */
+  function editPublishedPlan(state: SeedBibleState) {
+    state.readingPlans.startEditingReadingPlan();
+    const { plan } = state.readingPlans.editingReadingPlan.value!;
+    state.readingPlans.editExistingReadingPlan({
+      ...plan,
+      title: "Psalms",
+      status: "complete",
+    });
+  }
+
+  it("asks before a new reading plan replaces unsaved edits to a published one", async () => {
+    const state = await signedInDesktopState();
+    editPublishedPlan(state);
+    state.readingPlans.updateEditingReadingPlan({ title: "Psalms in May" });
+    await renderReaderMenu(state);
+    const title = () =>
+      state.readingPlans.editingReadingPlan.value?.plan.title ?? null;
+
+    pickFromCreateMenu(".sb-dcp-create-btn", "Reading Plan");
+    expect(title()).toBe("Psalms in May");
+    await clickInDialog(state, "Keep changes");
+
+    expect(state.modals.modals.value).toHaveLength(0);
+    expect(title()).toBe("Psalms in May");
+
+    await renderReaderMenu(state);
+    pickFromCreateMenu(".sb-dcp-create-btn", "Reading Plan");
+    await clickInDialog(state, "Discard changes");
+
+    expect(state.modals.modals.value).toHaveLength(0);
+    expect(title()).toBeNull();
+    expect(state.readingPlans.editingReadingPlan.value?.isNew).toBe(true);
+    expect(isPaneOpen(state, READING_PLANS_PANE_ID)).toBe(true);
+
+    await resetReadingPlansPane(state);
+  });
+
+  it("starts a new reading plan without asking when the published one open wasn't changed", async () => {
+    const state = await signedInDesktopState();
+    editPublishedPlan(state);
+    await renderReaderMenu(state);
+
+    pickFromCreateMenu(".sb-dcp-create-btn", "Reading Plan");
+
+    expect(state.modals.modals.value).toHaveLength(0);
+    expect(state.readingPlans.editingReadingPlan.value?.isNew).toBe(true);
+
+    await resetReadingPlansPane(state);
+  });
+
+  it("says so when a reading plan is started with no chapter open", async () => {
+    const state = await phoneStateInDiscover();
+    const toast = vi.spyOn(state.app, "toast");
+    act(() => {
+      for (const tab of state.tabs.tabs.peek()) {
+        state.tabs.removeTab(tab.id);
+      }
+    });
+
+    pickFromCreateMenu(".sb-dcp-create-btn", "Reading Plan");
+
+    expect(toast).toHaveBeenCalledWith(
+      "Open a chapter to start a reading plan."
+    );
+    expect(isPaneOpen(state, READING_PLANS_PANE_ID)).toBe(false);
+  });
+
+  it("returns to the Discover list, not the player, from a plan started there while a playlist plays", async () => {
+    const state = await phoneStateInDiscover();
+    state.playlists.startPlaying(htmlPlaylist());
+    act(() => {
+      state.discover.view.value = "discover";
+    });
+    await renderPane(state, DISCOVER_PANE_ID);
+
+    pickFromCreateMenu(".sb-dcp-create-btn", "Reading Plan");
+    await clickReadingPlansBack(state);
+
+    expect(state.playlists.playing.value).not.toBeNull();
+    expect(state.discover.view.value).toBe("discover");
   });
 
   it("says so when a note is started from Your content with no chapter open", async () => {

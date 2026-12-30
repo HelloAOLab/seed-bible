@@ -17,6 +17,8 @@ export interface CreateMenuProps extends CreateMenuPlacement {
   state: SeedBibleState;
   /** Extra classes for the button, for placement. */
   className?: string;
+  /** Runs when an option is picked, before it starts. */
+  beforeStart?: () => void;
 }
 
 /**
@@ -25,7 +27,7 @@ export interface CreateMenuProps extends CreateMenuPlacement {
  * instead, which makes that item straight away.
  */
 export function CreateMenu(props: CreateMenuProps) {
-  const { state, className, ...placement } = props;
+  const { state, className, beforeStart, ...placement } = props;
   const { t } = useI18n();
   const { customDomain } = useAppConfig();
   const options = availableCreateOptions({
@@ -37,7 +39,15 @@ export function CreateMenu(props: CreateMenuProps) {
     <ContextMenuWithButton
       buttonClassName={className}
       trigger={(menu) => (
-        <Button {...menu} variant="primary" size="sm" shape="pill" icon="add">
+        <Button
+          {...menu}
+          variant="primary"
+          size="sm"
+          shape="pill"
+          icon="add"
+          // The other options open their editor straight away.
+          loading={state.customizations.isCreating.value}
+        >
           {/* The arrow tells it apart from a "+ New …" button, which makes
               one thing straight away rather than opening a menu. */}
           <span className="sb-create-menu-label">
@@ -52,7 +62,10 @@ export function CreateMenu(props: CreateMenuProps) {
       {options.map((option) => (
         <ContextMenuItem
           key={option.id}
-          onClick={() => void option.start(state, placement)}
+          onClick={() => {
+            beforeStart?.();
+            void option.start(state, placement);
+          }}
           aria-label={option.ariaLabel?.(t)}
         >
           <MaterialIcon className="sb-context-menu-item-icon">

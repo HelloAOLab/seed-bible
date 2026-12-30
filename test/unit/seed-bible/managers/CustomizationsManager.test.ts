@@ -689,6 +689,60 @@ describe("CustomizationsManager", () => {
     );
   });
 
+  it("create() waits for a list already being read, and keeps both", async () => {
+    const { manager } = createManager();
+    const existing = await manager.create();
+    let finishReading!: () => void;
+    listAllDataByMarkerMock.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishReading = () =>
+          resolve({
+            success: true,
+            items: [{ data: { ...existing, studioId: undefined } }],
+          });
+      })
+    );
+
+    const reading = manager.load();
+    const creating = manager.create();
+    expect(manager.isCreating.value).toBe(true);
+    finishReading();
+    await reading;
+    const created = await creating;
+
+    expect(manager.isCreating.value).toBe(false);
+    expect(created.name).toBe("Custom Branding 2");
+    expect(manager.customizations.value.map((c) => c.id)).toEqual([
+      existing.id,
+      created.id,
+    ]);
+  });
+
+  it("create() keeps the new one when the list is read again while it's being made", async () => {
+    const { manager } = createManager();
+    await manager.load();
+    let finishReading!: () => void;
+    let reading!: Promise<boolean>;
+    vi.mocked(os.createStudio).mockImplementationOnce(async () => {
+      listAllDataByMarkerMock.mockReturnValueOnce(
+        new Promise((resolve) => {
+          finishReading = () => resolve({ success: true, items: [] });
+        })
+      );
+      reading = manager.load();
+      return { success: true, studioId: "studio-1" };
+    });
+
+    const creating = manager.create();
+    await vi.waitFor(() => expect(recordDataMock).toHaveBeenCalled());
+    finishReading();
+    await reading;
+    const created = await creating;
+
+    expect(manager.customizations.value.map((c) => c.id)).toEqual([created.id]);
+    expect(manager.getStudioRole(created)).toBe("admin");
+  });
+
   it("create() saves nothing when its studio can't be created", async () => {
     vi.mocked(os.createStudio).mockResolvedValue({
       success: false,

@@ -2,6 +2,7 @@ import type { useI18n } from "../../i18n/I18nManager";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import { buildCustomizationTutorialSteps } from "../CustomizationEditPane/CustomizationEditPane";
 import { openPlanCreate } from "../ReadingPlansPane/ReadingPlansPane";
+import { openUnsavedPlanConfirm } from "../ReadingPlansPane/unsavedPlanConfirm";
 
 type Translate = ReturnType<typeof useI18n>["t"];
 
@@ -59,20 +60,13 @@ export interface CreateOption {
   ) => void | Promise<void>;
 }
 
-/**
- * Apps with a Custom Branding on its way. The menu stays usable while the
- * server makes it, and a second pick in that time would make a second one.
- */
-const creatingCustomBranding = new WeakSet<SeedBibleState>();
-
 async function startCustomBranding(
   state: SeedBibleState,
   { leave, returnTo }: CreateMenuPlacement
 ) {
-  if (creatingCustomBranding.has(state)) {
+  if (state.customizations.isCreating.peek()) {
     return;
   }
-  creatingCustomBranding.add(state);
   let created;
   try {
     created = await state.customizations.create();
@@ -87,22 +81,61 @@ async function startCustomBranding(
       })
     );
     return;
-  } finally {
-    creatingCustomBranding.delete(state);
   }
-  // Left only once it exists, so a failure keeps the user where they were.
-  state.navigation.batchWrites(() => {
-    leave?.();
-    state.openCustomizationEditor(created.id, {
-      onBack: returnTo ?? backToReader,
+  // A note may have been started while the server was working. If the user
+  // keeps it, the new branding is still there in Your content.
+  state.annotations.runAfterLeavingAnnotationEditor(() => {
+    // Left only once it exists, so a failure keeps the user where they were.
+    state.navigation.batchWrites(() => {
+      leave?.();
+      state.openCustomizationEditor(created.id, {
+        onBack: returnTo ?? backToReader,
+      });
     });
+    // First-time-only overview: the customization name and logo, then a
+    // deep-linked tour of the new theme's editor sections.
+    state.tutorial.startContextual(
+      "customization-created",
+      buildCustomizationTutorialSteps(state, created.defaultVariantId)
+    );
   });
-  // First-time-only overview: the customization name and logo, then a
-  // deep-linked tour of the new theme's editor sections.
-  state.tutorial.startContextual(
-    "customization-created",
-    buildCustomizationTutorialSteps(state, created.defaultVariantId)
-  );
+}
+
+function startReadingPlan(
+  state: SeedBibleState,
+  { leave, returnTo }: CreateMenuPlacement
+) {
+  const openEditor = () =>
+    state.navigation.batchWrites(() => {
+      if (
+        !state.openReadingPlans({ leave, returnTo: returnTo ?? backToReader })
+      ) {
+        const { t } = state.i18n;
+        state.app.toast(
+          t("create-reading-plan-no-chapter", {
+            defaultValue: "Open a chapter to start a reading plan.",
+          })
+        );
+        return;
+      }
+      // Back from the editor leaves the plans pane for the menu's screen,
+      // rather than stopping at the plans list on the way.
+      openPlanCreate(state.readingPlans, { fromAnotherScreen: true });
+    });
+  // The plans pane takes the place of a note being written beside the reader.
+  state.annotations.runAfterLeavingAnnotationEditor(() => {
+    // A new plan takes the place of the one open in the editor, and edits to
+    // a published plan are only kept once they're saved.
+    if (state.readingPlans.hasUnsavedPublishedPlanEdits()) {
+      openUnsavedPlanConfirm(
+        state.modals,
+        state.readingPlans.editingReadingPlan.peek()?.plan.title ?? null,
+        openEditor
+      );
+      return;
+    }
+    openEditor();
+  });
 }
 
 /**
@@ -143,14 +176,17 @@ export const CREATE_OPTIONS: readonly CreateOption[] = [
     // Offers a sign-in when it's needed, rather than hiding.
     needsAccount: false,
     start: (state, { leave, returnTo }) => {
-      // One history entry for leaving and opening the editor, when it opens
-      // straight away (no sign-in to wait for).
-      state.navigation.batchWrites(() => {
-        void state.playlists.createNewPlaylist(undefined, {
-          leave,
-          // Without `onBack` the editor goes back to what Discover showed
-          // before it, which opens Discover when it was closed.
-          onBack: returnTo ?? backToReader,
+      // The playlist editor takes the place of a note being written.
+      state.annotations.runAfterLeavingAnnotationEditor(() => {
+        // One history entry for leaving and opening the editor, when it opens
+        // straight away (no sign-in to wait for).
+        state.navigation.batchWrites(() => {
+          void state.playlists.createNewPlaylist(undefined, {
+            leave,
+            // Without `onBack` the editor goes back to what Discover showed
+            // before it, which opens Discover when it was closed.
+            onBack: returnTo ?? backToReader,
+          });
         });
       });
     },
@@ -161,18 +197,7 @@ export const CREATE_OPTIONS: readonly CreateOption[] = [
     label: (t) =>
       t("create-reading-plan-menu-item", { defaultValue: "Reading Plan" }),
     needsAccount: true,
-    start: (state, { leave, returnTo }) => {
-      state.navigation.batchWrites(() => {
-        if (
-          !state.openReadingPlans({ leave, returnTo: returnTo ?? backToReader })
-        ) {
-          return;
-        }
-        // Back from the editor leaves the plans pane for the menu's screen,
-        // rather than stopping at the plans list on the way.
-        openPlanCreate(state.readingPlans, { fromAnotherScreen: true });
-      });
-    },
+    start: startReadingPlan,
   },
   {
     id: "custom-branding",

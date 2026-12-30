@@ -492,6 +492,7 @@ function createState(options: StateOptions = {}) {
     gallery: { photos: signal(options.photos ?? []), syncPhotos },
     customizations: {
       customizations: signal(options.customizations ?? []),
+      isCreating: signal(false),
       load: loadCustomizations,
       remove: removeCustomization,
       editingCustomization,

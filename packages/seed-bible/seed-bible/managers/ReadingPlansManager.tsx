@@ -2239,6 +2239,9 @@ export function createReadingPlansManager(
   // -------------------------------------------------------------------------
 
   const editingReadingPlan = signal<ReadingPlanDraft | null>(null);
+  // Whether the author has changed the open plan, unlike the link previews
+  // that are filled in by themselves.
+  let editedByAuthor = false;
   const linkPreviews = createLinkPreviewLoader((url) =>
     os.getLinkPreview(url, options.language?.peek())
   );
@@ -2342,11 +2345,15 @@ export function createReadingPlansManager(
   /** Replaces the draft's plan and queues a save of the change. */
   const mutateDraft = (
     update: (plan: ReadingPlan) => ReadingPlan,
-    patch: Partial<Omit<ReadingPlanDraft, "plan">> = {}
+    patch: Partial<Omit<ReadingPlanDraft, "plan">> = {},
+    { byAuthor = true }: { byAuthor?: boolean } = {}
   ) => {
     const current = editingReadingPlan.peek();
     if (!current) {
       return;
+    }
+    if (byAuthor) {
+      editedByAuthor = true;
     }
     editingReadingPlan.value = {
       ...current,
@@ -2373,15 +2380,19 @@ export function createReadingPlansManager(
       if (!stillThere) {
         return;
       }
-      mutateDraft((plan) => ({
-        ...plan,
-        sessions: plan.sessions.map((session) => ({
-          ...session,
-          readings: session.readings.map((r) =>
-            r.id === reading.id ? { ...r, item: previewed } : r
-          ),
-        })),
-      }));
+      mutateDraft(
+        (plan) => ({
+          ...plan,
+          sessions: plan.sessions.map((session) => ({
+            ...session,
+            readings: session.readings.map((r) =>
+              r.id === reading.id ? { ...r, item: previewed } : r
+            ),
+          })),
+        }),
+        {},
+        { byAuthor: false }
+      );
     });
   };
 
@@ -2467,6 +2478,7 @@ export function createReadingPlansManager(
    */
   const editExistingReadingPlan = (plan: ReadingPlan) => {
     linkPreviews.cancel();
+    editedByAuthor = false;
     editingReadingPlan.value = {
       plan:
         plan.sessions.length > 0
@@ -2502,6 +2514,15 @@ export function createReadingPlansManager(
     }
     editingReadingPlanSaving.value = false;
     editingReadingPlan.value = null;
+  };
+
+  /**
+   * Whether an already-published plan is open in the editor with changes that
+   * haven't been saved. A new plan saves itself, so it never counts.
+   */
+  const hasUnsavedPublishedPlanEdits = (): boolean => {
+    const draft = editingReadingPlan.peek();
+    return !!draft && !draft.isNew && editedByAuthor;
   };
 
   /** Merges a title/description/cover-image change into the draft. */
@@ -2941,6 +2962,7 @@ export function createReadingPlansManager(
     resumeEditingReadingPlan,
     editExistingReadingPlan,
     cancelEditingReadingPlan,
+    hasUnsavedPublishedPlanEdits,
     discardEditingReadingPlan,
     updateEditingReadingPlan,
     uploadHeroImage,

@@ -433,9 +433,8 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
   // covers every editor, so it closes for them, and like the compact panel it
   // goes back to the reader: closing an editor never opens the popup.
   const reopenDiscoverPane = () => {
-    if (!state.discover.view.peek()) {
-      state.app.openDiscover();
-    }
+    // Not `openDiscover`, which shows the player while a playlist plays.
+    state.discover.view.value = "discover";
   };
   const createPlacement: CreateMenuPlacement =
     variant === "full"
@@ -468,6 +467,10 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
               <CreateMenu
                 state={state}
                 className="sb-dcp-create-btn"
+                // The menu is drawn outside the panel, and the arrow keys open
+                // it too, so picking an option may be the first sign of which
+                // side the user means.
+                beforeStart={variant === "compact" ? selectOwnSide : undefined}
                 {...createPlacement}
               />
               {showBesideTextButton && (
