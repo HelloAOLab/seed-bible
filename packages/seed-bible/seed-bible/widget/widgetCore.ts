@@ -71,6 +71,11 @@ interface WidgetPassage {
 export interface WidgetConfig {
   /** The extension to offer, or null to only link to Seed Bible. */
   extension: WidgetExtension | null;
+  /**
+   * The Seed Bible page to open, such as a playlist's, or null for the
+   * passage. It can be on a ministry's own domain, so it's any `https:` URL.
+   */
+  link: string | null;
   /** Where in the Bible to open, or null to leave it to Seed Bible. */
   passage: WidgetPassage | null;
   /**
@@ -202,19 +207,54 @@ function readExtension(
 const PASSAGE_PATTERN =
   /^([1-4]?[A-Z]{2,3})\.([1-9]\d*)(?:\.(\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*))?$/;
 
+function parsePassage(text: string): WidgetPassage | null {
+  const match = PASSAGE_PATTERN.exec(text.replace(/\s+/g, "").toUpperCase());
+  return match && match[1]!.length === 3
+    ? { book: match[1]!, chapter: match[2]!, verses: match[3] ?? null }
+    : null;
+}
+
 function readPassage(value: string | undefined): WidgetPassage | null {
-  const text = value?.replace(/\s+/g, "").toUpperCase();
-  if (!text) {
+  if (!value?.trim()) {
     return null;
   }
-  const match = PASSAGE_PATTERN.exec(text);
-  if (!match || match[1]!.length !== 3) {
+  const passage = parsePassage(value);
+  if (!passage) {
     warnAbout(
       `data-passage '${value}' isn't a passage like ROM.8 or ROM.8.28, so it's left out.`
     );
+  }
+  return passage;
+}
+
+/** The passage a `?book=…&chapter=…` link opens, for the card's title. */
+function passageOfLink(link: string): WidgetPassage | null {
+  const params = new URL(link).searchParams;
+  return parsePassage(
+    ["book", "chapter", "verse"]
+      .map((name) => params.get(name))
+      .filter(Boolean)
+      .join(".")
+  );
+}
+
+function readLink(value: string | undefined): string | null {
+  const text = value?.trim();
+  if (!text) {
     return null;
   }
-  return { book: match[1]!, chapter: match[2]!, verses: match[3] ?? null };
+  try {
+    const url = new URL(text);
+    if (url.protocol === "https:") {
+      return url.href;
+    }
+  } catch {
+    // Not a URL at all.
+  }
+  warnAbout(
+    `data-link '${text}' isn't a link starting with https://, so it's left out.`
+  );
+  return null;
 }
 
 /**
@@ -242,9 +282,14 @@ export function readWidgetConfig(
       'data-heading and data-message only show with data-layout="widget", so they\'re left out.'
     );
   }
+  const link = readLink(data.link);
+  if (link && data.passage) {
+    warnAbout("data-link is used, so data-passage is left out.");
+  }
   return {
     extension,
-    passage: readPassage(data.passage),
+    link,
+    passage: link ? passageOfLink(link) : readPassage(data.passage),
     heading: readCustomText("data-heading", data.heading, MAX_HEADING_LENGTH),
     message: readCustomText("data-message", data.message, MAX_MESSAGE_LENGTH),
     layout,
@@ -256,25 +301,27 @@ export function readWidgetConfig(
 }
 
 /**
- * The link that opens Seed Bible, at the passage if there is one. With an
+ * The link that opens Seed Bible, at the site's own link or the passage if
+ * there is one. A link of its own already says which language to open. With an
  * extension, it also offers to install it (or just starts it, if it's
  * installed), and hands it the launch state.
  */
 export function buildWidgetLink({
   appUrl,
   extension,
+  link,
   passage,
   lang,
 }: WidgetConfig): string {
-  const url = new URL(appUrl);
-  if (passage) {
+  const url = new URL(link ?? appUrl);
+  if (passage && !link) {
     url.searchParams.set("book", passage.book);
     url.searchParams.set("chapter", passage.chapter);
     if (passage.verses) {
       url.searchParams.set("verse", passage.verses);
     }
   }
-  if (lang) {
+  if (lang && !link) {
     url.searchParams.set("lang", lang);
   }
   if (extension) {

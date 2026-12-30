@@ -83,6 +83,7 @@ If your site has a Content Security Policy, allow `https://seedbible.org` in `sc
 | `data-extension-id`  | For an extension | The `id` your extension declares in its `extension.json`.                                                                                                                                                                                    |
 | `data-state`         | No               | A string handed to your extension when it opens. See [Passing state to your extension](#passing-state-to-your-extension). At most 2,000 characters; anything longer is left out with a warning.                                              |
 | `data-passage`       | No               | The passage to open: a book's [three-letter code](./integration-reference.md#reading-parameters) and a chapter, like `ROM.8`. Add verses to highlight them: `ROM.8.28`, `ROM.8.1-4` or `ROM.8.28,31`. It works with or without an extension. |
+| `data-link`          | No               | A link to open instead of a passage, such as a playlist's. See [Linking to a playlist, plan or person](#linking-to-a-playlist-plan-or-person). It must start with `https://`.                                                                |
 | `data-heading`       | No               | Your own heading for this page, in place of the card's usual title. See [Using your own words](#using-your-own-words). At most 60 characters; anything longer is shortened with a warning.                                                   |
 | `data-message`       | No               | Your own message for this page, in place of the card's usual description. At most 140 characters; anything longer is shortened with a warning.                                                                                               |
 | `data-layout`        | No               | `widget` (the default), `inline`, `icon-widget` or `icon-inline`: a card or just an icon, in the corner of the window or in your page. See [Choosing a layout](#choosing-a-layout).                                                          |
@@ -162,6 +163,26 @@ When a visitor clicks **Add to Seed Bible**:
 Seed Bible then removes the link from the address bar, so reloading the tab doesn't ask, install or open anything again.
 
 **In the Seed Bible apps for iPhone and Android,** extensions from other websites can't be added, because app store rules don't allow apps to run code they didn't ship with. If the link opens in the app, the app says so and suggests opening the link in a web browser instead.
+
+## Linking to a playlist, plan or person
+
+To open something other than a passage, copy its link from Seed Bible's share button and put it in `data-link`:
+
+```html
+<script
+  src="https://seedbible.org/widget.js"
+  data-link="https://seedbible.org/en/playlist/…/the-romans-road"
+  data-heading="The Romans Road"
+  data-message="Key verses in Romans about sin and salvation."
+  async
+></script>
+```
+
+It works for a playlist, a reading plan, a Custom Branding (a ministry's own version of Seed Bible, also on its own domain), or your own "add me as a friend" link. The easiest way is to paste the link into the [builder](https://bible.helloao.org/docs/seed-bible/integrate/#add-a-badge-or-widget-to-your-website), which looks up the title and description and writes the code.
+
+- **Add a heading.** The script doesn't look up the title itself, so without `data-heading` the card says **Read the Bible**. A link with `book` and `chapter` in it is the exception: the card names that passage.
+- **The link is opened as it is.** `data-lang` changes the widget's own words, but not the language in the link. If you use both `data-link` and `data-passage`, `data-link` is used.
+- **A friend link is public.** Anyone who sees your page can use it to send you a friend request.
 
 ## Using your own words
 

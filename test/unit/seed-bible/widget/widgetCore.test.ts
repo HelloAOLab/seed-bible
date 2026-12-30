@@ -87,6 +87,7 @@ const COMMENTARY = {
 
 const config = (overrides: Partial<WidgetConfig> = {}): WidgetConfig => ({
   extension: COMMENTARY,
+  link: null,
   passage: null,
   heading: null,
   message: null,
@@ -330,6 +331,68 @@ describe("buildWidgetLink", () => {
 
     expect(readLaunchStates(link).size).toBe(0);
   });
+});
+
+describe("a link of the site's own", () => {
+  const PLAYLIST =
+    "https://seedbible.org/en/playlist/user-1.playlist-1/the-romans-road";
+
+  it("is opened as it is, whatever the widget's own language", () => {
+    const read = readWidgetConfig(
+      makeScript({ link: PLAYLIST, lang: "es" }),
+      PAGE
+    )!;
+
+    expect(buildWidgetLink(read)).toBe(`${PLAYLIST}?via=widget`);
+  });
+
+  it("can offer an extension too", () => {
+    const link = new URL(buildWidgetLink(config({ link: PLAYLIST })));
+
+    expect(link.pathname).toBe(new URL(PLAYLIST).pathname);
+    expect(link.searchParams.get("extensionSet")).toBe(SET_URL);
+  });
+
+  it("is used over data-passage, with a warning", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const read = readWidgetConfig(
+      makeScript({ link: PLAYLIST, passage: "ROM.8" }),
+      PAGE
+    )!;
+
+    expect(read.passage).toBeNull();
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("data-passage is left out")
+    );
+  });
+
+  it("names the passage in it", () => {
+    const link =
+      "https://seedbible.org/?book=1KI&chapter=10&verse=1-4&translation=BSB";
+    const read = readWidgetConfig(makeScript({ link }), PAGE)!;
+
+    expect(read.passage).toEqual({
+      book: "1KI",
+      chapter: "10",
+      verses: "1-4",
+    });
+    expect(buildWidgetLink(read)).toBe(
+      "https://seedbible.org/?book=1KI&chapter=10&verse=1-4&translation=BSB&via=widget"
+    );
+  });
+
+  it.each(["javascript:alert(1)", "http://seedbible.org/", "/playlist"])(
+    "is left out, with a warning, when it's %s",
+    (link) => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const read = readWidgetConfig(makeScript({ link }), PAGE)!;
+
+      expect(buildWidgetLink(read)).toBe("https://seedbible.org/?via=widget");
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining("isn't a link starting with https://")
+      );
+    }
+  );
 });
 
 describe("buildWidgetLink without an extension", () => {
