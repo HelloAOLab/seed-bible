@@ -409,33 +409,39 @@ export function createBibleSelectorState(
 
   const syncStateFromSlot = async () => {
     const sync = ++latestSync;
-    pendingLoads.value++;
     error.value = null;
 
-    try {
-      const slotTranslationId =
-        readingState.value?.translationId.value ??
-        // Find the first slot with a translation ID in its reading state
-        tabsLayoutManager.slots.value.find(
-          (s) => s.tab?.readingState.translationId.value
-        )?.tab?.readingState.translationId.value ??
-        null;
+    const slotTranslationId =
+      readingState.value?.translationId.value ??
+      // Find the first slot with a translation ID in its reading state
+      tabsLayoutManager.slots.value.find(
+        (s) => s.tab?.readingState.translationId.value
+      )?.tab?.readingState.translationId.value ??
+      null;
 
-      // A slot's translation needs no catalog — the reader has usually already
-      // cached its books — so only the default/first-available fallback waits
-      // on it. Otherwise the catalog loads in the background for the
-      // translation list, and a failed or slow download can't leave the books
-      // grid empty.
+    // A slot's translation needs no catalog — the reader has usually already
+    // cached its books — so only the default/first-available fallback waits
+    // on it. Otherwise the catalog loads in the background for the
+    // translation list, and a failed or slow download can't leave the books
+    // grid empty.
+    const catalogMissing = !dataManager.catalogLoaded.value;
+    const waitsForCatalog = catalogMissing && !slotTranslationId;
+
+    // Only that wait counts as loading here; `loadTranslation` counts its own.
+    // Counting the whole sync would swap the books for the loading message on
+    // every reopen, even with nothing to load, and lose the list's scroll
+    // position.
+    if (waitsForCatalog) pendingLoads.value++;
+
+    try {
       let catalogFailed = false;
-      if (!dataManager.catalogLoaded.value) {
-        if (slotTranslationId) {
-          retryCatalog();
-        } else {
-          catalogFailed = await loadCatalog().then(
-            () => false,
-            () => true
-          );
-        }
+      if (waitsForCatalog) {
+        catalogFailed = await loadCatalog().then(
+          () => false,
+          () => true
+        );
+      } else if (catalogMissing) {
+        retryCatalog();
       }
 
       if (sync !== latestSync) {
@@ -477,7 +483,7 @@ export function createBibleSelectorState(
         console.error("Error syncing Bible selector state from slot:", err);
       }
     } finally {
-      pendingLoads.value--;
+      if (waitsForCatalog) pendingLoads.value--;
     }
   };
 
