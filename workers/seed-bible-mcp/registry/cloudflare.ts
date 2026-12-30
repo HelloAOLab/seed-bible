@@ -1,16 +1,7 @@
 import { checkedUrl, IngestionError, type RegistryRuntime } from "./ingest";
-import { conflict, type Storage } from "./storage";
+import { Buffer } from "node:buffer";
+declare const REGISTRY_ARTWORK: Record<string, string>;
 
-export interface Bucket {
-  get(
-    key: string
-  ): Promise<{ etag: string; arrayBuffer(): Promise<ArrayBuffer> } | null>;
-  put(
-    key: string,
-    bytes: Uint8Array,
-    options: { onlyIf: { etagMatches: string } | { etagDoesNotMatch: string } }
-  ): Promise<unknown>;
-}
 export interface Images {
   info(body: ReadableStream): Promise<{
     width?: number;
@@ -22,29 +13,6 @@ export interface Images {
     transform(options: { width: number }): {
       output(options: { format: string }): Promise<{ response(): Response }>;
     };
-  };
-}
-
-export function r2Storage(bucket: Bucket): Storage {
-  return {
-    async read(key) {
-      const object = await bucket.get(key);
-      return (
-        object && {
-          bytes: new Uint8Array(await object.arrayBuffer()),
-          etag: object.etag,
-        }
-      );
-    },
-    async write(key, bytes, etag) {
-      const result = await bucket.put(key, bytes, {
-        onlyIf:
-          etag === undefined
-            ? { etagDoesNotMatch: "*" }
-            : { etagMatches: etag },
-      });
-      if (!result) conflict();
-    },
   };
 }
 
@@ -74,13 +42,16 @@ export async function download(url: string, limit: number) {
   }
 }
 
-export function workerRuntime(store: Storage, images: Images): RegistryRuntime {
+export function workerRuntime(images: Images): RegistryRuntime {
   return {
     download,
     async artwork(name) {
-      const object = await store.read("seed/" + name.replace(/\.svg$/, ".png"));
+      const object =
+        typeof REGISTRY_ARTWORK === "undefined"
+          ? undefined
+          : REGISTRY_ARTWORK[name];
       if (!object) throw Error("Missing registry seed artwork");
-      return object.bytes;
+      return Buffer.from(object, "base64");
     },
     async decodeImage(bytes, format) {
       const stream = () => new Response(new Uint8Array(bytes)).body!;

@@ -58,12 +58,12 @@ Administrators SHALL be able to assign categories, order featured picks and supp
 
 ### Requirement: Safe catalog promotion
 
-Publication SHALL verify its submission revision and file digests, retain immutable files and conditionally replace the catalog last.
+Publication SHALL verify its submission revision and file digests, retain immutable files and commit the catalog last through a single writer.
 
 #### Scenario: Competing promotions
 
 - **WHEN** a newer catalog replaces the one observed by a publisher
-- **THEN** the stale conditional write fails and leaves the newer catalog intact
+- **THEN** the writer rejects the stale revision and leaves the newer catalog intact
 
 #### Scenario: Archived rollback
 

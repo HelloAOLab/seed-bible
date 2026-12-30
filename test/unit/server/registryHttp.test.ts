@@ -3,30 +3,11 @@ import { expect, it, vi, afterEach } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createBibleMcpServer } from "../../../workers/seed-bible-mcp/src/mcp";
-import {
-  download,
-  r2Storage,
-} from "../../../workers/seed-bible-mcp/registry/cloudflare";
+import { download } from "../../../workers/seed-bible-mcp/registry/cloudflare";
 import { registryService } from "../../../workers/seed-bible-mcp/registry/service";
 import worker from "../../../workers/seed-bible-mcp/src/worker";
 
 afterEach(() => vi.unstubAllGlobals());
-
-it("requires R2 preconditions for initial and competing writes", async () => {
-  const put = vi.fn().mockResolvedValueOnce({}).mockResolvedValueOnce(null);
-  const store = r2Storage({ get: vi.fn(), put });
-  const bytes = new Uint8Array();
-  await store.write("index", bytes);
-  expect(put).toHaveBeenCalledWith("index", bytes, {
-    onlyIf: { etagDoesNotMatch: "*" },
-  });
-  await expect(store.write("index", bytes, "old")).rejects.toMatchObject({
-    status: 409,
-  });
-  expect(put).toHaveBeenCalledWith("index", bytes, {
-    onlyIf: { etagMatches: "old" },
-  });
-});
 
 it("keeps disabled registries inaccessible", async () => {
   expect(
