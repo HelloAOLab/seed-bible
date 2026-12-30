@@ -13,6 +13,7 @@ import {
 import {
   createInMemoryRecordStore,
   LOCAL_OWNER,
+  pendingRow,
   syncedRow,
   type OfflineRecordStore,
 } from "@packages/seed-bible/seed-bible/managers/OfflineRecordStore";
@@ -421,7 +422,7 @@ describe("AnnotationsManager", () => {
       // One sweep of the record, not one request per chapter.
       expect(listAllData).toHaveBeenCalledTimes(1);
       expect(listAllData).toHaveBeenCalledWith("user-1");
-      expect(annotations.map((a) => a.id)).toEqual(["ann-1", "ann-2"]);
+      expect(annotations.items.map((a) => a.id)).toEqual(["ann-1", "ann-2"]);
     });
 
     // The same record holds highlights, bookmarks and playlists. Only the
@@ -442,7 +443,7 @@ describe("AnnotationsManager", () => {
 
       const annotations = await manager.listAllAnnotations();
 
-      expect(annotations.map((a) => a.id)).toEqual(["ann-1"]);
+      expect(annotations.items.map((a) => a.id)).toEqual(["ann-1"]);
     });
 
     it("returns nothing when signed out", async () => {
@@ -450,7 +451,10 @@ describe("AnnotationsManager", () => {
       const listAllData = vi.spyOn(os, "listAllData");
       const manager = createManager();
 
-      expect(await manager.listAllAnnotations()).toEqual([]);
+      expect(await manager.listAllAnnotations()).toEqual({
+        items: [],
+        complete: true,
+      });
       expect(listAllData).not.toHaveBeenCalled();
     });
 
@@ -3677,6 +3681,97 @@ describe("AnnotationsManager", () => {
       expect(manager.sync.pendingCount.value).toBe(2);
     });
 
+    describe("listAllAnnotations()", () => {
+      it("lists the notes saved on this device while signed out", async () => {
+        login.userId.value = null;
+        const listAllData = vi.spyOn(os, "listAllData");
+        const manager = createOfflineManager();
+        await manager.saveAnnotation(
+          createCommentAnnotation({ id: "local-1" })
+        );
+
+        const result = await manager.listAllAnnotations();
+
+        expect(result.items.map((a) => a.id)).toEqual(["local-1"]);
+        expect(result.complete).toBe(true);
+        expect(listAllData).not.toHaveBeenCalled();
+      });
+
+      it("lists this device's notes offline instead of failing", async () => {
+        const listAllData = vi.spyOn(os, "listAllData");
+        const manager = createOfflineManager();
+        goOffline();
+        await manager.saveAnnotation(createCommentAnnotation({ id: "mine" }));
+
+        const result = await manager.listAllAnnotations();
+
+        expect(result.items.map((a) => a.id)).toEqual(["mine"]);
+        expect(result.complete).toBe(false);
+        expect(listAllData).not.toHaveBeenCalled();
+      });
+
+      it("falls back to this device's notes when the server can't be read", async () => {
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        vi.spyOn(os, "listAllData").mockRejectedValue(new Error("network"));
+        const kept = createCommentAnnotation({ id: "kept" });
+        await store.put(annotationSyncedRow("user-1", kept));
+        const manager = createOfflineManager();
+
+        const result = await manager.listAllAnnotations();
+
+        expect(result.items).toEqual([kept]);
+        expect(result.complete).toBe(false);
+        warn.mockRestore();
+      });
+
+      it("shows unsent edits and deletions over the server's copy", async () => {
+        const original = createCommentAnnotation({ id: "edited" });
+        const removed = createCommentAnnotation({ id: "removed" });
+        const untouched = createCommentAnnotation({ id: "untouched" });
+        vi.spyOn(os, "listAllData").mockResolvedValue({
+          success: true,
+          items: [original, removed, untouched].map((a) => ({
+            address: a.id,
+            data: a,
+          })),
+        });
+        const manager = createOfflineManager();
+        await settle();
+        const edited = {
+          ...original,
+          data: { ...original.data, html: "<p>Changed offline</p>" },
+        };
+        await store.put(
+          pendingRow({
+            owner: "user-1",
+            address: edited.id,
+            collection: annotationCollection("GEN", 1),
+            payload: edited,
+            base: original,
+          })
+        );
+        await store.put(
+          pendingRow({
+            owner: "user-1",
+            address: removed.id,
+            collection: annotationCollection("GEN", 1),
+            payload: null,
+            base: removed,
+          })
+        );
+
+        const result = await manager.listAllAnnotations();
+
+        expect(result.complete).toBe(true);
+        expect(
+          Object.fromEntries(result.items.map((a) => [a.id, a.data.html]))
+        ).toEqual({
+          edited: "<p>Changed offline</p>",
+          untouched: "<p>Hello</p>",
+        });
+      });
+    });
+
     describe("when the local database can no longer be opened", () => {
       // What an older tab is left with after a newer one upgrades the database:
       // its connection is closed and every reopen at the old version rejects.
@@ -3712,6 +3807,420 @@ describe("AnnotationsManager", () => {
 
         expect(eraseDataMock).toHaveBeenCalledWith("user-1", "ann-5");
         warn.mockRestore();
+      });
+    });
+  });
+  describe("a Custom Branding's notes", () => {
+    const LIBRARY = "seedbible-content-lib1";
+    const grace = { recordName: LIBRARY, name: "Grace Church" };
+    let store: OfflineRecordStore<Annotation>;
+    const managers: AnnotationsManager[] = [];
+
+    beforeEach(() => {
+      store = createInMemoryRecordStore<Annotation>();
+    });
+    afterEach(() => {
+      for (const manager of managers) {
+        manager.sync.dispose();
+      }
+      managers.length = 0;
+    });
+
+    function createBrandingManager(
+      options: {
+        brandings?: { recordName: string; name: string }[];
+        activeBranding?: { recordName: string; name: string } | null;
+        loadBrandings?: () => void;
+        confirmDiscardUnsavedAnnotation?: (onDiscard: () => void) => void;
+        recordOverride?: string;
+      } = {}
+    ) {
+      const manager = createAnnotationsManager(
+        os,
+        login,
+        tabs,
+        discover,
+        options.recordOverride,
+        {
+          store,
+          brandings: signal(options.brandings ?? [grace]),
+          activeBranding: signal(options.activeBranding ?? null),
+          loadBrandings: options.loadBrandings,
+          confirmDiscardUnsavedAnnotation:
+            options.confirmDiscardUnsavedAnnotation,
+        }
+      );
+      managers.push(manager);
+      return manager;
+    }
+
+    async function writeNote(manager: AnnotationsManager, html: string) {
+      manager.editingAnnotation.value = {
+        ...manager.editingAnnotation.value!,
+        data: { ...manager.editingAnnotation.value!.data, html },
+      };
+      await manager.saveEditingAnnotation();
+    }
+
+    describe("onStarted", () => {
+      it("runs as the note opens", async () => {
+        const onStarted = vi.fn();
+        const manager = createBrandingManager();
+
+        await manager.createNewAnnotation({ recordName: LIBRARY, onStarted });
+
+        expect(onStarted).toHaveBeenCalledTimes(1);
+        expect(manager.isDraftingNewAnnotation.value).toBe(true);
+      });
+
+      it("runs for a note opened to edit, and onDone once it's saved back to the branding", async () => {
+        const onStarted = vi.fn();
+        const onDone = vi.fn();
+        const manager = createBrandingManager();
+        const note = createCommentAnnotation({ id: "brand-note" });
+
+        manager.editAnnotation(note, {
+          recordName: LIBRARY,
+          onStarted,
+          onDone,
+        });
+        expect(onStarted).toHaveBeenCalledTimes(1);
+        expect(manager.editingAnnotation.value?.id).toBe("brand-note");
+
+        await writeNote(manager, "<p>Changed</p>");
+
+        expect(recordDataMock).toHaveBeenCalledWith(
+          LIBRARY,
+          "brand-note",
+          expect.objectContaining({
+            data: expect.objectContaining({ html: "<p>Changed</p>" }),
+          }),
+          expect.anything()
+        );
+        expect(onDone).toHaveBeenCalledTimes(1);
+      });
+
+      it("doesn't run when no chapter is open", async () => {
+        tab = createMockTab({ bookId: null });
+        tabs = createMockTabsManager(tab);
+        vi.spyOn(console, "warn").mockImplementation(() => {});
+        const onStarted = vi.fn();
+        const manager = createBrandingManager();
+
+        await manager.createNewAnnotation({ recordName: LIBRARY, onStarted });
+
+        expect(onStarted).not.toHaveBeenCalled();
+        expect(manager.isDraftingNewAnnotation.value).toBe(false);
+      });
+
+      it("doesn't run while the person keeps editing an unsaved note, and runs once they discard it", async () => {
+        const confirmDiscardUnsavedAnnotation = vi.fn();
+        const manager = createBrandingManager({
+          confirmDiscardUnsavedAnnotation,
+        });
+        manager.editAnnotation(createCommentAnnotation());
+        manager.setAnnotationEditorDirtyCheck(() => true);
+        const onStarted = vi.fn();
+
+        await manager.createNewAnnotation({ recordName: LIBRARY, onStarted });
+
+        expect(confirmDiscardUnsavedAnnotation).toHaveBeenCalledTimes(1);
+        expect(onStarted).not.toHaveBeenCalled();
+
+        confirmDiscardUnsavedAnnotation.mock.calls[0]![0]!();
+        expect(onStarted).toHaveBeenCalledTimes(1);
+        expect(manager.editingRecordName.value).toBe(LIBRARY);
+      });
+    });
+
+    it("saves a new note for the branding in its library record, not with the user's own", async () => {
+      tab = createMockTab({ bookId: "JHN", chapterNumber: 3 });
+      tabs = createMockTabsManager(tab);
+      const manager = createBrandingManager();
+
+      await manager.createNewAnnotation();
+      manager.setEditingRecordName(LIBRARY);
+      await writeNote(manager, "<p>For God so loved</p>");
+
+      expect(recordDataMock).toHaveBeenCalledTimes(1);
+      const [recordName, address, saved, options] =
+        recordDataMock.mock.calls[0]!;
+      expect(recordName).toBe(LIBRARY);
+      expect(saved).toMatchObject({
+        id: address,
+        bookId: "JHN",
+        chapterNumber: 3,
+        data: { html: "<p>For God so loved</p>", userId: "user-1" },
+      });
+      // Readers find it by its chapter, the team by the branding marker; it
+      // isn't listed among the user's own notes.
+      expect(options).toEqual({
+        marker: [
+          "publicRead:annotations/JHN/3",
+          "publicRead:annotations/BSB/JHN/3",
+          "seedBibleContentAnnotation",
+        ],
+      });
+      expect(await store.listForCollection("user-1", "JHN/3")).toEqual([]);
+      expect(manager.getAnnotationsForChapter("JHN", 3).value).toEqual([]);
+      expect(manager.editingAnnotation.value).toBeNull();
+      expect(manager.editingRecordName.value).toBeNull();
+    });
+
+    it("saves with the user's own notes when no branding is chosen", async () => {
+      const manager = createBrandingManager();
+
+      await manager.createNewAnnotation();
+      await writeNote(manager, "<p>Mine</p>");
+
+      expect(recordDataMock).not.toHaveBeenCalledWith(
+        LIBRARY,
+        expect.anything(),
+        expect.anything(),
+        expect.anything()
+      );
+      expect(manager.getAnnotationsForChapter("GEN", 1).value).toHaveLength(1);
+    });
+
+    it("starts a note for the branding it was asked for, and runs onDone after saving", async () => {
+      const onDone = vi.fn();
+      const manager = createBrandingManager();
+
+      await manager.createNewAnnotation({ recordName: LIBRARY, onDone });
+      expect(manager.editingRecordName.value).toBe(LIBRARY);
+      expect(onDone).not.toHaveBeenCalled();
+
+      await writeNote(manager, "<p>Hi</p>");
+
+      expect(recordDataMock.mock.calls[0]![0]).toBe(LIBRARY);
+      expect(onDone).toHaveBeenCalledTimes(1);
+      expect(discover.view.value).toBeNull();
+    });
+
+    it("runs onDone when the note is cancelled, and not when another note replaces it", async () => {
+      const onDone = vi.fn();
+      const manager = createBrandingManager();
+
+      await manager.createNewAnnotation({ recordName: LIBRARY, onDone });
+      await manager.createNewAnnotation();
+      expect(manager.editingRecordName.value).toBeNull();
+      manager.cancelEditingAnnotation();
+      expect(onDone).not.toHaveBeenCalled();
+
+      await manager.createNewAnnotation({ recordName: LIBRARY, onDone });
+      manager.cancelEditingAnnotation();
+      expect(onDone).toHaveBeenCalledTimes(1);
+      expect(manager.editingAnnotation.value).toBeNull();
+    });
+
+    it("keeps the draft and its branding when saving fails", async () => {
+      recordDataMock.mockResolvedValueOnce({
+        success: false,
+        errorCode: "not_authorized",
+      });
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const onDone = vi.fn();
+      const manager = createBrandingManager();
+      await manager.createNewAnnotation({ recordName: LIBRARY, onDone });
+
+      await expect(writeNote(manager, "<p>Hi</p>")).rejects.toThrow(
+        "not_authorized"
+      );
+
+      expect(manager.editingAnnotation.value?.data.html).toBe("<p>Hi</p>");
+      expect(manager.editingRecordName.value).toBe(LIBRARY);
+      expect(onDone).not.toHaveBeenCalled();
+    });
+
+    it("asks for the brandings to be read when a note is started", async () => {
+      const loadBrandings = vi.fn();
+      const manager = createBrandingManager({ loadBrandings });
+
+      await manager.createNewAnnotation();
+
+      expect(loadBrandings).toHaveBeenCalled();
+    });
+
+    it("doesn't move a reply or a saved note to a branding", async () => {
+      const manager = createBrandingManager();
+      const parent = createCommentAnnotation({
+        id: "parent",
+        data: { type: "comment", html: "<p>Hi</p>", userId: "friend" },
+      });
+
+      await manager.createReply(parent);
+      manager.setEditingRecordName(LIBRARY);
+      expect(manager.editingRecordName.value).toBeNull();
+      manager.cancelEditingAnnotation();
+
+      manager.editAnnotation(createCommentAnnotation());
+      manager.setEditingRecordName(LIBRARY);
+      expect(manager.editingRecordName.value).toBeNull();
+    });
+
+    it("says which brandings the user can write notes for", () => {
+      const manager = createBrandingManager();
+
+      expect(manager.brandings.value).toEqual([grace]);
+      expect(manager.canEditBrandingNotes(LIBRARY)).toBe(true);
+      expect(manager.canEditBrandingNotes("seedbible-content-other")).toBe(
+        false
+      );
+    });
+
+    describe("of the branding being viewed", () => {
+      function serveLibraryNotes(notes: Annotation[]) {
+        listDataByMarkerMock.mockImplementation(
+          async (recordName: string, marker: string) =>
+            recordName === LIBRARY && marker === "publicRead:annotations/GEN/1"
+              ? {
+                  success: true,
+                  items: notes.map((note) => ({
+                    address: note.id,
+                    data: note,
+                  })),
+                  totalCount: notes.length,
+                }
+              : { success: true, items: [], totalCount: 0 }
+        );
+      }
+
+      it("are read from its library record by the chapter's marker, signed in or not", async () => {
+        login.userId.value = null;
+        const note = createCommentAnnotation({ id: "brand-note" });
+        serveLibraryNotes([note]);
+        const manager = createBrandingManager({
+          brandings: [],
+          activeBranding: grace,
+        });
+
+        manager.brandingAnnotationsForChapter("GEN", 1);
+
+        await vi.waitFor(() => {
+          expect(manager.brandingAnnotationsForChapter("GEN", 1)).toEqual([
+            note,
+          ]);
+        });
+        // Kept apart from the user's own and their friends' notes.
+        expect(manager.visibleAnnotationsForChapter("GEN", 1)).toEqual([]);
+      });
+
+      it("aren't shown when the address names a record for every note", async () => {
+        // Every read goes to that record, so its notes would show under the
+        // branding's name.
+        const other = createCommentAnnotation({ id: "other-note" });
+        listDataByMarkerMock.mockResolvedValue({
+          success: true,
+          items: [{ address: other.id, data: other }],
+          totalCount: 1,
+        });
+        const manager = createBrandingManager({
+          activeBranding: grace,
+          recordOverride: "custom-record",
+        });
+
+        manager.brandingAnnotationsForChapter("GEN", 1);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+
+        expect(manager.brandingAnnotationsForChapter("GEN", 1)).toEqual([]);
+      });
+
+      it("are empty when no branding with notes is being viewed", () => {
+        serveLibraryNotes([createCommentAnnotation()]);
+        const manager = createBrandingManager({ activeBranding: null });
+
+        expect(manager.brandingAnnotationsForChapter("GEN", 1)).toEqual([]);
+        expect(listDataByMarkerMock).not.toHaveBeenCalledWith(
+          LIBRARY,
+          expect.anything(),
+          undefined
+        );
+      });
+
+      it("are empty when the library can't be read", async () => {
+        listDataByMarkerMock.mockResolvedValue({
+          success: false,
+          errorCode: "server_error",
+        });
+        vi.spyOn(console, "error").mockImplementation(() => {});
+        const manager = createBrandingManager({ activeBranding: grace });
+
+        manager.brandingAnnotationsForChapter("GEN", 1);
+        await vi.waitFor(() => {
+          expect(listDataByMarkerMock).toHaveBeenCalledWith(
+            LIBRARY,
+            "publicRead:annotations/GEN/1",
+            undefined
+          );
+        });
+        await Promise.resolve();
+
+        expect(manager.brandingAnnotationsForChapter("GEN", 1)).toEqual([]);
+      });
+
+      it("show a note the team just wrote alongside the ones already there", async () => {
+        const existing = createCommentAnnotation({ id: "existing" });
+        serveLibraryNotes([existing]);
+        const manager = createBrandingManager({ activeBranding: grace });
+
+        await manager.createNewAnnotation({ recordName: LIBRARY });
+        await writeNote(manager, "<p>New</p>");
+
+        await vi.waitFor(() => {
+          expect(
+            manager
+              .brandingAnnotationsForChapter("GEN", 1)
+              .map((a) => a.data.html)
+              .sort()
+          ).toEqual(["<p>Hello</p>", "<p>New</p>"]);
+        });
+      });
+
+      it("are edited back into the library record", async () => {
+        const note = createCommentAnnotation({ id: "brand-note" });
+        serveLibraryNotes([note]);
+        const manager = createBrandingManager({ activeBranding: grace });
+        manager.brandingAnnotationsForChapter("GEN", 1);
+        await vi.waitFor(() => {
+          expect(manager.brandingAnnotationsForChapter("GEN", 1)).toHaveLength(
+            1
+          );
+        });
+
+        manager.editAnnotation(note, { recordName: LIBRARY });
+        expect(manager.editingRecordName.value).toBe(LIBRARY);
+        await writeNote(manager, "<p>Changed</p>");
+
+        expect(recordDataMock).toHaveBeenCalledWith(
+          LIBRARY,
+          "brand-note",
+          expect.objectContaining({
+            data: expect.objectContaining({ html: "<p>Changed</p>" }),
+          }),
+          expect.anything()
+        );
+        expect(
+          manager
+            .brandingAnnotationsForChapter("GEN", 1)
+            .map((a) => a.data.html)
+        ).toEqual(["<p>Changed</p>"]);
+      });
+
+      it("are deleted from the library record", async () => {
+        const note = createCommentAnnotation({ id: "brand-note" });
+        serveLibraryNotes([note]);
+        const manager = createBrandingManager({ activeBranding: grace });
+        manager.brandingAnnotationsForChapter("GEN", 1);
+        await vi.waitFor(() => {
+          expect(manager.brandingAnnotationsForChapter("GEN", 1)).toHaveLength(
+            1
+          );
+        });
+
+        await manager.deleteAnnotationAndRefresh(note, { recordName: LIBRARY });
+
+        expect(eraseDataMock).toHaveBeenCalledWith(LIBRARY, "brand-note");
+        expect(manager.brandingAnnotationsForChapter("GEN", 1)).toEqual([]);
       });
     });
   });

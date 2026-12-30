@@ -1,6 +1,7 @@
 import type { ReadonlySignal } from "@preact/signals";
 import type { SeedBibleCustomization } from "../../managers/CustomizationsManager";
 import type { LoginManager } from "../../managers/LoginManager";
+import type { NotificationsManager } from "../../managers/NotificationsManager";
 import type { BibleTheme } from "../../managers/ThemeManager";
 import type { DiscoverManager } from "../../managers/DiscoverManager";
 import type {
@@ -37,6 +38,8 @@ import {
   resolveTodayLayout,
   type PersonalTodaySectionType,
 } from "../../managers/todayLayout";
+import { NotificationsButton } from "./NotificationsButton";
+import "./TodayPane.inline.css";
 import "./TodayPane.css";
 
 import { memo } from "preact/compat";
@@ -57,6 +60,11 @@ export interface TodayScreenProps {
   discover: Pick<DiscoverManager, "providers" | "contentTypes">;
   /** The reader Today greets and whose community it shows. */
   login: TodayLogin;
+  /**
+   * Behind the bell, which opens the notifications list. Without it there's no
+   * bell.
+   */
+  notifications?: Pick<NotificationsManager, "unreadCount" | "openFeed">;
   theme: ReadonlySignal<BibleTheme>;
   isMobile: ReadonlySignal<boolean>;
   /** The user's bookmarks, most recently moved first. */
@@ -107,6 +115,16 @@ export const TodayPane = memo<(props: TodayScreenProps) => preact.JSX.Element>(
   )
 );
 
+/**
+ * Set on `<html>` by index.html's early script when the page opens on Today
+ * for a signed-in reader, whom the server can't recognize and draws the
+ * guest's Welcome screen for. `"ready"` means their last visit had something
+ * to resume, so Welcome isn't the screen they are about to get and
+ * TodayPane.inline.css draws placeholders in its place; `"signed-in"` only
+ * hides the guests' logo. Removed once Today can tell for itself.
+ */
+export const EARLY_TODAY_ATTR = "data-sb-early-today";
+
 /** Pane header title. A component so it can call `useI18n`. */
 export function TodayPaneTitle() {
   const { t } = useI18n();
@@ -131,6 +149,7 @@ function TodayContainer(props: TodayScreenProps) {
   const mounted = useSignal(false);
   useLayoutEffect(() => {
     mounted.value = true;
+    document.documentElement.removeAttribute(EARLY_TODAY_ATTR);
   }, []);
   const showWelcome =
     !mounted.value || props.today.readingHistory.value.status === "empty";
@@ -149,6 +168,16 @@ function TodayContainer(props: TodayScreenProps) {
         className="sb-today-container"
         style={{ alignItems: showWelcome ? "safe center" : "flex-start" }}
       >
+        {/* Only while something is unread, so a new visitor's first screen
+            stays clear of it. */}
+        {showWelcome &&
+          mounted.value &&
+          props.notifications &&
+          props.notifications.unreadCount.value > 0 && (
+            <div className="sb-today-welcome-bell">
+              <NotificationsButton notifications={props.notifications} />
+            </div>
+          )}
         {showWelcome ? (
           <div className="sb-today-welcome-stack">
             {/* After mounting, like the church sections below: the server
@@ -193,7 +222,12 @@ function TodayContent(props: TodayScreenProps) {
     ) : undefined;
   return (
     <div className="sb-today-content">
-      <Header login={props.login} onClose={props.onClose} logo={logo} />
+      <Header
+        login={props.login}
+        notifications={props.notifications}
+        onClose={props.onClose}
+        logo={logo}
+      />
       <TodaySampleNotice props={props} variant="full" />
       <TodayLayoutSections props={props} />
     </div>

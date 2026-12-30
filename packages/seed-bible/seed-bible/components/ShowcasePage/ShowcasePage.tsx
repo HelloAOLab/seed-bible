@@ -32,6 +32,7 @@ import {
   toHexColor,
 } from "../../managers/customizationModel";
 import { getReadingPlanLocator } from "../../managers/ReadingPlansManager";
+import type { SharedPageKind } from "../../managers/SharedPagePath";
 import { createShowcaseTodayDemo } from "../../managers/ShowcaseTodayDemo";
 import { TodayPane } from "../TodayPane/TodayPane";
 import { BrandLogo } from "../BrandAbout/BrandLogo";
@@ -728,7 +729,7 @@ function ShowcaseTodayScreen({
         customizationLocator: locator,
       });
     const sharedPageUrl = (
-      kind: "playlist" | "readingPlan",
+      kind: SharedPageKind,
       pageLocator: string,
       title: string | null
     ) =>
@@ -846,8 +847,30 @@ function ShowcaseTogether({
   locator: string;
 }) {
   const { t } = useI18n();
-  const playlistLocator = showcase.showcase.value?.playlist;
+  const data = showcase.showcase.value;
   const playlist = showcase.playlist.value;
+  const readingPlan = showcase.readingPlan.value;
+  const pageUrl = (
+    kind: SharedPageKind,
+    pageLocator: string,
+    title: string | null
+  ) =>
+    showcaseSharedPageUrl({
+      basePath,
+      language,
+      kind,
+      locator: pageLocator,
+      title,
+      customizationLocator: locator,
+    });
+  const playlistLink =
+    data?.playlist &&
+    playlist &&
+    pageUrl("playlist", data.playlist, playlist.title);
+  const readingPlanLink =
+    data?.readingPlan &&
+    readingPlan &&
+    pageUrl("readingPlan", data.readingPlan, readingPlan.title);
   return (
     <section className="sb-showcase-section">
       <p className="sb-showcase-eyebrow">
@@ -892,72 +915,110 @@ function ShowcaseTogether({
           })}
         />
       </div>
-      {playlistLocator && playlist && (
-        <div className="sb-showcase-series">
-          <p className="sb-showcase-series-intro">
-            {t("showcase-series-intro", {
-              defaultValue: "This series is already a playlist",
-            })}
-          </p>
-          <a
-            className="sb-showcase-series-card"
-            href={showcaseSharedPageUrl({
-              basePath,
-              language,
-              kind: "playlist",
-              locator: playlistLocator,
-              title: playlist.title,
-              customizationLocator: locator,
-            })}
-            target="_blank"
-            rel="noopener"
-          >
-            {playlist.heroImageUrl ? (
-              <img
-                className="sb-showcase-series-art"
-                src={playlist.heroImageUrl}
-                alt=""
-              />
-            ) : (
-              <MaterialIcon
-                className="sb-showcase-series-art"
-                aria-hidden="true"
-              >
-                playlist_play
-              </MaterialIcon>
-            )}
-            <span className="sb-showcase-series-text">
-              <strong>
-                {playlist.title ||
-                  t("showcase-series-untitled", {
-                    defaultValue: "Your series",
-                  })}
-              </strong>
-              <span className="sb-showcase-series-description">
-                {playlist.description ||
-                  t("showcase-series-description", {
-                    defaultValue:
-                      "A playlist of your messages, each opened beside its passage",
-                  })}
-              </span>
-              <span className="sb-showcase-series-open">
-                {t("showcase-series-open", {
-                  defaultValue: "Open the playlist",
-                })}
-                <MaterialIcon className="rtl-mirror" aria-hidden="true">
-                  arrow_forward
-                </MaterialIcon>
-                <span className="sb-visually-hidden">
-                  {t("opens-in-new-tab", {
-                    defaultValue: "(opens in a new tab)",
-                  })}
-                </span>
-              </span>
-            </span>
-          </a>
+      {(playlistLink || readingPlanLink) && (
+        <div className="sb-showcase-series-list">
+          {playlistLink && playlist && (
+            <ShowcaseSeries
+              href={playlistLink}
+              icon="playlist_play"
+              intro={t("showcase-series-intro", {
+                defaultValue: "This series is already a playlist",
+              })}
+              title={playlist.title}
+              description={
+                playlist.description ||
+                t("showcase-series-description", {
+                  defaultValue:
+                    "A playlist of your messages, each opened beside its passage",
+                })
+              }
+              imageUrl={playlist.heroImageUrl}
+              openLabel={t("showcase-series-open", {
+                defaultValue: "Open the playlist",
+              })}
+            />
+          )}
+          {readingPlanLink && readingPlan && (
+            <ShowcaseSeries
+              href={readingPlanLink}
+              icon="event_note"
+              intro={t("showcase-series-plan-intro", {
+                defaultValue: "Follow this series a day at a time",
+              })}
+              title={readingPlan.title}
+              description={
+                readingPlan.description ||
+                t("showcase-series-plan-description", {
+                  defaultValue:
+                    "A reading plan of your messages, with a little for each day",
+                })
+              }
+              imageUrl={readingPlan.heroImageUrl}
+              openLabel={t("showcase-series-plan-open", {
+                defaultValue: "Open the reading plan",
+              })}
+            />
+          )}
         </div>
       )}
     </section>
+  );
+}
+
+/** A playlist or reading plan of the ministry's, opening its page in a new tab. */
+function ShowcaseSeries({
+  href,
+  icon,
+  intro,
+  title,
+  description,
+  imageUrl,
+  openLabel,
+}: {
+  href: string;
+  /** Drawn in place of the cover when there's none. */
+  icon: string;
+  intro: string;
+  title: string | null;
+  description: string;
+  imageUrl: string | null | undefined;
+  openLabel: string;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className="sb-showcase-series">
+      <p className="sb-showcase-series-intro">{intro}</p>
+      <a
+        className="sb-showcase-series-card"
+        href={href}
+        target="_blank"
+        rel="noopener"
+      >
+        {imageUrl ? (
+          <img className="sb-showcase-series-art" src={imageUrl} alt="" />
+        ) : (
+          <MaterialIcon className="sb-showcase-series-art" aria-hidden="true">
+            {icon}
+          </MaterialIcon>
+        )}
+        <span className="sb-showcase-series-text">
+          <strong>
+            {title ||
+              t("showcase-series-untitled", { defaultValue: "Your series" })}
+          </strong>
+          <span className="sb-showcase-series-description">{description}</span>
+          <span className="sb-showcase-series-open">
+            {openLabel}
+            <MaterialIcon className="rtl-mirror" aria-hidden="true">
+              arrow_forward
+            </MaterialIcon>
+            <span className="sb-visually-hidden">
+              {t("opens-in-new-tab", { defaultValue: "(opens in a new tab)" })}
+            </span>
+          </span>
+        </span>
+      </a>
+    </div>
   );
 }
 

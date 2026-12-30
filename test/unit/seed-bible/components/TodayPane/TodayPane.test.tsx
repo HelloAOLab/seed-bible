@@ -4,6 +4,7 @@ import { renderToString } from "preact-render-to-string";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
 import {
+  EARLY_TODAY_ATTR,
   TodayPane,
   type TodayScreenProps,
 } from "@packages/seed-bible/seed-bible/components/TodayPane/TodayPane";
@@ -12,6 +13,7 @@ import type { ReadingHistoryState } from "@packages/seed-bible/seed-bible/manage
 import type { SeedBibleCustomization } from "@packages/seed-bible/seed-bible/managers/CustomizationsManager";
 import {
   loginWithName,
+  notificationsStub,
   todayScreenPropsStub,
   todayStub,
 } from "../../testUtils/todayStubs";
@@ -119,6 +121,7 @@ describe("TodayPane", () => {
       isMobile?: boolean;
       customization?: SeedBibleCustomization | null;
       onClaimSample?: () => void;
+      unread?: number;
     } = {}
   ) {
     const status = options.status ?? "ready";
@@ -137,6 +140,9 @@ describe("TodayPane", () => {
       customization: signal(options.customization ?? null),
       customizationLogoUrl: signal(options.customization?.logoUrl ?? null),
       onClaimSample: options.onClaimSample,
+      notifications: notificationsStub({
+        unreadCount: signal(options.unread ?? 0),
+      }),
     });
     act(() => render(<TodayPane {...props} />, container));
     return props;
@@ -166,6 +172,18 @@ describe("TodayPane", () => {
       expect(todayContainer()!.style.alignItems).toBe("safe center");
     });
 
+    it("shows the bell on Welcome only while something is unread", () => {
+      const props = setup({ status: "empty", unread: 1 });
+      const bell = q(".sb-today-notifications-button") as HTMLButtonElement;
+      expect(bell).not.toBeNull();
+      act(() => bell.click());
+      expect(props.notifications!.openFeed).toHaveBeenCalledTimes(1);
+
+      act(() => render(null, container));
+      setup({ status: "empty", unread: 0 });
+      expect(q(".sb-today-notifications-button")).toBeNull();
+    });
+
     it("renders the personalized layout, top-aligned, while history loads", () => {
       setup({ status: "loading" });
       expect(q(".sb-today-content")).not.toBeNull();
@@ -179,6 +197,12 @@ describe("TodayPane", () => {
       expect(q("[data-testid='welcome']")).toBeNull();
       expect(todayContainer()!.style.alignItems).toBe("flex-start");
     });
+  });
+
+  it("takes over from index.html's early placeholders once it has drawn", () => {
+    document.documentElement.setAttribute(EARLY_TODAY_ATTR, "ready");
+    setup({ status: "ready" });
+    expect(document.documentElement.hasAttribute(EARLY_TODAY_ATTR)).toBe(false);
   });
 
   // The server can't see a session (it lives in `localStorage`), so it always
@@ -368,11 +392,22 @@ describe("TodayPane", () => {
       expect(container.querySelector(".sb-today-close-button")).toBeNull();
     });
 
+    // The bell is in the personalized layout's header row, which Welcome
+    // doesn't have.
+    it("shows Welcome without a notifications bell", () => {
+      setup({ status: "empty" });
+
+      expect(
+        container.querySelector(".sb-today-notifications-button")
+      ).toBeNull();
+    });
+
     it("hands each personalized section the props it needs", () => {
       const props = setup({ bookmarks: [aBookmark] });
 
       expect(propsOf(Header)).toMatchObject({
         login: props.login,
+        notifications: props.notifications,
         onClose: props.onClose,
       });
       expect(propsOf(ResumeReadingSection)).toMatchObject({
