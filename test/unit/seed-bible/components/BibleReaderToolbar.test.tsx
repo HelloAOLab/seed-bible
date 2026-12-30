@@ -6211,6 +6211,13 @@ describe("BibleReaderToolbar — compact embed", () => {
         });
       }
       expect(inset()).toBe("398px");
+      // The video docked on a sideways phone sizes itself from this, and the
+      // note would leave it no room.
+      expect(
+        document.documentElement.style.getPropertyValue(
+          "--sb-reader-bottom-bars"
+        )
+      ).toBe("50px");
     } finally {
       if (originalResizeObserver) {
         globalThis.ResizeObserver = originalResizeObserver;
@@ -6226,6 +6233,7 @@ describe("BibleReaderToolbar — compact embed", () => {
         );
       }
       document.documentElement.style.removeProperty("--sb-reader-bottom-inset");
+      document.documentElement.style.removeProperty("--sb-reader-bottom-bars");
     }
   });
 
