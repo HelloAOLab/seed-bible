@@ -5,7 +5,7 @@ One `<script>` tag on your website adds a link to Seed Bible: a small, dismissib
 - **To link to Seed Bible.** Any website can do this. The widget says **Open in Seed Bible**, and can open the passage your page is about.
 - **To offer your extension.** If your site has a Seed Bible extension, the widget says **Add to Seed Bible**. It also offers to install your extension, and can open it at the thing the visitor was looking at (for example, your article about Romans 8).
 
-The [badge and widget builder](https://bible.helloao.org/docs/seed-bible/integrate/widget-builder/) writes the code for you, either as this script tag or as plain HTML.
+The [badge and widget builder](https://bible.helloao.org/docs/seed-bible/integrate/#add-a-badge-or-widget-to-your-website) writes the code for you, either as this script tag or as plain HTML.
 
 - [Linking to Seed Bible](#linking-to-seed-bible)
 - [Using plain HTML instead](#using-plain-html-instead)
@@ -52,7 +52,7 @@ This is also the better choice for search engines, which may not see a link that
 
 What plain HTML can't do is float in a corner of the window, be dismissed, or show your extension's own name and icon in the visitor's language.
 
-The [builder](https://bible.helloao.org/docs/seed-bible/integrate/widget-builder/) also makes a card, an icon and a text link. The [integration reference](./integration-reference.md) lists everything a link can set, like the translation.
+The [builder](https://bible.helloao.org/docs/seed-bible/integrate/#add-a-badge-or-widget-to-your-website) also makes a card, an icon and a text link. The [integration reference](./integration-reference.md) lists everything a link can set, like the translation.
 
 ## Offering your extension
 
