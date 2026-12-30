@@ -1,4 +1,7 @@
-import { createPanes } from "@packages/seed-bible/seed-bible/managers/PanesManager";
+import {
+  createPanes,
+  fitFloatingPane,
+} from "@packages/seed-bible/seed-bible/managers/PanesManager";
 import { effect, signal } from "@preact/signals";
 import type { ComponentChild } from "preact";
 
@@ -29,6 +32,58 @@ describe("createPanes", () => {
       expect(pane.title).toBe("Notes");
       expect(pane.component()).toBe("Notes Component");
       expect(panes.selectedPaneId.value).toBe(pane.id);
+    });
+
+    it("keeps the cascade on screen after repeated opens without recycling IDs", () => {
+      const panes = createPanes();
+      const ids = new Set<string>();
+      for (let i = 0; i < 40; i++) {
+        const pane = panes.openPane({
+          placement: "floating",
+          title: "Map",
+          component: () => null,
+        });
+        ids.add(pane.id);
+        expect(pane.x + pane.width).toBeLessThanOrEqual(800);
+        expect(pane.y + pane.height).toBeLessThanOrEqual(600);
+        panes.closePane(pane.id);
+      }
+      expect(ids.size).toBe(40);
+    });
+
+    it("fits tiny and oversized windows without losing the requested size, then resizes from visible bounds", () => {
+      const panes = createPanes();
+      const viewport = { width: 800, height: 600 };
+      const options = {
+        placement: "floating" as const,
+        title: "Map",
+        component: () => null,
+      };
+      const tiny = panes.openPane({
+        ...options,
+        size: { width: 120, height: 80 },
+      });
+      expect(fitFloatingPane(tiny, viewport, 1)).toMatchObject({
+        width: 280,
+        height: 180,
+      });
+      const large = panes.openPane({
+        ...options,
+        size: { width: 4000, height: 4000 },
+      });
+      expect(fitFloatingPane(large, viewport, 1)).toMatchObject({
+        ...viewport,
+        x: 0,
+        y: 0,
+      });
+      expect(large.width).toBe(4000);
+      panes.resizePane(large.id, -50, -30, 1, viewport);
+      expect(panes.panes.value[1]).toMatchObject({
+        x: 0,
+        y: 0,
+        width: 750,
+        height: 570,
+      });
     });
 
     it("stores a render-function title as-is", () => {

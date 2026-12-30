@@ -250,6 +250,7 @@ Declare them in `extension.json`. The user sees them, in plain language, before 
 | `audio:playback`    | `sb.audio`: the app's audio player, for your audio files, recorded narration and text-to-speech       | Yes             |
 | `clipboard:write`   | `sb.clipboard.writeText(text)`                                                                        | Yes             |
 | `embed:casualos`    | `sb.portals.open(...)`: a CasualOS grid or map portal (an `ao.bot` pattern) in a pane                 | Yes             |
+| `embed:external`    | `sb.embeds.open(...)` for sites listed in `embedOrigins`                                              | Required only   |
 | `device:microphone` | `sb.devices.recordAudio()`: a recording, through a dialog the app shows                               | No              |
 | `device:camera`     | `sb.devices.takePhoto()`: a photo, through a dialog the app shows                                     | No              |
 
@@ -267,7 +268,7 @@ You can also use full `https:` links for screenshot sources. `check` accepts the
 
 ### Asking for optional permissions
 
-Anything your extension can work without goes under `optionalPermissions`. The install dialog only asks for `permissions`; it mentions the optional ones as things you may ask for later. Ask for one when the feature that needs it is used:
+Use `optionalPermissions` for features the reader can decline. External embeds require install-time approval and cannot be optional. The install dialog only asks for `permissions`; it mentions the optional ones as things you may ask for later. Ask for one when the feature that needs it is used:
 
 ```tsx
 await sb.tools.registerToolbarTool({
@@ -314,6 +315,42 @@ Each `play…` resolves when playback ends, with `finished: false` if it was sto
 ### The microphone and camera
 
 Your frames can't use `getUserMedia` (browsers only allow it in pages with a real origin, and your frame's origin is opaque). Instead, `recordAudio({ maxSeconds })` and `takePhoto()` ask the app to show its own dialog, titled with your extension's name. The device is only on while that dialog is open, nothing is recorded until the user presses Record (or Take photo), and you get back just the result, as a `Blob`, or `null` if they cancelled. There's no live stream, so real-time uses (speech recognition as they talk, video calls) aren't possible. Recordings are at most `maxSeconds` long (60 by default, up to 300). The browser also asks the user for the device the first time, on Seed Bible's behalf.
+
+### External websites
+
+To offer an interactive page such as a map, add these fields to `extension.json`.
+Use one to twenty exact HTTPS origins. Each entry includes the scheme, a DNS name and, if needed, a port. Omit paths, wildcards, IP addresses and credentials.
+
+```json
+{
+  "permissions": ["embed:external"],
+  "embedOrigins": ["https://maps.example.org"]
+}
+```
+
+Call [`sb.embeds.open`](./extension-api.md#sbembeds) from a tool the reader selects.
+
+```ts
+const map = await sb.embeds.open({
+  title: "Paul’s journeys",
+  url: "https://maps.example.org/journeys/paul",
+  placement: "floating",
+  size: { width: 760, height: 620 },
+});
+```
+
+The reader sees the destination and chooses **Load website** by default. During installation or in the extension’s Permissions tab, they can skip this prompt for a site they open themselves. Background requests still show the prompt. Removing the site clears this preference. Adding a site requires fresh consent.
+
+Declare `network` separately if the extension fetches data itself. These same rules apply to a direct install and a catalog release. The immutable release digest covers the declared origins as well as the bundle integrity. Submit the packaged files through **Extensions → My submissions**. Administrators see website changes before approval. If you keep an external publisher URL, request fresh proof after changing a declaration, even when the JavaScript is unchanged.
+
+#### Website compatibility
+
+Test the page inside a reader pane. A successful HTTP response alone cannot tell you whether the interactive parts work.
+
+- **Framing.** The site’s `Content-Security-Policy: frame-ancestors` and `X-Frame-Options` must permit the complete frame hierarchy, including an opaque parent. The pane’s own `frame-src` restricts navigation to the chosen origin. Use the final HTTPS address. A redirect to a different host or port is blocked even if both sites are declared.
+- **Scripts and storage.** The page can run scripts but has an opaque origin. It cannot rely on `localStorage`, `document.cookie`, forms, popups or navigating the top window. The host requests credentialless loading where supported. Other browsers may send cookies according to their privacy settings. Design for signed-out readers.
+- **Assets and APIs.** Module scripts, fonts and fetches can require CORS even when served by the website’s own hostname. Requests may carry `Origin: null`. For public, credential-free resources, `Access-Control-Allow-Origin: *` can be appropriate. Never trust `null` as an authenticated caller. Check the browser console and exercise the controls in the pane.
+- **Privacy.** The website receives the URL and the reader’s IP address and can request its own resources. Keep credentials, private notes and other sensitive data out of URLs. The reader sends no referrer or extension SDK channel to the site.
 
 ### CasualOS portals
 

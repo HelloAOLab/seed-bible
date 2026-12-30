@@ -160,7 +160,13 @@ describe("permission gates", () => {
   ) {
     probes.delete(id);
     const installed = await manager.loadExtension(
-      await h.publish(probeExtension(id, ask), { id, ...meta })
+      await h.publish(probeExtension(id, ask), {
+        id,
+        ...meta,
+        ...(meta.permissions?.includes("embed:external") && {
+          embedOrigins: ["https://maps.example.org"],
+        }),
+      })
     );
     expect(installed).toBe(true);
     await waitFor(() => expect(probes.get(id)?.ready).toBe(true));
@@ -524,6 +530,23 @@ describe("permission gates", () => {
         ),
     },
     {
+      name: "sb.embeds.open offers an approved website",
+      permission: "embed:external",
+      probe: async ({ sb }) => {
+        const before = h.host.panes.panes.value.length;
+        const outcome = await sb!.embeds
+          .open({ url: "https://maps.example.org/places", title: "Map" })
+          .catch(deniedCode);
+        const opened = h.host.panes.panes.value.length - before;
+        if (typeof outcome !== "string") {
+          await outcome.close();
+          if (opened === 1) return "enabled";
+        }
+        if (outcome === "permission_denied" && opened === 0) return "disabled";
+        return `inconsistent: ${String(outcome)}, opened ${opened}`;
+      },
+    },
+    {
       name: "sb.portals.open shows a CasualOS portal",
       permission: "embed:casualos",
       probe: async ({ sb }) => {
@@ -723,6 +746,8 @@ describe("permission gates", () => {
     granted: boolean;
     /** Only for permissions a manifest may require. */
     requiredOnly?: boolean;
+    /** Requires declaring the permission as optional. */
+    optionalOnly?: boolean;
     setUp: (id: string, permission: SandboxPermission) => Promise<void>;
   }[] = [
     {
@@ -732,6 +757,7 @@ describe("permission gates", () => {
       setUp: (id, p) => installProbe(id, p, { permissions: [p] }),
     },
     {
+      optionalOnly: true,
       name: "optional, and allowed when the extension asked",
       granted: true,
       setUp: async (id, p) => {
@@ -740,6 +766,7 @@ describe("permission gates", () => {
       },
     },
     {
+      optionalOnly: true,
       name: "optional, allowed when asked, and still granted after a reload",
       granted: true,
       setUp: async (id, p) => {
@@ -750,11 +777,13 @@ describe("permission gates", () => {
       },
     },
     {
+      optionalOnly: true,
       name: "optional, and never asked for",
       granted: false,
       setUp: (id, p) => installProbe(id, p, { optionalPermissions: [p] }),
     },
     {
+      optionalOnly: true,
       name: "optional, and declined when the extension asked",
       granted: false,
       setUp: async (id, p) => {
@@ -788,6 +817,7 @@ describe("permission gates", () => {
       },
     },
     {
+      optionalOnly: true,
       name: "allowed when asked, then taken back in Settings",
       granted: false,
       setUp: async (id, p) => {
@@ -801,6 +831,7 @@ describe("permission gates", () => {
       },
     },
     {
+      optionalOnly: true,
       name: "allowed when asked, then the extension was uninstalled and reinstalled",
       granted: false,
       setUp: async (id, p) => {
@@ -818,6 +849,7 @@ describe("permission gates", () => {
       },
     },
     {
+      optionalOnly: true,
       name: "optional, never asked for, then turned on in Settings",
       granted: true,
       setUp: async (id, p) => {
@@ -836,8 +868,9 @@ describe("permission gates", () => {
     ({ permission }) => {
       const pathways = PATHWAYS.filter(
         (pathway) =>
-          !pathway.requiredOnly ||
-          SANDBOX_PERMISSION_INFO[permission].requirable
+          (!pathway.requiredOnly ||
+            SANDBOX_PERMISSION_INFO[permission].requirable) &&
+          (!pathway.optionalOnly || permission !== "embed:external")
       );
       it.each(pathways)("$name", async (pathway) => {
         const id = "ext.probe";
@@ -956,6 +989,7 @@ describe("permission gates", () => {
       await manager.loadExtension(
         await h.publish(withEverything, {
           id: "ext.raw-everything",
+          embedOrigins: ["https://maps.example.org"],
           permissions: SANDBOX_PERMISSIONS.filter(
             (p) => SANDBOX_PERMISSION_INFO[p].requirable
           ),

@@ -15,7 +15,8 @@ describe("the hostable package", () => {
   const meta = {
     id: "verse-art",
     version: "1.0.0",
-    permissions: ["reading:selection"],
+    permissions: ["reading:selection", "embed:external"],
+    embedOrigins: ["https://maps.example.org"],
     translations: {
       en: { title: "Verse <Art>", description: "Pictures & verses." },
     },
