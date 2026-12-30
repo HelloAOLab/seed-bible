@@ -15,6 +15,7 @@ import {
   CustomizationCardPreview,
   getDefaultTranslationLabel,
 } from "./CustomizationPreviews";
+import { openCustomizationShare } from "./openCustomizationShare";
 
 export const CUSTOMIZATION_EDIT_PANE_ID = "customization-edit-pane";
 
@@ -63,8 +64,7 @@ export function confirmDeleteCustomization(
 
 /**
  * One customization in a list: a miniature of its default theme with its
- * logo, its name and a short summary, plus a menu to copy its share link or
- * delete it.
+ * logo, its name and a short summary, plus a menu to share or delete it.
  */
 export function CustomizationCard(props: {
   state: SeedBibleState;
@@ -119,16 +119,7 @@ export function CustomizationCard(props: {
         })}
       >
         <ContextMenuItem
-          onClick={() => {
-            navigator.clipboard.writeText(
-              customizations.getShareLink(customization)
-            );
-            state.app.toast(
-              t("customization-link-copied", {
-                defaultValue: "Custom Branding link copied to clipboard",
-              })
-            );
-          }}
+          onClick={() => openCustomizationShare(state, customization, t)}
         >
           <MaterialIcon className="sb-context-menu-item-icon">
             share

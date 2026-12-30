@@ -43,10 +43,14 @@ export interface ShareModalProps {
   /** The session to share, or null. */
   session: BibleReadingSession | null;
   /**
-   * Passage link the Embed view turns into an iframe. Absent on the
-   * session-only sheet, which has nothing to embed.
+   * Link the Embed view turns into an iframe: a passage, or a Custom
+   * Branding. Absent on a sheet that has nothing to embed.
    */
   shareUrl?: URL;
+  /** Says what Embed adds to a website. Defaults to "this passage". */
+  embedSubtitle?: string;
+  /** Names the embedded frame. Defaults to the name of the site on screen. */
+  embedTitle?: string;
   /** Leaves out Embed though there's a link, for one that isn't a passage. */
   hideEmbed?: boolean;
   /** Leaves out the reading session action, for a link that isn't reading. */
@@ -115,6 +119,7 @@ export const ShareModal = (props: ShareModalProps) => {
       })
     : null;
   const embedTitle =
+    props.embedTitle?.trim() ||
     props.app.siteName.value.trim() ||
     t("seed-bible", { defaultValue: "Seed Bible" });
   const embedHtml = embedUrl ? buildEmbedIframeHtml(embedUrl, embedTitle) : "";
@@ -197,9 +202,11 @@ export const ShareModal = (props: ShareModalProps) => {
           key: "embed",
           icon: "code",
           title: t("share-embed", { defaultValue: "Embed" }),
-          subtitle: t("share-embed-subtitle", {
-            defaultValue: "Add this passage to a website",
-          }),
+          subtitle:
+            props.embedSubtitle ??
+            t("share-embed-subtitle", {
+              defaultValue: "Add this passage to a website",
+            }),
           onClick: () => setView("embed"),
         }
       : null,

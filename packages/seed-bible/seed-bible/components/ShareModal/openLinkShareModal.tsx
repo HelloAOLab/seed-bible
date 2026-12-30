@@ -1,13 +1,17 @@
 import type { ModalManager } from "../../managers/ModalManager";
 import type { AppState } from "../../managers/SeedBibleStateManager";
 import type { BibleReadingSession } from "../../managers/SessionsManager";
+import {
+  EMBED_CUSTOMIZATION_QUERY_PARAM,
+  type EmbedThemeChoice,
+} from "../../managers/EmbedMode";
 import type { QRCodeKind } from "../SessionQRCode/SessionQRCode";
 import { ShareModal } from "./shareModal";
 
 /**
  * Opens the reader's share sheet for something that has its own page, such as
  * a playlist or a reading plan: copy its link, the device share sheet, a QR
- * code of the link, and starting a new live session.
+ * code of the link, starting a new live session, and embedding it.
  */
 export function openLinkShareModal(options: {
   id: string;
@@ -25,8 +29,16 @@ export function openLinkShareModal(options: {
   onSessionStarted?: (session: BibleReadingSession) => void;
   /** Leaves out starting a reading session, for a link that isn't reading. */
   hideSession?: boolean;
+  /** Offers Embed, for a link the compact embed can show. */
+  embed?: {
+    /** Says what Embed adds to a website. */
+    subtitle: string;
+    /** Themes offered besides System. */
+    themes: readonly EmbedThemeChoice[];
+  };
 }) {
-  const { id, modals, app, url } = options;
+  const { id, modals, app, url, embed } = options;
+  const embedUrl = embed ? new URL(url) : undefined;
   const close = () => modals.closeModal(id);
 
   const copyLink = async () => {
@@ -56,6 +68,16 @@ export function openLinkShareModal(options: {
         onSessionStarted={options.onSessionStarted}
         hideSession={options.hideSession}
         copyTitle={options.copyTitle}
+        shareUrl={embedUrl}
+        embedTitle={options.title}
+        embedSubtitle={embed?.subtitle}
+        themes={embed && { value: embed.themes }}
+        // The link's own Custom Branding, not the one on screen.
+        customizationLocator={
+          embedUrl && {
+            value: embedUrl.searchParams.get(EMBED_CUSTOMIZATION_QUERY_PARAM),
+          }
+        }
         onClose={close}
         onShareLink={() => {
           close();
