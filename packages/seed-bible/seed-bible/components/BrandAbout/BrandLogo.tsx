@@ -1,5 +1,4 @@
 import "./BrandLogo.css";
-import type { ComponentChildren } from "preact";
 import { useSignal } from "@preact/signals";
 import { useId, useRef } from "preact/hooks";
 import { useI18n } from "../../i18n/I18nManager";
@@ -20,12 +19,15 @@ import { BrandAboutCard } from "./BrandAboutCard";
 export function BrandLogo(props: {
   customization: SeedBibleCustomization;
   isMobile: boolean;
+  /** The logo to show, which is the one for the theme on screen (see `getCustomizationLogoUrl`). */
+  logoUrl: string;
   /** Placement and look of the logo's own element, whichever it turns out to be. */
   className: string;
-  /** The logo image, with an empty `alt`: the element around it is named. */
-  children: ComponentChildren;
+  imageClassName?: string;
 }) {
-  const { customization, isMobile, className, children: image } = props;
+  const { customization, logoUrl, isMobile, className } = props;
+  // An empty `alt`: the element around it is named.
+  const image = <img className={props.imageClassName} src={logoUrl} alt="" />;
   const { t } = useI18n();
   const isOpen = useSignal(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -83,7 +85,7 @@ export function BrandLogo(props: {
             label={label}
             onClose={close}
           >
-            <BrandAboutCard customization={customization} />
+            <BrandAboutCard customization={customization} logoUrl={logoUrl} />
           </BottomSheet>
         )
       ) : (
@@ -99,7 +101,7 @@ export function BrandLogo(props: {
           className="sb-brand-about-popover"
           gap={8}
         >
-          <BrandAboutCard customization={customization} />
+          <BrandAboutCard customization={customization} logoUrl={logoUrl} />
         </Popover>
       )}
     </>

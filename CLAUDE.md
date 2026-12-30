@@ -62,6 +62,8 @@ Unit tests in `test/unit/` mirror the package structure; integration tests live 
 - Mock only at the real boundary — `OsManager`/CasualOS SDK calls — not sibling managers or internal helpers; mocking deeper just verifies your mocks agree with each other.
 - Don't test the framework — that a signal updates or a component re-renders is Preact's job; test what your code does with that state.
 - Cover error paths and edge cases, not just the happy path — a failed record call, an empty result, a signed-out user are where the real bugs hide.
+- A `.test.tsx` file runs in a jsdom browser; a `.test.ts` file runs in plain Node, which starts much faster. A `.test.ts` file that needs `window`, `document` or `localStorage` puts `// @vitest-environment jsdom` on its first line (see `test.projects` in `vite.config.ts`).
+- Test files that get a browser (every `.test.tsx`, and each `.test.ts` with the jsdom comment) run in sandboxes that share workers, and in a sandbox the global object is the real jsdom window. A test there can't do what a real window forbids, such as replacing `window.location` or `document`; change the address with `jsdom.reconfigure({ url })` instead. A Node global that jsdom has no version of is added in `test/setup/sandbox.ts`. A file that can't run in a sandbox goes on `UNSANDBOXED_DOM_TESTS` in `vite.config.ts` with the reason, but keep that list short: first look for a way to write the test that a real window allows. Plain Node test files keep a process each, so they are the place for a test that changes `process.env`, starts a server or runs a build tool.
 - Keep tests independent: no shared mutable fixtures, no dependence on run order.
 - Avoid fixed-duration sleeps for async work (a debounce, a fetch) — poll a condition with a timeout instead, as the `waitForCondition` helpers in several manager tests already do. A zero-delay flush of the microtask queue is fine; a hardcoded "wait 250ms and hope" is not.
 - Regression tests must fail on the pre-fix code — revert the fix locally, confirm red, then restore it. A regression test that passes either way isn't testing anything.
@@ -83,6 +85,8 @@ The app deploys as a **web app, not a pattern**: `pnpm build` makes client + SSR
 **Imports**: One path alias in `tsconfig.json` — `@packages/*` → `./packages/*`. Otherwise use relative paths.
 
 **CasualOS access**: All CasualOS access goes through the `CasualOSManager` factory (`managers/OsManager.tsx`) — the SDK clients, not injected runtime globals (`os`/`thisBot`/`configBot` exist only inside `ao.bot` portal iframes).
+
+**Local storage**: Never use `localStorage` directly (lint blocks it in `packages/`, `standalone/` and `patterns/`); use `safeLocalStorage` from `app/localStorage.ts`, which never throws. Every key, or key prefix, must be listed in that file: when storage is full, any key not listed there is deleted to make room. `index.html`'s inline scripts can't import it, so they may only read listed keys; `indexHtmlStorage.test.ts` checks that.
 
 **Translations**: When adding or updating any translation key, **only update en.json** in `packages/seed-bible/seed-bible/i18n/`, don't update other translation files, leave those for the professionals.
 

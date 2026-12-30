@@ -146,7 +146,7 @@ function createMockState(
     panes: { closePane: overrides.closePane ?? vi.fn() },
     chats: createMockChats().chats,
     sidebar: { openChatPanel: vi.fn() },
-    discover: { scrollToVerse: signal(null) },
+    discover: { scrollToAnnotation: signal(null), focusSearch: signal(false) },
     saves: { isPlaylistSaved: () => false },
     login: { userId: signal(null) },
   } as unknown as SeedBibleState;

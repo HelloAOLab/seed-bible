@@ -25,6 +25,7 @@ import { VIEWING_AREA_HOSTS_ONLY_MIN_USERS } from "../../managers/SessionsManage
 import {
   DARK_THEME,
   LIGHT_THEME,
+  CHRISTMAS_THEME,
   SYSTEM_THEME_ID,
 } from "../../managers/ThemeManager";
 import {
@@ -58,6 +59,7 @@ export { AddExtensionFromLink } from "./useExtensionCatalog";
 import { ExtensionTile } from "../ExtensionConsentModal/ExtensionConsentModal";
 import { Button } from "../Button/Button";
 import { SEED_BIBLE_DOCS_URL } from "../../app/publicLinks";
+import { nativeAppBuild } from "../../app/nativeAppBuild";
 import { IconButton } from "../IconButton/IconButton";
 import { SettingRow } from "../SettingRow/SettingRow";
 import { Switch } from "../Switch/Switch";
@@ -242,7 +244,11 @@ function ThemesGallerySection(props: { state: SeedBibleState }) {
               onClick={() => setTheme(theme.id)}
             >
               <div
-                className="sb-theme-ready-preview"
+                className={`sb-theme-ready-preview${
+                  theme.id === CHRISTMAS_THEME.id
+                    ? " sb-theme-ready-preview-christmas"
+                    : ""
+                }`}
                 style={{
                   background: vars.readerBackground ?? vars.background,
                 }}
@@ -1165,10 +1171,12 @@ function ExtensionsSettingsView(props: { state: SeedBibleState }) {
 function SettingsVersionFooter() {
   const { t } = useI18n();
   const copied = useSignal(false);
+  const build = nativeAppBuild.value;
 
   const onCopy = () => {
+    const buildText = build ? ` build ${build}` : "";
     navigator.clipboard
-      ?.writeText(`v${__APP_VERSION__} (${__GIT_COMMIT__})`)
+      ?.writeText(`v${__APP_VERSION__}${buildText} (${__GIT_COMMIT__})`)
       .then(() => {
         copied.value = true;
         setTimeout(() => {
@@ -1193,11 +1201,18 @@ function SettingsVersionFooter() {
     >
       {copied.value
         ? t("copied", { defaultValue: "Copied" })
-        : t("app-version", {
-            version: __APP_VERSION__,
-            commit: __GIT_COMMIT__.slice(0, 7),
-            defaultValue: "v{{version}} · {{commit}}",
-          })}
+        : build
+          ? t("app-version-native", {
+              version: __APP_VERSION__,
+              build,
+              commit: __GIT_COMMIT__.slice(0, 7),
+              defaultValue: "v{{version}} · build {{build}} · {{commit}}",
+            })
+          : t("app-version", {
+              version: __APP_VERSION__,
+              commit: __GIT_COMMIT__.slice(0, 7),
+              defaultValue: "v{{version}} · {{commit}}",
+            })}
     </button>
   );
 }

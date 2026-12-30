@@ -1,3 +1,4 @@
+import { useAppConfig } from "../../app/appConfig";
 import { useI18n } from "../../i18n/I18nManager";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import { Button } from "../Button/Button";
@@ -26,7 +27,11 @@ export interface CreateMenuProps extends CreateMenuPlacement {
 export function CreateMenu(props: CreateMenuProps) {
   const { state, className, ...placement } = props;
   const { t } = useI18n();
-  const options = availableCreateOptions(!!state.login.userId.value);
+  const { customDomain } = useAppConfig();
+  const options = availableCreateOptions({
+    signedIn: !!state.login.userId.value,
+    mainSiteOrigin: customDomain?.mainSiteOrigin,
+  });
 
   return (
     <ContextMenuWithButton
@@ -48,11 +53,17 @@ export function CreateMenu(props: CreateMenuProps) {
         <ContextMenuItem
           key={option.id}
           onClick={() => void option.start(state, placement)}
+          aria-label={option.ariaLabel?.(t)}
         >
           <MaterialIcon className="sb-context-menu-item-icon">
             {option.icon}
           </MaterialIcon>
           {option.label(t)}
+          {option.opensOtherSite ? (
+            <MaterialIcon className="sb-create-menu-external-icon">
+              open_in_new
+            </MaterialIcon>
+          ) : null}
         </ContextMenuItem>
       ))}
     </ContextMenuWithButton>

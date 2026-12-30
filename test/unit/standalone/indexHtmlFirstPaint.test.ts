@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { STATIC_FONT_STYLESHEETS } from "@packages/seed-bible/seed-bible/app/fontStylesheets";
@@ -18,6 +19,7 @@ import {
   READER_SETTINGS_MIRROR_KEY,
   UI_SIZE_SCALE_MAP,
 } from "@packages/seed-bible/seed-bible/managers/SettingsManager";
+import { EARLY_TODAY_ATTR } from "@packages/seed-bible/seed-bible/components/TodayPane/TodayPane";
 import { LAYOUT_ATTRIBUTE } from "@packages/seed-bible/seed-bible/app/layoutAttribute";
 import {
   isMobileViewport,
@@ -493,6 +495,76 @@ describe("index.html layout fallback script", () => {
   });
 });
 
+describe("index.html early Today script", () => {
+  const userId = "user-1";
+  const sessionKey = `vSK1.${btoa(userId)}.secret`;
+
+  function runEarlyToday(
+    path: string,
+    storage: Record<string, string> = {}
+  ): string | null {
+    window.history.replaceState({}, "", path);
+    for (const [key, value] of Object.entries(storage)) {
+      localStorage.setItem(key, value);
+    }
+    const script = Array.from(
+      indexHtml.matchAll(/<script>([\s\S]*?)<\/script>/g),
+      (match) => match[1]!
+    ).find((body) => body.includes(EARLY_TODAY_ATTR));
+    if (!script) throw new Error("index.html has no early Today script");
+    new Function(script)();
+    return document.documentElement.getAttribute(EARLY_TODAY_ATTR);
+  }
+
+  afterEach(() => {
+    localStorage.clear();
+    document.documentElement.removeAttribute(EARLY_TODAY_ATTR);
+    window.history.replaceState({}, "", "/");
+  });
+
+  it("leaves a guest the Welcome screen the server drew", () => {
+    expect(runEarlyToday("/en/today")).toBeNull();
+  });
+
+  it("marks a signed-in reader who has reading to resume", () => {
+    expect(
+      runEarlyToday("/en/today", {
+        sessionKey,
+        [`sb-today-history-${userId}`]: "ready",
+      })
+    ).toBe("ready");
+  });
+
+  it("keeps Welcome for a signed-in reader who has read nothing yet", () => {
+    expect(
+      runEarlyToday("/en/today", {
+        sessionKey,
+        [`sb-today-history-${userId}`]: "empty",
+      })
+    ).toBe("signed-in");
+  });
+
+  it("ignores another account's history", () => {
+    expect(
+      runEarlyToday("/en/today", {
+        sessionKey,
+        "sb-today-history-user-2": "ready",
+      })
+    ).toBe("signed-in");
+  });
+
+  it("does nothing on a chapter page", () => {
+    expect(runEarlyToday("/en/AAB/john/3", { sessionKey })).toBeNull();
+  });
+
+  it.each(["garbage", "vSK1.%%%.secret", "vSK1."])(
+    "leaves the page alone for an unreadable session key (%s)",
+    (key) => {
+      expect(runEarlyToday("/en/today", { sessionKey: key })).toBeNull();
+    }
+  );
+});
+
 describe("index.html icon reveal", () => {
   function iconReadyHandler(fonts: unknown) {
     document.documentElement.className = "sb-icons-pending";
@@ -535,6 +607,20 @@ describe("index.html icon reveal", () => {
     expect(
       document.documentElement.classList.contains("sb-icons-pending")
     ).toBe(false);
+  });
+
+  // The names used to be spelled out over the page after four seconds, which a
+  // slow connection takes longer than.
+  it("never spells the icon names out while the font is still on its way", async () => {
+    vi.useFakeTimers();
+    const ready = iconReadyHandler({ load: () => new Promise(() => {}) });
+
+    ready();
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(
+      document.documentElement.classList.contains("sb-icons-pending")
+    ).toBe(true);
   });
 
   it("reveals icons anyway when the font API is missing", () => {
@@ -689,17 +775,35 @@ describe("critical CSS defaults agree with the settings defaults", () => {
   });
 
   it("keeps boxed verse numbers from changing the line's width, in poetry too", () => {
+    // The outline is an overlay that takes no room in the line.
     expect(readerCss).toMatch(
-      /\.sb-verse-number-annotated\s*{[^}]*margin-inline-start:\s*calc\(0\.625em - 3px\)[^}]*margin-inline-end:\s*calc\(0\.3125em - 3px\)/
+      /\.sb-verse-number-annotated::after\s*{[^}]*position:\s*absolute/
     );
-    expect(readerCss).toMatch(
-      /\.sb-verse-line \.sb-verse-number-annotated\s*{[^}]*margin-inline-start:\s*calc\(-1\.2em - 3px\)/
-    );
+
+    // An annotated number takes exactly the room a plain one does: no rule
+    // gives it its own border, padding or margins, in prose or in poetry.
+    const annotatedRules =
+      readerCss.match(
+        /[^{}]*\.sb-verse-number-annotated(?!::)[^{}]*{[^}]*}/g
+      ) ?? [];
+    expect(annotatedRules.length).toBeGreaterThan(0);
+    for (const rule of annotatedRules) {
+      expect(rule).not.toMatch(/\b(border|padding|margin)[\w-]*\s*:/);
+    }
   });
 
   it("starts verse line height at the default", () => {
     expect(baseCss).toContain(
       `--text-verse-line-height: ${DEFAULT_VERSE_LINE_HEIGHT};`
     );
+  });
+});
+
+describe("the app's container", () => {
+  // Hydration takes the container's first child for the app's root. With
+  // whitespace there, it moved the whole page, losing its scroll position
+  // and reloading its iframes.
+  it("holds nothing but the app", () => {
+    expect(indexHtml).toContain('<div id="app"><!-- APP_HTML --></div>');
   });
 });

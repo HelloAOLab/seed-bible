@@ -78,6 +78,8 @@ describe("Custom Branding About fields", () => {
   const linkRows = () =>
     Array.from(container.querySelectorAll(".sb-cz-about-link"));
   const preview = () => field<HTMLElement>(".sb-cz-about-preview");
+  const serviceRows = () =>
+    Array.from(container.querySelectorAll(".sb-cz-about-service"));
 
   function type(input: HTMLInputElement | HTMLTextAreaElement, value: string) {
     act(() => {
@@ -215,7 +217,7 @@ describe("Custom Branding About fields", () => {
 
     act(() => {
       linkRows()[0]!
-        .querySelector(".sb-cz-about-link-handle")!
+        .querySelector(".sb-cz-about-handle")!
         .dispatchEvent(
           new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })
         );
@@ -276,6 +278,103 @@ describe("Custom Branding About fields", () => {
       container.querySelector(".sb-cz-about-link .sb-field-error")?.textContent
     ).toContain("This link isn't saved until then.");
     expect(about()?.links).toBeUndefined();
+  });
+
+  it("fills the hours from the saved card", () => {
+    renderGeneral(
+      branding({
+        about: {
+          officeHours: "Mon–Thu, 9 AM–4 PM",
+          services: [{ name: "Sunday worship", time: "Sundays, 10:30 AM" }],
+        },
+      })
+    );
+
+    expect(field("#sb-customization-about-office-hours").value).toBe(
+      "Mon–Thu, 9 AM–4 PM"
+    );
+    expect(field(".sb-cz-about-service-name").value).toBe("Sunday worship");
+    expect(field(".sb-cz-about-service-time").value).toBe("Sundays, 10:30 AM");
+  });
+
+  it("saves office hours and services as they're typed, and shows them in the preview", () => {
+    renderGeneral(branding());
+
+    type(field("#sb-customization-about-office-hours"), "Mon–Thu, 9 AM–4 PM");
+    press(field(".sb-cz-about-add-service"));
+    // A service with nothing typed in it yet isn't saved.
+    expect(about()?.services).toBeUndefined();
+    type(
+      serviceRows()[0]!.querySelector(".sb-cz-about-service-name")!,
+      "Sunday worship"
+    );
+    type(
+      serviceRows()[0]!.querySelector(".sb-cz-about-service-time")!,
+      "Sundays, 10:30 AM"
+    );
+    press(field(".sb-cz-about-add-service"));
+    type(
+      serviceRows()[1]!.querySelector(".sb-cz-about-service-time")!,
+      "Wednesdays, 7 PM"
+    );
+
+    expect(about()).toEqual({
+      officeHours: "Mon–Thu, 9 AM–4 PM",
+      services: [
+        { name: "Sunday worship", time: "Sundays, 10:30 AM" },
+        { name: "", time: "Wednesdays, 7 PM" },
+      ],
+    });
+    expect(preview().textContent).toContain("Sundays, 10:30 AM");
+    expect(preview().textContent).toContain("Mon–Thu, 9 AM–4 PM");
+  });
+
+  it("moves and removes services", () => {
+    renderGeneral(
+      branding({
+        about: {
+          services: [
+            { name: "A", time: "1" },
+            { name: "B", time: "2" },
+          ],
+        },
+      })
+    );
+
+    act(() => {
+      serviceRows()[0]!
+        .querySelector(".sb-cz-about-handle")!
+        .dispatchEvent(
+          new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })
+        );
+    });
+    expect(about()?.services?.map((service) => service.name)).toEqual([
+      "B",
+      "A",
+    ]);
+
+    press(serviceRows()[0]!.querySelector(".sb-cz-about-service-remove")!);
+    press(serviceRows()[0]!.querySelector(".sb-cz-about-service-remove")!);
+    expect(about()).toBeUndefined();
+    expect(serviceRows()).toHaveLength(0);
+  });
+
+  it("stops offering to add services at eight", () => {
+    renderGeneral(
+      branding({
+        about: {
+          services: Array.from({ length: 7 }, (_, i) => ({
+            name: `Service ${i}`,
+            time: `${i} PM`,
+          })),
+        },
+      })
+    );
+
+    press(field(".sb-cz-about-add-service"));
+
+    expect(serviceRows()).toHaveLength(8);
+    expect(container.querySelector(".sb-cz-about-add-service")).toBeNull();
   });
 
   it("keeps a line break typed first in an empty address", () => {

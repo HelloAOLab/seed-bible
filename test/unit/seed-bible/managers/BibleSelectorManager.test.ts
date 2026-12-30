@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { createBibleDataManager } from "@packages/seed-bible/seed-bible/managers/BibleDataManager";
 import { FreeUseBibleAPI } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
 import type { Translation } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
@@ -253,6 +254,33 @@ describe("createBibleSelectorState", () => {
 
   afterEach(() => {
     logSpy.mockRestore();
+  });
+
+  it("changes the language view when browser storage is full", async () => {
+    setWebResponses(createExampleManagerResponseMap());
+    const { dataManager, tabsManager, tabsLayoutManager } =
+      await createManagersWithSelectedSlot();
+    const selector = createSelectorState(
+      dataManager,
+      tabsManager,
+      tabsLayoutManager
+    );
+    const saves = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(() => {
+        throw new DOMException("Storage is full", "QuotaExceededError");
+      });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    try {
+      expect(() => {
+        selector.showAllLanguages.value = "popular";
+      }).not.toThrow();
+      expect(selector.showAllLanguages.value).toBe("popular");
+    } finally {
+      saves.mockRestore();
+      warn.mockRestore();
+    }
   });
 
   it("setOpen() opens the selector and displays books", async () => {
@@ -887,6 +915,28 @@ describe("createBibleSelectorState", () => {
     // forceNewTab is cleared, selector closes.
     expect(selector.isOpen.value).toBe(false);
     expect(selector.forceNewTab.value).toBe(false);
+  });
+
+  it("selectChapter() opens a new tab when the last tab was closed while the selector was open", async () => {
+    setWebResponses(createExampleManagerResponseMap());
+    const { dataManager, slot, tabsManager, tabsLayoutManager } =
+      await createManagersWithSelectedSlot();
+    const selector = createSelectorState(
+      dataManager,
+      tabsManager,
+      tabsLayoutManager
+    );
+    await selector.setOpen(true, slot);
+
+    tabsManager.removeTab(slot.tab!.id);
+    expect(tabsManager.tabs.value).toEqual([]);
+    await selector.selectChapter("EXO", 2);
+
+    expect(tabsManager.tabs.value).toHaveLength(1);
+    const newTab = tabsManager.tabs.value[0]!;
+    expect(newTab.readingState.bookId.value).toBe("EXO");
+    expect(newTab.readingState.chapterNumber.value).toBe(2);
+    expect(tabsLayoutManager.slots.value[0]?.tab?.id).toBe(newTab.id);
   });
 
   it("setTargetSlot() switches the slot that the next chapter selection binds to", async () => {

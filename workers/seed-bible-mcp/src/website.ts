@@ -1,4 +1,5 @@
 // The page served at GET / to browsers: what the server is and how to connect to it.
+import escapeHtml from "escape-html";
 
 export interface WebsiteOptions {
   /** Full URL of the MCP endpoint, e.g. https://example.com/mcp */
@@ -16,7 +17,7 @@ const TOOLS: { name: string; description: string }[] = [
   {
     name: "getBibleReference",
     description:
-      "Understands a reference like “John 3:16” or “Gen 1:1-3 WEB” and finds the passage.",
+      "Understands a reference like “John 3:16” or “1 Cor 15:3-8, 20” and finds the passage.",
   },
   {
     name: "fetchChapter",
@@ -24,12 +25,13 @@ const TOOLS: { name: string; description: string }[] = [
   },
   {
     name: "fetchVerse",
-    description: "Returns the text of a verse or a range of verses.",
+    description:
+      "Returns the text of a verse, a range or list of verses, or whole chapters.",
   },
   {
     name: "getSeedBibleLink",
     description:
-      "Gives a link that opens the chapter in the Seed Bible reader.",
+      "Gives a link that opens the passage in the Seed Bible reader, or the code to embed it in your website.",
   },
   {
     name: "getVerseOfTheDay",
@@ -64,11 +66,27 @@ const ACCOUNT_TOOLS: { name: string; description: string }[] = [
   },
   {
     name: "setCustomBrandingLogo",
-    description: "Uploads a logo from a link or a file, or removes it.",
+    description:
+      "Uploads a logo from a link or a file, or removes it: the branding’s default logo, or one theme’s own.",
   },
   {
     name: "setCustomBrandingIcon",
     description: "Replaces a navigation icon with your own SVG.",
+  },
+  {
+    name: "updateCustomBrandingAbout",
+    description:
+      "Fills in the website and the About card readers see when they tap the logo.",
+  },
+  {
+    name: "listAvailableExtensions",
+    description:
+      "Lists the extensions a branding can offer, and how it offers each one.",
+  },
+  {
+    name: "setCustomBrandingExtensions",
+    description:
+      "Makes each extension available, auto-installed or hidden, and adds or removes extension links.",
   },
   {
     name: "getThemeOptions",
@@ -86,6 +104,19 @@ const ACCOUNT_TOOLS: { name: string; description: string }[] = [
   {
     name: "deleteCustomBrandingTheme",
     description: "Deletes a theme.",
+  },
+  {
+    name: "getCustomBrandingDomain",
+    description:
+      "Shows a branding’s own domain, whether it’s live, and the DNS records to add.",
+  },
+  {
+    name: "setCustomBrandingDomain",
+    description: "Gives a branding its own domain, changes it, or removes it.",
+  },
+  {
+    name: "checkCustomBrandingDomain",
+    description: "Checks a branding’s domain for its DNS records now.",
   },
 ];
 
@@ -112,7 +143,7 @@ const CONTENT_TOOLS: { name: string; description: string }[] = [
   {
     name: "importYouTubePlaylist",
     description:
-      "Adds a playlist’s videos, matching each to the passage its title names.",
+      "Adds a playlist’s videos, matching each to the passages its title and description name.",
   },
   {
     name: "updateContent",
@@ -121,6 +152,34 @@ const CONTENT_TOOLS: { name: string; description: string }[] = [
   {
     name: "publishContent",
     description: "Publishes items, so readers find them beside their passages.",
+  },
+  {
+    name: "createPlaylist",
+    description:
+      "Makes a playlist, such as a sermon series, with passages, notes and videos as its steps.",
+  },
+  {
+    name: "publishPlaylist",
+    description:
+      "Publishes a library’s playlist, so anyone with its link can open it.",
+  },
+  {
+    name: "createReadingPlan",
+    description:
+      "Makes a reading plan: sessions of passages, notes and videos to read over days.",
+  },
+  {
+    name: "updateReadingPlan",
+    description: "Changes a reading plan’s details, paces and sessions.",
+  },
+  {
+    name: "publishReadingPlan",
+    description:
+      "Publishes a draft reading plan, so anyone with its link can open it.",
+  },
+  {
+    name: "deleteReadingPlan",
+    description: "Deletes a reading plan for good.",
   },
 ];
 
@@ -155,15 +214,6 @@ const EXAMPLE_PROMPTS = [
   "Which Spanish Bibles can you read from?",
   "Give me a link to read Romans 8 on Seed Bible.",
 ];
-
-export function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
 
 function codeBlock(code: string): string {
   return `<div class="code"><pre><code>${escapeHtml(
@@ -466,7 +516,7 @@ footer { margin-top: 56px; padding-top: 20px; border-top: 1px solid var(--border
 ${accountEndpointUrl ? accountSection(accountEndpointUrl) : ""}
 
   <h2>Translations</h2>
-  <p>References can name four translations directly: the <strong>Berean Standard Bible</strong> (BSB, the default), the <strong>World English Bible</strong> (WEB), the <strong>Westminster Leningrad Codex</strong> (Hebrew Old Testament), and the <strong>SBL Greek New Testament</strong>. Your assistant can also search more than 1,000 other translations in hundreds of languages and read from any of them.</p>
+  <p>Your assistant reads from the translation Seed Bible shows in your language: the <strong>Accessible Ancients Bible</strong> (AAB) in English, the <strong>Nueva Biblia Viva</strong> in Spanish, and so on. It can also search more than 1,000 other translations in hundreds of languages and read from any of them, including the <strong>Berean Standard Bible</strong> (BSB), the <strong>World English Bible</strong> (WEB), and the original Hebrew and Greek (the <strong>Westminster Leningrad Codex</strong> and the <strong>SBL Greek New Testament</strong>).</p>
 
   <footer>
     <p>The Seed Bible MCP is made by <a href="https://helloao.org">HelloAO</a> and uses the <a href="https://bible.helloao.org">Free Use Bible API</a>. Read the Bible on <a href="https://seedbible.org">seedbible.org</a>. Source code on <a href="https://github.com/HelloAOLab/seed-bible/tree/develop/workers/seed-bible-mcp">GitHub</a>.</p>

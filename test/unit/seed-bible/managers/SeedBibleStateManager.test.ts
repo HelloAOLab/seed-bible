@@ -1,6 +1,8 @@
+// @vitest-environment jsdom
 import {
   ABOUT_PANE_ID,
   MOBILE_BREAKPOINT,
+  PLAYLIST_PAGE_PANE_ID,
   type SeedBibleState,
 } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import { TODAY_PANE_ID } from "@packages/seed-bible/seed-bible/managers/TodayManager";
@@ -14,10 +16,17 @@ import {
   CUSTOMIZATION_MARKER,
   type SeedBibleCustomization,
 } from "@packages/seed-bible/seed-bible/managers/CustomizationsManager";
+import { BRANDING_ANNOTATION_MARKER } from "@packages/seed-bible/seed-bible/managers/annotationSchema";
 import { DISCOVER_PANE_ID } from "@packages/seed-bible/seed-bible/components/Discover/DiscoverPane";
+import { DiscoverPopup } from "@packages/seed-bible/seed-bible/components/Discover/DiscoverPopup";
 import { READING_PLANS_PANE_ID } from "@packages/seed-bible/seed-bible/managers/BibleToolsManager";
 import { YOUR_CONTENT_PANE_ID } from "@packages/seed-bible/seed-bible/components/YourContentPane/YourContentPane";
 import { CreateMenu } from "@packages/seed-bible/seed-bible/components/CreateMenu/CreateMenu";
+import { FRIEND_PROFILE_PANE_ID } from "@packages/seed-bible/seed-bible/components/FriendProfilePane/FriendProfilePane";
+import { FRIENDS_PANE_ID } from "@packages/seed-bible/seed-bible/components/FriendsPane/FriendsPane";
+import type { ReadingPlanMetadata } from "@packages/seed-bible/seed-bible/managers/ReadingPlansManager";
+import { fakeSharedPermissions } from "../testUtils/fakeSharedPermissions";
+import type { VNode } from "preact";
 import {
   PlaylistPlayHistorySchema,
   PlaylistSchema,
@@ -166,6 +175,12 @@ function anySpanFor(bookId: string, chapter: number) {
 const mockHighlightsManager = {
   getChapterHighlights: vi.fn().mockReturnValue(signal({ highlights: [] })),
   saveChapterHighlights: vi.fn(),
+  sync: {
+    adoptions: signal(0),
+    isOnline: signal(true),
+    refusals: signal(0),
+    stalled: signal(false),
+  },
 };
 const mockSessionsManager = {
   createSession: vi.fn(),
@@ -197,9 +212,14 @@ vi.mock(
   })
 );
 
-vi.mock("@packages/seed-bible/seed-bible/managers/HighlightsManager", () => ({
-  createHighlightsManager: () => mockHighlightsManager,
-}));
+// Partial: friends' content parses highlights with this module's helpers.
+vi.mock(
+  "@packages/seed-bible/seed-bible/managers/HighlightsManager",
+  async (importOriginal) => ({
+    ...(await importOriginal<Record<string, unknown>>()),
+    createHighlightsManager: () => mockHighlightsManager,
+  })
+);
 
 // Partial: ChatsManager imports participant-visual helpers from this module, so
 // replacing it wholesale breaks any test that creates a chat session.
@@ -223,11 +243,17 @@ vi.mock(
   })
 );
 
-vi.mock("@packages/seed-bible/seed-bible/managers/SearchManager", () => ({
-  createSearchManager: vi.fn().mockReturnValue({
-    searchVerses: vi.fn(),
-  }),
-}));
+vi.mock(
+  "@packages/seed-bible/seed-bible/managers/SearchManager",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("@packages/seed-bible/seed-bible/managers/SearchManager")
+    >()),
+    createSearchManager: vi.fn().mockReturnValue({
+      searchVerses: vi.fn(),
+    }),
+  })
+);
 
 let logSpy: Mock;
 
@@ -359,6 +385,53 @@ describe("createSeedBibleState", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it("tells the user once per outage when changes can't reach the account", async () => {
+    mockHighlightsManager.sync.stalled.value = false;
+    const state = await createState();
+    vi.useFakeTimers();
+    try {
+      const shown = recordShownToasts(state);
+      const message =
+        "Couldn't reach your account. Your changes are saved on this device and will be sent when it's back.";
+      const stalled = mockHighlightsManager.sync.stalled;
+
+      stalled.value = true;
+      vi.advanceTimersByTime(FULL_TOAST_MS);
+      // Still the same outage: nothing more.
+      vi.advanceTimersByTime(60 * 60_000);
+      expect(shown.filter((m) => m === message)).toHaveLength(1);
+
+      // Everything was sent, then a later outage starts.
+      stalled.value = false;
+      stalled.value = true;
+      vi.advanceTimersByTime(FULL_TOAST_MS);
+
+      expect(shown.filter((m) => m === message)).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+      mockHighlightsManager.sync.stalled.value = false;
+    }
+  });
+
+  it("tells the user each time the server refuses a highlight, not just the first time", async () => {
+    const state = await createState();
+    vi.useFakeTimers();
+    try {
+      const shown = recordShownToasts(state);
+      const message =
+        "Couldn't save a highlight to your account. It's still on this device.";
+
+      mockHighlightsManager.sync.refusals.value += 1;
+      vi.advanceTimersByTime(FULL_TOAST_MS);
+      mockHighlightsManager.sync.refusals.value += 1;
+      vi.advanceTimersByTime(FULL_TOAST_MS);
+
+      expect(shown.filter((m) => m === message)).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("created with default values", async () => {
@@ -1917,6 +1990,31 @@ describe("createSeedBibleState", () => {
       expect(document.documentElement.dataset.sbAppLayout).toBe("mobile");
     });
 
+    // The showcase page shows a computer's screen in this frame, drawn at a
+    // computer's width and shrunk to fit even when that page is on a phone.
+    it("keeps a showcase page's desktop frame in the desktop layout on a phone", async () => {
+      const state = await createTestSeedBibleState({
+        config: { ...DEFAULT_APP_CONFIG, renderedAsMobile: true },
+        embed: "showcase-desktop",
+      });
+      expect(state.app.isMobile.value).toBe(false);
+
+      stubViewport({ ...SIDEWAYS_PHONE, width: 896, height: 560 });
+      state.app.applyViewport();
+
+      expect(state.app.isMobile.value).toBe(false);
+      expect(document.documentElement.dataset.sbAppLayout).toBe("desktop");
+    });
+
+    it("still treats any other embed on a phone as mobile", async () => {
+      const state = await createTestSeedBibleState({ embed: "showcase" });
+
+      stubViewport({ ...SIDEWAYS_PHONE, width: 896, height: 560 });
+      state.app.applyViewport();
+
+      expect(state.app.isMobile.value).toBe(true);
+    });
+
     it("keeps a sideways tablet in the desktop layout", async () => {
       const state = await createTestSeedBibleState();
 
@@ -2346,15 +2444,20 @@ describe("createSeedBibleState", () => {
       expect(mockSaveReadingSpan).not.toHaveBeenCalled();
     });
 
-    it("does not credit reading time in a minimal embed", async () => {
-      const state = await createStateWithOptions({ embed: "minimal" });
-      setSelectedTabChapter(state, "genesis", 1);
-      mockSaveReadingSpan.mockClear();
+    // A showcase page's desktop frame shows the app's sidebar and toolbar,
+    // but is still an embed on the visitor's own origin.
+    it.each(["minimal", "showcase-desktop"])(
+      "does not credit reading time in an embed=%s frame",
+      async (embed) => {
+        const state = await createStateWithOptions({ embed });
+        setSelectedTabChapter(state, "genesis", 1);
+        mockSaveReadingSpan.mockClear();
 
-      vi.advanceTimersByTime(60000);
+        vi.advanceTimersByTime(60000);
 
-      expect(mockSaveReadingSpan).not.toHaveBeenCalled();
-    });
+        expect(mockSaveReadingSpan).not.toHaveBeenCalled();
+      }
+    );
 
     it("does not credit the chapter behind Today while Today covers it", async () => {
       const state = await createStateWithOptions({ todayOpen: true });
@@ -2997,7 +3100,7 @@ describe("createSeedBibleState", () => {
         "custom-record",
         "ann-1",
         expect.any(Object),
-        { marker: "publicRead:annotations/GEN/1" }
+        { marker: ["publicRead:annotations/GEN/1"] }
       );
     });
 
@@ -3207,75 +3310,105 @@ describe("createSeedBibleState", () => {
     });
   });
 
-  describe("customizationLogoUrl", () => {
-    it("is null with no active customization", async () => {
-      const state = await createState();
+  describe("customizationFavicons", () => {
+    function variant(id: string, baseTheme: string, logoUrl?: string) {
+      return {
+        id,
+        name: id,
+        baseTheme,
+        themes: {},
+        highlightColors: {},
+        ...(logoUrl ? { logoUrl } : {}),
+        createdAt: 0,
+        updatedAt: 0,
+      };
+    }
 
-      expect(state.app.customizationLogoUrl.value).toBeNull();
-    });
-
-    it("is null when the active customization has no uploaded logo", async () => {
-      const state = await createState();
-
-      state.customizations.editingCustomization.value = {
+    function brand(options: {
+      logoUrl: string | null;
+      lightLogo?: string;
+      darkLogo?: string;
+    }): SeedBibleCustomization {
+      return {
         id: "customization_test",
         name: "Grandma's Bible",
         variants: [
-          {
-            id: "variant_test",
-            name: "Default",
-            baseTheme: "light",
-            themes: {},
-            highlightColors: {},
-            createdAt: 0,
-            updatedAt: 0,
-          },
+          variant("light_theme", "light", options.lightLogo),
+          variant("dark_theme", "dark", options.darkLogo),
         ],
-        defaultVariantId: "variant_test",
+        defaultVariantId: "light_theme",
+        defaultLightVariantId: "light_theme",
+        defaultDarkVariantId: "dark_theme",
+        logoUrl: options.logoUrl,
+        createdAt: 0,
+        updatedAt: 0,
+        extensionSettings: {},
+        extensionSettingDefaults: {},
+        extensionSensitiveProxies: {},
+      };
+    }
+
+    it("is null with no active customization, or one without any logo", async () => {
+      const state = await createState();
+      expect(state.app.customizationFavicons.value).toBeNull();
+
+      state.customizations.editingCustomization.value = brand({
         logoUrl: null,
-        createdAt: 0,
-        updatedAt: 0,
-        extensionSettings: {},
-        extensionSettingDefaults: {},
-        extensionSensitiveProxies: {},
-      };
+      });
 
-      expect(state.app.customizationLogoUrl.value).toBeNull();
+      expect(state.app.customizationFavicons.value).toBeNull();
     });
 
-    it("is the active customization's logo when one is uploaded", async () => {
+    it("is one favicon, for every device, when both default themes show the same logo", async () => {
       const state = await createState();
 
-      state.customizations.editingCustomization.value = {
-        id: "customization_test",
-        name: "Grandma's Bible",
-        variants: [
-          {
-            id: "variant_test",
-            name: "Default",
-            baseTheme: "light",
-            themes: {},
-            highlightColors: {},
-            createdAt: 0,
-            updatedAt: 0,
-          },
-        ],
-        defaultVariantId: "variant_test",
+      state.customizations.editingCustomization.value = brand({
         logoUrl: "https://example.com/logo.png",
-        createdAt: 0,
-        updatedAt: 0,
-        extensionSettings: {},
-        extensionSettingDefaults: {},
-        extensionSensitiveProxies: {},
-      };
+      });
 
-      expect(state.app.customizationLogoUrl.value).toBe(
+      expect(state.app.customizationFavicons.value).toEqual([
+        { href: "https://example.com/logo.png" },
+      ]);
+      expect(state.app.socialImage.value?.url).toBe(
         "https://example.com/logo.png"
       );
+    });
 
-      state.customizations.editingCustomization.value = null;
+    it("is one favicon per device color scheme when the default Light and Dark themes show different logos", async () => {
+      const state = await createState();
 
-      expect(state.app.customizationLogoUrl.value).toBeNull();
+      state.customizations.editingCustomization.value = brand({
+        logoUrl: "https://example.com/logo.png",
+        darkLogo: "https://example.com/dark.png",
+      });
+
+      expect(state.app.customizationFavicons.value).toEqual([
+        {
+          href: "https://example.com/logo.png",
+          media: "(prefers-color-scheme: light)",
+        },
+        {
+          href: "https://example.com/dark.png",
+          media: "(prefers-color-scheme: dark)",
+        },
+      ]);
+      // A link preview isn't shown on a dark theme: it takes the light logo.
+      expect(state.app.socialImage.value?.url).toBe(
+        "https://example.com/logo.png"
+      );
+    });
+
+    it("gives a scheme whose theme has no logo the other scheme's logo", async () => {
+      const state = await createState();
+
+      state.customizations.editingCustomization.value = brand({
+        logoUrl: null,
+        darkLogo: "https://example.com/dark.png",
+      });
+
+      expect(state.app.customizationFavicons.value).toEqual([
+        { href: "https://example.com/dark.png" },
+      ]);
     });
   });
 
@@ -3733,15 +3866,18 @@ describe("createSeedBibleState", () => {
       ).toEqual(readStoredTabs().slotTabIds);
     });
 
-    it("does not write stored tabs from a minimal embed", async () => {
-      const state = await createStateWithOptions({ embed: "minimal" });
-      const readingState = state.tabs.tabs.value[0]!.readingState;
+    it.each(["minimal", "showcase-desktop"])(
+      "does not write stored tabs from an embed=%s frame",
+      async (embed) => {
+        const state = await createStateWithOptions({ embed });
+        const readingState = state.tabs.tabs.value[0]!.readingState;
 
-      await readingState.selectChapter("EXO", 2);
-      await waitForInitialLoad(readingState, 1000);
+        await readingState.selectChapter("EXO", 2);
+        await waitForInitialLoad(readingState, 1000);
 
-      expect(localStorage.getItem("sb-tabs-state")).toBeNull();
-    });
+        expect(localStorage.getItem("sb-tabs-state")).toBeNull();
+      }
+    );
   });
 
   describe("UI language Bible translation switch", () => {
@@ -5401,6 +5537,179 @@ describe("editors opened from Profile and Your content", () => {
     expect(state.playlists.playlistPage.value?.item.id).toBe(htmlPlaylist().id);
   });
 
+  // Discover is a popup on desktop and a pane on a phone.
+  const discoverLayouts = [
+    {
+      layout: "desktop",
+      openDiscover: async () => {
+        const state = await signedInDesktopState();
+        state.sidebar.openSearchPanel();
+        return state;
+      },
+      isDiscoverOpen: (state: SeedBibleState) =>
+        state.sidebar.isSearchPanelOpen.value,
+    },
+    {
+      layout: "a phone",
+      openDiscover: async () => {
+        const state = await signedInDesktopState();
+        (state.app.viewportWidth as unknown as { value: number }).value =
+          MOBILE_BREAKPOINT;
+        state.playlists.view.value = "discover";
+        return state;
+      },
+      isDiscoverOpen: (state: SeedBibleState) =>
+        state.panes.panes.value.some((pane) => pane.id === DISCOVER_PANE_ID),
+    },
+  ];
+
+  it.each(discoverLayouts)(
+    "shows Discover again on $layout when Back leaves a playlist page opened from it",
+    async ({ openDiscover, isDiscoverOpen }) => {
+      const state = await openDiscover();
+      await waitFor(() => isDiscoverOpen(state));
+
+      state.playlists.openPlaylistPage(htmlPlaylist());
+      await waitFor(() => !isDiscoverOpen(state));
+
+      expect(state.playlists.backFromPlaylistPage()).toBe(true);
+
+      await waitFor(() => isDiscoverOpen(state));
+      expect(state.playlists.playlistPage.value).toBeNull();
+    }
+  );
+
+  it.each(discoverLayouts)(
+    "shows Discover again on $layout when Back leaves a playlist opened from playlist history",
+    async ({ openDiscover, isDiscoverOpen }) => {
+      const state = await openDiscover();
+      vi.spyOn(state.os, "getData").mockResolvedValue({
+        success: true,
+        data: htmlPlaylist(),
+      } as never);
+      await waitFor(() => isDiscoverOpen(state));
+
+      await state.playlists.playFromHistory(profileHistoryEntry());
+      await waitFor(() => !isDiscoverOpen(state));
+      expect(state.playlists.playlistPage.value?.item.id).toBe(
+        htmlPlaylist().id
+      );
+
+      expect(state.playlists.backFromPlaylistPage()).toBe(true);
+
+      await waitFor(() => isDiscoverOpen(state));
+      expect(state.playlists.playlistPage.value).toBeNull();
+    }
+  );
+
+  function buttonWithText(root: ParentNode, text: string) {
+    return Array.from(root.querySelectorAll("button")).find((button) =>
+      button.textContent?.includes(text)
+    );
+  }
+
+  it.each(discoverLayouts)(
+    "shows Discover again on $layout when Back leaves a playlist page returned to after Start Reading",
+    async ({ openDiscover, isDiscoverOpen }) => {
+      const state = await openDiscover();
+      await waitFor(() => isDiscoverOpen(state));
+      state.playlists.openPlaylistPage(htmlPlaylist());
+      await renderPane(state, PLAYLIST_PAGE_PANE_ID);
+
+      const pageUrl = state.navigation.currentUrl.value.href;
+      click(buttonWithText(container, "Start Reading"));
+      await waitFor(
+        () =>
+          state.playlists.playing.value !== null &&
+          state.navigation.currentUrl.value.href !== pageUrl
+      );
+      window.history.back();
+      await waitFor(() => state.navigation.currentUrl.value.href === pageUrl);
+
+      expect(state.playlists.backFromPlaylistPage()).toBe(true);
+
+      await waitFor(() => isDiscoverOpen(state));
+      expect(state.playlists.playlistPage.value).toBeNull();
+    }
+  );
+
+  it("shows Discover again when the window widened from a phone's while the playlist page was open", async () => {
+    const [desktop, phone] = discoverLayouts;
+    const state = await phone!.openDiscover();
+    await waitFor(() => phone!.isDiscoverOpen(state));
+    state.playlists.openPlaylistPage(htmlPlaylist());
+    await waitFor(() => state.playlists.playlistPage.value !== null);
+
+    (state.app.viewportWidth as unknown as { value: number }).value = 1200;
+    expect(state.playlists.backFromPlaylistPage()).toBe(true);
+
+    await waitFor(() => desktop!.isDiscoverOpen(state));
+    expect(state.playlists.playlistPage.value).toBeNull();
+  });
+
+  it("leaves the playlist page on Back after an edit from it, rather than reopening the editor", async () => {
+    const state = await signedInDesktopState();
+    (state.app.viewportWidth as unknown as { value: number }).value =
+      MOBILE_BREAKPOINT;
+    state.openYourContent();
+    await waitFor(() => state.isYourContentOpen.value);
+    state.playlists.openPlaylistPage(htmlPlaylist());
+    await renderPane(state, PLAYLIST_PAGE_PANE_ID);
+
+    click(container.querySelector('[aria-label="Playlist options"]'));
+    click(
+      Array.from(document.body.querySelectorAll(".sb-context-menu-item")).find(
+        (item) => item.textContent?.includes("Edit")
+      )
+    );
+    await waitFor(() => state.playlists.editingPlaylist.value !== null);
+    state.playlists.cancelEditingPlaylist();
+    await renderPane(state, PLAYLIST_PAGE_PANE_ID);
+
+    click(container.querySelector('[aria-label="Back"]'));
+
+    await waitFor(() => state.playlists.playlistPage.value === null);
+    expect(state.playlists.editingPlaylist.value).toBeNull();
+    expect(state.navigation.currentUrl.value.pathname).not.toContain("/edit");
+  });
+
+  it.each([
+    {
+      popup: "Discover",
+      open: (state: SeedBibleState) => state.sidebar.openSearchPanel(),
+      close: (state: SeedBibleState) => state.sidebar.closeSearchPanel(),
+      isOpen: (state: SeedBibleState) => state.sidebar.isSearchPanelOpen.value,
+    },
+    {
+      popup: "Settings",
+      open: (state: SeedBibleState) => state.sidebar.openSettings(),
+      close: (state: SeedBibleState) => state.sidebar.closeSettings(),
+      isOpen: (state: SeedBibleState) => state.sidebar.isSettingsOpen.value,
+    },
+  ])(
+    "leaves the playlist page on Back after $popup was opened and closed over it",
+    async ({ open, close, isOpen }) => {
+      const state = await signedInDesktopState();
+      state.openYourContent();
+      await waitFor(() => state.isYourContentOpen.value);
+      state.playlists.openPlaylistPage(htmlPlaylist());
+      await renderPane(state, PLAYLIST_PAGE_PANE_ID);
+      const pageUrl = state.navigation.currentUrl.value.href;
+
+      open(state);
+      await waitFor(
+        () =>
+          isOpen(state) && state.navigation.currentUrl.value.href !== pageUrl
+      );
+      close(state);
+      await waitFor(() => state.navigation.currentUrl.value.href === pageUrl);
+      click(container.querySelector('[aria-label="Back"]'));
+
+      await waitFor(() => state.playlists.playlistPage.value === null);
+      expect(isOpen(state)).toBe(false);
+    }
+  );
+
   // One never saved has no page, so it goes back to where it was started.
   it("returns to Your content when backing out of a new playlist started there", async () => {
     const state = await signedInDesktopState();
@@ -5434,6 +5743,35 @@ describe("editors opened from Profile and Your content", () => {
     expect(state.isYourContentOpen.value).toBe(false);
   });
 
+  /** On a phone, where Discover is a pane; on desktop it's a popup. */
+  async function phoneStateInDiscover() {
+    const state = await signedInDesktopState();
+    (state.app.viewportWidth as unknown as { value: number }).value =
+      MOBILE_BREAKPOINT;
+    state.app.openDiscover();
+    await renderPane(state, DISCOVER_PANE_ID);
+    return state;
+  }
+
+  async function desktopStateInDiscoverPopup() {
+    const state = await signedInDesktopState();
+    state.app.openDiscover();
+    const Provider = await realI18nProvider();
+    act(() => {
+      render(
+        h(Provider, {
+          i18n: state.i18n,
+          children: h(DiscoverPopup, { state }),
+        }),
+        container
+      );
+    });
+    return state;
+  }
+
+  const isPopupShown = () =>
+    container.querySelector(".sb-discover-popup") !== null;
+
   function pickFromCreateMenu(buttonSelector: string, label: string) {
     click(container.querySelector(buttonSelector));
     click(
@@ -5461,6 +5799,17 @@ describe("editors opened from Profile and Your content", () => {
 
   const clickReadingPlansBack = (state: SeedBibleState) =>
     clickPaneBack(state, READING_PLANS_PANE_ID);
+
+  /**
+   * The plans pane remembers what it was showing between visits, and so
+   * between tests: one that ends in the editor has to put it back on the list.
+   */
+  async function resetReadingPlansPane(state: SeedBibleState) {
+    act(() => {
+      state.openReadingPlans();
+    });
+    await clickReadingPlansBack(state);
+  }
 
   const isPaneOpen = (state: SeedBibleState, paneId: string) =>
     state.panes.panes.value.some((p) => p.id === paneId);
@@ -5498,6 +5847,8 @@ describe("editors opened from Profile and Your content", () => {
 
     expect(isPaneOpen(state, READING_PLANS_PANE_ID)).toBe(false);
     expect(state.isYourContentOpen.value).toBe(false);
+
+    await resetReadingPlansPane(state);
   });
 
   it("starts a note from Your content in the reader's Discover pane", async () => {
@@ -5520,9 +5871,7 @@ describe("editors opened from Profile and Your content", () => {
   // The plans pane takes the Discover pane's place, so Back has to bring
   // Discover back.
   it("returns to Discover when backing out of a reading plan started there", async () => {
-    const state = await signedInDesktopState();
-    state.app.openDiscover();
-    await renderPane(state, DISCOVER_PANE_ID);
+    const state = await phoneStateInDiscover();
 
     pickFromCreateMenu(".sb-dcp-create-btn", "Reading Plan");
 
@@ -5535,27 +5884,68 @@ describe("editors opened from Profile and Your content", () => {
     expect(isPaneOpen(state, DISCOVER_PANE_ID)).toBe(true);
   });
 
-  // The playlist editor opens inside the Discover pane, so backing out shows
-  // the Discover list again without closing the pane on the way.
+  // On a phone the playlist editor takes the Discover pane's place, so backing
+  // out has to bring Discover back.
   it("goes back to the Discover list from a playlist started in Discover", async () => {
-    const state = await signedInDesktopState();
-    state.app.openDiscover();
-    await renderPane(state, DISCOVER_PANE_ID);
-    const closed = vi.fn();
-    const stop = effect(() => {
-      if (!state.discover.view.value) closed();
-    });
+    const state = await phoneStateInDiscover();
 
     pickFromCreateMenu(".sb-dcp-create-btn", "Playlist");
     await waitFor(() => state.playlists.editingPlaylist.value !== null);
-    await renderPane(state, DISCOVER_PANE_ID);
-    click(playlistEditorBack());
-    stop();
+    act(() => state.playlists.cancelEditingPlaylist());
 
     expect(state.playlists.editingPlaylist.value).toBeNull();
     expect(state.discover.view.value).toBe("discover");
-    expect(closed).not.toHaveBeenCalled();
+    expect(isPaneOpen(state, DISCOVER_PANE_ID)).toBe(true);
   });
+
+  // The popup covers the reader and every editor, so it has to get out of the
+  // way, and closing an editor on desktop goes back to the reader.
+  it.each([
+    {
+      label: "Annotation",
+      opened: (state: SeedBibleState) =>
+        state.annotations.editingAnnotation.value !== null,
+      back: async (state: SeedBibleState) =>
+        act(() => state.annotations.cancelEditingAnnotation()),
+    },
+    {
+      label: "Playlist",
+      opened: (state: SeedBibleState) =>
+        state.playlists.editingPlaylist.value !== null,
+      back: async (state: SeedBibleState) =>
+        act(() => state.playlists.cancelEditingPlaylist()),
+    },
+    {
+      label: "Reading Plan",
+      opened: (state: SeedBibleState) =>
+        isPaneOpen(state, READING_PLANS_PANE_ID),
+      back: (state: SeedBibleState) => clickReadingPlansBack(state),
+    },
+    {
+      label: "Custom Branding",
+      opened: (state: SeedBibleState) =>
+        isPaneOpen(state, CUSTOMIZATION_EDIT_PANE_ID),
+      back: (state: SeedBibleState) =>
+        clickPaneBack(state, CUSTOMIZATION_EDIT_PANE_ID),
+    },
+  ])(
+    "closes the Discover popup for a new $label, with Back returning to the reader",
+    async ({ label, opened, back }) => {
+      const state = await desktopStateInDiscoverPopup();
+      serverMakesStudios(state);
+      expect(isPopupShown()).toBe(true);
+
+      pickFromCreateMenu(".sb-dcp-create-btn", label);
+      await waitFor(() => opened(state));
+      expect(isPopupShown()).toBe(false);
+
+      await back(state);
+
+      expect(opened(state)).toBe(false);
+      expect(state.sidebar.isSearchPanelOpen.value).toBe(false);
+      expect(state.discover.view.value).toBeNull();
+    }
+  );
 
   // Started from the reader itself (the compact Discover panel), backing out
   // just closes the editor, rather than opening the Discover pane.
@@ -5625,6 +6015,8 @@ describe("editors opened from Profile and Your content", () => {
 
     expect(state.readingPlans.editingReadingPlan.value?.isNew).toBe(true);
     expect(document.body.querySelector(".sb-context-menu-item")).toBeNull();
+
+    await resetReadingPlansPane(state);
   });
 
   /** Each new Custom Branding gets its own studio on the server first. */
@@ -5636,10 +6028,8 @@ describe("editors opened from Profile and Your content", () => {
   }
 
   it("returns to Discover from Custom Branding's Back, but its X only closes it", async () => {
-    const state = await signedInDesktopState();
+    const state = await phoneStateInDiscover();
     serverMakesStudios(state);
-    state.app.openDiscover();
-    await renderPane(state, DISCOVER_PANE_ID);
 
     pickFromCreateMenu(".sb-dcp-create-btn", "Custom Branding");
     await waitFor(
@@ -5648,6 +6038,11 @@ describe("editors opened from Profile and Your content", () => {
     expect(isPaneOpen(state, CUSTOMIZATION_EDIT_PANE_ID)).toBe(true);
     expect(state.customizations.customizations.value).toHaveLength(1);
 
+    // A new one's tour starts in General. On a phone, Back goes from there to
+    // the editor's list of sections first.
+    await waitFor(() => state.customizationEditorSection.value === "general");
+    await clickPaneBack(state, CUSTOMIZATION_EDIT_PANE_ID);
+    expect(isPaneOpen(state, CUSTOMIZATION_EDIT_PANE_ID)).toBe(true);
     await clickPaneBack(state, CUSTOMIZATION_EDIT_PANE_ID);
 
     expect(isPaneOpen(state, CUSTOMIZATION_EDIT_PANE_ID)).toBe(false);
@@ -5698,12 +6093,10 @@ describe("editors opened from Profile and Your content", () => {
   });
 
   it("says so when Custom Branding can't be created", async () => {
-    const state = await signedInDesktopState();
+    const state = await phoneStateInDiscover();
     vi.spyOn(state.os, "createStudio").mockRejectedValue(new Error("offline"));
     vi.spyOn(console, "error").mockImplementation(() => {});
     const toast = vi.spyOn(state.app, "toast");
-    state.app.openDiscover();
-    await renderPane(state, DISCOVER_PANE_ID);
 
     pickFromCreateMenu(".sb-dcp-create-btn", "Custom Branding");
 
@@ -5794,7 +6187,7 @@ describe("closing the Discover pane while a playlist plays", () => {
     return state;
   }
 
-  it("has no close button, and stops playback from its back button, back to Discover", async () => {
+  it("has no close button, and stops playback from its back button, closing the pane", async () => {
     const state = await playInDiscoverPane();
     const pane = state.panes.panes.value.find(
       (item) => item.id === DISCOVER_PANE_ID
@@ -5820,7 +6213,13 @@ describe("closing the Discover pane while a playlist plays", () => {
     });
 
     await waitFor(() => state.playlists.playing.value === null);
-    expect(state.playlists.view.value).toBe("discover");
+    // On desktop Discover's own content only shows in its popup, which
+    // stopping a playlist doesn't open.
+    expect(state.playlists.view.value).toBeNull();
+    expect(
+      state.panes.panes.value.some((pane) => pane.id === DISCOVER_PANE_ID)
+    ).toBe(false);
+    expect(state.sidebar.isSearchPanelOpen.value).toBe(false);
   });
 
   it("keeps playing when the pane is closed by the app rather than the user", async () => {
@@ -5930,6 +6329,117 @@ describe("translation suggestions", () => {
   });
 });
 
+describe("tapping a push while the app is open", () => {
+  /** Has the worker ask this window to open the list; returns its answers. */
+  async function askToOpen(createIt: () => Promise<SeedBibleState>) {
+    // What `navigator.serviceWorker` is in the production build.
+    const worker = Object.assign(new EventTarget(), {
+      getRegistration: async () => undefined,
+      ready: new Promise(() => {}),
+      startMessages: () => {},
+    });
+    Object.defineProperty(navigator, "serviceWorker", {
+      value: worker,
+      configurable: true,
+    });
+    const state = await createIt();
+    try {
+      state.app.hydrateFromStorage();
+      const answers: unknown[] = [];
+      worker.dispatchEvent(
+        Object.assign(new Event("message"), {
+          data: { type: "sb-open-notifications" },
+          ports: [{ postMessage: (answer: unknown) => answers.push(answer) }],
+        })
+      );
+      return { answers, isFeedOpen: state.notifications.isFeedOpen.value };
+    } finally {
+      state.dispose();
+      delete (navigator as { serviceWorker?: unknown }).serviceWorker;
+    }
+  }
+
+  it("opens the notifications list in this window, and tells the service worker so it doesn't reload it", async () => {
+    expect(await askToOpen(createState)).toEqual({
+      answers: [{ opened: true }],
+      isFeedOpen: true,
+    });
+  });
+
+  it("has the service worker take a showcase page to the list, since that page can't show it", async () => {
+    vi.stubEnv("VITE_CONTENT_IMPORT_URL", "https://import.example.com");
+    jsdom.reconfigure({ url: "https://example.com/en/showcase/abc" });
+    try {
+      const result = await askToOpen(async () => {
+        const state = await createTestSeedBibleState({ todayOpen: "fromUrl" });
+        expect(state.showcase.value).not.toBeNull();
+        return state;
+      });
+
+      expect(result).toEqual({
+        answers: [{ opened: false }],
+        isFeedOpen: false,
+      });
+    } finally {
+      vi.unstubAllEnvs();
+      jsdom.reconfigure({ url: "https://example.com" });
+    }
+  });
+});
+
+describe("announcing new notifications", () => {
+  /** Opens the app at `url`, on a device that last ran an older version. */
+  async function openAfterUpdate(url: string) {
+    vi.stubEnv("VITE_CONTENT_IMPORT_URL", "https://import.example.com");
+    localStorage.setItem(
+      "sb-notifications:signed-out",
+      JSON.stringify({
+        seen: {},
+        dismissed: {},
+        appVersion: {
+          version: "0.0.1",
+          previousVersion: null,
+          sinceMs: Date.now() - 1000,
+        },
+      })
+    );
+    jsdom.reconfigure({ url });
+    const state = await createTestSeedBibleState({ todayOpen: "fromUrl" });
+    try {
+      state.app.hydrateFromStorage();
+      await vi.waitFor(() =>
+        expect(state.notifications.unreadCount.value).toBe(1)
+      );
+      return {
+        toast: state.app.currentToast.value?.message,
+        announced: localStorage.getItem(
+          "sb-notifications-announced:signed-out"
+        ),
+      };
+    } finally {
+      state.dispose();
+    }
+  }
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    localStorage.clear();
+    jsdom.reconfigure({ url: "https://example.com" });
+  });
+
+  it("shows a toast in the reader", async () => {
+    const { toast, announced } = await openAfterUpdate("https://example.com/");
+    expect(toast).toContain("updated");
+    expect(announced).not.toBeNull();
+  });
+
+  it("isn't used up on a showcase page, which draws no toasts", async () => {
+    expect(
+      await openAfterUpdate("https://example.com/en/showcase/abc")
+    ).toEqual({ toast: undefined, announced: null });
+  });
+});
+
 describe("pausing the inline video when the reader is covered", () => {
   const video = {
     id: "video-1",
@@ -6017,5 +6527,592 @@ describe("pausing the inline video when the reader is covered", () => {
 
     expect(state.discover.inlineVideoPaused.value).toBe(false);
     state.dispose();
+  });
+});
+
+describe("a friend's full profile", () => {
+  const ADA = "ada0ada0-0000-4000-8000-000000000ada";
+  let container: HTMLDivElement;
+  let active: SeedBibleState | null = null;
+
+  beforeEach(() => {
+    localStorage.clear();
+    jsdom.reconfigure({ url: "https://example.com" });
+    container = document.createElement("div");
+    document.body.appendChild(container);
+  });
+
+  afterEach(() => {
+    if (active) {
+      active.os.sessionKey.value = null;
+      active = null;
+    }
+    render(null, container);
+    container.remove();
+    localStorage.removeItem("sessionKey");
+    vi.restoreAllMocks();
+  });
+
+  const paneIds = (state: SeedBibleState) =>
+    state.panes.panes.value.map((pane) => pane.id);
+  const findPane = (state: SeedBibleState, id: string) =>
+    state.panes.panes.value.find((pane) => pane.id === id);
+
+  function adaNote() {
+    return {
+      id: "ada-note",
+      bookId: "EXO",
+      chapterNumber: 2,
+      verseNumber: 1,
+      data: { type: "comment", html: "<p>Drawn out of the water</p>" },
+    };
+  }
+
+  function adaPlaylist() {
+    return PlaylistSchema.parse({
+      id: "ada-playlist",
+      recordName: ADA,
+      authorUserId: ADA,
+      title: "Ada's mornings",
+      description: null,
+      items: [{ type: "html", html: "<p>hi</p>" }],
+      createdAtMs: 1,
+      updatedAtMs: 1,
+    });
+  }
+
+  /**
+   * Signed in as a friend of Ada's, who has one note and one playlist. The
+   * records server is the one thing stood in for.
+   */
+  async function signedInWithAda(
+    options: CreateTestSeedBibleStateOptions = {}
+  ) {
+    const state = await createTestSeedBibleState(options);
+    active = state;
+    fakeSharedPermissions(state.os, () =>
+      state.login.userId.peek()
+    ).friendsWith(ADA, PLAYLIST_USER_ID);
+    vi.spyOn(state.login, "getPublicProfile").mockResolvedValue({
+      name: "Ada",
+      pictureUrl: null,
+    } as never);
+    vi.spyOn(state.os, "listAllData").mockResolvedValue({
+      success: true,
+      items: [],
+    } as never);
+    vi.spyOn(state.os, "listAllDataByMarker").mockImplementation((async (
+      recordName: string,
+      marker: string
+    ) => ({
+      success: true,
+      items:
+        recordName === ADA && marker === "publicRead:annotations"
+          ? [{ address: adaNote().id, data: adaNote() }]
+          : [],
+    })) as never);
+    vi.spyOn(state.os, "listDataByMarker").mockImplementation((async (
+      recordName: string,
+      marker: string,
+      lastAddress?: string
+    ) => {
+      const items =
+        recordName === ADA && marker === "publicRead:playlists" && !lastAddress
+          ? [{ address: adaPlaylist().id, data: adaPlaylist() }]
+          : [];
+      return { success: true, items, totalCount: items.length };
+    }) as never);
+    vi.spyOn(state.os, "getData").mockResolvedValue({
+      success: false,
+      errorCode: "data_not_found",
+      errorMessage: "Data not found",
+    } as never);
+    state.os.sessionKey.value = formatV1SessionKey(
+      PLAYLIST_USER_ID,
+      "session-1",
+      "secret-1",
+      Date.now() + 60 * 60 * 1000
+    );
+    await waitFor(() => state.login.userId.value === PLAYLIST_USER_ID);
+    await state.friends.refresh();
+    await waitFor(() => state.friends.friendIds.value.includes(ADA));
+    return state;
+  }
+
+  async function renderInto(
+    node: preact.ComponentChild,
+    state: SeedBibleState
+  ) {
+    const Provider = await realI18nProvider();
+    act(() => {
+      render(h(Provider, { i18n: state.i18n, children: node }), container);
+    });
+  }
+
+  function click(element: Element | null | undefined) {
+    if (!element) throw new Error("Nothing to click.");
+    act(() => {
+      element.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+  }
+
+  it("opens from a ?person= link", async () => {
+    jsdom.reconfigure({ url: `https://example.com/?person=${ADA}` });
+
+    const state = await createState();
+    await Promise.resolve();
+
+    expect(state.friendProfileUserId.value).toBe(ADA);
+    expect(paneIds(state)).toContain(FRIEND_PROFILE_PANE_ID);
+  });
+
+  it("shows your own Profile for a ?person= link with your own ID, once signed in", async () => {
+    jsdom.reconfigure({
+      url: `https://example.com/?person=${PLAYLIST_USER_ID}`,
+    });
+    const entries = window.history.length;
+
+    const state = await signedInWithAda();
+    await waitFor(() => state.isProfileOpen.value);
+
+    expect(state.friendProfileUserId.value).toBeNull();
+    expect(paneIds(state)).not.toContain(FRIEND_PROFILE_PANE_ID);
+    const query = new URL(window.location.href).searchParams;
+    expect(query.get("profile")).toBe("open");
+    expect(query.has("person")).toBe(false);
+    // Replaced, so Back doesn't return to the link and bounce forward again.
+    expect(window.history.length).toBe(entries);
+  });
+
+  // A shared profile link carries no reading position. Bounced through Today
+  // first, it left a Today entry behind the profile for Back to land on.
+  it("opens a shared ?person= link over the reader, not through Today", async () => {
+    jsdom.reconfigure({ url: `https://example.com/?person=${ADA}` });
+    const entries = window.history.length;
+
+    const state = await createTestSeedBibleState({ todayOpen: "fromUrl" });
+    for (let i = 0; i < 5; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+
+    expect(state.friendProfileUserId.value).toBe(ADA);
+    expect(state.today.isOpen.value).toBe(false);
+    expect(window.location.pathname).not.toContain("/today");
+    expect(window.history.length).toBe(entries);
+  });
+
+  it("shows your own Profile for your own shared ?person= link, with nothing to bounce back to", async () => {
+    jsdom.reconfigure({
+      url: `https://example.com/?person=${PLAYLIST_USER_ID}`,
+    });
+    const entries = window.history.length;
+
+    const state = await signedInWithAda({ todayOpen: "fromUrl" });
+    await waitFor(() => state.isProfileOpen.value);
+
+    expect(window.location.pathname).not.toContain("/today");
+    expect(new URL(window.location.href).searchParams.has("person")).toBe(
+      false
+    );
+    expect(window.history.length).toBe(entries);
+  });
+
+  it("leaves Today when opened from it, and Back returns there", async () => {
+    const state = await createTestSeedBibleState({ todayOpen: true });
+    await waitFor(() => state.today.isOpen.value);
+    const entries = window.history.length;
+
+    state.openFriendProfile(ADA);
+    await waitFor(
+      () => new URL(window.location.href).searchParams.get("person") === ADA
+    );
+    for (let i = 0; i < 5; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    expect(state.today.isOpen.value).toBe(false);
+    expect(window.location.pathname).not.toContain("/today");
+    // One step, so one Back undoes it: no Today-with-the-profile in between.
+    expect(window.history.length).toBe(entries + 1);
+
+    window.history.back();
+    await waitFor(() => state.today.isOpen.value);
+    expect(window.location.pathname).toContain("/today");
+    expect(new URL(window.location.href).searchParams.has("person")).toBe(
+      false
+    );
+  });
+
+  it("is reflected in the URL while open, and leaves it once closed", async () => {
+    const state = await createState();
+
+    state.openFriendProfile(ADA);
+    await waitFor(() =>
+      new URL(window.location.href).searchParams.has("person")
+    );
+    expect(new URL(window.location.href).searchParams.get("person")).toBe(ADA);
+    expect(paneIds(state)).toEqual([FRIEND_PROFILE_PANE_ID]);
+
+    state.panes.closePane(FRIEND_PROFILE_PANE_ID);
+    await waitFor(
+      () => !new URL(window.location.href).searchParams.has("person")
+    );
+    expect(state.friendProfileUserId.value).toBeNull();
+  });
+
+  it("goes back to Friends when it was opened from there", async () => {
+    const state = await createState();
+    state.openFriends();
+    await Promise.resolve();
+
+    state.openFriendProfile(ADA);
+    await Promise.resolve();
+    expect(state.isFriendsOpen.value).toBe(false);
+
+    await renderInto(
+      findPane(state, FRIEND_PROFILE_PANE_ID)?.leading?.() ?? null,
+      state
+    );
+    click(container.querySelector(".sb-profile-pane-back"));
+    await Promise.resolve();
+
+    expect(state.friendProfileUserId.value).toBeNull();
+    expect(state.isFriendsOpen.value).toBe(true);
+    expect(paneIds(state)).toEqual([FRIENDS_PANE_ID]);
+  });
+
+  it("has no back button when the browser's Back brings it back", async () => {
+    const state = await createState();
+    state.openFriends();
+    await Promise.resolve();
+    state.openFriendProfile(ADA);
+    await Promise.resolve();
+    await renderInto(
+      findPane(state, FRIEND_PROFILE_PANE_ID)?.leading?.() ?? null,
+      state
+    );
+    click(container.querySelector(".sb-profile-pane-back"));
+    await waitFor(
+      () => new URL(window.location.href).searchParams.get("friends") === "open"
+    );
+
+    window.history.back();
+    await waitFor(() => state.friendProfileUserId.value === ADA);
+
+    expect(findPane(state, FRIEND_PROFILE_PANE_ID)?.leading).toBeUndefined();
+  });
+
+  it("has no back button when it wasn't opened from Friends", async () => {
+    const state = await createState();
+
+    state.openFriendProfile(ADA);
+    await Promise.resolve();
+
+    expect(findPane(state, FRIEND_PROFILE_PANE_ID)?.leading).toBeUndefined();
+  });
+
+  it("closes and goes to the verse when one of their notes is opened", async () => {
+    const state = await signedInWithAda();
+    state.openFriendProfile(ADA);
+    await Promise.resolve();
+    await renderInto(
+      findPane(state, FRIEND_PROFILE_PANE_ID)!.component(),
+      state
+    );
+    await waitFor(
+      () => !!container.textContent?.includes("Drawn out of the water")
+    );
+
+    click(container.querySelector(".sb-content-quote"));
+
+    expect(state.friendProfileUserId.value).toBeNull();
+    expect(paneIds(state)).not.toContain(FRIEND_PROFILE_PANE_ID);
+    const readingState = state.tabs.tabs.value.find(
+      (tab) => tab.id === state.tabs.selectedTabId.value
+    )!.readingState;
+    await waitFor(
+      () =>
+        readingState.bookId.value === "EXO" &&
+        readingState.chapterNumber.value === 2
+    );
+  });
+
+  it("closes and opens the playlist when one of their playlists is played", async () => {
+    const state = await signedInWithAda();
+    state.openFriendProfile(ADA);
+    await Promise.resolve();
+    await renderInto(
+      findPane(state, FRIEND_PROFILE_PANE_ID)!.component(),
+      state
+    );
+    await waitFor(() => !!container.textContent?.includes("Ada's mornings"));
+
+    click(container.querySelector(".sb-playlist-item"));
+
+    expect(state.friendProfileUserId.value).toBeNull();
+    expect(state.playlists.playlistPage.value?.item.id).toBe("ada-playlist");
+  });
+
+  /** What the page's reading plans card is given to open their plan with. */
+  const planOpener = (state: SeedBibleState) =>
+    (
+      findPane(state, FRIEND_PROFILE_PANE_ID)!.component() as VNode<{
+        onOpenReadingPlan?: (plan: ReadingPlanMetadata) => void;
+      }>
+    ).props.onOpenReadingPlan;
+
+  /** Opens one of Ada's plans from her page, then presses the plans' Back. */
+  async function visitTheirPlan(state: SeedBibleState) {
+    planOpener(state)!({
+      address: "plan-1",
+      recordName: ADA,
+      authorUserId: ADA,
+      locale: "en",
+      title: "Gospels in 30 days",
+      description: null,
+    } as ReadingPlanMetadata);
+    await Promise.resolve();
+    expect(paneIds(state)).toContain(READING_PLANS_PANE_ID);
+
+    await renderInto(
+      findPane(state, READING_PLANS_PANE_ID)?.leading?.(),
+      state
+    );
+    await waitFor(() => !!container.querySelector(".sb-rp-pane-back"));
+    click(container.querySelector(".sb-rp-pane-back"));
+    await Promise.resolve();
+    render(null, container);
+  }
+
+  it("still goes back to Friends after a visit to one of their reading plans", async () => {
+    const state = await signedInWithAda();
+    state.openFriends();
+    await Promise.resolve();
+    state.openFriendProfile(ADA);
+    await Promise.resolve();
+
+    await visitTheirPlan(state);
+    expect(state.friendProfileUserId.value).toBe(ADA);
+
+    await renderInto(
+      findPane(state, FRIEND_PROFILE_PANE_ID)?.leading?.() ?? null,
+      state
+    );
+    click(container.querySelector(".sb-profile-pane-back"));
+    await Promise.resolve();
+
+    expect(state.friendProfileUserId.value).toBeNull();
+    expect(state.isFriendsOpen.value).toBe(true);
+  });
+
+  it("doesn't offer to open their plan when there's no reader to open it beside", async () => {
+    const state = await signedInWithAda();
+    state.openFriendProfile(ADA);
+    await Promise.resolve();
+    expect(planOpener(state)).toBeTypeOf("function");
+
+    for (const tab of state.tabs.tabs.value) {
+      state.tabs.removeTab(tab.id);
+    }
+
+    expect(planOpener(state)).toBeUndefined();
+  });
+
+  it("comes back to their page from one of their reading plans", async () => {
+    const state = await signedInWithAda();
+    state.openFriendProfile(ADA);
+    await Promise.resolve();
+
+    await visitTheirPlan(state);
+
+    expect(state.friendProfileUserId.value).toBe(ADA);
+    expect(paneIds(state)).toContain(FRIEND_PROFILE_PANE_ID);
+    expect(paneIds(state)).not.toContain(READING_PLANS_PANE_ID);
+  });
+});
+
+describe("a Custom Branding's notes", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    jsdom.reconfigure({ url: "https://example.com" });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const LIBRARY = "seedbible-content-1";
+  const BRANDING: SeedBibleCustomization = {
+    id: "branding-1",
+    name: "Grace Church",
+    contentRecordName: LIBRARY,
+    variants: ["light-theme", "dark-theme"].map((id) => ({
+      id,
+      name: id,
+      baseTheme: id === "light-theme" ? "light" : "dark",
+      themes: {},
+      highlightColors: {},
+      createdAt: 1,
+      updatedAt: 1,
+    })),
+    defaultVariantId: "light-theme",
+    logoUrl: null,
+    createdAt: 1,
+    updatedAt: 1,
+    extensionSettings: {},
+    extensionSettingDefaults: {},
+    extensionSensitiveProxies: {},
+  };
+
+  /**
+   * Signs in as a member of BRANDING's team, with the records server
+   * answering its reads. `failFirst` makes the first read of the user's
+   * brandings fail, as it does offline.
+   */
+  async function signIn(state: SeedBibleState, { failFirst = false } = {}) {
+    let fail = failFirst;
+    vi.spyOn(state.os, "listStudios").mockResolvedValue({
+      success: true,
+      studios: [],
+    } as never);
+    vi.spyOn(state.os, "listAllDataByMarker").mockImplementation(
+      async (_recordName, marker) => {
+        if (marker !== CUSTOMIZATION_MARKER) {
+          return { success: true, items: [] } as never;
+        }
+        if (fail) {
+          fail = false;
+          throw new Error("offline");
+        }
+        return {
+          success: true,
+          items: [{ address: BRANDING.id, data: BRANDING }],
+        } as never;
+      }
+    );
+    vi.spyOn(state.os, "listDataByMarker").mockResolvedValue({
+      success: true,
+      items: [],
+    } as never);
+    vi.spyOn(state.os, "getData").mockResolvedValue({
+      success: false,
+      errorCode: "data_not_found",
+      errorMessage: "Data not found",
+    } as never);
+    state.os.sessionKey.value = formatV1SessionKey(
+      "user-1",
+      "session-1",
+      "secret-1",
+      Date.now() + 60 * 60 * 1000
+    );
+    await waitFor(() => state.login.userId.value === "user-1");
+  }
+
+  it("lets a team member edit the branding's notes as soon as they view it", async () => {
+    const state = await createState();
+    await signIn(state);
+
+    state.customizations.editingCustomization.value = BRANDING;
+
+    await waitForCondition(() =>
+      state.annotations.canEditBrandingNotes(LIBRARY)
+    );
+  });
+
+  it("tries the list of brandings again when a new note starts after it failed to load", async () => {
+    const state = await createState();
+    await signIn(state, { failFirst: true });
+
+    state.customizations.editingCustomization.value = BRANDING;
+    await waitForCondition(() => !state.customizations.isLoading.value);
+    await Promise.resolve();
+    expect(state.annotations.brandings.value).toEqual([]);
+
+    await state.annotations.createNewAnnotation();
+
+    await waitForCondition(
+      () => state.annotations.brandings.value.length === 1
+    );
+    expect(state.annotations.brandings.value).toEqual([
+      { recordName: LIBRARY, name: "Grace Church" },
+    ]);
+  });
+
+  it("closes the branding editor once New note opens a note for its library", async () => {
+    const state = await createState();
+    await signIn(state);
+    state.customizations.customizations.value = [BRANDING];
+    state.openCustomizationEditor(BRANDING.id);
+    await Promise.resolve();
+
+    state.createLibraryAnnotation();
+    // Until the note opens (here, once the sign-in check settles), the editor
+    // stays: if no note opens, there's nothing to close it for.
+    expect(state.customizationEditorId.value).toBe(BRANDING.id);
+    await waitForCondition(
+      () => state.annotations.isDraftingNewAnnotation.value
+    );
+
+    expect(state.customizationEditorId.value).toBeNull();
+    expect(state.annotations.editingRecordName.value).toBe(LIBRARY);
+  });
+
+  const NOTE = {
+    id: "annotation_1",
+    bookId: "EXO",
+    chapterNumber: 2,
+    verseNumber: 3,
+    data: { type: "comment" as const, html: "<p>All things</p>" },
+  };
+
+  it("opens one of the library's notes in the reader, and goes back to the library once it's saved", async () => {
+    const state = await createState();
+    await signIn(state);
+    const recordData = vi
+      .spyOn(state.os, "recordData")
+      .mockResolvedValue({ success: true } as never);
+    state.customizations.customizations.value = [BRANDING];
+    state.openCustomizationEditor(BRANDING.id);
+    await Promise.resolve();
+    const tab = state.tabs.tabs.value[0]!;
+    const selectChapter = vi
+      .spyOn(tab.readingState, "selectTranslationAndChapter")
+      .mockResolvedValue(undefined);
+
+    state.editLibraryAnnotation(NOTE);
+
+    expect(state.customizationEditorId.value).toBeNull();
+    expect(state.annotations.editingAnnotation.value?.id).toBe(NOTE.id);
+    expect(state.annotations.editingRecordName.value).toBe(LIBRARY);
+    // The reader goes to the note's passage, which the editor covered.
+    expect(selectChapter).toHaveBeenCalledWith(expect.any(String), "EXO", 2, {
+      scrollToVerse: 3,
+    });
+
+    await state.annotations.saveEditingAnnotation();
+
+    expect(recordData).toHaveBeenCalledWith(
+      LIBRARY,
+      NOTE.id,
+      expect.anything(),
+      expect.anything()
+    );
+    expect(state.customizationEditorId.value).toBe(BRANDING.id);
+    expect(state.customizationEditorSection.value).toBe("content");
+  });
+
+  it("deletes one of the library's notes, then reads its notes again", async () => {
+    const state = await createState();
+    await signIn(state);
+    const eraseData = vi
+      .spyOn(state.os, "eraseData")
+      .mockResolvedValue({ success: true } as never);
+    await state.customContent.openLibrary(LIBRARY);
+    const listAll = vi.mocked(state.os.listAllDataByMarker);
+    listAll.mockClear();
+
+    await state.deleteLibraryAnnotation(NOTE);
+
+    expect(eraseData).toHaveBeenCalledWith(LIBRARY, NOTE.id);
+    expect(listAll).toHaveBeenCalledWith(LIBRARY, BRANDING_ANNOTATION_MARKER);
   });
 });

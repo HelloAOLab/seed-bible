@@ -2,7 +2,12 @@
 // runtime client is loaded on demand in `getClient` below.
 import type * as Typesense from "typesense";
 import * as z from "zod/v4";
-import type { TranslationBook } from "./FreeUseBibleAPI";
+import type { TranslationBook, TranslationBooks } from "./FreeUseBibleAPI";
+import type {
+  DiscoverBookResult,
+  DiscoverProvider,
+  DiscoverVerseResult,
+} from "./DiscoverManager";
 
 const TYPESENSE_NODE_URL = new URL("https://search.seedbible.org");
 const TYPESENSE_API_KEY = "5A496vKeCWhVxntITkcrZ6i7Fehh9lCB";
@@ -140,6 +145,8 @@ export interface SearchPageOptions {
   page?: number;
   /** Defaults to Typesense's own default of 10. */
   perPage?: number;
+  /** Cancels the request. */
+  signal?: AbortSignal;
 }
 
 export interface SearchManager {
@@ -265,16 +272,84 @@ export function createSearchManager(): SearchManager {
     return await client
       .collections<VerseSearchDocument>(collection)
       .documents()
-      .search({
-        q: text,
-        query_by: ["referenceNormalized", "reference", "text"],
-        filter_by: filterBy,
-        page: options?.page,
-        per_page: options?.perPage,
-      });
+      .search(
+        {
+          q: text,
+          query_by: ["referenceNormalized", "reference", "text"],
+          filter_by: filterBy,
+          page: options?.page,
+          per_page: options?.perPage,
+        },
+        ...(options?.signal ? [{ abortSignal: options.signal }] : [])
+      );
   };
 
   return {
     searchVerses,
   };
+}
+
+/** Id of the built-in search provider that finds books and chapters. */
+export const BOOK_SEARCH_PROVIDER_ID = "seed-bible:books";
+/** Id of the built-in search provider that finds verses. */
+export const VERSE_SEARCH_PROVIDER_ID = "seed-bible:verses";
+
+/**
+ * The search providers Seed Bible always has: books and chapters matched
+ * against the translation's book list, then verses from the verse index.
+ * Register them before any extension's so they lead the results.
+ */
+export function createBibleSearchProviders(deps: {
+  search: Pick<SearchManager, "searchVerses">;
+  getTranslationBooks: (translationId: string) => Promise<TranslationBooks>;
+}): DiscoverProvider[] {
+  const books: DiscoverProvider = {
+    id: BOOK_SEARCH_PROVIDER_ID,
+    title: "Books",
+    description: "Books and chapters whose name matches the search.",
+    discover: () => [],
+    search: async ({ query, translationId }) => {
+      const { books } = await deps.getTranslationBooks(translationId);
+      return matchBookReferences(query, books).map(
+        (match): DiscoverBookResult => ({
+          type: "book",
+          translationId,
+          book: match.bookId,
+          name: match.bookName,
+          chapter: match.chapterNumber ?? undefined,
+        })
+      );
+    },
+  };
+
+  const verses: DiscoverProvider = {
+    id: VERSE_SEARCH_PROVIDER_ID,
+    title: "Verses",
+    description: "Verses whose text or reference matches the search.",
+    discover: () => [],
+    search: async ({ query, translationId, language, signal }) => {
+      const response = await deps.search.searchVerses(
+        language,
+        translationId,
+        query,
+        undefined,
+        { signal }
+      );
+      return (response.hits ?? []).map(
+        ({ document }): DiscoverVerseResult => ({
+          type: "verse",
+          translationId: document.translation,
+          reference: {
+            book: document.book,
+            chapter: document.chapter,
+            verse: document.verse,
+          },
+          label: document.reference,
+          text: document.text,
+        })
+      );
+    },
+  };
+
+  return [books, verses];
 }

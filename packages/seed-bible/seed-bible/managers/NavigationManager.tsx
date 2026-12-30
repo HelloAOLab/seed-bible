@@ -6,7 +6,23 @@ export type NavigationDestination = number | string | URL;
 /** Fields this app stores on `history.state`. Other keys are left untouched. */
 export interface NavigationHistoryStatePatch {
   scrollPosition?: number;
+  /**
+   * How far down the Today page was when it was left, so coming Back to it
+   * lands there. Cleared on every new entry, so opening Today afresh starts
+   * at the top.
+   */
+  todayScrollPosition?: number | undefined;
+  /**
+   * Set on an entry a page was opened with from inside the app, so the entry
+   * before it is where it was opened from and the page's own Back can go
+   * there. Cleared on every other new entry: closing a popup or the editor adds
+   * one at the page's address, but with the popup or the editor before it.
+   */
+  openedInApp?: boolean | undefined;
 }
+
+/** The scroll offsets an entry can carry: the reader's, and Today's. */
+export type HistoryScrollKey = "scrollPosition" | "todayScrollPosition";
 
 function toAbsoluteUrl(url: string | URL): string {
   if (typeof window === "undefined") {
@@ -31,9 +47,10 @@ function mergeHistoryState(
 }
 
 function readScrollPositionFromHistoryState(
-  state: unknown
+  state: unknown,
+  key: HistoryScrollKey = "scrollPosition"
 ): number | undefined {
-  const value = asHistoryStateObject(state).scrollPosition;
+  const value = asHistoryStateObject(state)[key];
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
     return undefined;
   }
@@ -102,8 +119,14 @@ export function createNavigationManager(
   let disposed = false;
   const teardowns: (() => void)[] = [];
 
+  // True while a push saves a page's place onto the entry being left
+  // (`saveScrollPositionOnLeave`). That write doesn't change the address,
+  // and at the end of a batch the browser still shows the old address while
+  // `currentUrl` already shows the new one: syncing then would set it back
+  // for a moment.
+  let savingScrollPositions = false;
   const syncCurrentUrl = () => {
-    if (disposed || typeof window === "undefined") {
+    if (disposed || savingScrollPositions || typeof window === "undefined") {
       return;
     }
 
@@ -213,7 +236,12 @@ export function createNavigationManager(
             currentUrl.value = destination;
           }
         }
-        event.intercept();
+        // By default the browser moves focus to the page body once an
+        // intercepted navigation finishes. In-page URL writes happen while the
+        // reader is being used (the scroll offset is saved as you scroll), so
+        // that would drop keyboard focus — and a Shift+Arrow verse selection
+        // with it. Focus stays where the user left it.
+        event.intercept({ focusReset: "manual" });
       };
       window.navigation.addEventListener("navigate", onNavigate);
       teardowns.push(() => {
@@ -250,6 +278,7 @@ export function createNavigationManager(
   let batchDepth = 0;
   let pendingHref: string | null = null;
   let pendingIsPush = false;
+  let pendingOpenedInApp = false;
 
   /**
    * Runs `fn`, collapsing every URL write it makes — directly or through the
@@ -279,16 +308,28 @@ export function createNavigationManager(
       if (batchDepth === 0) {
         const href = pendingHref;
         const isPush = pendingIsPush;
+        const openedInApp = pendingOpenedInApp;
         pendingHref = null;
         pendingIsPush = false;
+        pendingOpenedInApp = false;
         if (href !== null && href !== startHref) {
-          writeHistory(href, isPush);
+          writeHistory(href, isPush, openedInApp);
         }
       }
     }
   };
 
-  const writeHistory = (url: string | URL, isPush: boolean) => {
+  // Before `writeHistory`, which may run while the manager is being made.
+  const scrollPositionsOnLeave = new Map<
+    HistoryScrollKey,
+    { pathname: string; value: number }
+  >();
+
+  const writeHistory = (
+    url: string | URL,
+    isPush: boolean,
+    openedInApp = false
+  ) => {
     if (disposed || typeof window === "undefined") {
       return;
     }
@@ -298,6 +339,7 @@ export function createNavigationManager(
     if (batchDepth > 0) {
       pendingHref = href;
       pendingIsPush = pendingIsPush || isPush;
+      pendingOpenedInApp = pendingOpenedInApp || openedInApp;
       // Publish the write immediately even though history hasn't been touched
       // yet. Everything downstream — later writes in the same batch, and the
       // URL -> state effects in `syncSignalsToUrl` — reads `currentUrl`, and if
@@ -310,16 +352,59 @@ export function createNavigationManager(
 
     console.log(isPush ? "Push URL:" : "Replace URL:", url);
     if (isPush) {
+      // Still on the entry being left, so what's saved lands on it.
+      const leaving: NavigationHistoryStatePatch = {};
+      for (const [key, saved] of scrollPositionsOnLeave) {
+        if (saved.pathname === window.location.pathname) {
+          leaving[key] = saved.value;
+        }
+      }
+      if (Object.keys(leaving).length > 0) {
+        savingScrollPositions = true;
+        try {
+          stampCurrentState(leaving);
+        } finally {
+          savingScrollPositions = false;
+        }
+      }
       // A push copies the current entry's state unless we zero scroll here:
       // `stampCurrentState` just wrote the departing chapter's offset onto
       // that entry, and the destination should start at the heading.
       window.history.pushState(
-        mergeHistoryState(window.history.state, { scrollPosition: 0 }),
+        mergeHistoryState(window.history.state, {
+          scrollPosition: 0,
+          todayScrollPosition: undefined,
+          openedInApp: openedInApp || undefined,
+        }),
         "",
         href
       );
     } else {
       window.history.replaceState(window.history.state, "", href);
+    }
+  };
+
+  /**
+   * Sets the offset to save under `key` on the page now showing when it's
+   * left for a new history entry, so Back to it finds its place whichever
+   * way the user leaves; `undefined` saves nothing. It's saved only while
+   * the entry being left is still that page, and Back and Forward add no
+   * entry, so they save nothing. Each key keeps its own offset, so two
+   * pages using this don't replace each other's. It takes the offset itself
+   * and not a function to call, so nothing but this manager runs while an
+   * entry is being added.
+   */
+  const saveScrollPositionOnLeave = (
+    key: HistoryScrollKey,
+    value: number | undefined
+  ) => {
+    if (value === undefined) {
+      scrollPositionsOnLeave.delete(key);
+    } else {
+      scrollPositionsOnLeave.set(key, {
+        pathname: currentUrl.peek().pathname,
+        value,
+      });
     }
   };
 
@@ -343,16 +428,31 @@ export function createNavigationManager(
     );
   };
 
-  const getCurrentScrollPosition = (): number | undefined => {
+  const getCurrentScrollPosition = (
+    key: HistoryScrollKey = "scrollPosition"
+  ): number | undefined => {
     if (typeof window === "undefined") {
       return undefined;
     }
-    return readScrollPositionFromHistoryState(window.history.state);
+    return readScrollPositionFromHistoryState(window.history.state, key);
   };
 
   const push = (url: string | URL) => {
     writeHistory(url, true);
   };
+
+  /**
+   * Pushes a page opened from inside the app, whose own Back goes to where it
+   * was opened from. See `isCurrentEntryOpenedInApp`.
+   */
+  const pushOpenedInApp = (url: string | URL) => {
+    writeHistory(url, true, true);
+  };
+
+  /** Whether the entry now showing was added by `pushOpenedInApp`. */
+  const isCurrentEntryOpenedInApp = (): boolean =>
+    typeof window !== "undefined" &&
+    asHistoryStateObject(window.history.state).openedInApp === true;
 
   const replace = (url: string | URL) => {
     writeHistory(url, false);
@@ -503,10 +603,14 @@ export function createNavigationManager(
       }
     });
 
-    return () => {
+    // A disposed manager stops tracking the URL, so these would keep
+    // restoring each signal from a URL that no longer changes.
+    const stop = () => {
       cleanup1();
       cleanup2();
     };
+    teardowns.push(stop);
+    return stop;
   };
 
   const linkToQuery = (query: Record<string, string | null>) => {
@@ -550,7 +654,10 @@ export function createNavigationManager(
     go,
     replace,
     push,
+    pushOpenedInApp,
+    isCurrentEntryOpenedInApp,
     stampCurrentState,
+    saveScrollPositionOnLeave,
     getCurrentScrollPosition,
     batchWrites,
     updateQueryParam,

@@ -7,6 +7,9 @@ export const ADD_FRIEND_PARAM = "addFriend";
 /** `?friendRequest=<requestId>`: opens one pending request straight to Accept. */
 export const FRIEND_REQUEST_PARAM = "friendRequest";
 
+/** `?person=<userId>`: opens that person's full profile page. */
+export const PERSON_PARAM = "person";
+
 /** CasualOS user IDs are UUIDs; checked so a typo doesn't send a request to nobody. */
 const USER_ID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -21,7 +24,7 @@ export function parseUserId(input: string): string | null {
 }
 
 /*
- * Both links are built from the deployment root so they work on preview
+ * These links are built from the deployment root so they work on preview
  * deploys, and carry nothing from the sender's current page. They're sent to
  * someone else, so in the native apps they point at the public website.
  */
@@ -41,5 +44,14 @@ export function getFriendRequestUrl(
 ): string {
   return toShareableUrl(
     navigation.linkToBareRoot({ [FRIEND_REQUEST_PARAM]: requestId })
+  ).toString();
+}
+
+export function getPersonProfileUrl(
+  navigation: Pick<NavigationManager, "linkToBareRoot">,
+  userId: string
+): string {
+  return toShareableUrl(
+    navigation.linkToBareRoot({ [PERSON_PARAM]: userId })
   ).toString();
 }

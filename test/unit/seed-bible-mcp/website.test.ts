@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { renderWebsite } from "../../../workers/seed-bible-mcp/src/website";
 
 describe("renderWebsite()", () => {

@@ -97,7 +97,11 @@ export function AboutPage({
               name: brand.name,
             })}
           >
-            <BrandAboutCard customization={brand} nameAsHeading />
+            <BrandAboutCard
+              customization={brand}
+              logoUrl={customizations.activeLogoUrl.value}
+              nameAsHeading
+            />
           </section>
         )}
         <Card

@@ -8,6 +8,7 @@ import i18nIncompleteTranslationsRule from "./script/eslint/i18nIncompleteTransl
 import i18nExtensionIncompleteTranslationsRule from "./script/eslint/i18nExtensionIncompleteTranslationsRule";
 import i18nExtensionKeyFormatRule from "./script/eslint/i18nExtensionKeyFormatRule";
 import i18nUntranslatedContentRule from "./script/eslint/i18nUntranslatedContentRule";
+import i18nPlaceholdersRule from "./script/eslint/i18nPlaceholdersRule";
 import noImmediateStorageAccessRule from "./script/eslint/noImmediateStorageAccessRule";
 import json from "@eslint/json";
 
@@ -35,8 +36,16 @@ const i18nJsonPlugin = {
     "translation-extension-incomplete-translations":
       i18nExtensionIncompleteTranslationsRule,
     "translation-extension-key-format": i18nExtensionKeyFormatRule,
+    "translation-placeholders": i18nPlaceholdersRule,
   },
 } as unknown as Record<string, unknown>;
+
+const noLocalStorage = (message: string) => ({
+  "no-restricted-globals": ["error", { name: "localStorage", message }],
+  // With no `object`, this catches it on anything: `window`, an alias of it,
+  // an iframe's window.
+  "no-restricted-properties": ["error", { property: "localStorage", message }],
+});
 
 export default defineConfig([
   globalIgnores([
@@ -49,6 +58,10 @@ export default defineConfig([
     "babel.config.cjs",
     // Templates rendered into scaffolded projects, not authored source.
     "packages/create-seed-bible-extension/templates/**",
+    // Type declarations for the CasualOS runtime, not authored source.
+    "patterns/pattern-typings/**",
+    // Has comments, which the JSON lint can't parse.
+    "standalone/tsconfig.sw.json",
   ]),
   {
     files: ["**/*.{js,mjs,cjs,ts,tsx,jsx}"],
@@ -172,6 +185,10 @@ export default defineConfig([
             "3-psalms",
             "4-psalms",
             "5-psalms",
+            // No longer used: the sign-in prompt now lists kinds with
+            // Intl.ListFormat. Kept until translators drop it from every
+            // locale, since only en.json is edited here.
+            "adopt-device-content-kind-both",
 
             // Colors
             "color-emerald",
@@ -206,6 +223,7 @@ export default defineConfig([
         },
       ],
       "seed-bible-i18n/translation-incomplete-translations": "warn",
+      "seed-bible-i18n/translation-placeholders": "error",
     },
   },
   {
@@ -218,6 +236,7 @@ export default defineConfig([
     rules: {
       "seed-bible-i18n/translation-extension-incomplete-translations": "warn",
       "seed-bible-i18n/translation-extension-key-format": "error",
+      "seed-bible-i18n/translation-placeholders": "error",
     },
   },
   {
@@ -232,6 +251,19 @@ export default defineConfig([
     rules: {
       "seed-bible-hydration/no-immediate-storage-access": "error",
     },
+  },
+  {
+    files: ["{packages,standalone}/**/*.{js,mjs,cjs,ts,tsx,jsx}"],
+    ignores: ["packages/seed-bible/seed-bible/app/localStorage.ts"],
+    rules: noLocalStorage(
+      "Use safeLocalStorage from app/localStorage.ts, and add the key there, so a full or blocked localStorage can't break the app."
+    ),
+  },
+  {
+    files: ["patterns/**/*.{js,mjs,cjs,ts,tsx,jsx}"],
+    rules: noLocalStorage(
+      "Patterns run on another origin, where the app's safeLocalStorage can't look after what they save. Keep it in CasualOS instead."
+    ),
   },
   {
     files: ["test/**/*.{js,mjs,cjs,ts,tsx,jsx,css}"],

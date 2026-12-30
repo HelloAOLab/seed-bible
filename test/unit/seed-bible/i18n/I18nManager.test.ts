@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import fs from "node:fs";
 import path from "node:path";
 import {
@@ -65,7 +66,10 @@ describe("I18nManager getInitialLanguage()", () => {
       toShareableUrl: vi.fn(),
       updateQueryParams: vi.fn(),
       updatePathAndQueryParams: vi.fn(),
+      pushOpenedInApp: vi.fn(),
+      isCurrentEntryOpenedInApp: vi.fn(),
       stampCurrentState: vi.fn(),
+      saveScrollPositionOnLeave: vi.fn(),
       getCurrentScrollPosition: vi.fn(),
       dispose: vi.fn(),
     } as NavigationManager;
@@ -198,7 +202,10 @@ describe("I18nManager language fallback prompt", () => {
       updateQueryParam: vi.fn(),
       updateQueryParams: vi.fn(),
       updatePathAndQueryParams: vi.fn(),
+      pushOpenedInApp: vi.fn(),
+      isCurrentEntryOpenedInApp: vi.fn(),
       stampCurrentState: vi.fn(),
+      saveScrollPositionOnLeave: vi.fn(),
       getCurrentScrollPosition: vi.fn(),
       linkToQuery: vi.fn(),
       linkToBareRoot: vi.fn(),
@@ -258,7 +265,10 @@ describe("I18nManager UI language switch prompt", () => {
       updateQueryParam: vi.fn(),
       updateQueryParams: vi.fn(),
       updatePathAndQueryParams: vi.fn(),
+      pushOpenedInApp: vi.fn(),
+      isCurrentEntryOpenedInApp: vi.fn(),
       stampCurrentState: vi.fn(),
+      saveScrollPositionOnLeave: vi.fn(),
       getCurrentScrollPosition: vi.fn(),
       linkToQuery: vi.fn(),
       linkToBareRoot: vi.fn(),

@@ -1,7 +1,15 @@
 import { useLayoutEffect, useRef } from "preact/hooks";
 
-export const FOCUSABLE_SELECTOR =
-  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+export const FOCUSABLE_SELECTOR = [
+  "a[href]",
+  "button:not([disabled])",
+  "input:not([disabled])",
+  "select:not([disabled])",
+  "textarea:not([disabled])",
+  "[tabindex]",
+]
+  .map((part) => `${part}:not([tabindex="-1"])`)
+  .join(", ");
 
 type ElementRef = { current: HTMLElement | null };
 
@@ -35,8 +43,19 @@ interface Layer {
 const layers: Layer[] = [];
 let opened = 0;
 
+/** Whether a modal layer (dialog, modal sheet, tour tip) is open right now. */
+export function hasOpenModalLayer(): boolean {
+  return layers.length > 0;
+}
+
 const top = () => layers[layers.length - 1];
 const containerOf = (layer: Layer) => layer.container.current ?? layer.element;
+
+/** The window of the modal layer on top, or null when none is open. */
+export function topModalContainer(): HTMLElement | null {
+  const current = top();
+  return (current && containerOf(current)) ?? null;
+}
 
 /** Something the user presses or changes, as opposed to the window itself. */
 const CONTROL_SELECTOR = [
@@ -207,6 +226,14 @@ export function useModalLayer(
         }
         return;
       }
+      // Closed by a click somewhere else (a search field, say): focus is
+      // already where the person put it, and sending it back would take it
+      // away again. Only hand it back when it was inside this layer or nowhere.
+      const active = document.activeElement;
+      const closing = containerOf(layer);
+      const focusIsFree =
+        !active || active === document.body || !!closing?.contains(active);
+      if (!focusIsFree) return;
       if (layer.previous?.isConnected) {
         moveFocus(layer.previous);
       } else {

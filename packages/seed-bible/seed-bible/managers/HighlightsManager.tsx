@@ -13,12 +13,18 @@ import {
   SkippedFriendRead,
   type FriendReadLimiter,
 } from "./friendContentFreshness";
+import { ALL_HIGHLIGHTS_MARKER } from "./friendContentMarkers";
 import {
   canonicalize,
   createIndexedDbRecordStore,
   LOCAL_OWNER,
+  mergeServerWithLocal,
   pendingRow,
+  type ListAllResult,
   type OfflineRecordStore,
+  type ServerRecord,
+  type StoredRecord,
+  type ReconcileRules,
   type SyncDomain,
 } from "./OfflineRecordStore";
 import {
@@ -384,11 +390,14 @@ export interface HighlightsManager {
   sync: RecordSyncManager<ChapterHighlights>;
 
   /**
-   * Every highlight the signed-in account has, across every translation and
-   * chapter, flattened one entry per highlight. For the "Your content" screen.
-   * Empty when signed out.
+   * Every highlight the user has, across every translation and chapter,
+   * flattened one entry per highlight. For the "Your content" screen.
+   *
+   * Reads this device's copy first, so signed-out highlights are included and
+   * a signed-in user who is offline still gets what the device holds (with
+   * `complete: false`).
    */
-  listAllHighlights: () => Promise<StoredHighlight[]>;
+  listAllHighlights: () => Promise<ListAllResult<StoredHighlight>>;
 }
 
 export interface CreateHighlightsManagerOptions {
@@ -712,13 +721,15 @@ export function createHighlightsManager(
 
     try {
       const fromServer = await fetchFromServer(owner, address);
-      // Leaves a pending row alone; the sync pass merges it. Otherwise takes
-      // the server's copy.
+      // Leaves a pending row alone; the sync pass merges it. A change the
+      // server refused is combined with the server's copy verse by verse.
+      // Otherwise takes the server's copy.
       await store.reconcileCollection(
         owner,
         address,
         fromServer ? [{ address, payload: fromServer }] : [],
-        Date.now()
+        Date.now(),
+        highlightsRefreshRules
       );
     } catch (error) {
       // Couldn't refresh. The mirror holds whatever we last knew, which is
@@ -1103,30 +1114,71 @@ export function createHighlightsManager(
    * need to know which translations the user has ever highlighted in. Walking
    * the record by address avoids that guess: highlight payloads are the ones
    * whose address parses as `highlights:{translation}/{book}/{chapter}`.
+   *
+   * The device's rows come first and the server's list is folded over them
+   * (see `mergeServerWithLocal`), so signed-out highlights show, and a
+   * signed-in user who can't reach the server sees this device's copy instead
+   * of an error.
    */
-  const listAllHighlights = async (): Promise<StoredHighlight[]> => {
-    const userId = login.userId.value;
-    if (!userId) {
-      return [];
+  const listServerHighlights = async (
+    userId: string
+  ): Promise<ServerRecord<ChapterHighlights>[]> => {
+    const result = await os.listAllData(userId);
+    return chapterHighlightsRecordsOf(result.items);
+  };
+
+  const listAllHighlights = async (): Promise<
+    ListAllResult<StoredHighlight>
+  > => {
+    const userId = login.userId.peek();
+    if (!store) {
+      return {
+        items: userId
+          ? flattenHighlights(await listServerHighlights(userId))
+          : [],
+        complete: true,
+      };
     }
 
-    const result = await os.listAllData(userId);
-    const stored: StoredHighlight[] = [];
-    for (const item of result.items) {
-      const location = parseChapterHighlightsAddress(item.address);
-      if (!location) {
-        continue;
-      }
-      const parsed = chapterHighlightsSchema.safeParse(item.data);
-      if (!parsed.success) {
-        console.warn("Skipping invalid highlights record:", parsed.error);
-        continue;
-      }
-      for (const highlight of parsed.data.highlights) {
-        stored.push({ ...location, highlight });
+    if (!userId) {
+      const local = await store.listForOwner(LOCAL_OWNER);
+      return {
+        items: flattenHighlights(mergeServerWithLocal(null, local)),
+        complete: true,
+      };
+    }
+
+    // A dead local database shouldn't hide the account's highlights when the
+    // server can still list them.
+    let localError: unknown = null;
+    const local = await store
+      .listForOwner(userId)
+      .catch((error: unknown): StoredRecord<ChapterHighlights>[] => {
+        localError = error;
+        return [];
+      });
+
+    let server: ServerRecord<ChapterHighlights>[] | null = null;
+    if (sync.isOnline.peek()) {
+      try {
+        server = await listServerHighlights(userId);
+      } catch (error) {
+        console.warn("Failed to list highlights from the server.", error);
       }
     }
-    return stored;
+    if (localError) {
+      if (!server) {
+        throw localError;
+      }
+      console.warn(
+        "Failed to read highlights stored on this device.",
+        localError
+      );
+    }
+    return {
+      items: flattenHighlights(mergeServerWithLocal(server, local)),
+      complete: server !== null,
+    };
   };
 
   return {
@@ -1141,6 +1193,46 @@ export function createHighlightsManager(
     sync,
     listAllHighlights,
   };
+}
+
+/**
+ * Every highlight in a listing of someone's record, with the chapter it is
+ * in. Items that aren't a chapter's highlights are skipped, so a listing of
+ * the whole record works as well as one of the highlights markers.
+ */
+export function storedHighlightsOf(
+  items: readonly { address: string; data: unknown }[]
+): StoredHighlight[] {
+  return flattenHighlights(chapterHighlightsRecordsOf(items));
+}
+
+function chapterHighlightsRecordsOf(
+  items: readonly { address: string; data: unknown }[]
+): ServerRecord<ChapterHighlights>[] {
+  const records: ServerRecord<ChapterHighlights>[] = [];
+  for (const item of items) {
+    if (!parseChapterHighlightsAddress(item.address)) {
+      continue;
+    }
+    const parsed = chapterHighlightsSchema.safeParse(item.data);
+    if (!parsed.success) {
+      console.warn("Skipping invalid highlights record:", parsed.error);
+      continue;
+    }
+    records.push({ address: item.address, payload: parsed.data });
+  }
+  return records;
+}
+
+function flattenHighlights(
+  records: readonly ServerRecord<ChapterHighlights>[]
+): StoredHighlight[] {
+  return records.flatMap(({ address, payload }) => {
+    const location = parseChapterHighlightsAddress(address);
+    return location
+      ? payload.highlights.map((highlight) => ({ ...location, highlight }))
+      : [];
+  });
 }
 
 type HighlightStyle = Omit<ChapterHighlight, "verse">;
@@ -1208,6 +1300,23 @@ export function mergeChapterHighlights(
   return { highlights: normalizeHighlights(merged) };
 }
 
+/**
+ * How a chapter refresh treats a change the server refused: combined verse by
+ * verse, like a sync. Except that one combining to nothing, for a chapter the
+ * server has no copy of either, means the chapter should not exist, so the
+ * row is dropped instead of kept forever as an empty refused change.
+ *
+ * Only for the refresh: during a sync an empty chapter is still written, as
+ * it always has been.
+ */
+const highlightsRefreshRules: ReconcileRules<ChapterHighlights> = {
+  sameVersion: (a, b) => highlightsSyncDomain.sameVersion(a, b),
+  merge: (base, local, server) => {
+    const merged = mergeChapterHighlights(base, local, server);
+    return server === null && merged.highlights.length === 0 ? null : merged;
+  },
+};
+
 function translationIdFromAddress(address: string): string {
   return address.slice(HIGHLIGHTS_ADDRESS_PREFIX.length).split("/")[0] ?? "";
 }
@@ -1223,7 +1332,11 @@ export const highlightsSyncDomain: SyncDomain<ChapterHighlights> = {
     canonicalize(normalizeHighlights(b.highlights)),
   // The chapter is the record, so it is its own collection.
   collection: (address) => address,
-  marker: (address) =>
+  // Only the user's own highlights are written, so every chapter gets the
+  // marker that lists them all together.
+  marker: (address) => [
     `publicRead:highlights/${translationIdFromAddress(address)}`,
+    ALL_HIGHLIGHTS_MARKER,
+  ],
   merge: mergeChapterHighlights,
 };

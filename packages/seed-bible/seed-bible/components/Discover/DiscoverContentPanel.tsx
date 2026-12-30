@@ -2,7 +2,7 @@ import { TooltipTrigger } from "../TooltipTrigger/TooltipTrigger";
 import "./DiscoverContentPanel.css";
 import type { ComponentChildren } from "preact";
 import { useSignal, useSignalEffect } from "@preact/signals";
-import { useCallback, useMemo, useRef } from "preact/hooks";
+import { useCallback, useEffect, useMemo, useRef } from "preact/hooks";
 import { useI18n } from "../../i18n/I18nManager";
 import type { ReaderTab } from "../../managers/TabsManager";
 import { getDiscoverPanelContent } from "../../managers/BibleReadingManager";
@@ -16,8 +16,12 @@ import {
   hasRegisteredContentType,
   noTabHint,
 } from "./DiscoveredResultsSections";
-import { AnnotationsSection } from "./AnnotationsSection";
+import {
+  AnnotationsSection,
+  BrandingAnnotationsSection,
+} from "./AnnotationsSection";
 import { DiscoverEmpty } from "./DiscoverSection";
+import { AskAiSearchButton } from "./AskAiSearchButton";
 import { DiscoverPanelHeader } from "./DiscoverPanelHeader";
 import {
   FriendPlaylistsSection,
@@ -26,13 +30,21 @@ import {
 import { MaterialIcon } from "../icons";
 import { Spinner } from "../Spinner/Spinner";
 import { CreateMenu } from "../CreateMenu/CreateMenu";
+import type { CreateMenuPlacement } from "../CreateMenu/createOptions";
 import { translateTitle } from "../../app/utils";
 import {
   findScrollContainer,
   readBottomChromeCover,
   readBottomChromeInset,
 } from "../BibleReader/readerViewport";
+import { IconButton } from "../IconButton/IconButton";
 import { FilterPills } from "../FilterPills/FilterPills";
+import { SearchBar } from "../SearchBar/SearchBar";
+import { useCardLanes } from "./useCardLanes";
+import {
+  SearchResultsList,
+  useReaderSearch,
+} from "../SearchResults/ReaderSearch";
 
 type FilterKey =
   | "all"
@@ -140,7 +152,9 @@ function usePanelViewportMeasures() {
       attributeFilter: ["style"],
     });
     // An inline video above the panel publishes its height on their shared
-    // column, which moves the panel's sticky `top` down by that much.
+    // column, which moves the panel's sticky `top` down by that much. Beside
+    // the text, the column also scrolls on its own while the video plays
+    // (BibleReader.inline.css).
     const sideColumn = panel.closest(".sb-bible-reader-side-column");
     if (sideColumn) {
       insetObserver?.observe(sideColumn, {
@@ -148,6 +162,7 @@ function usePanelViewportMeasures() {
         attributeFilter: ["style"],
       });
     }
+    sideColumn?.addEventListener("scroll", scheduleMeasure, { passive: true });
     window.addEventListener("resize", scheduleMeasure);
     scheduleMeasure();
 
@@ -156,13 +171,14 @@ function usePanelViewportMeasures() {
       resizeObserver.disconnect();
       insetObserver?.disconnect();
       scroller?.removeEventListener("scroll", scheduleMeasure);
+      sideColumn?.removeEventListener("scroll", scheduleMeasure);
       reader?.removeEventListener("transitionend", scheduleMeasure);
       window.removeEventListener("resize", scheduleMeasure);
     };
   }, []);
 }
 
-type DiscoverPanelVariant = "full" | "compact";
+type DiscoverPanelVariant = "full" | "compact" | "popup";
 
 interface BaseDiscoverContentPanelProps {
   tab: ReaderTab | null;
@@ -179,9 +195,15 @@ interface FullDiscoverContentPanelProps extends BaseDiscoverContentPanelProps {
   onClose: () => void;
 }
 
+interface PopupDiscoverContentPanelProps extends BaseDiscoverContentPanelProps {
+  variant: "popup";
+  onClose: () => void;
+}
+
 type DiscoverContentPanelProps =
   | CompactDiscoverContentPanelProps
-  | FullDiscoverContentPanelProps;
+  | FullDiscoverContentPanelProps
+  | PopupDiscoverContentPanelProps;
 interface HiddenContentWarningProps {
   handleAccept: () => void;
   handleDismiss: () => void;
@@ -299,19 +321,30 @@ function SharedSessionHint(props: { onDismiss: () => void }) {
 /**
  * Discover content for one reading tab — the reader's and their friends'
  * notes (annotations), discovered cross references/study notes and content —
- * behind a header and filter chips. Comes in two variants:
+ * behind a header, a search box and filter chips. Typing in the search box
+ * swaps the chapter's content for search results until the box is emptied
+ * or a result is opened, and offers to ask an installed AI agent instead.
+ * Comes in two variants:
  *
  * - `compact`: rendered by BibleReader once per visible tab, beside the
- *   scripture text or below it (the "discover-content-panel" quick tool picks
- *   which). Hides itself entirely when there's no tab or nothing to show for
- *   the chapter, and omits the notes section when the chapter has no notes and
- *   nothing waiting to sync.
+ *   scripture text or below it, while the "Show discovered content" setting
+ *   is on; its X turns the setting off. Hides itself when there's no tab;
+ *   for a chapter with nothing to show it's just the header and search box.
+ *   Search results open in its own tab.
  * - `full`: the Discover side pane's main view (see DiscoverPane). The pane is
  *   opened without its own header, so this one carries the close button and
  *   always renders: without a tab it shows a hint to select one, and for a
  *   chapter with nothing to show, the empty notes section's "Create a note"
- *   prompt stands in as the empty state. Adds friends' playlists (with their
- *   own chip).
+ *   prompt stands in as the empty state. Opening a search result closes the
+ *   pane, so the passage can be read. Adds friends' playlists (with their own
+ *   chip). Its search box takes focus when it opens for a search (see
+ *   `DiscoverManager.focusSearch`).
+ * - `popup`: the compact panel's content in the desktop Discover popup (see
+ *   DiscoverPopup), which opens with its search box focused. Like the full
+ *   panel it has a close button, always renders, and closes when a search
+ *   result is opened. While the compact panel is hidden (or sits below the
+ *   text), a button beside the close button puts it back beside the text and
+ *   closes the popup.
  */
 export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
   const { state, variant } = props;
@@ -334,8 +367,37 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
 
   const activeFilter = useSignal<FilterKey>("all");
 
+  // Only the compact panel lives in the reader; the others float over it or
+  // replace it, so they close to get out of the way.
+  const onClose = props.variant === "compact" ? undefined : props.onClose;
+
+  // The compact panel's X and the popup's "show beside the text" button both
+  // flip the "Show discovered content" setting, which is what puts the
+  // compact panel in the reader. The popup's button also brings back a panel
+  // that was moved below the text, which nothing else on screen can now do.
+  const setShowCompactPanel = (showContent: boolean) => {
+    state.settings.setDiscoveredContent({ showContent });
+  };
+  const showBesideTextButton =
+    variant === "popup" &&
+    (!state.settings.settings.value.discoveredContent.showContent ||
+      tab?.readingState.discoverContentPanelInline.value === false);
+
+  const search = useReaderSearch(state, { tab: props.tab, onOpen: onClose });
+  const searching = search.query.value.trim().length > 0;
+
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  useEffect(() => {
+    if (variant === "popup") {
+      searchInputRef.current?.focus();
+    } else if (variant === "full" && state.discover.focusSearch.peek()) {
+      state.discover.focusSearch.value = false;
+      searchInputRef.current?.focus();
+    }
+  }, []);
+
   useSignalEffect(() => {
-    const target = state.discover.scrollToVerse.value;
+    const target = state.discover.scrollToAnnotation.value;
     if (
       !target ||
       !tab ||
@@ -351,13 +413,7 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
     }
   });
   const panelRef = usePanelViewportMeasures();
-
-  const chapterBook = tab?.readingState.chapterData.value?.book;
-  const bookName =
-    chapterBook?.commonName ??
-    chapterBook?.name ??
-    tab?.readingState.bookId.value ??
-    null;
+  const lanesRef = useCardLanes();
 
   // Each side of a split view selects its tab when clicked, but only once the
   // click bubbles up to the side, after an item's own click has already run
@@ -372,21 +428,28 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
     if (slot) state.app.selectSlot(slot.id);
   };
 
-  // The full panel is a side pane, which the reading plans and Custom
-  // Branding editors replace, so backing out of them has to open it again.
-  // The compact panel is part of the reader and comes back by itself.
+  // The full panel is a pane, which the reading plans and Custom Branding
+  // editors replace, so backing out of them has to open it again. The popup
+  // covers every editor, so it closes for them, and like the compact panel it
+  // goes back to the reader: closing an editor never opens the popup.
   const reopenDiscoverPane = () => {
     if (!state.discover.view.peek()) {
       state.app.openDiscover();
     }
   };
+  const createPlacement: CreateMenuPlacement =
+    variant === "full"
+      ? { returnTo: reopenDiscoverPane, inDiscoverPane: true }
+      : variant === "popup"
+        ? { leave: onClose }
+        : {};
 
   const panel = (content: ComponentChildren) => {
     const body = (
       <div
         ref={variant === "compact" ? panelRef : undefined}
         onClickCapture={variant === "compact" ? selectOwnSide : undefined}
-        className={`sb-discover-content-panel${variant === "full" ? " sb-discover-content-panel--full" : ""}`}
+        className={`sb-discover-content-panel${variant === "compact" ? "" : ` sb-discover-content-panel--${variant}`}`}
         aria-label={t("discover-content-panel", {
           defaultValue: "Discover content",
         })}
@@ -397,62 +460,107 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
               <MaterialIcon className="sb-dcp-header-icon">
                 explore
               </MaterialIcon>
-              <span>
-                {bookName
-                  ? t("discover-book-title", {
-                      defaultValue: "Discover {{book}}",
-                      book: bookName,
-                    })
-                  : t("discover", { defaultValue: "Discover" })}
-              </span>
+              <span>{t("discover", { defaultValue: "Discover" })}</span>
             </>
           }
           actions={
-            <CreateMenu
-              state={state}
-              className="sb-dcp-create-btn"
-              returnTo={variant === "full" ? reopenDiscoverPane : undefined}
-              inDiscoverPane={variant === "full"}
+            <>
+              <CreateMenu
+                state={state}
+                className="sb-dcp-create-btn"
+                {...createPlacement}
+              />
+              {showBesideTextButton && (
+                <IconButton
+                  icon="float_landscape_2"
+                  label={t("show-discover-beside-text", {
+                    defaultValue: "Show Discover beside the text",
+                  })}
+                  onClick={() => {
+                    setShowCompactPanel(true);
+                    if (tab) {
+                      tab.readingState.discoverContentPanelInline.value = true;
+                    }
+                    onClose?.();
+                  }}
+                />
+              )}
+            </>
+          }
+          onClose={
+            props.variant === "compact"
+              ? () => setShowCompactPanel(false)
+              : onClose
+          }
+          closeLabel={
+            props.variant === "compact"
+              ? t("hide-discover-panel", {
+                  defaultValue: "Hide Discover panel",
+                })
+              : undefined
+          }
+        />
+        <SearchBar
+          variant="panel"
+          className="sb-dcp-search"
+          inputRef={searchInputRef}
+          value={search.query.value}
+          onInput={search.setQuery}
+          onKeyDown={search.handleKeyDown}
+          placeholder={t("discover-search-placeholder", {
+            defaultValue: "Search verses, notes, and more",
+          })}
+          actions={
+            <AskAiSearchButton
+              chats={state.chats}
+              openChatPanel={state.sidebar.openChatPanel}
+              query={search.query.value}
+              onAsked={() => search.setQuery("")}
             />
           }
-          onClose={props.variant === "full" ? props.onClose : undefined}
         />
-        {content}
+        {searching ? (
+          <div className="sb-discover-content-panel-scroll">
+            <SearchResultsList search={search} grid={variant === "popup"} />
+          </div>
+        ) : (
+          content
+        )}
       </div>
     );
     // The wrapper only exists for BibleReader's layout, which sizes and
-    // places it beside or below the scripture; in the side pane the panel
-    // fills the pane instead.
-    return variant === "full" ? (
-      body
-    ) : (
+    // places it beside or below the scripture; in the side pane or the popup
+    // the panel fills its container instead.
+    return variant === "compact" ? (
       <div className="sb-bible-reader-discover-panel">{body}</div>
+    ) : (
+      body
     );
   };
 
-  // Out of the side pane, the compact panel just steps aside when there's
-  // nothing to show. The full panel holds the pane's only header and close
-  // button, so it always renders, with a hint in place of the content.
+  // In the reader, the compact panel just steps aside when there's no tab.
+  // The others hold their container's only header and close button, so they
+  // always render, with a hint in place of the content.
   if (!tab) {
-    return variant === "full"
-      ? panel(
+    return variant === "compact"
+      ? null
+      : panel(
           <div className="sb-discover-content-panel-scroll">{noTabHint(t)}</div>
-        )
-      : null;
+        );
   }
 
-  const { hasAnnotations, showAnnotations, hasAny, showHiddenContentWarning } =
-    getDiscoverPanelContent(tab.readingState, state.annotations);
+  const {
+    hasAnnotations,
+    showAnnotations,
+    hasBrandingAnnotations,
+    showHiddenContentWarning,
+  } = getDiscoverPanelContent(tab.readingState, state.annotations);
 
   // Only the full panel shows friends' playlists: they aren't tied to the
   // chapter, so they'd crowd the compact panel's chapter summary.
   const hasFriendPlaylists =
     props.variant === "full" &&
     friendPlaylistGroups(state.friends, state.playlists).length > 0;
-
-  if (!hasAny && variant !== "full") {
-    return null;
-  }
 
   const hasCrossReferences =
     tab.readingState.discoveredCrossReferences.value.flatMap(
@@ -477,6 +585,7 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
   );
 
   const hasOtherContentUnderAll =
+    hasBrandingAnnotations ||
     hasFriendPlaylists ||
     hasCrossReferences ||
     hasStudyNotes ||
@@ -488,15 +597,17 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
   // content turned off (a shared session) there's nothing to wait for, since
   // whatever arrives stays hidden.
   const isDiscovering =
-    variant === "full" &&
     tab.readingState.showDiscoveredContent.value &&
     tab.readingState.isDiscovering.value;
 
-  // The full panel never renders empty: when the chapter has nothing else to
-  // show, not even behind a filter chip, the notes section's "Create a note"
-  // prompt stands in as its empty state.
+  // The full panel and the popup never render empty: when the chapter has
+  // nothing else to show, not even behind a filter chip, the notes section's
+  // "Create a note" prompt stands in as their empty state. The compact panel
+  // keeps just its search box then: it's server-rendered, where discovery
+  // never runs, so a prompt there would vanish again as the page hydrates and
+  // starts it.
   const showNotesAsEmptyState =
-    variant === "full" &&
+    variant !== "compact" &&
     !isDiscovering &&
     !hasOtherContentUnderAll &&
     typesWithResults.length === 0;
@@ -520,7 +631,7 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
       }),
     },
 
-    ...(showNotes
+    ...(showNotes || hasBrandingAnnotations
       ? [
           {
             key: "annotations" as const,
@@ -614,7 +725,7 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
       )}
       <div className="sb-discover-content-panel-scroll">
         {showHiddenContentWarning &&
-          (showAnnotations || hasFriendPlaylists ? (
+          (showAnnotations || hasBrandingAnnotations || hasFriendPlaylists ? (
             <InlineContentWarning
               handleAccept={() => tab.readingState.turnOnDiscoveredContent()}
               handleDismiss={() =>
@@ -629,52 +740,74 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
               }
             />
           ))}
-        {(f === "all" || f === "annotations") && showNotes && (
-          <AnnotationsSection
-            tab={tab}
-            annotations={state.annotations}
-            modals={state.modals}
-            toast={state.app.toast}
-            login={state.login}
-            friends={state.friends}
-            tabs={state.tabs}
-            discover={state.discover}
-            panes={state.panes}
-            onReferenceClick={state.app.openVerseReference}
-          />
-        )}
-
-        {(f === "all" || f === "friends-playlists") && hasFriendPlaylists && (
-          <FriendPlaylistsSection
-            friends={state.friends}
-            playlists={state.playlists}
-            modals={state.modals}
-            app={state.app}
-          />
-        )}
-
-        {(f === "all" || f === "cross-references") && (
-          <CrossReferencesSection tab={tab} />
-        )}
-
-        {(f === "all" || f === "study-notes") && (
-          <StudyNotesSection tab={tab} />
-        )}
-
-        {(f === "all" || f === "content") && (
-          <ContentSection tab={tab} contentTypes={contentTypes} />
-        )}
-
-        {typesWithResults.map((definition) =>
-          f === `type:${definition.id}` ||
-          (f === "all" && !definition.hiddenByDefault) ? (
-            <ContentTypeSection
-              key={definition.id}
+        <div
+          className="sb-dcp-sections"
+          ref={variant === "popup" ? lanesRef : undefined}
+        >
+          {(f === "all" || f === "annotations") && hasBrandingAnnotations && (
+            <BrandingAnnotationsSection
               tab={tab}
-              definition={definition}
+              annotations={state.annotations}
+              modals={state.modals}
+              toast={state.app.toast}
+              login={state.login}
+              bibleData={state.bibleData}
+              tabs={state.tabs}
+              panes={state.panes}
+              onReferenceClick={state.app.openVerseReference}
+              onNoteOpened={variant === "popup" ? onClose : undefined}
             />
-          ) : null
-        )}
+          )}
+
+          {(f === "all" || f === "annotations") && showNotes && (
+            <AnnotationsSection
+              tab={tab}
+              annotations={state.annotations}
+              modals={state.modals}
+              toast={state.app.toast}
+              login={state.login}
+              bibleData={state.bibleData}
+              friends={state.friends}
+              tabs={state.tabs}
+              discover={state.discover}
+              panes={state.panes}
+              onReferenceClick={state.app.openVerseReference}
+              onNoteOpened={variant === "popup" ? onClose : undefined}
+            />
+          )}
+
+          {(f === "all" || f === "friends-playlists") && hasFriendPlaylists && (
+            <FriendPlaylistsSection
+              friends={state.friends}
+              playlists={state.playlists}
+              modals={state.modals}
+              app={state.app}
+            />
+          )}
+
+          {(f === "all" || f === "cross-references") && (
+            <CrossReferencesSection tab={tab} />
+          )}
+
+          {(f === "all" || f === "study-notes") && (
+            <StudyNotesSection tab={tab} />
+          )}
+
+          {(f === "all" || f === "content") && (
+            <ContentSection tab={tab} contentTypes={contentTypes} />
+          )}
+
+          {typesWithResults.map((definition) =>
+            f === `type:${definition.id}` ||
+            (f === "all" && !definition.hiddenByDefault) ? (
+              <ContentTypeSection
+                key={definition.id}
+                tab={tab}
+                definition={definition}
+              />
+            ) : null
+          )}
+        </div>
 
         {f === "all" &&
           isDiscovering &&
@@ -687,7 +820,7 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
             </div>
           )}
 
-        {f === "all" && !hasVisibleUnderAll && (
+        {f === "all" && showFilters && !hasVisibleUnderAll && (
           <DiscoverEmpty
             text={t("discover-choose-filter-hint", {
               defaultValue:

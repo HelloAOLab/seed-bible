@@ -4,6 +4,7 @@ import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
 import { formatV1SessionKey } from "@casual-simulation/aux-common";
 import { BibleReaderToolbar } from "@packages/seed-bible/seed-bible/components/BibleReaderToolbar/BibleReaderToolbar";
+import { ModalHost } from "@packages/seed-bible/seed-bible/components/ModalHost/ModalHost";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import type { BibleReadingState } from "@packages/seed-bible/seed-bible/managers/BibleReadingManager";
 import type { ChapterVerse } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
@@ -240,9 +241,8 @@ describe("BibleReaderToolbar — verse toolbar vs. fullscreen panes", () => {
       ],
     });
 
-    // Keep the tool on the sheet's first row: Highlight, Save, Note, Copy, and
-    // Share otherwise take every slot ahead of it.
-    state.tools.unregisterVerseToolbarTool("copy-verse");
+    // Keep the tool on the sheet's first row: Highlight, Save, Note, and Share
+    // otherwise take every slot ahead of it.
     state.tools.unregisterVerseToolbarTool("share-verse");
 
     const readingState = await selectFirstVerse();
@@ -802,6 +802,7 @@ describe("BibleReaderToolbar — clearing highlights", () => {
       connectedUsers: signal([]),
       currentUser: signal(null),
       isAwayFromGroup: signal(false),
+      follow: signal(null),
       incomingComeBackRequest: signal(null),
       audioOffer: signal(null),
       leadsSharedAudio: signal(false),
@@ -1538,71 +1539,51 @@ describe("BibleReaderToolbar — verse tool actions", () => {
     // Toolbar must stay open.
     expect(container.querySelector(".sb-verse-toolbar")).not.toBeNull();
   });
-  it("clears the selection after copying successfully", async () => {
+  it("copies the selected verses with their link from the share sheet, after the selection clears", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
-
-    (window.navigator as any).clipboard = {
-      writeText,
-    };
+    (window.navigator as any).clipboard = { writeText };
 
     const { readingState } = await selectFirstVerse();
-    await renderToolbar();
+    await act(async () => {
+      render(
+        <TestHost state={state}>
+          <BibleReaderToolbar state={state} />
+          <ModalHost manager={state.modals} isMobile={state.app.isMobile} />
+        </TestHost>,
+        container
+      );
+    });
 
-    expect(readingState.selectedVerses.value).toHaveLength(1);
-
-    const copyButton = Array.from(
+    const shareButton = Array.from(
       container.querySelectorAll<HTMLButtonElement>(".sb-verse-toolbar-action")
-    ).find((button) => button.getAttribute("aria-label") === "Copy");
-
-    expect(copyButton).not.toBeUndefined();
+    ).find((button) => button.getAttribute("aria-label") === "Share");
+    expect(shareButton).not.toBeUndefined();
 
     await act(async () => {
-      copyButton!.click();
+      shareButton!.click();
       await Promise.resolve();
     });
 
-    expect(writeText).toHaveBeenCalled();
-
-    // Successful copy → selection clears.
     expect(readingState.selectedVerses.value).toHaveLength(0);
-    expect(state.app.currentToast.value?.message).toBe("Copied");
 
-    // Toolbar closes because there is no longer a selection.
-    expect(container.querySelector(".sb-verse-toolbar")).toBeNull();
-  });
-
-  it("keeps the selection and does not show a Copied toast when copy fails", async () => {
-    const writeText = vi.fn().mockRejectedValue(new Error("Clipboard failed"));
-
-    (window.navigator as any).clipboard = {
-      writeText,
-    };
-
-    const { readingState } = await selectFirstVerse();
-    await renderToolbar();
-
-    expect(readingState.selectedVerses.value).toHaveLength(1);
-
-    const copyButton = Array.from(
-      container.querySelectorAll<HTMLButtonElement>(".sb-verse-toolbar-action")
-    ).find((button) => button.getAttribute("aria-label") === "Copy");
-
-    expect(copyButton).not.toBeUndefined();
+    const copyAction = Array.from(
+      document.querySelectorAll<HTMLButtonElement>(".sb-share-action")
+    ).find(
+      (button) =>
+        button.querySelector(".sb-share-action-title")?.textContent ===
+        "Copy verse"
+    );
+    expect(copyAction).not.toBeUndefined();
 
     await act(async () => {
-      copyButton!.click();
+      copyAction!.click();
+      await Promise.resolve();
     });
 
-    expect(writeText).toHaveBeenCalled();
-
-    // Copy failed, so selection must remain.
-    expect(readingState.selectedVerses.value).toHaveLength(1);
-
-    // Toolbar must remain open.
-    expect(container.querySelector(".sb-verse-toolbar")).not.toBeNull();
-
-    // There should be no Copied toast.
-    expect(state.app.currentToast.value).toBeNull();
+    expect(writeText).toHaveBeenCalledWith(
+      "Verse 1 (Genesis 1:1 AAB)\n\nhttp://localhost:3000/en/AAB/genesis/1?verse=1"
+    );
+    expect(state.app.currentToast.value?.message).toBe("Copied");
   });
 
   it("clears the verse selection after clicking Save", async () => {
@@ -2022,6 +2003,18 @@ describe("BibleReaderToolbar — desktop toolbar and More menu", () => {
     });
     expect(state.app.isMobile.value).toBe(false);
 
+    // Stands in for the tool that used to sit beside Search before Search
+    // and Discover became one button, so the bar still holds four tools and
+    // one more sends the fourth into More.
+    state.tools.registerToolbarTool({
+      id: "extra-tool",
+      priority: 120,
+      title: "Extra Tool",
+      icon: () => <span>extra</span>,
+      isVisible: () => true,
+      onSelect: vi.fn(),
+    });
+
     await act(async () => {
       render(
         <TestHost state={state}>
@@ -2104,7 +2097,7 @@ describe("BibleReaderToolbar — desktop toolbar and More menu", () => {
     const state = await renderToolbar();
 
     await act(async () => {
-      state.tools.unregisterToolbarTool("open-discover");
+      state.tools.unregisterToolbarTool("extra-tool");
     });
 
     expect(moreButton()).toBeNull();
@@ -2112,7 +2105,7 @@ describe("BibleReaderToolbar — desktop toolbar and More menu", () => {
       "Previous Chapter",
       "Today",
       "Books",
-      "Search",
+      "Discover",
       "Next Chapter",
     ]);
   });
@@ -2259,8 +2252,8 @@ describe("BibleReaderToolbar — desktop toolbar and More menu", () => {
       "Previous Chapter",
       "Today",
       "Books",
-      "Search",
       "Discover",
+      "Extra Tool",
       "Next Chapter",
     ]);
   });
@@ -2276,20 +2269,20 @@ describe("BibleReaderToolbar — desktop toolbar and More menu", () => {
       "Previous Chapter",
       "Today",
       "Books",
-      "Search",
+      "Discover",
       "More",
       "Next Chapter",
     ]);
     await openMenu();
     expect(menuLabels()).toEqual(
-      expect.arrayContaining(["Discover", "Extension One"])
+      expect.arrayContaining(["Extra Tool", "Extension One"])
     );
   });
 
   it("shows Chat's unread count on the Chat button when Chat fits on the bar", async () => {
     const state = await renderToolbar();
     await act(async () => {
-      state.tools.unregisterToolbarTool("open-discover");
+      state.tools.unregisterToolbarTool("extra-tool");
       const chat = state.chats.createLocalSession();
       chat.appendMessage({ type: "text", text: "Hello" }, ["someone-else"]);
     });
@@ -2308,7 +2301,7 @@ describe("BibleReaderToolbar — desktop toolbar and More menu", () => {
   it("does not reopen a tool's dropdown by itself after the tool moves into More and back", async () => {
     const state = await renderToolbar();
     await act(async () => {
-      state.tools.unregisterToolbarTool("open-discover");
+      state.tools.unregisterToolbarTool("extra-tool");
       state.tools.registerToolbarTool({
         id: "ext-menu",
         priority: 1,
@@ -2440,12 +2433,12 @@ describe("BibleReaderToolbar — desktop toolbar and More menu", () => {
     ).toBe(false);
   });
 
-  it("closes the search panel when the Search button is pressed again, as the mobile Search tab does", async () => {
+  it("opens the Discover popup from the Discover button, and closes it when pressed again", async () => {
     const state = await renderToolbar();
     const search = container.querySelector<HTMLButtonElement>(
-      '.sb-reader-toolbar-labeled button[aria-label="Search"]'
+      '.sb-reader-toolbar-labeled button[aria-label="Discover"]'
     );
-    if (!search) throw new Error("The desktop Search button did not render.");
+    if (!search) throw new Error("The desktop Discover button did not render.");
     const press = async () => {
       await act(async () => {
         search.dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -2459,7 +2452,7 @@ describe("BibleReaderToolbar — desktop toolbar and More menu", () => {
     expect(state.sidebar.isSearchPanelOpen.value).toBe(false);
   });
 
-  // Only the Search button toggles; a tool asking for search to be open
+  // Only the Discover button toggles; a tool asking for search to be open
   // must not close it.
   it("leaves search open when another tool asks to open it", async () => {
     const state = await renderToolbar();
@@ -2557,13 +2550,13 @@ describe("BibleReaderToolbar — mobile Bible tab", () => {
     const { state, bibleButton } = await renderToolbar();
 
     await act(async () => {
-      state.sidebar.openSearchPanel();
+      state.app.openDiscoverSearch();
     });
-    expect(state.sidebar.isSearchPanelOpen.value).toBe(true);
+    expect(state.app.isDiscoverOpen.value).toBe(true);
 
     await tap(bibleButton);
 
-    expect(state.sidebar.isSearchPanelOpen.value).toBe(false);
+    expect(state.app.isDiscoverOpen.value).toBe(false);
     expect(state.selector.isOpen.value).toBe(false);
   });
 });
@@ -2628,9 +2621,9 @@ describe("BibleReaderToolbar — mobile verse sheet drag", () => {
       responses: createPrivateEndpointResponses(),
     });
 
-    // The default collapsed row is highlight, save, note, and copy, with Share
-    // already in the drawer. The two extra tools stand in for extension
-    // actions that follow it there.
+    // The default collapsed row is highlight, save, note, and share, leaving
+    // the drawer empty. The two extra tools stand in for extension actions
+    // that land there.
     for (const id of ["test-extra-one", "test-extra-two"]) {
       state.tools.registerVerseToolbarTool({
         id,
@@ -2786,6 +2779,29 @@ describe("BibleReaderToolbar — mobile verse sheet drag", () => {
     expect(saveTrigger()!.getAttribute("aria-pressed")).toBeNull();
   });
 
+  // A dashed star means "not saved yet", the same as the reader's empty
+  // bookmark and save buttons.
+  const starDashes = () =>
+    saveTrigger()!.querySelector("svg")!.getAttribute("stroke-dasharray");
+
+  it("dashes its star while the verses aren't saved", async () => {
+    await renderSheet();
+    expect(starDashes()).not.toBeNull();
+  });
+
+  it("draws a solid star once the verses are saved", async () => {
+    vi.spyOn(state.saves, "getSaveForLocation").mockReturnValue({
+      id: "save-1",
+      translationId: "BSB",
+      bookId: "GEN",
+      chapterNumber: 1,
+      createdAt: 1,
+      categories: ["My Saves"],
+    });
+    await renderSheet();
+    expect(starDashes()).toBeNull();
+  });
+
   it("hides the swipe hint once the extra actions are gone", async () => {
     // Once Share and the two extra tools are gone, what's left (save, note,
     // copy) fits on one row.
@@ -2827,7 +2843,7 @@ describe("BibleReaderToolbar — mobile verse sheet drag", () => {
       ),
     ].map((el) => el.textContent);
 
-  it("keeps Highlight, Save, Note, and Copy on the collapsed row ahead of higher-priority extension tools", async () => {
+  it("keeps Highlight, Save, Note, and Share on the collapsed row ahead of higher-priority extension tools", async () => {
     state.tools.registerVerseToolbarTool({
       id: "compare-verses",
       priority: 250,
@@ -2835,7 +2851,7 @@ describe("BibleReaderToolbar — mobile verse sheet drag", () => {
       icon: () => <span className="material-symbols-outlined">compare</span>,
       onSelect: () => {},
     });
-    // Sorts before Note and Copy by priority, as Ask AI does.
+    // Sorts before Note and Share by priority, as Ask AI does.
     state.tools.registerVerseToolbarTool({
       id: "test-ask-ai",
       priority: 80,
@@ -2845,14 +2861,8 @@ describe("BibleReaderToolbar — mobile verse sheet drag", () => {
     });
     const handle = await renderSheet();
 
-    const collapsedRow = ["Highlight", "Save", "Note", "Copy"];
-    const drawer = [
-      "Share",
-      "Compare",
-      "Ask AI",
-      "test-extra-one",
-      "test-extra-two",
-    ];
+    const collapsedRow = ["Highlight", "Save", "Note", "Share"];
+    const drawer = ["Compare", "Ask AI", "test-extra-one", "test-extra-two"];
     expect(alwaysVisibleLabels()).toEqual(collapsedRow);
 
     // In the drawer, but clipped shut until it opens.
@@ -2869,14 +2879,10 @@ describe("BibleReaderToolbar — mobile verse sheet drag", () => {
     expect(pinnedLabels()).toEqual(drawer);
   });
 
-  it("starts the drawer with Share when Compare is not installed", async () => {
+  it("starts the drawer with the extension tools when Compare is not installed", async () => {
     await renderSheet();
 
-    expect(pinnedLabels()).toEqual([
-      "Share",
-      "test-extra-one",
-      "test-extra-two",
-    ]);
+    expect(pinnedLabels()).toEqual(["test-extra-one", "test-extra-two"]);
   });
 
   it("keeps the drawer's actions pinned when the note still has room below them", async () => {
@@ -3765,10 +3771,9 @@ describe("BibleReaderToolbar — mobile verse sheet drag", () => {
   it("keeps a first-row submenu inline, on the card", async () => {
     const onSelect = vi.fn();
     registerMenuTool("primary-menu", "Primary menu", 1, onSelect);
-    // Highlight, Save, Note, Copy, then Share fill the sheet ahead of any
-    // other tool whatever its priority; dropping Copy and Share frees the
-    // fourth slot for this tool.
-    state.tools.unregisterVerseToolbarTool("copy-verse");
+    // Highlight, Save, Note, then Share fill the sheet ahead of any other tool
+    // whatever its priority; dropping Share frees the fourth slot for this
+    // tool.
     state.tools.unregisterVerseToolbarTool("share-verse");
     await renderSheet();
 
@@ -4135,6 +4140,18 @@ describe("BibleReaderToolbar — mobile verse sheet annotations", () => {
     });
   }
 
+  // Highlight, Save, Note, and Share fill the collapsed row, so the drawer
+  // only shows pinned actions once a tool lands past them.
+  function registerDrawerTool() {
+    state.tools.registerVerseToolbarTool({
+      id: "test-drawer-tool",
+      priority: 500,
+      title: "Drawer tool",
+      icon: () => <span className="material-symbols-outlined">star</span>,
+      onSelect: () => {},
+    });
+  }
+
   it("opens a verse marker's note below the pinned actions instead of underneath them", async () => {
     const { readingState, chapter, firstVerse } = getFirstVerse();
     const verses = chapter.chapter.content.filter(
@@ -4162,6 +4179,7 @@ describe("BibleReaderToolbar — mobile verse sheet annotations", () => {
         data: { type: "comment", html: "<p>Target</p>" },
       },
     ]);
+    registerDrawerTool();
     await renderSheet();
 
     const scroll = trackScrollTop(overflow()!);
@@ -4229,6 +4247,7 @@ describe("BibleReaderToolbar — mobile verse sheet annotations", () => {
         data: { type: "comment", html: "<p>Target</p>" },
       },
     ]);
+    registerDrawerTool();
     await renderSheet();
 
     // The note has to already be in the document. The jump looks it up on
@@ -4337,6 +4356,7 @@ describe("BibleReaderToolbar — mobile verse sheet annotations", () => {
           data: { type: "comment", html: "<p>Target</p>" },
         },
       ]);
+      registerDrawerTool();
       await renderSheet();
 
       const pinned = container.querySelector<HTMLElement>(
@@ -4837,8 +4857,8 @@ describe("BibleReaderToolbar — mobile verse sheet discovered content", () => {
     expect(discovered()?.textContent).not.toContain("Chapter overview");
   });
 
-  it("shows the reader's notes before the discovered content", async () => {
-    await setUp();
+  /** Gives the first verse one of the reader's own notes. */
+  async function addNote() {
     const { readingState, chapter, firstVerse } = getFirstVerse();
     const annotationsSignal = signal<Annotation[]>([
       {
@@ -4857,21 +4877,161 @@ describe("BibleReaderToolbar — mobile verse sheet discovered content", () => {
         chapter.chapter.number
       );
     });
+  }
+
+  const notes = () => container.querySelector(".sb-verse-toolbar-annotations");
+  const pills = () =>
+    Array.from(
+      container.querySelectorAll<HTMLButtonElement>(
+        ".sb-verse-toolbar-filters .sb-filter-pill"
+      )
+    );
+  const pick = (label: string) =>
+    act(async () => {
+      pills()
+        .find((pill) => pill.textContent === label)!
+        .click();
+    });
+
+  it("shows the reader's notes before the discovered content", async () => {
+    await setUp();
+    await addNote();
     await provideContent();
     const handle = await renderSheet();
 
     await expand(handle);
 
-    const notes = container.querySelector(".sb-verse-toolbar-annotations");
-    expect(notes).not.toBeNull();
+    expect(notes()).not.toBeNull();
     expect(discovered()).not.toBeNull();
     expect(
-      notes!.compareDocumentPosition(discovered()!) &
+      notes()!.compareDocumentPosition(discovered()!) &
         Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
   });
 
-  it("shows nothing when the reader has turned discovered content off", async () => {
+  it("narrows the sheet to the reader's notes or to one kind of content with its pills", async () => {
+    await setUp();
+    await addNote();
+    await provideContent();
+    const handle = await renderSheet();
+    await expand(handle);
+
+    expect(pills().map((pill) => pill.textContent)).toEqual([
+      "All",
+      "Notes",
+      "Test references",
+    ]);
+
+    await pick("Notes");
+    expect(notes()?.textContent).toContain("My note");
+    expect(discovered()).toBeNull();
+
+    await pick("Test references");
+    expect(notes()).toBeNull();
+    expect(discovered()?.textContent).toContain("First verse card");
+
+    await pick("All");
+    expect(notes()).not.toBeNull();
+    expect(discovered()).not.toBeNull();
+  });
+
+  it("starts the next verse's sheet on All", async () => {
+    await setUp();
+    await addNote();
+    await provideContent();
+    const handle = await renderSheet();
+    await expand(handle);
+    await pick("Test references");
+
+    const { readingState, chapter, firstVerse } = getFirstVerse();
+    await act(async () => {
+      readingState.clearSelectedVerses();
+    });
+    await act(async () => {
+      readingState.selectVerse(
+        {
+          bookId: chapter.book.id,
+          chapterNumber: chapter.chapter.number,
+          verse: firstVerse,
+          translationId: chapter.translation.id,
+        },
+        10,
+        10
+      );
+    });
+    await expand(
+      container.querySelector<HTMLElement>(".sb-bottom-sheet-handle-area")!
+    );
+
+    expect(
+      pills().find((pill) => pill.getAttribute("aria-selected") === "true")
+        ?.textContent
+    ).toBe("All");
+    expect(notes()).not.toBeNull();
+  });
+
+  it("has no pills when the verse has only one kind of content and no notes", async () => {
+    await setUp();
+    await provideContent();
+    const handle = await renderSheet();
+
+    await expand(handle);
+
+    expect(discovered()).not.toBeNull();
+    expect(pills()).toHaveLength(0);
+  });
+
+  it("has pills for two kinds of content, even without notes", async () => {
+    await setUp();
+    const { readingState, chapter, firstVerse } = getFirstVerse();
+    await act(async () => {
+      state.discover.registerContentType({
+        id: "test_videos",
+        title: "Test videos",
+        layout: "custom",
+      });
+      state.discover.registerDiscoverProvider({
+        id: "test-video-provider",
+        title: "Videos",
+        description: "",
+        discover: () => [
+          {
+            type: "content",
+            contentType: "test_videos",
+            verses: [firstVerse.number],
+            title: "First verse video",
+            description: "",
+            reference: {
+              book: chapter.book.id,
+              chapter: chapter.chapter.number,
+              verse: firstVerse.number,
+            },
+            content: <span>First verse video card</span>,
+          },
+        ],
+      });
+    });
+    await provideContent();
+    const hasType = (type: string) =>
+      readingState.discoveredContent.value.some((group) =>
+        group.results.some((result) => result.contentType === type)
+      );
+    await waitFor(() => hasType("test_videos") && hasType("test_refs"));
+    const handle = await renderSheet();
+    await expand(handle);
+
+    expect(pills().map((pill) => pill.textContent)).toEqual([
+      "All",
+      "Test videos",
+      "Test references",
+    ]);
+
+    await pick("Test videos");
+    expect(discovered()?.textContent).toContain("First verse video card");
+    expect(discovered()?.textContent).not.toContain("First verse card");
+  });
+
+  it("still shows a verse's content when the compact panel is hidden", async () => {
     await setUp();
     await provideContent();
     await act(async () => {
@@ -4881,7 +5041,7 @@ describe("BibleReaderToolbar — mobile verse sheet discovered content", () => {
 
     await expand(handle);
 
-    expect(discovered()).toBeNull();
+    expect(discovered()?.textContent).toContain("First verse card");
   });
 
   it("isn't shown in a compact embed at phone width", async () => {
@@ -5155,7 +5315,7 @@ describe("BibleReaderToolbar — the mobile Today tab", () => {
 });
 
 /**
- * The mobile bottom bar is fixed at five tabs — Today, You, Bible, Search,
+ * The mobile bottom bar is fixed at five tabs — Today, You, Bible, Discover,
  * More — and everything else (Saves, Chat, Tabs, extension tools) is
  * reached from the More menu. `?chatFirst=true` does not change that set; on
  * mobile it only lifts Chat to the top of the More menu, and on desktop/laptop
@@ -5257,7 +5417,7 @@ describe("BibleReaderToolbar — the mobile bottom tab bar", () => {
       "Today",
       "You",
       "Bible",
-      "Search",
+      "Discover",
       "More",
     ]);
   });
@@ -5400,9 +5560,9 @@ describe("BibleReaderToolbar — the mobile bottom tab bar", () => {
     expect(state.saves.isFilterActive.value).toBe(true);
   });
 
-  it("closes Chat when opening Search, Today, or Bible", async () => {
+  it("closes Chat when opening Discover, Today, or Bible", async () => {
     const { state } = await renderToolbar({ chatFirst: true });
-    const searchTab = tabButton("Search");
+    const searchTab = tabButton("Discover");
     const todayTab = tabButton("Today");
     const bibleTab = tabButton("Bible");
     if (!searchTab || !todayTab || !bibleTab) {
@@ -5418,7 +5578,7 @@ describe("BibleReaderToolbar — the mobile bottom tab bar", () => {
     await openChatFromMore();
     await tap(searchTab);
     expect(state.sidebar.isChatPanelOpen.value).toBe(false);
-    expect(state.sidebar.isSearchPanelOpen.value).toBe(true);
+    expect(state.app.isDiscoverOpen.value).toBe(true);
 
     await openChatFromMore();
     await tap(todayTab);
@@ -5439,7 +5599,7 @@ describe("BibleReaderToolbar — the mobile bottom tab bar", () => {
         "Today",
         "You",
         "Bible",
-        "Search",
+        "Discover",
         "More",
       ]);
     }
@@ -5514,10 +5674,10 @@ describe("BibleReaderToolbar — chat-first desktop / laptop toolbar", () => {
     await renderToolbar({ chatFirst: true });
 
     expect(toolbarButton("Chat")).not.toBeNull();
-    // Chat sits ahead of other controllable tools like Search.
+    // Chat sits ahead of other controllable tools like Discover.
     const labels = labeledLabels();
     const chatIndex = labels.indexOf("Chat");
-    const searchIndex = labels.indexOf("Search");
+    const searchIndex = labels.indexOf("Discover");
     expect(chatIndex).toBeGreaterThanOrEqual(0);
     if (searchIndex >= 0) {
       expect(chatIndex).toBeLessThan(searchIndex);
@@ -5531,7 +5691,7 @@ describe("BibleReaderToolbar — chat-first desktop / laptop toolbar", () => {
       )
     ).map((el) => el.getAttribute("aria-label"));
 
-  it("puts Chat in Search's place and Search in More when the tools don't fit", async () => {
+  it("shows both Chat and Discover, with no More, when they fit", async () => {
     await renderToolbar({ chatFirst: true });
 
     expect(barLabels()).toEqual([
@@ -5539,9 +5699,26 @@ describe("BibleReaderToolbar — chat-first desktop / laptop toolbar", () => {
       "Today",
       "Books",
       "Chat",
-      "More",
+      "Discover",
       "Next Chapter",
     ]);
+  });
+
+  it("keeps Chat on the bar and puts what doesn't fit in More", async () => {
+    const { state } = await renderToolbar({ chatFirst: true });
+    await act(async () => {
+      state.tools.registerToolbarTool({
+        id: "ext-one",
+        priority: 1,
+        title: "Extension One",
+        icon: () => <span>ext-one</span>,
+        isVisible: () => true,
+        onSelect: vi.fn(),
+      });
+    });
+
+    expect(barLabels()).toEqual(expect.arrayContaining(["Chat", "More"]));
+    expect(barLabels()).not.toContain("Discover");
 
     await act(async () => {
       toolbarButton("More")!.dispatchEvent(
@@ -5552,23 +5729,7 @@ describe("BibleReaderToolbar — chat-first desktop / laptop toolbar", () => {
       Array.from(container.querySelectorAll(".sb-more-menu-label")).map(
         (el) => el.textContent
       )
-    ).toEqual(expect.arrayContaining(["Search", "Discover"]));
-  });
-
-  it("shows both Chat and Search, with no More, when they fit", async () => {
-    const { state } = await renderToolbar({ chatFirst: true });
-    await act(async () => {
-      state.tools.unregisterToolbarTool("open-discover");
-    });
-
-    expect(barLabels()).toEqual([
-      "Previous Chapter",
-      "Today",
-      "Books",
-      "Chat",
-      "Search",
-      "Next Chapter",
-    ]);
+    ).toEqual(expect.arrayContaining(["Discover", "Extension One"]));
   });
 
   it("shows Chat even when there are no providers or chats under chat-first", async () => {
@@ -5712,7 +5873,7 @@ describe("BibleReaderToolbar — chat-first viewport resize", () => {
       Array.from(
         container.querySelectorAll(".sb-reader-toolbar-mobile-tab-label")
       ).map((el) => el.textContent)
-    ).toEqual(["Today", "You", "Bible", "Search", "More"]);
+    ).toEqual(["Today", "You", "Bible", "Discover", "More"]);
   });
 
   it("keeps the chat panel open across a mobile ↔ desktop resize under chat-first", async () => {
@@ -5786,6 +5947,106 @@ describe("BibleReaderToolbar chapter navigation links", () => {
       container.querySelector('button[aria-label="Previous Chapter"]')
     ).not.toBeNull();
   });
+
+  it("stays usable without an error when the last tab closes", async () => {
+    const state = await createTestSeedBibleState({
+      responses: createPrivateEndpointResponses(),
+    });
+    await act(async () => {
+      window.dispatchEvent(new Event("resize"));
+    });
+    await act(async () => {
+      render(
+        <TestHost state={state}>
+          <BibleReaderToolbar state={state} />
+        </TestHost>,
+        container
+      );
+    });
+    const nextChapterLink = () =>
+      container.querySelector('a[aria-label="Next Chapter"]');
+    expect(nextChapterLink()).not.toBeNull();
+
+    const errors: string[] = [];
+    const onError = (event: ErrorEvent) => {
+      event.preventDefault();
+      errors.push(event.message);
+    };
+    window.addEventListener("error", onError);
+    try {
+      // Not in `act`, which would run the toolbar's effects in a different
+      // order from the browser and hide the error.
+      state.tabs.removeTab(state.tabs.selectedTabId.value);
+      await waitFor(() => nextChapterLink() === null);
+      // The effects run after the frame that follows the re-render.
+      await new Promise((resolve) =>
+        requestAnimationFrame(() => setTimeout(resolve))
+      );
+    } finally {
+      window.removeEventListener("error", onError);
+    }
+
+    expect(errors).toEqual([]);
+    const button = (label: string) =>
+      container.querySelector<HTMLButtonElement>(
+        `button[aria-label="${label}"]`
+      );
+    // There is no chapter to move from, but everything else still works.
+    expect(button("Previous Chapter")?.disabled).toBe(true);
+    expect(button("Next Chapter")?.disabled).toBe(true);
+    expect(button("Books")?.disabled).toBe(false);
+    expect(button("Discover")?.disabled).toBe(false);
+  });
+
+  it.each([
+    ["desktop", 1200, 'button[aria-label="Books"]'],
+    ["mobile", MOBILE_VIEWPORT_WIDTH, ".sb-reader-floating-nav-label"],
+  ])(
+    "opens a new tab for a chapter picked with no tabs open on %s",
+    async (_name, width, booksSelector) => {
+      window.innerWidth = width;
+      const state = await createTestSeedBibleState({
+        responses: createPrivateEndpointResponses(),
+      });
+      await act(async () => {
+        window.dispatchEvent(new Event("resize"));
+      });
+      await act(async () => {
+        state.tabs.removeTab(state.tabs.selectedTabId.value);
+      });
+      expect(state.tabs.tabs.value).toEqual([]);
+      await act(async () => {
+        render(
+          <TestHost state={state}>
+            <BibleReaderToolbar state={state} />
+          </TestHost>,
+          container
+        );
+      });
+
+      const books = container.querySelector<HTMLButtonElement>(booksSelector);
+      expect(books?.textContent).toContain("Books");
+      await act(async () => {
+        books!.click();
+      });
+      expect(state.selector.isOpen.value).toBe(true);
+      await waitFor(() => state.selector.selectedTranslationId.value !== null);
+
+      await act(async () => {
+        await state.selector.selectChapter("GEN", 2);
+      });
+
+      expect(state.selector.isOpen.value).toBe(false);
+      expect(state.tabs.tabs.value).toHaveLength(1);
+      const tab = state.tabs.tabs.value[0]!;
+      expect(state.tabs.selectedTabId.value).toBe(tab.id);
+      expect(state.tabsLayout.slots.value.map((slot) => slot.tab?.id)).toEqual([
+        tab.id,
+      ]);
+      expect(tab.readingState.bookId.value).toBe("GEN");
+      expect(tab.readingState.chapterNumber.value).toBe(2);
+    }
+  );
 
   /**
    * Server-renders the toolbar against a state built here rather than by
@@ -6254,7 +6515,7 @@ describe("BibleReaderToolbar — compact embed", () => {
     ).toBeGreaterThan(0);
   });
 
-  it("keeps copy and share on the verse toolbar and drops the other verse actions", async () => {
+  it("keeps share on the verse toolbar and drops the other verse actions", async () => {
     const state = await renderToolbar({
       width: MOBILE_VIEWPORT_WIDTH,
       embed: true,
@@ -6285,13 +6546,12 @@ describe("BibleReaderToolbar — compact embed", () => {
       container.querySelectorAll(".sb-verse-toolbar-action")
     ).map((button) => button.getAttribute("aria-label"));
 
-    expect(labels).toContain("Copy");
     expect(labels).toContain("Share");
     expect(labels).not.toContain("Highlight selection");
     expect(labels).not.toContain("Save");
     expect(labels).not.toContain("Note");
     expect(labels).not.toContain("Cancel");
-    // Copy and Share fit on the first row, so there is nothing the swipe
+    // Share fits on the first row, so there is nothing the swipe
     // hint could reveal.
     expect(container.querySelector(".sb-verse-toolbar-overflow")).toBeNull();
     expect(container.querySelector(".sb-verse-toolbar-swipe-hint")).toBeNull();
@@ -6539,6 +6799,7 @@ describe("BibleReaderToolbar — answers to a playing question in a shared sessi
         setQuestionAnswer: vi.fn(),
         // With the group, so its bar stays out of the way.
         isAwayFromGroup: signal(false),
+        follow: signal(null),
         incomingComeBackRequest: signal(null),
         audioOffer: signal(null),
         leadsSharedAudio: signal(false),
@@ -6638,6 +6899,7 @@ describe("BibleReaderToolbar — away from the session group", () => {
       offeredAudio = false,
       leadingAudio = false,
       listening = null as "with-group" | "on-own" | null,
+      following = null as "active" | "paused" | null,
     } = {}
   ) {
     window.innerWidth = viewportWidth;
@@ -6667,6 +6929,20 @@ describe("BibleReaderToolbar — away from the session group", () => {
     });
     const dismissComeBackRequest = vi.fn(() => {
       incomingComeBackRequest.value = null;
+    });
+    const follow = signal<{
+      connectionId: string;
+      status: "active" | "paused";
+    } | null>(
+      following ? { connectionId: "conn-host", status: following } : null
+    );
+    const stopFollowing = vi.fn(() => {
+      follow.value = null;
+    });
+    const resumeFollowing = vi.fn(() => {
+      if (follow.value) {
+        follow.value = { ...follow.value, status: "active" };
+      }
     });
     const audioOffer = signal(
       offeredAudio
@@ -6756,6 +7032,9 @@ describe("BibleReaderToolbar — away from the session group", () => {
       rejoinGroup,
       incomingComeBackRequest,
       dismissComeBackRequest,
+      follow,
+      stopFollowing,
+      resumeFollowing,
       audioOffer,
       listenAlong,
       dismissAudioOffer,
@@ -6783,6 +7062,8 @@ describe("BibleReaderToolbar — away from the session group", () => {
       state,
       rejoinGroup,
       dismissComeBackRequest,
+      stopFollowing,
+      resumeFollowing,
       listenAlong,
       dismissAudioOffer,
       audioListeners,
@@ -6984,6 +7265,62 @@ describe("BibleReaderToolbar — away from the session group", () => {
     expect(groupBar()!.textContent).toContain(
       "Listening to Exodus 2 with the group"
     );
+  });
+
+  it("shows who the reader follows in the toolbar on mobile and stops following", async () => {
+    const { stopFollowing } = await renderInSession(
+      MOBILE_VIEWPORT_WIDTH,
+      false,
+      { following: "active" }
+    );
+
+    const bar = groupBar()!;
+    expect(bar.parentElement?.classList).toContain("sb-reader-floating-nav");
+    expect(bar.textContent).toContain("Following Grace");
+    // No floating note hovering above the toolbar any more.
+    expect(document.querySelector(".sb-follow-note")).toBeNull();
+
+    const stop = bar.querySelector<HTMLButtonElement>(
+      'button[aria-label="Stop following Grace"]'
+    )!;
+    await act(async () => {
+      stop.click();
+    });
+
+    expect(stopFollowing).toHaveBeenCalledTimes(1);
+    expect(groupBar()).toBeNull();
+  });
+
+  it("puts following ahead of the way back to the group on desktop", async () => {
+    await renderInSession(1200, true, { following: "active" });
+
+    const bar = groupBar()!;
+    const toolbar = bar.parentElement!;
+    expect(toolbar.classList).toContain("sb-reader-toolbar-has-group-bar");
+    expect(bar.textContent).toContain("Following Grace");
+    expect(bar.textContent).not.toContain("Group is on");
+  });
+
+  it("offers to resume or stop after the reader scrolls away from who they follow", async () => {
+    const { resumeFollowing, stopFollowing } = await renderInSession(
+      1200,
+      false,
+      { following: "paused" }
+    );
+
+    expect(groupBar()!.textContent).toContain("Paused following");
+    expect(groupBar()!.textContent).toContain("Grace");
+    const resume = groupBar()!.querySelector<HTMLButtonElement>(
+      'button[aria-label="Resume following Grace"]'
+    )!;
+    await act(async () => {
+      resume.click();
+    });
+
+    expect(resumeFollowing).toHaveBeenCalledTimes(1);
+    expect(groupBar()!.textContent).toContain("Following Grace");
+    expect(groupBar()!.textContent).not.toContain("Paused");
+    expect(stopFollowing).not.toHaveBeenCalled();
   });
 
   it("shows nothing while the reader is with the group", async () => {

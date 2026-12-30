@@ -31,6 +31,7 @@ exports[`ThemeManager CSS helpers > generateThemeCssVariables > converts theme v
 --sb-selected-tab-border: 1px solid #111111;
 --sb-selected-tab-background: #f5f5f5;
 --sb-selected-tab-font-color: #111111;
+--sb-custom-font-family: Test Sans;
 --sb-highlight-yellow-color: #fff59d;
 --sb-highlight-yellow-font-color: #333333;
 --sb-highlight-yellow-words-of-jesus-font-color: #b45309;

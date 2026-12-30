@@ -22,3 +22,8 @@
     transition: none;
   }
 }
+
+.sb-create-menu-external-icon {
+  margin-inline-start: auto;
+  font-size: var(--sb-font-size-16);
+}

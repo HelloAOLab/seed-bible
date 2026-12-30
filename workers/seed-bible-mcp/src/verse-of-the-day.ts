@@ -7,13 +7,15 @@ import {
   type VerseOfTheDayHoliday,
 } from "../../../packages/seed-bible/seed-bible/managers/verseOfTheDay";
 import {
+  cachedDownload,
   chapterUrl,
   fetchSimpleChapterJson,
   makeResultId,
+  missingBookMessage,
   passageTitle,
-  seedBibleUrl,
   simpleChapterVerses,
 } from "./bible";
+import { seedBibleLinks } from "./seed-bible-link";
 
 /**
  * A verse (or short passage) in the verse-of-the-day dataset.
@@ -86,24 +88,17 @@ const versesCache = new Map<string, Promise<VerseOfTheDayList>>();
 export function fetchVerseOfTheDayList(
   apiBase: string
 ): Promise<VerseOfTheDayList> {
-  let cached = versesCache.get(apiBase);
-  if (!cached) {
-    cached = (async () => {
-      const res = await fetch(
-        `${apiBase}/d/${VERSE_OF_THE_DAY_DATASET}/verses.json`
+  return cachedDownload(versesCache, apiBase, async () => {
+    const res = await fetch(
+      `${apiBase}/d/${VERSE_OF_THE_DAY_DATASET}/verses.json`
+    );
+    if (!res.ok) {
+      throw new Error(
+        `The verse of the day list is not available (verses.json request failed: ${res.status}).`
       );
-      if (!res.ok) {
-        throw new Error(
-          `The verse of the day list is not available (verses.json request failed: ${res.status}).`
-        );
-      }
-      return verseOfTheDayListSchema.parse(await res.json());
-    })();
-    // Don't keep failed requests, so a later call can try again.
-    cached.catch(() => versesCache.delete(apiBase));
-    versesCache.set(apiBase, cached);
-  }
-  return cached;
+    }
+    return verseOfTheDayListSchema.parse(await res.json());
+  });
 }
 
 /**
@@ -112,8 +107,8 @@ export function fetchVerseOfTheDayList(
 export interface GetVerseOfTheDayOptions {
   /** The date, as a `YYYY-MM-DD` string. Defaults to today in UTC. */
   date?: string;
-  /** The API translation id to get the text from. Defaults to BSB. */
-  translation?: string;
+  /** The API translation id to get the text from. */
+  translation: string;
   /** The seed that the order is derived from. Defaults to "" (the standard order). */
   seed?: string;
   /** Only pick from the verses in this category. */
@@ -126,10 +121,10 @@ export interface GetVerseOfTheDayOptions {
  */
 export async function getVerseOfTheDay(
   apiBase: string,
-  options: GetVerseOfTheDayOptions = {}
+  options: GetVerseOfTheDayOptions
 ) {
   const date = options.date ?? todayUtc();
-  const translation = options.translation ?? "BSB";
+  const { translation } = options;
   getDayNumber(date); // Validates the date before anything is downloaded.
 
   const { verses, holidays } = await fetchVerseOfTheDayList(apiBase);
@@ -149,17 +144,28 @@ export async function getVerseOfTheDay(
   const holiday = holidays.find((h) => entry.categories.includes(h.id));
   const { book, chapter, verse, endVerse } = entry;
   const verseRange = endVerse ? `${verse}-${endVerse}` : `${verse}`;
-  const chapterJson = await fetchSimpleChapterJson(
-    apiBase,
-    translation,
-    book,
-    chapter
-  );
+  let chapterJson: unknown;
+  let missingBook: string | null = null;
+  try {
+    chapterJson = await fetchSimpleChapterJson(
+      apiBase,
+      translation,
+      book,
+      chapter
+    );
+  } catch (err) {
+    // Some translations are partial (a New Testament has no Proverbs).
+    // If the check fails too, the chapter's own error is the one to report.
+    missingBook = await missingBookMessage(apiBase, translation, book).catch(
+      () => null
+    );
+    if (!missingBook) throw err;
+  }
 
   // Join the text of each verse, keeping the order of the chapter.
   // A verse can be split into several items (e.g. around a heading).
   const texts = new Map<number, string[]>();
-  for (const item of simpleChapterVerses(chapterJson)) {
+  for (const item of missingBook ? [] : simpleChapterVerses(chapterJson)) {
     if (item.number >= verse && item.number <= (endVerse ?? verse)) {
       const parts = texts.get(item.number) ?? [];
       parts.push(item.text.trim());
@@ -181,20 +187,28 @@ export async function getVerseOfTheDay(
           })
           .join("\n");
 
+  const passage = { translation, book, chapter, verses: verseRange };
   return {
     date,
-    id: makeResultId(translation, book, chapter, verseRange),
-    title: passageTitle(translation, book, chapter, verseRange),
+    id: makeResultId(passage),
+    title: passageTitle(passage),
     text,
     ...(text === null
       ? {
-          note: `${book} ${chapter}:${missing.join(", ")} is missing from the ${translation} translation, so the text isn't available. Try another translation.`,
+          note:
+            missingBook ??
+            `${book} ${chapter}:${missing.join(", ")} is missing from the ${translation} translation, so the text isn't available. Try another translation.`,
         }
       : {}),
     categories: entry.categories,
     ...(holiday ? { holiday: holiday.name ?? holiday.id } : {}),
-    url: chapterUrl(apiBase, translation, book, chapter),
-    seedBibleUrl: seedBibleUrl(translation, book, chapter),
+    // A translation without the book would make both links dead ends.
+    ...(missingBook
+      ? {}
+      : {
+          url: chapterUrl(apiBase, translation, book, chapter),
+          seedBibleUrl: seedBibleLinks(passage, { translation })[0]!.url,
+        }),
     metadata: {
       translation,
       book,

@@ -3,6 +3,11 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { signal, type Signal } from "@preact/signals";
 import { YourContentPane } from "@packages/seed-bible/seed-bible/components/YourContentPane/YourContentPane";
+import {
+  AppConfigProvider,
+  DEFAULT_APP_CONFIG,
+  type AppConfig,
+} from "@packages/seed-bible/seed-bible/app/appConfig";
 import { highlightKey } from "@packages/seed-bible/seed-bible/managers/YourContentManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import type { Annotation } from "@packages/seed-bible/seed-bible/managers/AnnotationsManager";
@@ -21,8 +26,13 @@ import { createInMemoryRecordStore } from "@packages/seed-bible/seed-bible/manag
 import type { CasualOSManager } from "@packages/seed-bible/seed-bible/managers/OsManager";
 import type { LoginManager } from "@packages/seed-bible/seed-bible/managers/LoginManager";
 import type { Playlist } from "@packages/seed-bible/seed-bible/managers/PlaylistManager";
-import type { ContentLoadStatus } from "@packages/seed-bible/seed-bible/managers/YourContentManager";
+import type {
+  ContentList,
+  ContentLoadStatus,
+  ContentSource,
+} from "@packages/seed-bible/seed-bible/managers/YourContentManager";
 import type { GalleryPhoto } from "@packages/seed-bible/seed-bible/managers/UserGalleryManager";
+import { createPublishedExtensionsManager } from "@packages/seed-bible/seed-bible/managers/PublishedExtensionsManager";
 import type { SeedBibleCustomization } from "@packages/seed-bible/seed-bible/managers/CustomizationsManager";
 import type { Translation } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
 import { LIGHT_THEME } from "@packages/seed-bible/seed-bible/managers/ThemeManager";
@@ -181,6 +191,14 @@ function bookmark(
 }
 
 interface StateOptions {
+  /** Records under `extension-sets/` in the user's record. */
+  publishedSets?: { address: string; data: unknown }[];
+  /** Holds the published-extensions listing until `releasePublishedList`. */
+  holdPublishedList?: boolean;
+  /** Makes listing the published extensions fail. */
+  publishedListError?: Error;
+  /** Makes erasing a published set fail with this error code. */
+  publishedEraseError?: string;
   annotations?: Annotation[];
   highlights?: StoredHighlight[];
   saves?: Save[];
@@ -214,6 +232,10 @@ interface StateOptions {
   highlightVerseText?: Record<string, string>;
   isReadingHighlightVerseText?: boolean;
   status?: ContentLoadStatus;
+  /** Where the loaded annotations and highlights came from. */
+  source?: ContentSource;
+  /** The lists that couldn't be read while the other one could. */
+  failedLists?: ContentList[];
   /** Makes the server delete fail, so the optimistic removal has to roll back. */
   deleteError?: Error;
   /** Replies the server fails to delete after deleting their note. */
@@ -292,6 +314,7 @@ function createState(options: StateOptions = {}) {
   );
   const login = {
     userId: signal(options.userId === undefined ? "user-1" : options.userId),
+    login: vi.fn(async () => undefined),
     getUserProfile: vi.fn(async (userId: string) => ({
       name: options.profileNames?.[userId],
     })),
@@ -415,14 +438,45 @@ function createState(options: StateOptions = {}) {
     }
   });
   const closePane = vi.fn();
+  // Published extensions run on the real manager, with the records server
+  // faked under it.
+  let releasePublishedList = () => {};
+  const publishedListReleased = options.holdPublishedList
+    ? new Promise<void>((resolve) => {
+        releasePublishedList = resolve;
+      })
+    : Promise.resolve();
+  const listDataWithPrefix = vi.fn(async () => {
+    if (options.holdPublishedList) await publishedListReleased;
+    if (options.publishedListError) throw options.publishedListError;
+    return options.publishedSets ?? [];
+  });
+  const eraseData = vi.fn(async () =>
+    options.publishedEraseError
+      ? { success: false, errorCode: options.publishedEraseError }
+      : { success: true }
+  );
+  const eraseFile = vi.fn(async () => ({ success: true }));
+  const publishedExtensions = createPublishedExtensionsManager({
+    os: { listDataWithPrefix, eraseData, eraseFile } as never,
+    login: login as unknown as LoginManager,
+    navigation: {
+      basePath: "",
+      currentUrl: signal(new URL("https://seedbible.org/")),
+    } as never,
+    recordsEndpoint: "https://records.example.com",
+  });
 
   const state = {
+    publishedExtensions,
     yourContent: {
       query,
       filter,
       annotations: signal(options.annotations ?? []),
       highlights: signal(options.highlights ?? []),
       status: signal(options.status ?? "ready"),
+      source: signal(options.source ?? "account"),
+      failedLists: signal(new Set(options.failedLists ?? [])),
       load,
       removeAnnotation,
       restoreAnnotation,
@@ -473,7 +527,12 @@ function createState(options: StateOptions = {}) {
       deletePlaylist: vi.fn(async () => {}),
     },
     modals: { openModal, closeModal },
-    app: { toast },
+    app: {
+      toast,
+      isMinimalEmbed: signal(false),
+      isMobile: signal(false),
+      siteName: signal(""),
+    },
     annotations: {
       deleteAnnotationAndRefresh,
       loadVisibleAnnotationsForChapter: vi.fn(
@@ -532,6 +591,10 @@ function createState(options: StateOptions = {}) {
     query,
     filter,
     syncPhotos,
+    listDataWithPrefix,
+    releasePublishedList: () => releasePublishedList(),
+    eraseData,
+    eraseFile,
     loadCustomizations,
     removeCustomization,
     getTranslationBooks,
@@ -550,6 +613,26 @@ function customization(id: string, name: string): SeedBibleCustomization {
     extensionSettingDefaults: {},
     extensionSensitiveProxies: {},
   } as unknown as SeedBibleCustomization;
+}
+
+/** A set as `seed-bible-extension-scripts publish` writes it. */
+function publishedSet(id: string, title: string, description = "") {
+  return {
+    address: `extension-sets/${id}`,
+    data: {
+      id,
+      extensions: [
+        {
+          url: `https://files.example.com/${id}.js`,
+          meta: {
+            id,
+            version: "1.2.0",
+            translations: { en: { title, description } },
+          },
+        },
+      ],
+    },
+  };
 }
 
 function photo(
@@ -598,22 +681,29 @@ describe("YourContentPane", () => {
     }
   });
 
-  function renderPane(state: SeedBibleState) {
+  function renderPane(state: SeedBibleState, config?: AppConfig) {
+    const pane = (
+      <YourContentPane
+        state={state}
+        onOpenPassage={onOpenPassage}
+        onOpenAnnotationThread={onOpenAnnotationThread}
+        onPlayPlaylist={onPlayPlaylist}
+        onOpenSavedPlaylist={onOpenSavedPlaylist}
+        onEditPlaylist={onEditPlaylist}
+        onEditAnnotation={onEditAnnotation}
+        onOpenReadingPlan={onOpenReadingPlan}
+        onEditReadingPlan={onEditReadingPlan}
+        onEditCustomization={onEditCustomization}
+        onLeaveToCreate={vi.fn()}
+      />
+    );
     act(() => {
       render(
-        <YourContentPane
-          state={state}
-          onOpenPassage={onOpenPassage}
-          onOpenAnnotationThread={onOpenAnnotationThread}
-          onPlayPlaylist={onPlayPlaylist}
-          onOpenSavedPlaylist={onOpenSavedPlaylist}
-          onEditPlaylist={onEditPlaylist}
-          onEditAnnotation={onEditAnnotation}
-          onOpenReadingPlan={onOpenReadingPlan}
-          onEditReadingPlan={onEditReadingPlan}
-          onEditCustomization={onEditCustomization}
-          onLeaveToCreate={vi.fn()}
-        />,
+        config ? (
+          <AppConfigProvider value={config}>{pane}</AppConfigProvider>
+        ) : (
+          pane
+        ),
         container
       );
     });
@@ -1071,7 +1161,9 @@ describe("YourContentPane", () => {
     });
 
     const statusText = () =>
-      Array.from(container.querySelectorAll(".sb-content-status"))
+      Array.from(
+        container.querySelectorAll(".sb-content-status, .sb-content-loading")
+      )
         .map((el) => el.textContent)
         .join(" | ");
 
@@ -1161,6 +1253,43 @@ describe("YourContentPane", () => {
 
       expect(getBookmarksRecord).not.toHaveBeenCalled();
       expect(rows()).toHaveLength(0);
+    });
+
+    it("shows the bookmarks a signed-out visitor made on this device", async () => {
+      const { state } = createState({ userId: null });
+      await act(async () => {
+        await state.bookmarks.createBookmark(
+          { name: "Sermon prep", colorId: "orange" },
+          { translationId: "BSB", bookId: "JHN", chapterNumber: 3 }
+        );
+      });
+      await renderWithBookmarks(state);
+
+      expect(names()).toEqual(["Sermon prep"]);
+    });
+
+    it("lists a signed-out visitor's bookmarks on See all, without asking them to sign in", async () => {
+      const { state, filter } = createState({ userId: null, source: "device" });
+      await act(async () => {
+        for (const name of ["A", "B", "C", "D"]) {
+          await state.bookmarks.createBookmark(
+            { name, colorId: "orange" },
+            { translationId: "BSB", bookId: "JHN", chapterNumber: 3 }
+          );
+        }
+      });
+      await renderWithBookmarks(state);
+
+      act(() => {
+        container
+          .querySelector<HTMLButtonElement>(".sb-content-see-all")!
+          .click();
+      });
+
+      expect(filter.value).toBe("bookmarks");
+      expect(names()).toHaveLength(4);
+      expect(container.querySelector(".sb-content-needs-account")).toBeNull();
+      expect(container.querySelector(".sb-content-device-card")).not.toBeNull();
     });
 
     it("asks before deleting a bookmark, then deletes it", async () => {
@@ -1390,6 +1519,268 @@ describe("YourContentPane", () => {
     });
   });
 
+  describe("published extensions", () => {
+    const rowTitles = () =>
+      Array.from(
+        container.querySelectorAll(
+          ".sb-content-extension .sb-discover-item-title"
+        )
+      ).map((el) => el.textContent);
+
+    /** Lets the list the pane asked for on open arrive. */
+    const settle = () => act(async () => {});
+
+    const openRowMenu = () => {
+      act(() => {
+        container
+          .querySelector<HTMLButtonElement>(
+            ".sb-content-extension .sb-context-menu-button"
+          )!
+          .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      return Array.from(
+        document.body.querySelectorAll<HTMLElement>(".sb-context-menu-item")
+      );
+    };
+
+    const choose = (label: string) => {
+      const item = openRowMenu().find((el) => el.textContent?.includes(label));
+      if (!item) throw new Error(`${label} was not in the menu.`);
+      act(() => {
+        item.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+    };
+
+    it("lists the extensions the user has published, with their version", async () => {
+      const { state, listDataWithPrefix } = createState({
+        publishedSets: [
+          publishedSet("verse-art", "Verse Art", "Turns verses into art"),
+        ],
+      });
+      renderPane(state);
+      await settle();
+
+      expect(listDataWithPrefix).toHaveBeenCalledWith(
+        "user-1",
+        "extension-sets/"
+      );
+      expect(sectionTitles()).toContain("Extensions");
+      expect(rowTitles()).toEqual(["Verse Art"]);
+      expect(
+        container.querySelector(".sb-content-extension")?.textContent
+      ).toContain("Turns verses into art");
+      expect(
+        container.querySelector(".sb-content-extension")?.textContent
+      ).toContain("Version 1.2.0");
+    });
+
+    it("does not look for or show published extensions when signed out", async () => {
+      const { state, listDataWithPrefix } = createState({
+        userId: null,
+        publishedSets: [publishedSet("verse-art", "Verse Art")],
+      });
+      renderPane(state);
+      await settle();
+
+      expect(listDataWithPrefix).not.toHaveBeenCalled();
+      expect(sectionTitles()).not.toContain("Extensions");
+    });
+
+    it("matches a search against an extension's title and description", async () => {
+      const { state, query } = createState({
+        publishedSets: [
+          publishedSet("verse-art", "Verse Art", "Turns verses into art"),
+          publishedSet("maps", "Bible Maps", "Places on a map"),
+        ],
+      });
+      renderPane(state);
+      await settle();
+
+      act(() => {
+        query.value = "verses into";
+      });
+      expect(rowTitles()).toEqual(["Verse Art"]);
+
+      act(() => {
+        query.value = "maps";
+      });
+      expect(rowTitles()).toEqual(["Bible Maps"]);
+    });
+
+    it("shares a link that offers to install the extension, without a reading session", async () => {
+      const writeText = vi.fn(async (_text: string) => {});
+      Object.defineProperty(navigator, "clipboard", {
+        value: { writeText },
+        configurable: true,
+      });
+      const { state, openModal, toast } = createState({
+        publishedSets: [publishedSet("verse-art", "Verse Art")],
+      });
+      renderPane(state);
+      await settle();
+
+      choose("Share");
+      const sheet = renderOpenedModal(openModal);
+      expect(sheet.textContent).not.toContain("session");
+
+      await act(async () => {
+        Array.from(sheet.querySelectorAll<HTMLButtonElement>("button"))
+          .find((button) =>
+            button.textContent?.includes("Copy extension link")
+          )!
+          .click();
+      });
+
+      const shared = new URL(writeText.mock.calls[0]![0]);
+      expect(shared.searchParams.get("extensionSet")).toBe(
+        "https://records.example.com/api/v2/records/data?recordName=user-1&address=extension-sets%2Fverse-art"
+      );
+      expect(shared.searchParams.get("autoinstall-verse-art")).toBe("true");
+      await settle();
+      expect(toast).toHaveBeenCalledWith("Extension link copied to clipboard");
+    });
+
+    it("asks before unpublishing, then erases the set and removes the row", async () => {
+      const { state, openModal, eraseData, eraseFile } = createState({
+        publishedSets: [publishedSet("verse-art", "Verse Art")],
+      });
+      renderPane(state);
+      await settle();
+
+      choose("Unpublish");
+      const dialog = renderOpenedModal(openModal);
+      expect(eraseData).not.toHaveBeenCalled();
+      expect(dialog.textContent).toContain(
+        'Unpublish "Verse Art"? Its link will stop working'
+      );
+
+      await confirmDelete(dialog);
+
+      expect(eraseData).toHaveBeenCalledWith(
+        "user-1",
+        "extension-sets/verse-art"
+      );
+      expect(eraseFile).toHaveBeenCalledWith(
+        "user-1",
+        "https://files.example.com/verse-art.js"
+      );
+      expect(sectionTitles()).not.toContain("Extensions");
+    });
+
+    it("says so and keeps the extension when it can't be unpublished", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const { state, openModal, toast } = createState({
+        publishedSets: [publishedSet("verse-art", "Verse Art")],
+        publishedEraseError: "not_authorized",
+      });
+      renderPane(state);
+      await settle();
+
+      choose("Unpublish");
+      await confirmDelete(renderOpenedModal(openModal));
+
+      expect(toast).toHaveBeenCalledWith("Couldn't unpublish the extension.");
+      expect(rowTitles()).toEqual(["Verse Art"]);
+    });
+
+    it("says what will show up under the Extensions chip when there are none", async () => {
+      const { state, filter } = createState({ saves: [save("b1")] });
+      filter.value = "extensions";
+      renderPane(state);
+      await settle();
+
+      expect(
+        container.querySelector(".sb-content-status")?.textContent
+      ).toContain("Extensions you publish to your account");
+    });
+
+    it("under All, waits for the list before saying there's nothing", async () => {
+      const { state, releasePublishedList, listDataWithPrefix } = createState({
+        holdPublishedList: true,
+        publishedSets: [publishedSet("verse-art", "Verse Art")],
+      });
+      renderPane(state);
+      await settle();
+
+      const status = container.querySelector("[role='status']");
+      expect(status?.textContent).toContain("Gathering your content");
+      expect(container.textContent).not.toContain("will show up here");
+
+      await act(async () => {
+        releasePublishedList();
+        await listDataWithPrefix.mock.results[0]!.value;
+      });
+
+      expect(rowTitles()).toEqual(["Verse Art"]);
+      expect(container.textContent).not.toContain("Gathering your content");
+    });
+
+    it("under All, doesn't hold up other content while the list loads", async () => {
+      const { state } = createState({
+        holdPublishedList: true,
+        saves: [save("b1")],
+      });
+      renderPane(state);
+      await settle();
+
+      expect(sectionTitles()).toEqual(["Saves"]);
+      expect(container.textContent).not.toContain("Gathering your content");
+    });
+
+    it("under All, says the list couldn't load and offers to try again", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const { state, listDataWithPrefix } = createState({
+        publishedListError: new Error("offline"),
+        saves: [save("b1")],
+      });
+      renderPane(state);
+      await settle();
+
+      expect(container.textContent).toContain(
+        "Couldn't load your published extensions."
+      );
+      await act(async () => {
+        container
+          .querySelector<HTMLButtonElement>(".sb-content-retry")!
+          .click();
+      });
+      expect(listDataWithPrefix).toHaveBeenCalledTimes(2);
+    });
+
+    it("labels the menu item Unpublish, since it breaks the link for everyone", async () => {
+      const { state } = createState({
+        publishedSets: [publishedSet("verse-art", "Verse Art")],
+      });
+      renderPane(state);
+      await settle();
+
+      const labels = openRowMenu().map((item) => item.textContent);
+      expect(labels.some((label) => label?.includes("Unpublish"))).toBe(true);
+      expect(labels.some((label) => label?.includes("Delete"))).toBe(false);
+    });
+
+    it("says the list couldn't load, rather than that there are none, and retries", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const { state, filter, listDataWithPrefix } = createState({
+        publishedListError: new Error("offline"),
+      });
+      filter.value = "extensions";
+      renderPane(state);
+      await settle();
+
+      const status = container.querySelector(".sb-content-status");
+      expect(status?.textContent).toContain(
+        "Couldn't load your published extensions."
+      );
+      expect(status?.textContent).not.toContain("will show up here");
+
+      await act(async () => {
+        status!.querySelector<HTMLButtonElement>(".sb-content-retry")!.click();
+      });
+      expect(listDataWithPrefix).toHaveBeenCalledTimes(2);
+    });
+  });
+
   it("leaves out sections the user has nothing in", () => {
     const { state } = createState({ saves: [save("b1")] });
     renderPane(state);
@@ -1397,13 +1788,314 @@ describe("YourContentPane", () => {
     expect(sectionTitles()).toEqual(["Saves"]);
   });
 
-  it("tells a user with nothing yet what will show up here", () => {
+  it("tells a user with nothing yet what will show up here", async () => {
     const { state } = createState();
     renderPane(state);
+    await act(async () => {});
 
     expect(
       container.querySelector(".sb-content-status")?.textContent
     ).toContain("will show up here");
+  });
+
+  describe("signed out", () => {
+    const deviceCard = () => container.querySelector(".sb-content-device-card");
+    const needsAccount = () =>
+      container.querySelector(".sb-content-needs-account");
+    const dropdownOptions = () =>
+      Array.from(
+        container.querySelectorAll<HTMLOptionElement>(
+          ".sb-content-filters option"
+        )
+      ).map((option) => option.value);
+
+    it("shows the notes and highlights saved on this device, and says that's where they are", () => {
+      const { state } = createState({
+        userId: null,
+        source: "device",
+        annotations: [annotation("a", "<p>my note</p>")],
+        highlights: [highlight("JHN")],
+      });
+      renderPane(state);
+
+      expect(sectionTitles()).toEqual(["Annotations", "Highlights"]);
+      expect(deviceCard()?.textContent).toContain("Saved on this device only");
+    });
+
+    it("doesn't show the device card beside a load error", () => {
+      const { state } = createState({
+        userId: null,
+        source: "device",
+        status: "error",
+      });
+      renderPane(state);
+
+      expect(container.querySelector(".sb-content-retry")).not.toBeNull();
+      expect(deviceCard()).toBeNull();
+    });
+
+    it("doesn't show the device card until the list has loaded", () => {
+      const { state } = createState({
+        userId: null,
+        source: "device",
+        status: "loading",
+      });
+      renderPane(state);
+
+      expect(deviceCard()).toBeNull();
+    });
+
+    it("signs in from the device card", () => {
+      const { state } = createState({ userId: null, source: "device" });
+      renderPane(state);
+
+      act(() => {
+        deviceCard()!
+          .querySelector<HTMLButtonElement>(".sb-content-sign-in")!
+          .click();
+      });
+
+      expect(state.login.login).toHaveBeenCalledTimes(1);
+    });
+
+    it("says what will show up when the device has nothing yet", () => {
+      const { state } = createState({ userId: null, source: "device" });
+      renderPane(state);
+
+      expect(container.querySelector(".sb-content-status")?.textContent).toBe(
+        "Notes, highlights and bookmarks you make will show up here."
+      );
+    });
+
+    it("offers only the sections the device keeps in the filter dropdown", () => {
+      const { state } = createState({ userId: null, source: "device" });
+      renderPane(state);
+
+      expect(dropdownOptions()).toEqual([
+        "all",
+        "annotations",
+        "highlights",
+        "bookmarks",
+      ]);
+    });
+
+    it("says a section picked before signing out needs an account, and signs in from there", () => {
+      const { state, filter } = createState({
+        userId: null,
+        source: "device",
+      });
+      renderPane(state);
+
+      act(() => {
+        filter.value = "saves";
+      });
+
+      // Still listed while selected, so the dropdown doesn't go blank.
+      expect(dropdownOptions()).toEqual([
+        "all",
+        "annotations",
+        "highlights",
+        "bookmarks",
+        "saves",
+      ]);
+      expect(needsAccount()?.textContent).toContain("Saves need an account");
+      expect(container.textContent).not.toContain(
+        "Passages and playlists you save will show up here."
+      );
+      // The section's own prompt replaces the card, so there is one button.
+      expect(deviceCard()).toBeNull();
+      act(() => {
+        needsAccount()!
+          .querySelector<HTMLButtonElement>(".sb-content-sign-in")!
+          .click();
+      });
+      expect(state.login.login).toHaveBeenCalledTimes(1);
+    });
+
+    it("says published extensions need an account rather than that there are none", () => {
+      const { state, filter } = createState({
+        userId: null,
+        source: "device",
+      });
+      renderPane(state);
+
+      act(() => {
+        filter.value = "extensions";
+      });
+
+      expect(needsAccount()?.textContent).toContain(
+        "Published extensions need an account"
+      );
+      expect(container.textContent).not.toContain(
+        "Extensions you publish to your account will show up here."
+      );
+    });
+
+    it("says what will show up on a section the device keeps", () => {
+      const { state, filter } = createState({ userId: null, source: "device" });
+      renderPane(state);
+
+      act(() => {
+        filter.value = "annotations";
+      });
+
+      expect(needsAccount()).toBeNull();
+      expect(deviceCard()).not.toBeNull();
+      expect(
+        container.querySelector(".sb-content-status")?.textContent
+      ).toContain("Notes you write will show up here.");
+    });
+  });
+
+  it("says it's showing this device's content while offline", () => {
+    const { state } = createState({
+      source: "device",
+      annotations: [annotation("a", "<p>note</p>")],
+    });
+    renderPane(state);
+
+    expect(
+      container.querySelector(".sb-content-device-card")?.textContent
+    ).toBe(
+      "cloud_offShowing content saved on this deviceConnect to the internet to see everything in your account."
+    );
+    // The list reloads by itself once the connection is back.
+    expect(container.querySelector(".sb-content-device-retry")).toBeNull();
+    expect(container.querySelector(".sb-content-sign-in")).toBeNull();
+    const options = Array.from(
+      container.querySelectorAll<HTMLOptionElement>(
+        ".sb-content-filters option"
+      )
+    ).map((option) => option.value);
+    expect(options).toContain("bookmarks");
+  });
+
+  describe("signed in, with the account not read and nothing on this device", () => {
+    const emptyStatus = () =>
+      container.querySelector(".sb-content-status")?.textContent;
+
+    it("says nothing from the account is here, not that the user has made nothing", async () => {
+      const { state } = createState({ source: "device" });
+      renderPane(state);
+      await act(async () => {});
+
+      expect(emptyStatus()).toBe(
+        "Nothing from your account is saved on this device yet."
+      );
+      expect(container.textContent).not.toContain("will show up here");
+    });
+
+    it("says the same on a single section", async () => {
+      const { state, filter } = createState({ source: "device" });
+      renderPane(state);
+      await act(async () => {});
+
+      act(() => {
+        filter.value = "playlists";
+      });
+
+      expect(emptyStatus()).toBe(
+        "Nothing from your account is saved on this device yet."
+      );
+    });
+
+    it("says the same when online but the account couldn't be reached", async () => {
+      const { state } = createState({ source: "device-unreachable" });
+      renderPane(state);
+      await act(async () => {});
+
+      expect(emptyStatus()).toBe(
+        "Nothing from your account is saved on this device yet."
+      );
+    });
+
+    it("says what will show up on a section from its own store when only notes and highlights couldn't be reached", async () => {
+      const { state, filter } = createState({ source: "device-unreachable" });
+      renderPane(state);
+      await act(async () => {});
+
+      act(() => {
+        filter.value = "playlists";
+      });
+
+      expect(emptyStatus()).toBe("Playlists you create will show up here.");
+    });
+
+    it("still says a search matched nothing", async () => {
+      const { state, query } = createState({ source: "device" });
+      renderPane(state);
+      await act(async () => {});
+
+      act(() => {
+        query.value = "psalm";
+      });
+
+      expect(emptyStatus()).toBe("Nothing matches that search.");
+    });
+  });
+
+  describe("online, with the account unreachable", () => {
+    const retryButton = () =>
+      container.querySelector<HTMLButtonElement>(".sb-content-device-retry");
+
+    it("says the account couldn't be reached instead of asking to connect", () => {
+      const { state } = createState({
+        source: "device-unreachable",
+        annotations: [annotation("a", "<p>note</p>")],
+      });
+      renderPane(state);
+
+      const card = container.querySelector(".sb-content-device-card");
+      expect(card?.textContent).toContain(
+        "Your account couldn't be reached, so some of your content may be missing."
+      );
+      expect(card?.textContent).not.toContain("Connect to the internet");
+      expect(container.querySelector(".sb-content-sign-in")).toBeNull();
+    });
+
+    it("tries the account again from the card", async () => {
+      const { state, load } = createState({ source: "device-unreachable" });
+      renderPane(state);
+      const loadsOnOpen = load.mock.calls.length;
+
+      await act(async () => {
+        retryButton()!.click();
+      });
+
+      expect(load).toHaveBeenCalledTimes(loadsOnOpen + 1);
+      expect(load).toHaveBeenLastCalledWith({ force: true });
+    });
+
+    it("shows the retry is running until it finishes", async () => {
+      const { state, load } = createState({ source: "device-unreachable" });
+      let finish = () => {};
+      renderPane(state);
+      load.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            finish = resolve;
+          })
+      );
+
+      act(() => {
+        retryButton()!.click();
+      });
+      expect(retryButton()!.getAttribute("aria-busy")).toBe("true");
+
+      await act(async () => {
+        finish();
+      });
+      expect(retryButton()!.getAttribute("aria-busy")).toBeNull();
+    });
+  });
+
+  it("adds no device card when the account's content loaded", () => {
+    const { state } = createState({
+      annotations: [annotation("a", "<p>note</p>")],
+    });
+    renderPane(state);
+
+    expect(container.querySelector(".sb-content-device-card")).toBeNull();
   });
 
   it("says a failed load failed, rather than showing an empty screen", () => {
@@ -1426,6 +2118,71 @@ describe("YourContentPane", () => {
     });
 
     expect(load).toHaveBeenLastCalledWith({ force: true });
+  });
+
+  describe("with one list unreadable and the other loaded", () => {
+    const statusText = () =>
+      Array.from(container.querySelectorAll(".sb-content-status"))
+        .map((status) => status.textContent)
+        .join(" ");
+
+    it("says the list failed on its own section, not that there is none", () => {
+      const { state, filter } = createState({
+        highlights: [highlight("JHN")],
+        failedLists: ["annotations"],
+      });
+      renderPane(state);
+
+      act(() => {
+        filter.value = "annotations";
+      });
+
+      expect(statusText()).toContain(
+        "Couldn't load your annotations. Please try again."
+      );
+      expect(statusText()).not.toContain("will show up here");
+    });
+
+    it("says so under all, beside the list that loaded", () => {
+      const { state } = createState({
+        annotations: [annotation("a", "<p>note</p>")],
+        failedLists: ["highlights"],
+      });
+      renderPane(state);
+
+      expect(statusText()).toContain(
+        "Couldn't load your highlights. Please try again."
+      );
+      expect(container.querySelector(".sb-content-annotations")).not.toBeNull();
+    });
+
+    it("doesn't mention it on a section it isn't part of", () => {
+      const { state, filter } = createState({ failedLists: ["highlights"] });
+      renderPane(state);
+
+      act(() => {
+        filter.value = "playlists";
+      });
+
+      expect(statusText()).not.toContain("Couldn't load your highlights");
+      expect(statusText()).toContain("Playlists you create will show up here.");
+    });
+
+    it("loads both lists again from the button", () => {
+      const { state, load } = createState({ failedLists: ["annotations"] });
+      renderPane(state);
+      load.mockClear();
+
+      act(() => {
+        container
+          .querySelector<HTMLButtonElement>(
+            ".sb-content-annotations-failed .sb-content-retry"
+          )!
+          .click();
+      });
+
+      expect(load).toHaveBeenCalledWith({ force: true });
+    });
   });
 
   it("narrows to one section when a filter is picked from the dropdown", () => {
@@ -1492,7 +2249,7 @@ describe("YourContentPane", () => {
     expect(sectionTitles()).toEqual(["Annotations"]);
   });
 
-  it("says so when a search matches nothing", () => {
+  it("says so when a search matches nothing", async () => {
     const { state, query } = createState({
       saves: [save("b1")],
     });
@@ -1501,6 +2258,7 @@ describe("YourContentPane", () => {
     act(() => {
       query.value = "nothing here";
     });
+    await act(async () => {});
 
     expect(
       container.querySelector(".sb-content-status")?.textContent
@@ -1623,17 +2381,16 @@ describe("YourContentPane", () => {
       });
       search(state, query, "so loved");
 
-      expect(
-        container.querySelector(".sb-content-status")?.textContent
-      ).not.toContain("Nothing matches");
+      expect(container.textContent).not.toContain("Nothing matches");
     });
 
-    it("says nothing matches once the read has finished", () => {
+    it("says nothing matches once the read has finished", async () => {
       const { state, query } = createState({
         highlights: [highlight("JHN", "green", 3, 16)],
         isReadingHighlightVerseText: false,
       });
       search(state, query, "nothing like this");
+      await act(async () => {});
 
       expect(
         container.querySelector(".sb-content-status")?.textContent
@@ -2168,6 +2925,41 @@ describe("YourContentPane", () => {
     ]);
   });
 
+  it("sends Custom Branding to Seed Bible's own site on a Custom Branding's domain", () => {
+    const open = vi.spyOn(window, "open").mockImplementation(() => null);
+    const { state } = createState();
+    const create = vi.fn();
+    state.customizations.create = create;
+    renderPane(state, {
+      ...DEFAULT_APP_CONFIG,
+      customDomain: {
+        hostname: "bible.grace.test",
+        customization: "studio-1.customization_1",
+        mainSiteOrigin: "https://seedbible.org",
+      },
+    });
+    openCreateMenu();
+
+    const item = menuItems()[3];
+    if (!item) throw new Error("Custom Branding was not in the menu.");
+    expect(item.getAttribute("aria-label")).toBe(
+      "Custom Branding (opens seedbible.org)"
+    );
+    act(() => {
+      item.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+
+    // Making a branding needs a studio, which CasualOS only creates from
+    // Seed Bible's own site.
+    expect(create).not.toHaveBeenCalled();
+    expect(open).toHaveBeenCalledWith(
+      "https://seedbible.org/?content=open",
+      "_blank",
+      "noopener,noreferrer"
+    );
+    open.mockRestore();
+  });
+
   it("edits a playlist from its options menu", () => {
     const list = playlist("p1", "Morning devotions");
     const { state } = createState({ playlists: [list] });
@@ -2230,10 +3022,9 @@ describe("YourContentPane", () => {
     expect(container.querySelector(".sb-hero-thumb--empty")).toBeNull();
   });
 
-  it("opens the passage an annotation is about", () => {
-    const { state } = createState({
-      annotations: [annotation("a", "<p>note</p>", 5)],
-    });
+  it("opens an annotation in Discover, not only its passage", () => {
+    const note = annotation("a", "<p>note</p>", 5);
+    const { state } = createState({ annotations: [note] });
     renderPane(state);
 
     act(() => {
@@ -2242,10 +3033,63 @@ describe("YourContentPane", () => {
       ).click();
     });
 
-    expect(onOpenPassage).toHaveBeenCalledWith({
-      bookId: "GEN",
-      chapter: 1,
-      verse: 5,
+    expect(onOpenAnnotationThread).toHaveBeenCalledWith(note);
+    expect(onOpenPassage).not.toHaveBeenCalled();
+  });
+
+  describe("a note's translation", () => {
+    const kjvNote = (): Annotation => ({
+      ...annotation("a", "<p>note</p>", 5),
+      translationId: "arb_vdv",
+    });
+
+    it("quotes the verse in the translation the note was written in, and names it", () => {
+      const { state } = createState({
+        annotations: [kjvNote()],
+        translations: [translation("arb_vdv", "VDV")],
+      });
+      renderPane(state);
+
+      expect(state.today.getVerseText).toHaveBeenCalledWith(
+        "arb_vdv",
+        "GEN",
+        1,
+        5
+      );
+      expect(
+        container.querySelector(".sb-content-quote-translation")?.textContent
+      ).toBe("VDV");
+    });
+
+    it("opens the note with its translation, so the passage opens in it", () => {
+      const { state } = createState({
+        annotations: [kjvNote()],
+        translations: [translation("arb_vdv", "VDV")],
+      });
+      renderPane(state);
+
+      act(() => {
+        (
+          container.querySelector(".sb-content-quote") as HTMLButtonElement
+        ).click();
+      });
+
+      expect(onOpenAnnotationThread).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "a", translationId: "arb_vdv" })
+      );
+      expect(onOpenPassage).not.toHaveBeenCalled();
+    });
+
+    it("quotes an older note that names no translation in the default one, untagged", () => {
+      const { state } = createState({
+        annotations: [annotation("a", "<p>note</p>", 5)],
+      });
+      renderPane(state);
+
+      expect(state.today.getVerseText).toHaveBeenCalledWith("BSB", "GEN", 1, 5);
+      expect(
+        container.querySelector(".sb-content-quote-translation")
+      ).toBeNull();
     });
   });
 
@@ -2306,7 +3150,7 @@ describe("YourContentPane", () => {
 
     const parent = annotation("parent", "<p>The note</p>", 5);
 
-    it("opens a reply under the note it answers, instead of only its passage", async () => {
+    it("opens a reply in Discover, like a note", async () => {
       const target = reply("ana-id");
       const { state, openModal } = createState({
         annotations: [target],

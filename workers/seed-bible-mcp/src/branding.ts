@@ -5,6 +5,7 @@
 // Edits always start from the record as stored and only change the fields
 // they're about, so fields a newer app writes are kept when this worker saves.
 
+import type { AppIcons } from "../../../packages/seed-bible/seed-bible/app/brandingIcons";
 import {
   buildCustomFontValue,
   CUSTOMIZATION_COLOR_FIELDS,
@@ -15,11 +16,14 @@ import {
   DEFAULT_ROLE_FIELD_MAP,
   fillSchemeDefaults,
   getThemeDefaultRole,
-  lightenColor,
+  MIN_READABLE_CONTRAST_RATIO,
+  followPrimaryColor,
   NEW_CUSTOMIZATION_EXTENSION_SETTINGS,
   parseCustomization as parseAppCustomization,
-  SECONDARY_LIGHTEN_AMOUNT,
-  TERTIARY_LIGHTEN_AMOUNT,
+  PRIMARY_FOLLOWER_KEYS,
+  withoutEmptyAboutParts,
+  type BrandAbout,
+  type CustomizationSample,
   type VariantDefaultRole,
 } from "../../../packages/seed-bible/seed-bible/managers/customizationModel";
 import {
@@ -31,6 +35,8 @@ import {
   type ThemeFontFamilyKey,
   type ThemeHighlightColor,
 } from "../../../packages/seed-bible/seed-bible/managers/ThemeManager";
+
+import { themeContrastWarnings } from "./contrast";
 
 export const SEED_BIBLE_ORIGIN = "https://seedbible.org";
 
@@ -65,6 +71,8 @@ export interface StoredVariant {
   baseTheme: string;
   themes: Record<string, string>;
   highlightColors: Record<string, HighlightColors>;
+  /** This theme's own logo, shown instead of the branding's `logoUrl` while the theme is on. */
+  logoUrl?: string | null;
   createdAt: number;
   updatedAt: number;
   [key: string]: unknown;
@@ -82,10 +90,18 @@ export interface StoredCustomization {
   defaultLightVariantId?: string;
   defaultDarkVariantId?: string;
   logoUrl?: string | null;
+  websiteUrl?: string;
+  about?: BrandAbout;
+  /** Set while it's a sample nobody has claimed. */
+  sample?: CustomizationSample;
   icons?: Record<string, string>;
   defaultTranslationId?: string;
   contentRecordName?: string;
   studioId?: string;
+  /** The branding's own domain, set once CasualOS has verified it. */
+  customDomain?: string;
+  /** App icons made from the logo (`app/brandingIcons.ts`). */
+  appIcons?: AppIcons;
   createdAt: number;
   updatedAt: number;
   [key: string]: unknown;
@@ -145,6 +161,22 @@ export function shareLink(recordName: string, id: string): string {
   return url.toString();
 }
 
+/**
+ * The link that opens a sample with its "Make it yours" claim open. A sample
+ * can be claimed from its ordinary link too; this one just starts there.
+ */
+export function claimLink(recordName: string, id: string): string {
+  const url = new URL(shareLink(recordName, id));
+  url.searchParams.set("claim", "1");
+  return url.toString();
+}
+
+export type BrandingKind = "standard" | "sample";
+
+export function kindOf(c: StoredCustomization): BrandingKind {
+  return c.sample ? "sample" : "standard";
+}
+
 export function newVariant(
   id: string,
   name: string,
@@ -188,9 +220,6 @@ export function newCustomization(options: {
 }
 
 // Colors ------------------------------------------------------------------
-
-/** The only colors the primary color's lighter shades can be worked out from. */
-const HEX_COLOR = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
 
 /**
  * A CSS color value safe to store, or null when it isn't one. Hex colors,
@@ -268,14 +297,19 @@ export interface ThemeEdit {
   >;
 }
 
-function baseThemeOf(variant: StoredVariant): BibleTheme {
+export function baseThemeOf(
+  variant: Pick<StoredVariant, "baseTheme">
+): BibleTheme {
   return variant.baseTheme === "dark" ? BASE_THEMES.dark : BASE_THEMES.light;
 }
 
 /**
  * `variant` with `edit` applied. As in the app, setting the primary color
- * also moves the secondary and tertiary colors along with it, unless they've
- * been set to something else (or are set in the same edit).
+ * also moves the primary text, secondary and tertiary colors along with it,
+ * picking ones that stay readable, unless they've been set to something else
+ * (or are set in the same edit). Changing the text or background colors or
+ * the base theme moves them too, since a dark base takes darker shades than
+ * a light one.
  */
 export function applyThemeEdit(
   variant: StoredVariant,
@@ -311,27 +345,20 @@ export function applyThemeEdit(
         `"${raw}" isn't a color for ${key}. Use a hex color such as "#1e40af".`
       );
     }
-    if (key === "primaryColor") {
-      const previousPrimary =
-        variant.themes.primaryColor ??
-        baseThemeOf(variant).variables.primaryColor;
-      const follows = (
-        field: "secondaryColor" | "tertiaryColor",
-        amount: number
-      ) =>
-        !(edit.colors && field in edit.colors) &&
-        HEX_COLOR.test(value) &&
-        (variant.themes[field] === undefined ||
-          (HEX_COLOR.test(previousPrimary) &&
-            variant.themes[field] === lightenColor(previousPrimary, amount)));
-      if (follows("secondaryColor", SECONDARY_LIGHTEN_AMOUNT)) {
-        themes.secondaryColor = lightenColor(value, SECONDARY_LIGHTEN_AMOUNT);
-      }
-      if (follows("tertiaryColor", TERTIARY_LIGHTEN_AMOUNT)) {
-        themes.tertiaryColor = lightenColor(value, TERTIARY_LIGHTEN_AMOUNT);
-      }
-    }
     themes[key] = value;
+  }
+
+  const followed = followPrimaryColor({
+    previous: variant.themes,
+    next: themes,
+    previousBase: baseThemeOf(variant).variables,
+    base: baseThemeOf(next).variables,
+    setInEdit: (key) => !!edit.colors && key in edit.colors,
+  });
+  for (const key of PRIMARY_FOLLOWER_KEYS) {
+    const value = followed[key];
+    if (value === undefined) delete themes[key];
+    else themes[key] = value;
   }
 
   for (const [key, raw] of Object.entries(edit.fonts ?? {})) {
@@ -454,6 +481,75 @@ export function removeVariant(
   });
 }
 
+// About card ----------------------------------------------------------------
+
+/** A change to the About card. Absent parts stay; null clears one. */
+export interface AboutEdit {
+  website?: string | null;
+  description?: string | null;
+  links?: { label?: string; url: string }[] | null;
+  email?: string | null;
+  phone?: string | null;
+  address?: string | null;
+  officeHours?: string | null;
+  services?: { name?: string; time: string }[] | null;
+}
+
+/** `c` with `edit` applied to its website and About card, as the app's editor saves them. */
+export function applyAboutEdit(
+  c: StoredCustomization,
+  edit: AboutEdit
+): StoredCustomization {
+  const next: StoredCustomization = { ...c };
+  if (edit.website !== undefined) {
+    const website = edit.website?.trim();
+    if (website) {
+      next.websiteUrl = website;
+    } else {
+      delete next.websiteUrl;
+    }
+  }
+  const changes: BrandAbout = {};
+  const text = (value: string | null | undefined) =>
+    value === undefined ? undefined : (value?.trim() ?? "");
+  for (const key of [
+    "description",
+    "email",
+    "phone",
+    "address",
+    "officeHours",
+  ] as const) {
+    const value = text(edit[key]);
+    if (value !== undefined) changes[key] = value;
+  }
+  if (edit.links !== undefined) {
+    changes.links = (edit.links ?? []).map((link) => ({
+      label: link.label?.trim() ?? "",
+      url: link.url.trim(),
+    }));
+  }
+  if (edit.services !== undefined) {
+    changes.services = (edit.services ?? []).map((service) => ({
+      name: service.name?.trim() ?? "",
+      time: service.time.trim(),
+    }));
+  }
+  // The app's own rule: empty parts are dropped, and an empty card is none.
+  const about = withoutEmptyAboutParts({ ...c.about, ...changes });
+  delete next.about;
+  return about ? { ...next, about } : next;
+}
+
+export function describeAbout(located: LocatedCustomization) {
+  const { customization: c } = located;
+  return {
+    brandingId: c.id,
+    name: c.name,
+    website: c.websiteUrl ?? null,
+    about: c.about ?? {},
+  };
+}
+
 // Descriptions for the tools ---------------------------------------------
 
 export type BrandingRole = "owner" | "admin" | "member";
@@ -488,6 +584,24 @@ function pick(
   return out;
 }
 
+/** The theme `themeId` names, by id or by exact name (any case). */
+export function findVariant(
+  customization: StoredCustomization,
+  themeId: string
+): StoredVariant {
+  const variant =
+    customization.variants.find((v) => v.id === themeId) ??
+    customization.variants.find(
+      (v) => v.name.toLowerCase() === themeId.toLowerCase()
+    );
+  if (!variant) {
+    throw new BrandingEditError(
+      `This Custom Branding has no theme "${themeId}". Its themes: ${customization.variants.map((v) => `${v.name} (${v.id})`).join(", ")}.`
+    );
+  }
+  return variant;
+}
+
 export function describeVariant(
   customization: StoredCustomization,
   variant: StoredVariant
@@ -499,9 +613,13 @@ export function describeVariant(
     name: variant.name,
     baseTheme: variant.baseTheme,
     defaultFor: defaultRolesOf(customization, variant),
+    /** Null means the theme shows the branding's own logo. */
+    logoUrl: variant.logoUrl ?? null,
     colors,
     fonts: pick(variant.themes, FONT_KEYS),
     highlightColors: variant.highlightColors,
+    /** Text that falls under the readable contrast, worst first. */
+    contrastWarnings: themeContrastWarnings(variant, base),
     /** The theme's main colors as they'll look, overrides or not. */
     effective: {
       primaryColor: colors.primaryColor ?? base.variables.primaryColor,
@@ -525,8 +643,25 @@ export function summarizeCustomization(located: LocatedCustomization) {
     shared: !!c.studioId,
     logoUrl: c.logoUrl ?? null,
     defaultTranslationId: c.defaultTranslationId ?? null,
-    themes: c.variants.map((v) => ({ id: v.id, name: v.name })),
-    link: shareLink(recordName, c.id),
+    themes: c.variants.map((v) => ({
+      id: v.id,
+      name: v.name,
+      logoUrl: v.logoUrl ?? null,
+    })),
+    customDomain: c.customDomain ?? null,
+    // The verified domain always shows this branding, so its link needs
+    // nothing more, as in the app.
+    link: c.customDomain
+      ? `https://${c.customDomain}/`
+      : shareLink(recordName, c.id),
+    kind: kindOf(c),
+    ...(c.sample
+      ? {
+          preparedFor: c.sample.preparedFor,
+          claimDomain: c.sample.domain,
+          claimLink: claimLink(recordName, c.id),
+        }
+      : {}),
     updatedAt: new Date(c.updatedAt).toISOString(),
   };
 }
@@ -546,6 +681,8 @@ export function describeCustomization(located: LocatedCustomization) {
     : [];
   return {
     ...summarizeCustomization(located),
+    website: c.websiteUrl ?? null,
+    about: c.about ?? {},
     icons: pick(c.icons ?? {}, CUSTOMIZATION_ICON_IDS),
     themes: c.variants.map((v) => describeVariant(c, v)),
     defaultThemes: {
@@ -602,7 +739,8 @@ export function describeThemeOptions() {
     icons: CUSTOMIZATION_ICON_IDS,
     notes: [
       "A theme only stores what it overrides; everything else comes from its base theme (light or dark).",
-      "Setting primaryColor also sets secondaryColor and tertiaryColor to lighter shades of it, unless they were set to something else or are set in the same call.",
+      "Setting primaryColor also sets primaryFontColor to a text color readable on it, and secondaryColor and tertiaryColor to shades of it that text reads on (lighter on a light base, darker on a dark one), unless they were set to something else or are set in the same call.",
+      `Text should have a contrast of at least ${MIN_READABLE_CONTRAST_RATIO}:1 with what it sits on. getCustomBranding and the theme tools list each theme's contrastWarnings, with the nearest shade of one of its colors that reaches it.`,
       "Readers using the Light app theme get the Light default theme, and readers using Dark get the Dark default.",
       "Fonts that aren’t presets are loaded from Google Fonts by name.",
     ],

@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { signal } from "@preact/signals";
 import type { LoginManager } from "@packages/seed-bible/seed-bible/managers/LoginManager";
 import {

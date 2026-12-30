@@ -23,9 +23,9 @@ export interface CreateMenuPlacement {
    */
   returnTo?: () => void;
   /**
-   * The menu is in the Discover pane. The note and playlist editors open
-   * inside that pane and go back to what it showed by themselves, so only
-   * the editors that replace the pane need `returnTo`.
+   * The menu is in the Discover pane. The note editor opens inside that pane
+   * and goes back to what it showed by itself, so only the editors that
+   * replace the pane need `returnTo`.
    */
   inDiscoverPane?: boolean;
 }
@@ -44,6 +44,10 @@ export interface CreateOption {
   /** A Material Symbols name. */
   icon: string;
   label: (t: Translate) => string;
+  /** The name for screen readers, when the label alone leaves something out. */
+  ariaLabel?: (t: Translate) => string;
+  /** Picking it opens another site, in a new browser tab. */
+  opensOtherSite?: boolean;
   /**
    * The item is saved only to the user's account, so a signed-out user
    * couldn't keep it. Such options are left out of the menu for them.
@@ -114,11 +118,11 @@ export const CREATE_OPTIONS: readonly CreateOption[] = [
     // A signed-out user's note is kept on the device until they sign in.
     needsAccount: false,
     start: (state, { leave, returnTo, inDiscoverPane }) => {
-      // Without `onBack` the editor goes back to what Discover showed before
+      // Without `onDone` the editor goes back to what Discover showed before
       // it, or closes when Discover was closed: the reader.
       void state.annotations.createNewAnnotation({
-        leave,
-        onBack: inDiscoverPane ? undefined : returnTo,
+        onStarted: leave,
+        onDone: inDiscoverPane ? undefined : returnTo,
         // Possible from Your content, which can be open with no chapter
         // behind it.
         onNoChapter: () => {
@@ -138,7 +142,7 @@ export const CREATE_OPTIONS: readonly CreateOption[] = [
     label: (t) => t("create-playlist-menu-item", { defaultValue: "Playlist" }),
     // Offers a sign-in when it's needed, rather than hiding.
     needsAccount: false,
-    start: (state, { leave, returnTo, inDiscoverPane }) => {
+    start: (state, { leave, returnTo }) => {
       // One history entry for leaving and opening the editor, when it opens
       // straight away (no sign-in to wait for).
       state.navigation.batchWrites(() => {
@@ -146,7 +150,7 @@ export const CREATE_OPTIONS: readonly CreateOption[] = [
           leave,
           // Without `onBack` the editor goes back to what Discover showed
           // before it, which opens Discover when it was closed.
-          onBack: inDiscoverPane ? undefined : (returnTo ?? backToReader),
+          onBack: returnTo ?? backToReader,
         });
       });
     },
@@ -182,11 +186,45 @@ export const CREATE_OPTIONS: readonly CreateOption[] = [
   },
 ];
 
-/** The options a user can pick right now: all of them once signed in. */
-export function availableCreateOptions(
-  signedIn: boolean
-): readonly CreateOption[] {
-  return signedIn
-    ? CREATE_OPTIONS
-    : CREATE_OPTIONS.filter((option) => !option.needsAccount);
+/**
+ * A Custom Branding's own domain can't make a studio (CasualOS only allows
+ * that from Seed Bible's own site), and its accounts are separate anyway, so
+ * brandings are made on the main site. Signed in here or not makes no
+ * difference there.
+ */
+function onMainSite(option: CreateOption, mainSiteOrigin: string) {
+  return {
+    ...option,
+    ariaLabel: (t: Translate) =>
+      t("create-custom-branding-on-main-site", {
+        site: new URL(mainSiteOrigin).hostname,
+        defaultValue: "Custom Branding (opens {{site}})",
+      }),
+    opensOtherSite: true,
+    needsAccount: false,
+    start: () => {
+      window.open(
+        `${mainSiteOrigin}/?content=open`,
+        "_blank",
+        "noopener,noreferrer"
+      );
+    },
+  };
+}
+
+/**
+ * The options a user can pick right now: all of them once signed in.
+ * `mainSiteOrigin` is Seed Bible's own site, given when the app is on a
+ * Custom Branding's own domain.
+ */
+export function availableCreateOptions(options: {
+  signedIn: boolean;
+  mainSiteOrigin?: string;
+}): readonly CreateOption[] {
+  const { signedIn, mainSiteOrigin } = options;
+  return CREATE_OPTIONS.map((option) =>
+    mainSiteOrigin && option.id === "custom-branding"
+      ? onMainSite(option, mainSiteOrigin)
+      : option
+  ).filter((option) => signedIn || !option.needsAccount);
 }

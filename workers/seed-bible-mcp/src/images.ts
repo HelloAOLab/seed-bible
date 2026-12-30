@@ -101,12 +101,13 @@ export function isPrivateHost(hostname: string): boolean {
 
 async function readLimited(
   response: Response,
-  maxBytes: number
+  maxBytes: number,
+  noun: string
 ): Promise<Uint8Array<ArrayBuffer>> {
   const length = Number(response.headers.get("Content-Length"));
   if (length > maxBytes) {
     throw new ImageInputError(
-      `The image is too large (${formatBytes(length)}); the limit is ${formatBytes(maxBytes)}.`
+      `The ${noun} is too large (${formatBytes(length)}); the limit is ${formatBytes(maxBytes)}.`
     );
   }
   if (!response.body) return new Uint8Array(await response.arrayBuffer());
@@ -120,7 +121,7 @@ async function readLimited(
     if (total > maxBytes) {
       await reader.cancel();
       throw new ImageInputError(
-        `The image is too large; the limit is ${formatBytes(maxBytes)}.`
+        `The ${noun} is too large; the limit is ${formatBytes(maxBytes)}.`
       );
     }
     chunks.push(value);
@@ -143,8 +144,39 @@ export function formatBytes(bytes: number): string {
 export async function fetchImageBytes(
   url: string,
   maxBytes: number,
-  fetchImpl: typeof fetch = (input, init) => fetch(input, init)
+  fetchImpl?: typeof fetch
 ): Promise<Uint8Array<ArrayBuffer>> {
+  return fetchPublicBytes(url, {
+    maxBytes,
+    accept: "image/*",
+    noun: "image",
+    privateHostHint: "Use a public URL, or pass the image as base64.",
+    fetchImpl,
+  });
+}
+
+export interface FetchPublicOptions {
+  maxBytes: number;
+  accept: string;
+  /** What's being downloaded, for error messages: "image". */
+  noun: string;
+  /** Said after refusing a private address. */
+  privateHostHint?: string;
+  fetchImpl?: typeof fetch;
+}
+
+/**
+ * Downloads a public http(s) URL on a person's behalf. Private and loopback
+ * addresses are refused at every redirect, and the body is cut off at
+ * `maxBytes`.
+ */
+export async function fetchPublicBytes(
+  url: string,
+  options: FetchPublicOptions
+): Promise<Uint8Array<ArrayBuffer>> {
+  const { maxBytes, accept, noun } = options;
+  const fetchImpl: typeof fetch =
+    options.fetchImpl ?? ((input, init) => fetch(input, init));
   let current: URL;
   try {
     current = new URL(url);
@@ -154,22 +186,24 @@ export async function fetchImageBytes(
   // Redirects are followed by hand so every hop gets the same checks.
   for (let hop = 0; hop < 5; hop++) {
     if (current.protocol !== "https:" && current.protocol !== "http:") {
-      throw new ImageInputError("Image URLs must start with https://.");
+      throw new ImageInputError(
+        `${noun[0]!.toUpperCase()}${noun.slice(1)} URLs must start with https://.`
+      );
     }
     if (isPrivateHost(current.hostname)) {
       throw new ImageInputError(
-        `Can't download images from ${current.hostname}. Use a public URL, or pass the image as base64.`
+        `Can't download ${noun}s from ${current.hostname}. ${options.privateHostHint ?? "Use a public URL."}`
       );
     }
     let response: Response;
     try {
       response = await fetchImpl(current.toString(), {
         redirect: "manual",
-        headers: { Accept: "image/*" },
+        headers: { Accept: accept },
       });
     } catch (err) {
       throw new ImageInputError(
-        `Couldn't download the image: ${err instanceof Error ? err.message : String(err)}`
+        `Couldn't download the ${noun}: ${err instanceof Error ? err.message : String(err)}`
       );
     }
     if (response.status >= 300 && response.status < 400) {
@@ -180,12 +214,12 @@ export async function fetchImageBytes(
     }
     if (!response.ok) {
       throw new ImageInputError(
-        `Couldn't download the image (HTTP ${response.status}).`
+        `Couldn't download the ${noun} (HTTP ${response.status}).`
       );
     }
-    return readLimited(response, maxBytes);
+    return readLimited(response, maxBytes, noun);
   }
-  throw new ImageInputError("The image URL redirected too many times.");
+  throw new ImageInputError(`The ${noun} URL redirected too many times.`);
 }
 
 export function decodeBase64(data: string): Uint8Array<ArrayBuffer> {
