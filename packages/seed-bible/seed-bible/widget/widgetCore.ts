@@ -637,6 +637,10 @@ const WIDGET_CSS = `
 picture {
   display: contents;
 }
+/* Or it would take a place of its own in the card's grid. */
+source {
+  display: none;
+}
 .initials,
 .app-icon {
   display: flex;
