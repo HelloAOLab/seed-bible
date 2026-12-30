@@ -143,3 +143,8 @@
   align-self: flex-start;
   margin-top: auto;
 }
+
+.sb-extensions-page.sb-extensions-publisher {
+  overflow: auto;
+  padding: 1rem;
+}
