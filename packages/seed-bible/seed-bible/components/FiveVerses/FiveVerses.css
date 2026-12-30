@@ -131,6 +131,16 @@
   color: var(--sb-five-verses-muted);
 }
 
+/* The sidebar's settings icon, at the size it has there. */
+.sb-icon-button.sb-five-verses-settings-button {
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- icon size, not a text size */
+  --sb-icon-button-icon-size: 1.5rem;
+}
+
+.sb-five-verses-settings-button path {
+  stroke: currentColor;
+}
+
 .sb-five-verses-settings .sb-dialog-body {
   display: flex;
   flex-direction: column;

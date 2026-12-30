@@ -6,6 +6,7 @@ import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import { Button } from "../Button/Button";
 import { Dialog } from "../Dialog/Dialog";
 import { IconButton } from "../IconButton/IconButton";
+import { SettingsIcon } from "../icons";
 import { SearchableSelect } from "../SearchableSelect/SearchableSelect";
 import { SettingRow } from "../SettingRow/SettingRow";
 import { Switch } from "../Switch/Switch";
@@ -36,7 +37,8 @@ export function FiveVersesSettingsButton(props: { state: SeedBibleState }) {
   return (
     <>
       <IconButton
-        icon="settings"
+        className="sb-five-verses-settings-button"
+        icon={<SettingsIcon />}
         label={label}
         aria-haspopup="dialog"
         aria-expanded={open.value}
