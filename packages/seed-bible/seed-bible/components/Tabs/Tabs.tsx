@@ -941,7 +941,7 @@ export function openShareSessionModal(
         onClose={() => state.modals.closeModal(modalId)}
         onShareVia={() => {
           void shareViaDevice({
-            title: state.app.readerShareTitle.value,
+            title: state.app.getSessionShareTitle(session),
             url: shareUrl.href,
           });
           state.modals.closeModal(modalId);

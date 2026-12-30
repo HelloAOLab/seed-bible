@@ -623,10 +623,17 @@ export interface AppState {
   passageShareTitle: ReadonlySignal<string>;
 
   /**
-   * The same for a link to whatever the reader is showing: the playing
-   * playlist and its step, else the passage.
+   * What a shared link to the playing playlist's current step is called. It
+   * names the step even while the reader is on another passage, since the step
+   * is what the link opens. The passage's title when nothing is playing.
    */
-  readerShareTitle: ReadonlySignal<string>;
+  stepShareTitle: ReadonlySignal<string>;
+
+  /**
+   * What a shared link to a live session is called: what the session is
+   * reading, which may not be the tab on screen.
+   */
+  getSessionShareTitle: (session: BibleReadingSession) => string;
 
   /** The description of the page. */
   description: ReadonlySignal<string>;
@@ -3189,59 +3196,73 @@ export function createSeedBibleState(
     return book?.name ?? book?.commonName ?? bookId;
   };
 
+  /** A playlist step's title: its passage, or its own. Null when it has none. */
+  const getStepTitle = (item: PlaylistItemData): string | null => {
+    void i18n.language.value;
+    const { t } = i18n;
+    return item.type === "bible-verse"
+      ? playlistItemLabel(item, t, resolveBookName)
+      : playlistStepPageTitle(item, t);
+  };
+
   /**
-   * What the reader shows for the playing step: a note's, question's or
-   * video's title, a compare step's title or passages, else the chapter. Null
-   * for a step with no title of its own.
+   * What the reader shows while a playlist plays: a note, question, video or
+   * compare step, else the chapter. Null for a step with no title of its own.
    */
   const playingStepTitle = computed<string | null>(() => {
     const playing = playlists.playing.value;
     const item = playing?.currentItem.value;
     // Away from the step, a link in its note has the reader on a passage.
-    if (item && !playing.awayFromStep.value) {
-      void i18n.language.value;
-      const { t } = i18n;
-      if (item.type !== "bible-verse") {
-        return playlistStepPageTitle(item, t);
-      }
-      if (item.compare) {
-        return playlistItemLabel(item, t, resolveBookName);
-      }
+    if (
+      item &&
+      !playing.awayFromStep.value &&
+      (item.type !== "bible-verse" || item.compare)
+    ) {
+      return getStepTitle(item);
     }
     return selectedTab.value?.readingState.title.value || null;
   });
 
-  /**
-   * "{step} - {title}" for the playlist, or the reading plan, being played;
-   * else null.
-   */
-  const playbackTitle = computed<string | null>(() => {
+  /** The title of the playlist, or reading plan, being played; else null. */
+  const playbackName = computed<string | null>(() => {
     const playlist = playlists.playing.value?.playlists.value[0];
     if (!playlist) {
+      return null;
+    }
+    void i18n.language.value;
+    const { t } = i18n;
+    return (
+      playlist.title ||
+      // Only a reading plan's day has a source.
+      (playlist.sourceRecordName
+        ? t("untitled-reading-plan", { defaultValue: "Untitled plan" })
+        : t("untitled-playlist", { defaultValue: "Untitled playlist" }))
+    );
+  });
+
+  const withStep = (step: string | null, playlistName: string): string =>
+    step ? `${step} - ${playlistName}` : playlistName;
+
+  /** "{step} - {title}" for what's being played, else null. */
+  const playbackTitle = computed<string | null>(() => {
+    if (playbackName.value === null) {
       // Its address already says which playlist it is while playback starts.
       return sharedPageStep.value != null &&
         sharedPage.value?.kind === "playlist"
         ? sharedPageName.value
         : null;
     }
-    void i18n.language.value;
-    const { t } = i18n;
-    const name =
-      playlist.title ||
-      // Only a reading plan's day has a source.
-      (playlist.sourceRecordName
-        ? t("untitled-reading-plan", { defaultValue: "Untitled plan" })
-        : t("untitled-playlist", { defaultValue: "Untitled playlist" }));
     // The finished page covers the last step.
-    const step = playlists.finishedPlaylist.value
-      ? null
-      : playingStepTitle.value;
-    return step ? `${step} - ${name}` : name;
+    return withStep(
+      playlists.finishedPlaylist.value ? null : playingStepTitle.value,
+      playbackName.value
+    );
   });
 
-  /** "Genesis 1 BSB" for the selected tab, with whatever part is known so far. */
-  const readerTitle = computed<string>(() => {
-    const readingState = selectedTab.value?.readingState;
+  /** "Genesis 1 BSB" for a reader, with whatever part is known so far. */
+  const getReaderTitle = (
+    readingState: BibleReadingState | undefined
+  ): string => {
     if (!readingState) {
       return "";
     }
@@ -3250,7 +3271,11 @@ export function createSeedBibleState(
       readingState.translation.value?.shortName ??
       readingState.chapterData.value?.translation.shortName;
     return [readingState.title.value, abbreviation].filter(Boolean).join(" ");
-  });
+  };
+
+  const readerTitle = computed(() =>
+    getReaderTitle(selectedTab.value?.readingState)
+  );
 
   const siteName = computed(() => {
     void i18n.language.value;
@@ -3343,9 +3368,24 @@ export function createSeedBibleState(
     withTextDirection(asPageTitle(readerTitle.value))
   );
 
-  const readerShareTitle = computed(() =>
-    withTextDirection(asPageTitle(playbackTitle.value ?? readerTitle.value))
-  );
+  const stepShareTitle = computed(() => {
+    const item = playlists.playing.value?.currentItem.value;
+    return item && playbackName.value !== null
+      ? withTextDirection(
+          asPageTitle(withStep(getStepTitle(item), playbackName.value))
+        )
+      : passageShareTitle.value;
+  });
+
+  const getSessionShareTitle = (session: BibleReadingSession): string => {
+    const onScreen =
+      selectedTab.value?.readingState === session.readingState
+        ? playbackTitle.value
+        : null;
+    return withTextDirection(
+      asPageTitle(onScreen ?? getReaderTitle(session.readingState))
+    );
+  };
 
   /** What the app says about itself, without naming it. */
   const genericDescription = () =>
@@ -5547,7 +5587,8 @@ export function createSeedBibleState(
       title,
       analyticsTitle,
       passageShareTitle,
-      readerShareTitle,
+      stepShareTitle,
+      getSessionShareTitle,
       description,
       siteName,
       customizationFavicons,

@@ -380,7 +380,10 @@ describe("the page title", () => {
     };
 
     const sessionShare: ShareFrom = (state) =>
-      openShareSessionModal(state, { id: "s-1" } as BibleReadingSession);
+      openShareSessionModal(state, {
+        id: "s-1",
+        readingState: state.app.selectedTab.value!.readingState,
+      } as BibleReadingSession);
 
     const playlistShare: ShareFrom = (state) =>
       openPlaylistShareModal({
@@ -464,6 +467,65 @@ describe("the page title", () => {
         playing: "Shared Plan",
       },
     ];
+
+    it("names the playlist's step, which the link opens, while a note's link has the reader elsewhere", async () => {
+      const state = await createStatePlaying(makePlaylist());
+
+      await state.playlists.playing.value!.visitReference({
+        book: "EXO",
+        chapter: 2,
+      });
+
+      expect(title(state)).toBe("Exodus 2 - Exodus Stories | Seed Bible");
+      expect(shareVia(state, readerShare)).toMatchObject({
+        title: STEP,
+        url: expect.stringContaining("/exodus-stories/1"),
+      });
+    });
+
+    it("names the playlist's step after the reader goes to another chapter", async () => {
+      const state = await createStatePlaying(
+        makePlaylist({
+          items: [
+            { ...EXODUS_2, ref: { ...EXODUS_2.ref, verse: 1, endVerse: 2 } },
+          ] as Playlist["items"],
+        })
+      );
+      const { readingState } = state.app.selectedTab.value!;
+      await waitFor(() => readingState.title.value === "Exodus 2", 2000);
+
+      await readingState.selectTranslationAndChapter("AAB", "GEN", 1);
+
+      expect(title(state)).toBe("Genesis 1 - Exodus Stories | Seed Bible");
+      expect(shareVia(state, readerShare)).toMatchObject({
+        title: "Exodus 2:1-2 - Exodus Stories | Seed Bible",
+        url: expect.stringContaining("/exodus-stories/1"),
+      });
+    });
+
+    it("names what a live session in another tab is reading", async () => {
+      const state = await createState();
+      const { readingState } = state.app.selectedTab.value!;
+      state.app.selectTab(state.tabs.addTab().id);
+      await waitFor(
+        () => state.app.selectedTab.value?.readingState !== readingState
+      );
+      await state.app.selectedTab.value!.readingState.selectTranslationAndChapter(
+        "AAB",
+        "EXO",
+        2
+      );
+      expect(title(state)).toBe("Exodus 2 AAB | Seed Bible");
+
+      const shared = shareVia(state, () =>
+        openShareSessionModal(state, {
+          id: "s-1",
+          readingState,
+        } as BibleReadingSession)
+      );
+
+      expect(shared.title).toBe(CHAPTER);
+    });
 
     describe.each(places)("from $from", (place) => {
       const { openSheet, link, reading, playing } = place;

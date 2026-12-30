@@ -1703,7 +1703,7 @@ export function openShareModal(
           void shareViaDevice({
             title:
               options.embeddable === false
-                ? app.readerShareTitle.value
+                ? app.stepShareTitle.value
                 : app.passageShareTitle.value,
             ...(shareText ? { text: shareText } : {}),
             url: shareUrl.toString(),
