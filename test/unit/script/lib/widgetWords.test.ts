@@ -43,6 +43,16 @@ describe("readWidgetWords", () => {
     expect(readWidgetWords(dir).id?.code).toBe("ind");
   });
 
+  it("knows which Bible has the books' names in a language", () => {
+    write("es", translated("es"));
+    write("cy", translated("cy"));
+
+    const words = readWidgetWords(dir);
+
+    expect(words.es?.bible).toBe("spa_onbv");
+    expect(words.cy?.bible).toBeUndefined();
+  });
+
   it("won't build without English", () => {
     write("en", translated("en", "widget-dismiss"));
 

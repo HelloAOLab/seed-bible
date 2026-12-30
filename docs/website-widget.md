@@ -73,7 +73,7 @@ Both `data-extension-set` and `data-extension-id` are needed. With only one of t
 
 The widget doesn't depend on your site's framework or CSS. It draws itself inside its own [shadow DOM](https://developer.mozilla.org/en-US/docs/Web/API/Web_components/Using_shadow_DOM) (a private corner of the page), so your styles can't change it, and its styles can't change your page.
 
-If your site has a Content Security Policy, allow `https://seedbible.org` in `script-src` and `https://i.seedbible.org` in `connect-src` (for the anonymous count of times the widget is shown; it works without it). To offer an extension, also allow your extension set's host in `connect-src` and your icon's host in `img-src`.
+If your site has a Content Security Policy, allow `https://seedbible.org` in `script-src` and `https://i.seedbible.org` in `connect-src` (for the anonymous count of times the widget is shown; it works without it). If your page isn't in English, also allow `https://bible.helloao.org` in `connect-src`, so the card can name the passage in your page's language. To offer an extension, also allow your extension set's host in `connect-src` and your icon's host in `img-src`.
 
 ## Attributes
 
@@ -141,7 +141,7 @@ Add `data-animate` to draw a visitor's eye to the widget. The Seed Bible icon gr
 
 ## What visitors see
 
-Without an extension, the card shows the Seed Bible icon, a short heading (**Read this passage**, or **Read the Bible** without `data-passage`) and a line about Seed Bible, in [your page's language](#languages). Clicking **Open in Seed Bible** opens Seed Bible, with nothing to install or sign in to.
+Without an extension, the card shows the Seed Bible icon, a short heading that names the passage (**Read 1 Kings 10** for `1KI.10`, or **Read the Bible** without `data-passage`) and a line about Seed Bible, in [your page's language](#languages). Clicking **Open in Seed Bible** opens Seed Bible, with nothing to install or sign in to.
 
 With an extension, the card shows your extension's icon, title and one-line description, all read from your extension set, in the visitor's language when your set has it (English otherwise). The slim bar on phones leaves out the description.
 
@@ -203,6 +203,7 @@ The widget speaks your page's language, as given by the `lang` attribute of the 
 - **`data-lang` also opens Seed Bible in that language.** Without it, each visitor gets Seed Bible in their own.
 - **Your extension's title and description** follow `data-lang` if you set it, and otherwise the visitor's language.
 - **Some languages show in English for now.** The words come from Seed Bible's own translations, and a language is used once all of the widget's words are translated into it. Nothing on your page needs to change when it's added.
+- **The passage is named the way that language's Bible names it,** like "1 Reyes 10". The card looks the name up when it's shown. If Seed Bible has no Bible in that language, or the name can't be loaded, the card says "Read this passage" in that language instead.
 - **The name "Seed Bible" stays the same** in every language.
 
 ## Passing state to your extension
@@ -242,6 +243,7 @@ The widget learns nothing about your visitors, and tells your page nothing about
 - **It doesn't know who uses Seed Bible.** Browsers keep Seed Bible's storage separate when it's loaded from another site, so the widget can't see whether the visitor is signed in or has your extension. Everyone sees the same card. Showing it only to Seed Bible users, using new browser sign-in features, may come later.
 - **Your page can't find out either.** Nothing about the visitor's Seed Bible account is sent back to your page.
 - **What Seed Bible counts.** Each time the card is shown, the widget sends Seed Bible an anonymous count, with your extension's ID and the host of your extension set if it offers one: a new random ID each time, no cookies, no location lookup, and nothing about the visitor or the page. Clicks and completed installs are counted inside Seed Bible.
+- **One more request on pages that aren't in English.** To name the passage, the card loads a list of book names from `bible.helloao.org`, our Bible API. The browser tells it your site's host, but not which page or passage it's for, and sends no cookies.
 
 ## Making the link yourself
 

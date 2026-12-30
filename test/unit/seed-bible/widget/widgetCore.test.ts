@@ -16,6 +16,7 @@ const ENGLISH: WidgetWords = {
   add: en["widget-badge-add"],
   openShort: en["widget-open-short"],
   addShort: en["widget-add-short"],
+  readChapter: en["read-book-chapter-button"],
   readPassage: en["widget-read-passage"],
   readBible: en["read-the-bible"],
   description: en["widget-description"],
@@ -28,6 +29,7 @@ const words = (language: string, open: string): WidgetWords => ({
   add: `${language} add {{name}}`,
   openShort: `${language} open`,
   addShort: `${language} add`,
+  readChapter: `${language} read {{bookName}} {{chapterNumber}}`,
   readPassage: `${language} read passage`,
   readBible: `${language} read Bible`,
   description: `${language} description`,
@@ -36,7 +38,7 @@ const words = (language: string, open: string): WidgetWords => ({
 });
 const WORDS = {
   en: ENGLISH,
-  es: words("es", "Abrir en {{name}}"),
+  es: { ...words("es", "Abrir en {{name}}"), bible: "spa_onbv" },
   ja: words("ja", "{{name}}アプリで開く"),
   he: words("iw", "פתיחה ב-{{name}}"),
 };
@@ -443,6 +445,71 @@ describe("startWidget", () => {
       state: "ROM.8",
       ...extra,
     });
+
+  describe("naming the passage on the card", () => {
+    const titleOf = (host: HTMLElement | null) =>
+      host!.shadowRoot!.querySelector(".title")?.textContent;
+    const serveBooks = (body: unknown) =>
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).includes("bible.helloao.org") && body === null) {
+          throw new TypeError("Failed to fetch");
+        }
+        return { ok: true, json: async () => body };
+      }) as unknown as typeof fetch;
+    const SPANISH_BOOKS = {
+      books: [{ id: "1KI", name: "1 REYES", commonName: "1 Reyes" }],
+    };
+
+    it.each([
+      ["1KI.10", "Read 1 Kings 10"],
+      ["ROM.8.1-4", "Read Romans 8:1-4"],
+      ["PSA.23", "Read Psalm 23"],
+      // Not one of the 66 books it has names for.
+      ["TOB.4", "Read this passage"],
+    ])("titles %s '%s'", async (passage, title) => {
+      expect(titleOf(await start(makeScript({ passage })))).toBe(title);
+    });
+
+    it("uses the name in the page's language", async () => {
+      const fetchBooks = serveBooks(SPANISH_BOOKS);
+      const script = makeScript({ passage: "1KI.10", lang: "es" });
+
+      expect(titleOf(await start(script, fetchBooks))).toBe(
+        "es read 1 Reyes 10"
+      );
+      expect(vi.mocked(fetchBooks).mock.calls[0]![0]).toBe(
+        "https://bible.helloao.org/api/spa_onbv/books.json"
+      );
+    });
+
+    it.each([
+      ["the names can't be loaded", null],
+      ["the answer isn't a list of books", { error: "nope" }],
+      ["that Bible doesn't have the book", { books: [] }],
+    ])("still shows the card when %s", async (_, body) => {
+      const script = makeScript({ passage: "1KI.10", lang: "es" });
+
+      expect(titleOf(await start(script, serveBooks(body)))).toBe(
+        "es read passage"
+      );
+    });
+
+    it("keeps the site's own heading, without looking up a name", async () => {
+      const fetchBooks = serveBooks(SPANISH_BOOKS);
+      const script = makeScript({
+        passage: "1KI.10",
+        lang: "es",
+        heading: "Hola",
+      });
+
+      expect(titleOf(await start(script, fetchBooks))).toBe("Hola");
+      expect(
+        vi
+          .mocked(fetchBooks)
+          .mock.calls.some(([url]) => String(url).includes("bible.helloao.org"))
+      ).toBe(false);
+    });
+  });
 
   describe("in other languages", () => {
     const text = (host: HTMLElement | null, selector: string) =>

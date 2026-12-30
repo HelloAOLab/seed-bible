@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { DEFAULT_TRANSLATIONS_BY_LANGUAGE } from "../../packages/seed-bible/seed-bible/managers/defaultTranslation";
 import {
   languageKey,
   WIDGET_WORD_KEYS,
@@ -33,6 +34,7 @@ export function readWidgetWords(dir = I18N_DIR): WidgetWordsByLanguage {
       byLanguage[lang] = {
         ...(Object.fromEntries(phrases) as Omit<WidgetWords, "code">),
         code,
+        bible: DEFAULT_TRANSLATIONS_BY_LANGUAGE.get(code)?.id,
       };
     }
   }

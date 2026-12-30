@@ -7,6 +7,7 @@ export const WIDGET_WORD_KEYS = {
   add: "widget-badge-add",
   openShort: "widget-open-short",
   addShort: "widget-add-short",
+  readChapter: "read-book-chapter-button",
   readPassage: "widget-read-passage",
   readBible: "read-the-bible",
   description: "widget-description",
@@ -18,6 +19,11 @@ export const WIDGET_WORD_KEYS = {
 export type WidgetWords = Record<keyof typeof WIDGET_WORD_KEYS, string> & {
   /** Seed Bible's code for the language, for `lang` in a link. */
   code: string;
+  /**
+   * The Bible that Seed Bible opens in this language, which has the books'
+   * names in it. Missing for a language without one.
+   */
+  bible?: string;
 };
 
 /** By language, as `languageKey` writes it. English is always there. */
@@ -58,6 +64,16 @@ export function pickWords(
   }
   return { words: words.en, lang: "en", dir: "ltr" };
 }
+
+/** "Read 1 Kings 10", or "Read Romans 8:1-4". */
+export const withPassage = (
+  phrase: string,
+  bookName: string,
+  { chapter, verses }: { chapter: string; verses: string | null }
+) =>
+  phrase
+    .replace("{{chapterNumber}}", verses ? `${chapter}:${verses}` : chapter)
+    .replace("{{bookName}}", () => bookName);
 
 /** "Open in {{name}}" with the name in it. */
 export const withName = (phrase: string) =>

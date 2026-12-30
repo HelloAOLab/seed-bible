@@ -22,10 +22,13 @@ import {
   createSeedBibleMark,
   MARK_ANIMATION_CSS,
 } from "./seedBibleMark";
+import { ENGLISH_BOOK_NAMES } from "./englishBookNames";
 import {
   aroundName,
   pickWords,
   withName,
+  withPassage,
+  type WidgetWords,
   type WidgetWordsByLanguage,
 } from "./widgetWords";
 
@@ -948,19 +951,24 @@ interface WidgetContent {
 function contentOf(
   config: WidgetConfig,
   info: WidgetExtensionInfo | null,
-  { words, lang, dir }: ReturnType<typeof pickWords>
+  { words, lang, dir }: ReturnType<typeof pickWords>,
+  bookName: string | null
 ): WidgetContent {
   const { dismiss, newTab } = words;
   const common = { lang, dir, dismiss, newTab, animated: config.animated };
   if (!info) {
+    const { passage } = config;
+    const title = !passage
+      ? words.readBible
+      : bookName
+        ? withPassage(words.readChapter, bookName, passage)
+        : words.readPassage;
     return {
       ...common,
       badge: words.open,
       shortVerb: words.openShort,
       action: withName(words.open),
-      title:
-        config.heading ??
-        (config.passage ? words.readPassage : words.readBible),
+      title: config.heading ?? title,
       description: config.message ?? words.description,
       icon: "seed-bible",
       source: null,
@@ -1120,21 +1128,16 @@ export function renderWidget(
     doc: Document;
     /** The `<script>` tag, which an inline layout goes in front of. */
     script: HTMLScriptElement;
-    words: WidgetWordsByLanguage;
+    language: ReturnType<typeof pickWords>;
+    /** The passage's book in that language, or null when it isn't known. */
+    bookName: string | null;
     storage: Pick<Storage, "setItem"> | null;
   }
 ): HTMLElement {
   const { doc, script } = options;
   const inline = isInline(config.layout);
   const href = buildWidgetLink(config);
-  const content = contentOf(
-    config,
-    info,
-    pickWords(options.words, [
-      config.lang,
-      script.closest<HTMLElement>("[lang]")?.lang,
-    ])
-  );
+  const content = contentOf(config, info, options.language, options.bookName);
   const host = doc.createElement("seed-bible-widget");
   pinStyles(host, {
     ...RESET_BOX,
@@ -1234,6 +1237,45 @@ async function fetchExtensionInfo(
   return lookup.info;
 }
 
+const BIBLE_API = "https://bible.helloao.org/api";
+/** The card waits for the book's name, so not for long. */
+const BOOK_NAME_TIMEOUT_MS = 3000;
+
+/**
+ * The name of the passage's book for the card's title, in the language of
+ * its other words. Null when the title doesn't need it, or it can't be found.
+ */
+async function findBookName(
+  { passage, extension, heading, layout }: WidgetConfig,
+  { bible, code }: WidgetWords,
+  fetchBooks: typeof fetch
+): Promise<string | null> {
+  if (!passage || extension || heading !== null || layout !== "widget") {
+    return null;
+  }
+  if (code === "en") {
+    return ENGLISH_BOOK_NAMES[passage.book] ?? null;
+  }
+  if (!bible) {
+    return null;
+  }
+  try {
+    const response = await fetchBooks(`${BIBLE_API}/${bible}/books.json`, {
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+      signal: AbortSignal.timeout(BOOK_NAME_TIMEOUT_MS),
+    });
+    const { books } = (await response.json()) as {
+      books: { id: string; name: string; commonName?: string }[];
+    };
+    const book = books.find(({ id }) => id === passage.book);
+    // Some Arabic names use letters meant only for old fonts.
+    return (book?.commonName || book?.name)?.normalize("NFKC").trim() || null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Starts the widget for its `<script>` tag: reads its settings, fetches the
  * extension's details if it names one, and shows the widget unless the
@@ -1264,6 +1306,11 @@ export async function startWidget(
   if (config.extension && !info) {
     return null;
   }
+  const language = pickWords(env.words, [
+    config.lang,
+    script.closest<HTMLElement>("[lang]")?.lang,
+  ]);
+  const bookName = await findBookName(config, language.words, env.fetch);
   // An async script in <head> can run before there's a <body> to add to.
   if (!env.doc.body) {
     await new Promise<void>((resolve) =>
@@ -1275,7 +1322,8 @@ export async function startWidget(
   const host = renderWidget(config, info, {
     doc: env.doc,
     script,
-    words: env.words,
+    language,
+    bookName,
     storage: env.storage,
   });
   // `about:srcdoc` is a preview, like the widget builder's on the docs site.
