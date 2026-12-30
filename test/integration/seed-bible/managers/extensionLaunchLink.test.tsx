@@ -78,6 +78,7 @@ describe("opening an extension from a website's link", () => {
       message: null,
       layout: "widget",
       theme: null,
+      lang: null,
       appUrl: `${window.location.origin}/`,
     };
     const link = new URL(buildWidgetLink(config));

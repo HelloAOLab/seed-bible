@@ -219,6 +219,18 @@ export default defineConfig([
             "terms-of-service-policy",
             "privacy-policy-policy",
             "code-of-conduct-policy",
+
+            // The website widget, and the badges on the docs site, which are
+            // made from these files (see docs/website-widget.md).
+            "widget-badge-open",
+            "widget-badge-add",
+            "widget-open-short",
+            "widget-add-short",
+            "widget-read-passage",
+            "widget-read-named-passage",
+            "widget-description",
+            "widget-add-our-extension",
+            "widget-dismiss",
           ],
         },
       ],

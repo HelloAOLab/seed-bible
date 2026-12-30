@@ -1,5 +1,6 @@
 import path from "path";
 import { build, type Plugin } from "vite";
+import { readWidgetWords } from "./widgetWords";
 
 /** Where site owners load the widget from (see `docs/website-widget.md`). */
 export const WIDGET_FILE_NAME = "widget.js";
@@ -8,6 +9,17 @@ const WIDGET_ENTRY = path.resolve(
   import.meta.dirname,
   "../../packages/seed-bible/seed-bible/widget/widget.ts"
 );
+
+/**
+ * Writes every letter outside ASCII as an escape. A page that doesn't say it's
+ * UTF-8 would otherwise garble the words, since the file is served without a
+ * charset.
+ */
+const toAscii = (code: string) =>
+  code.replace(
+    /[^\0-\x7f]/g,
+    (unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, "0")}`
+  );
 
 /**
  * Bundles the "Add to Seed Bible" website widget into one classic script.
@@ -19,6 +31,7 @@ export async function buildWidget(): Promise<string> {
   const result = await build({
     configFile: false,
     logLevel: "silent",
+    define: { __WIDGET_WORDS__: JSON.stringify(readWidgetWords()) },
     build: {
       write: false,
       minify: true,
@@ -35,7 +48,7 @@ export async function buildWidget(): Promise<string> {
     if ("output" in output) {
       const chunk = output.output.find((file) => file.type === "chunk");
       if (chunk && chunk.type === "chunk") {
-        return chunk.code;
+        return toAscii(chunk.code);
       }
     }
   }

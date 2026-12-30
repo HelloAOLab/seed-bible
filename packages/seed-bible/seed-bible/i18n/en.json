@@ -2553,5 +2553,14 @@
   "push-notifications-install-then": "Then open Seed Bible from your Home Screen and turn notifications on here.",
   "push-notifications-blocked-title": "Notifications are blocked",
   "push-notifications-blocked-body": "To get them on this device, allow notifications for this site in your browser's settings.",
-  "push-notifications-unavailable": "Notifications aren't available right now."
+  "push-notifications-unavailable": "Notifications aren't available right now.",
+  "widget-badge-open": "Open in {{name}}",
+  "widget-badge-add": "Add to {{name}}",
+  "widget-open-short": "Open",
+  "widget-add-short": "Add",
+  "widget-read-passage": "Read this passage",
+  "widget-read-named-passage": "Read {{passage}} in Seed Bible",
+  "widget-description": "Seed Bible is a free, open-source Bible reader and study tool.",
+  "widget-add-our-extension": "Add our extension to Seed Bible",
+  "widget-dismiss": "Dismiss"
 }

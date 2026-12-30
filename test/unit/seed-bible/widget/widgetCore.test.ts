@@ -6,7 +6,40 @@ import {
   startWidget,
   type WidgetConfig,
 } from "@packages/seed-bible/seed-bible/widget/widgetCore";
+import type { WidgetWords } from "@packages/seed-bible/seed-bible/widget/widgetWords";
+import en from "@packages/seed-bible/seed-bible/i18n/en.json";
 import { readLaunchStates } from "@packages/seed-bible/seed-bible/managers/ExtensionLaunchState";
+
+const ENGLISH: WidgetWords = {
+  code: "en",
+  open: en["widget-badge-open"],
+  add: en["widget-badge-add"],
+  openShort: en["widget-open-short"],
+  addShort: en["widget-add-short"],
+  readPassage: en["widget-read-passage"],
+  readBible: en["read-the-bible"],
+  description: en["widget-description"],
+  dismiss: en["widget-dismiss"],
+  newTab: en["opens-in-new-tab"],
+};
+const words = (language: string, open: string): WidgetWords => ({
+  code: language,
+  open,
+  add: `${language} add {{name}}`,
+  openShort: `${language} open`,
+  addShort: `${language} add`,
+  readPassage: `${language} read passage`,
+  readBible: `${language} read Bible`,
+  description: `${language} description`,
+  dismiss: `${language} dismiss`,
+  newTab: `(${language} new tab)`,
+});
+const WORDS = {
+  en: ENGLISH,
+  es: words("es", "Abrir en {{name}}"),
+  ja: words("ja", "{{name}}アプリで開く"),
+  he: words("iw", "פתיחה ב-{{name}}"),
+};
 
 const PAGE = "https://example.org/articles/romans-8";
 const SET_URL = "https://example.org/seed-bible/extensions.json";
@@ -57,12 +90,14 @@ const config = (overrides: Partial<WidgetConfig> = {}): WidgetConfig => ({
   message: null,
   layout: "widget",
   theme: null,
+  lang: null,
   appUrl: "https://seedbible.org/",
   ...overrides,
 });
 
 afterEach(() => {
   document.body.innerHTML = "";
+  document.documentElement.removeAttribute("lang");
   localStorage.clear();
   vi.restoreAllMocks();
 });
@@ -395,6 +430,7 @@ describe("startWidget", () => {
       doc: document,
       pageUrl: PAGE,
       languages: ["en"],
+      words: WORDS,
       storage: localStorage,
       fetch: fetchSet,
     });
@@ -407,12 +443,78 @@ describe("startWidget", () => {
       ...extra,
     });
 
+  describe("in other languages", () => {
+    const text = (host: HTMLElement | null, selector: string) =>
+      host!.shadowRoot!.querySelector(selector)?.textContent;
+
+    it("speaks the page's language, whatever the visitor's is", async () => {
+      document.documentElement.lang = "es-MX";
+      const host = await start(makeScript({ passage: "ROM.8" }));
+
+      expect(text(host, ".title")).toBe("es read passage");
+      expect(text(host, ".description")).toBe("es description");
+      expect(text(host, "a.add .long")).toBe("Abrir en Seed Bible");
+      const link = host!.shadowRoot!.querySelector<HTMLAnchorElement>("a.add")!;
+      expect(link.getAttribute("aria-label")).toBe(
+        "Abrir en Seed Bible (es new tab)"
+      );
+      expect(
+        host!.shadowRoot!.querySelector("button")?.getAttribute("aria-label")
+      ).toBe("es dismiss");
+      // Only the site's own choice changes what language Seed Bible opens in.
+      expect(new URL(link.href).searchParams.has("lang")).toBe(false);
+    });
+
+    it("prefers the language the site chose, and opens Seed Bible in it", async () => {
+      document.documentElement.lang = "ja";
+      const host = await start(commentaryScript({ lang: "es" }));
+
+      // The extension set has Spanish too, though the visitor reads English.
+      expect(text(host, ".title")).toBe("Comentario de ejemplo");
+      expect(host!.shadowRoot!.querySelector("a.add")).toHaveProperty(
+        "href",
+        expect.stringContaining("lang=es")
+      );
+      expect(host!.lang).toBe("es");
+    });
+
+    it("puts the words after the name when the language does", async () => {
+      document.documentElement.lang = "ja";
+      const host = await start(makeScript({ layout: "inline" }));
+
+      const lines = host!.shadowRoot!.querySelectorAll(".long span");
+      expect([...lines].map((line) => line.textContent)).toEqual([
+        "Seed Bible",
+        "アプリで開く",
+      ]);
+    });
+
+    it("runs right to left, also for a language's older code", async () => {
+      document.documentElement.lang = "iw";
+      const host = await start(makeScript({}));
+
+      expect(host!.dir).toBe("rtl");
+      expect(text(host, "a.add .long")).toBe("פתיחה ב- Seed Bible");
+    });
+
+    it.each(["", "xx", "not a language!"])(
+      "falls back to English for a page in '%s'",
+      async (language) => {
+        document.documentElement.lang = language;
+        const host = await start(makeScript({}));
+
+        expect(text(host, "a.add .long")).toBe("Open in Seed Bible");
+        expect(host!.dir).toBe("ltr");
+      }
+    );
+  });
+
   it("shows the extension with a labelled link that opens Seed Bible in a new tab", async () => {
     const host = await start(commentaryScript());
 
     const root = host!.shadowRoot!;
     expect(root.querySelector("aside")?.getAttribute("aria-label")).toBe(
-      "Add Example Commentary to Seed Bible"
+      "Add to Seed Bible: Example Commentary"
     );
     expect(root.querySelector(".title")?.textContent).toBe(
       "Example Commentary"
@@ -475,6 +577,7 @@ describe("startWidget", () => {
       doc: document,
       pageUrl: "about:srcdoc",
       languages: ["en"],
+      words: WORDS,
       storage: null,
       fetch: fetchAny,
     });
@@ -523,7 +626,7 @@ describe("startWidget", () => {
       "Add to Seed Bible"
     );
     expect(root.querySelector("aside")?.getAttribute("aria-label")).toBe(
-      "Add Example Commentary to Seed Bible"
+      "Add to Seed Bible: Example Commentary"
     );
   });
 
@@ -569,6 +672,7 @@ describe("startWidget", () => {
       doc,
       pageUrl: PAGE,
       languages: ["en"],
+      words: WORDS,
       storage: localStorage,
       fetch: serveSet(),
     }).then((host) => {
@@ -645,7 +749,7 @@ describe("startWidget", () => {
     const badge = root.querySelector<HTMLAnchorElement>("a.badge")!;
     expect(badge.textContent).toBe("Add to Seed Bible");
     expect(badge.getAttribute("aria-label")).toBe(
-      "Add Example Commentary to Seed Bible (opens in a new tab)"
+      "Add to Seed Bible: Example Commentary (opens in a new tab)"
     );
     expect(
       readLaunchStates(new URL(badge.href)).get("example-commentary")
@@ -729,9 +833,9 @@ describe("startWidget", () => {
     expect(icon.textContent).toBe("");
     expect(icon.querySelector("svg")).not.toBeNull();
     expect(icon.getAttribute("aria-label")).toBe(
-      "Add Example Commentary to Seed Bible (opens in a new tab)"
+      "Add to Seed Bible: Example Commentary (opens in a new tab)"
     );
-    expect(icon.title).toBe("Add Example Commentary to Seed Bible");
+    expect(icon.title).toBe("Add to Seed Bible: Example Commentary");
     expect(readLaunchStates(new URL(icon.href)).get("example-commentary")).toBe(
       "ROM.8"
     );
@@ -826,6 +930,7 @@ describe("startWidget", () => {
       doc: document,
       pageUrl: PAGE,
       languages: ["en"],
+      words: WORDS,
       storage: blocked,
       fetch: serveSet(),
     });

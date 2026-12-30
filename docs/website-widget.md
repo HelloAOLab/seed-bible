@@ -14,6 +14,7 @@ The [badge and widget builder](https://bible.helloao.org/docs/seed-bible/integra
 - [Choosing a layout](#choosing-a-layout)
 - [What visitors see](#what-visitors-see)
 - [Using your own words](#using-your-own-words)
+- [Languages](#languages)
 - [Passing state to your extension](#passing-state-to-your-extension)
 - [Privacy](#privacy)
 - [Making the link yourself](#making-the-link-yourself)
@@ -41,7 +42,7 @@ You don't have to run our script on your site. A badge is just an image inside a
 <a href="https://seedbible.org/?book=ROM&amp;chapter=8&amp;lang=en">
   <img
     src="https://bible.helloao.org/docs/badges/open-in-seed-bible-black.svg"
-    alt="Open Romans 8 in Seed Bible"
+    alt="Open in Seed Bible: Romans 8"
     width="194"
     height="64"
   />
@@ -52,7 +53,7 @@ This is also the better choice for search engines, which may not see a link that
 
 What plain HTML can't do is float in a corner of the window, be dismissed, or show your extension's own name and icon in the visitor's language.
 
-The [builder](https://bible.helloao.org/docs/seed-bible/integrate/#add-a-badge-or-widget-to-your-website) also makes a card, an icon and a text link. The [integration reference](./integration-reference.md) lists everything a link can set, like the translation.
+The [builder](https://bible.helloao.org/docs/seed-bible/integrate/#add-a-badge-or-widget-to-your-website) also makes a card, an icon and a text link, in your page's language where we have it (see [Languages](#languages)). The [integration reference](./integration-reference.md) lists everything a link can set, like the translation.
 
 ## Offering your extension
 
@@ -86,6 +87,7 @@ If your site has a Content Security Policy, allow `https://seedbible.org` in `sc
 | `data-message`       | No               | Your own message for this page, in place of the card's usual description. At most 140 characters; anything longer is shortened with a warning.                                                                                               |
 | `data-layout`        | No               | `widget` (the default), `inline`, `icon-widget` or `icon-inline`: a card or just an icon, in the corner of the window or in your page. See [Choosing a layout](#choosing-a-layout).                                                          |
 | `data-theme`         | No               | `light` or `dark`. Without it, the card follows the visitor's system setting.                                                                                                                                                                |
+| `data-lang`          | No               | The language to use, like `es`. Without it, the widget matches your page. See [Languages](#languages).                                                                                                                                       |
 
 Use a different `data-state` on each page if your extension can open at different things. Several widgets can share a page: corner cards stack up from the bottom-right corner rather than covering each other, but one card per page is usually enough.
 
@@ -118,7 +120,7 @@ A page can use more than one:
 
 ## What visitors see
 
-Without an extension, the card shows the Seed Bible icon, a short heading (**Read this passage**, or **Read the Bible** without `data-passage`) and a line about Seed Bible, in English. Clicking **Open in Seed Bible** opens Seed Bible, with nothing to install or sign in to.
+Without an extension, the card shows the Seed Bible icon, a short heading (**Read this passage**, or **Read the Bible** without `data-passage`) and a line about Seed Bible, in [your page's language](#languages). Clicking **Open in Seed Bible** opens Seed Bible, with nothing to install or sign in to.
 
 With an extension, the card shows your extension's icon, title and one-line description, all read from your extension set, in the visitor's language when your set has it (English otherwise). The slim bar on phones leaves out the description.
 
@@ -163,6 +165,24 @@ By default the card says the same thing on every page. To say something that fit
 - **It's plain text.** HTML is shown as written.
 - **It isn't translated.** An extension's title and description follow the visitor's language, but your own words show exactly as you wrote them, so write them in your page's language.
 - **Dismissing still covers your whole site.** A visitor who closes the card on one page won't see it on another, even with different words.
+
+## Languages
+
+The widget speaks your page's language, as given by the `lang` attribute of the element it's in, usually `<html lang="es">`. In a language that's written right to left, like Arabic, it's laid out that way too. To choose another language, add `data-lang`:
+
+```html
+<script
+  src="https://seedbible.org/widget.js"
+  data-passage="ROM.8"
+  data-lang="es"
+  async
+></script>
+```
+
+- **`data-lang` also opens Seed Bible in that language.** Without it, each visitor gets Seed Bible in their own.
+- **Your extension's title and description** follow `data-lang` if you set it, and otherwise the visitor's language.
+- **Some languages show in English for now.** The words come from Seed Bible's own translations, and a language is used once all of the widget's words are translated into it. Nothing on your page needs to change when it's added.
+- **The name "Seed Bible" stays the same** in every language.
 
 ## Passing state to your extension
 

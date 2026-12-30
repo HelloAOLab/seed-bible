@@ -18,6 +18,12 @@ import {
 import { isExtensionSetUrl } from "../managers/ExtensionSetUrl";
 import { POSTHOG_API_HOST, POSTHOG_API_KEY } from "../app/posthogConfig";
 import { createArrow, createSeedBibleMark } from "./seedBibleMark";
+import {
+  aroundName,
+  pickWords,
+  withName,
+  type WidgetWordsByLanguage,
+} from "./widgetWords";
 
 /**
  * What the widget shows. The `widget` ones sit in a corner of the window and
@@ -70,6 +76,11 @@ export interface WidgetConfig {
   layout: WidgetLayout;
   /** A fixed theme, or null to follow the visitor's system setting. */
   theme: "light" | "dark" | null;
+  /**
+   * The language the site chose, for the widget and what it opens, or null to
+   * match the page and leave Seed Bible in the visitor's own.
+   */
+  lang: string | null;
   /**
    * The Seed Bible the link opens: the build that served this script, from
    * the folder it's in, so a branch preview's (`/b/<branch>/<build>/`) opens
@@ -229,6 +240,7 @@ export function readWidgetConfig(
     message: readCustomText("data-message", data.message, MAX_MESSAGE_LENGTH),
     layout,
     theme: data.theme === "light" || data.theme === "dark" ? data.theme : null,
+    lang: data.lang?.trim() || null,
     appUrl: new URL(".", script.src || pageUrl).href,
   };
 }
@@ -242,6 +254,7 @@ export function buildWidgetLink({
   appUrl,
   extension,
   passage,
+  lang,
 }: WidgetConfig): string {
   const url = new URL(appUrl);
   if (passage) {
@@ -250,6 +263,9 @@ export function buildWidgetLink({
     if (passage.verses) {
       url.searchParams.set("verse", passage.verses);
     }
+  }
+  if (lang) {
+    url.searchParams.set("lang", lang);
   }
   if (extension) {
     url.searchParams.set("extensionSet", extension.set);
@@ -477,7 +493,8 @@ const WIDGET_CSS = `
 .icon {
   width: 44px;
   height: 44px;
-  margin: 16px 0 16px 16px;
+  margin-block: 16px;
+  margin-inline: 16px 0;
   border-radius: 9px;
   object-fit: cover;
 }
@@ -504,11 +521,16 @@ const WIDGET_CSS = `
   flex-direction: column;
   gap: 4px;
   min-width: 0;
-  margin: 16px 0 16px 12px;
+  margin-block: 16px;
+  margin-inline: 12px 0;
 }
 .text p {
   margin: 0;
   overflow-wrap: anywhere;
+  text-align: left;
+}
+:host([dir="rtl"]) .text p {
+  text-align: right;
 }
 .title {
   font-size: 16px;
@@ -550,7 +572,8 @@ const WIDGET_CSS = `
 .badge {
   display: inline-flex;
   height: 64px;
-  padding: 0 20px 0 18px;
+  padding-block: 0;
+  padding-inline: 18px 20px;
   border: 1px solid var(--badge-border);
   border-radius: 10px;
   white-space: nowrap;
@@ -580,14 +603,18 @@ const WIDGET_CSS = `
   flex: none;
   width: 18px;
   height: 18px;
-  margin-left: auto;
+  margin-inline-start: auto;
+}
+:host([dir="rtl"]) .arrow {
+  transform: scaleX(-1);
 }
 .close {
   grid-column: 3;
   grid-row: 1;
   width: 40px;
   height: 40px;
-  margin: 4px 4px 0 0;
+  margin-block: 4px 0;
+  margin-inline: 0 4px;
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -655,7 +682,8 @@ const WIDGET_CSS = `
   .icon {
     width: 36px;
     height: 36px;
-    margin: 10px 0 10px 12px;
+    margin-block: 10px;
+    margin-inline: 12px 0;
     border-radius: 8px;
   }
   .text {
@@ -797,8 +825,10 @@ function textElement(
 
 /** What the chosen layout says, whether or not there's an extension. */
 interface WidgetContent {
-  /** The badge's small first line, above "Seed Bible". */
-  verb: string;
+  lang: string;
+  dir: "ltr" | "rtl";
+  /** The badge's words, with a placeholder for "Seed Bible". */
+  badge: string;
   /** The slim bar's button, on phones. */
   shortVerb: string;
   /** What clicking does, in full: for screen readers and the tooltip. */
@@ -809,31 +839,36 @@ interface WidgetContent {
   icon: { url: string } | { initials: string } | "seed-bible";
   /** Named under the site's own heading, so it's clear what is added. */
   source: string | null;
+  dismiss: string;
+  newTab: string;
 }
 
 function contentOf(
   config: WidgetConfig,
-  info: WidgetExtensionInfo | null
+  info: WidgetExtensionInfo | null,
+  { words, lang, dir }: ReturnType<typeof pickWords>
 ): WidgetContent {
+  const { dismiss, newTab } = words;
+  const common = { lang, dir, dismiss, newTab };
   if (!info) {
     return {
-      verb: "Open in",
-      shortVerb: "Open",
-      action: "Open in Seed Bible",
+      ...common,
+      badge: words.open,
+      shortVerb: words.openShort,
+      action: withName(words.open),
       title:
         config.heading ??
-        (config.passage ? "Read this passage" : "Read the Bible"),
-      description:
-        config.message ??
-        "Seed Bible is a free, open-source Bible reader and study tool.",
+        (config.passage ? words.readPassage : words.readBible),
+      description: config.message ?? words.description,
       icon: "seed-bible",
       source: null,
     };
   }
   return {
-    verb: "Add to",
-    shortVerb: "Add",
-    action: `Add ${info.title} to Seed Bible`,
+    ...common,
+    badge: words.add,
+    shortVerb: words.addShort,
+    action: `${withName(words.add)}: ${info.title}`,
     title: config.heading ?? info.title,
     description: config.message ?? info.description,
     icon: info.icon ? { url: info.icon } : { initials: initialsOf(info.title) },
@@ -853,7 +888,7 @@ function createMarkLink(
   add.href = href;
   add.target = "_blank";
   add.rel = "noopener noreferrer";
-  add.setAttribute("aria-label", `${content.action} (opens in a new tab)`);
+  add.setAttribute("aria-label", `${content.action} ${content.newTab}`);
   add.append(createSeedBibleMark(doc));
   return add;
 }
@@ -868,10 +903,17 @@ function createAddLink(
   const add = createMarkLink(doc, className, href, content);
   const long = doc.createElement("span");
   long.className = "long";
+  const { above, below } = aroundName(content.badge);
+  const lines = [
+    { className: "verb", text: above },
+    { className: "name", text: "Seed Bible" },
+    { className: "verb", text: below },
+  ].filter(({ text }) => text);
   long.append(
-    textElement(doc, "span", "verb", content.verb),
-    " ",
-    textElement(doc, "span", "name", "Seed Bible")
+    ...lines.flatMap(({ className, text }, index) => [
+      ...(index > 0 ? [" "] : []),
+      textElement(doc, "span", className, text),
+    ])
   );
   add.append(long);
   return add;
@@ -890,12 +932,13 @@ function createIconLink(
 
 function createCloseButton(
   doc: Document,
+  content: WidgetContent,
   onDismiss: () => void
 ): HTMLButtonElement {
   const close = doc.createElement("button");
   close.type = "button";
   close.className = "close";
-  close.setAttribute("aria-label", "Dismiss");
+  close.setAttribute("aria-label", content.dismiss);
   close.textContent = "×";
   close.addEventListener("click", onDismiss);
   return close;
@@ -912,7 +955,7 @@ function createCornerIcon(
   wrapper.className = "corner-icon";
   wrapper.append(
     createIconLink(doc, href, content),
-    createCloseButton(doc, onDismiss)
+    createCloseButton(doc, content, onDismiss)
   );
   return wrapper;
 }
@@ -964,6 +1007,10 @@ function createCard(
     textElement(doc, "p", "description", content.description),
     byline
   );
+  // The site's or the extension's words may run the other way from ours.
+  for (const line of text.querySelectorAll(".title, .description, .byline")) {
+    line.setAttribute("dir", "auto");
+  }
 
   const add = createAddLink(doc, "add", href, content);
   add.append(
@@ -971,7 +1018,7 @@ function createCard(
     createArrow(doc)
   );
 
-  card.append(icon, text, add, createCloseButton(doc, onDismiss));
+  card.append(icon, text, add, createCloseButton(doc, content, onDismiss));
   return card;
 }
 
@@ -987,13 +1034,21 @@ export function renderWidget(
     doc: Document;
     /** The `<script>` tag, which an inline layout goes in front of. */
     script: HTMLScriptElement;
+    words: WidgetWordsByLanguage;
     storage: Pick<Storage, "setItem"> | null;
   }
 ): HTMLElement {
   const { doc, script } = options;
   const inline = isInline(config.layout);
   const href = buildWidgetLink(config);
-  const content = contentOf(config, info);
+  const content = contentOf(
+    config,
+    info,
+    pickWords(options.words, [
+      config.lang,
+      script.closest<HTMLElement>("[lang]")?.lang,
+    ])
+  );
   const host = doc.createElement("seed-bible-widget");
   pinStyles(host, {
     ...RESET_BOX,
@@ -1006,6 +1061,9 @@ export function renderWidget(
   });
   host.setAttribute("data-seed-bible-widget", "");
   host.setAttribute("data-layout", config.layout);
+  // On the page's element, so it also overrides a right-to-left page's own.
+  host.lang = content.lang;
+  host.dir = content.dir;
   if (config.theme) {
     host.setAttribute("data-theme", config.theme);
   }
@@ -1095,6 +1153,7 @@ export async function startWidget(
     doc: Document;
     pageUrl: string;
     languages: readonly string[];
+    words: WidgetWordsByLanguage;
     storage: Storage | null;
     fetch: typeof fetch;
   }
@@ -1104,7 +1163,10 @@ export async function startWidget(
     return null;
   }
   const info = config.extension
-    ? await fetchExtensionInfo(config.extension, env)
+    ? await fetchExtensionInfo(config.extension, {
+        ...env,
+        languages: [...(config.lang ? [config.lang] : []), ...env.languages],
+      })
     : null;
   if (config.extension && !info) {
     return null;
@@ -1120,6 +1182,7 @@ export async function startWidget(
   const host = renderWidget(config, info, {
     doc: env.doc,
     script,
+    words: env.words,
     storage: env.storage,
   });
   // `about:srcdoc` is a preview, like the widget builder's on the docs site.

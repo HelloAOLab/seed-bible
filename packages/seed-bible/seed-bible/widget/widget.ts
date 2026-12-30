@@ -1,4 +1,8 @@
 import { startWidget } from "./widgetCore";
+import type { WidgetWordsByLanguage } from "./widgetWords";
+
+/** Put in from the translation files by `script/lib/vite-plugin-widget.ts`. */
+declare const __WIDGET_WORDS__: WidgetWordsByLanguage;
 
 // Read now: `document.currentScript` is only set while this script first runs.
 const script = document.currentScript;
@@ -16,6 +20,7 @@ if (script instanceof HTMLScriptElement) {
     doc: document,
     pageUrl: location.href,
     languages: navigator.languages ?? [navigator.language],
+    words: __WIDGET_WORDS__,
     storage,
     fetch: (input, init) => fetch(input, init),
   });
