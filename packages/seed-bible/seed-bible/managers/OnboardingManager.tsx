@@ -4,7 +4,7 @@ import {
   getProfileConfigValue,
   saveProfileConfigValue,
 } from "../managers/ProfileConfigSync";
-import { safeLocalStorage } from "../app/ssrEnv";
+import { safeLocalStorage, type LocalStorageKey } from "../app/localStorage";
 import { readInjectedConfig } from "../app/appConfig";
 
 /**
@@ -91,17 +91,12 @@ export function isNativeApp(): boolean {
   return Boolean(readInjectedConfig().publicOrigin);
 }
 
-function readFlag(key: string): boolean {
+function readFlag(key: LocalStorageKey): boolean {
   return safeLocalStorage.getItem(key) === "true";
 }
 
-function writeFlag(key: string): void {
-  try {
-    safeLocalStorage.setItem(key, "true");
-  } catch {
-    // Best-effort — onboarding still works without persistence, it just may
-    // show again on the next visit.
-  }
+function writeFlag(key: LocalStorageKey): void {
+  safeLocalStorage.setItem(key, "true");
 }
 
 export interface OnboardingManager {

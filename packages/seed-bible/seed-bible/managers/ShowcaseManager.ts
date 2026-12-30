@@ -41,6 +41,14 @@ export function namesABible(name: string): boolean {
   return /\bbible$/i.test(name.trim());
 }
 
+/**
+ * A branding's name for a sentence that already says "the" before it, so "The
+ * Chapel" reads "the Chapel Bible" rather than "the The Chapel Bible".
+ */
+export function nameAfterThe(name: string): string {
+  return name.trim().replace(/^the\s+/i, "");
+}
+
 /** "Meet the Grace Fellowship Bible": the showcase's title and link preview. */
 export function showcaseTitle(t: Translate, name: string): string {
   return namesABible(name)

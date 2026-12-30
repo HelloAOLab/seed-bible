@@ -1,6 +1,7 @@
 import { signal, type ReadonlySignal } from "@preact/signals";
 import type { ShowcaseContact } from "./customContent/importApi";
 import type { ContentImportService } from "./customContent/importClient";
+import { safeLocalStorage } from "../app/localStorage";
 
 /**
  * The Seed Bible MCP server's address for people who manage a Custom
@@ -60,17 +61,8 @@ export interface GettingStartedManager {
   sessionKey: ReadonlySignal<string | null>;
 }
 
-function storage(): Storage | null {
-  try {
-    return typeof localStorage === "undefined" ? null : localStorage;
-  } catch {
-    // Reading `localStorage` throws where the browser blocks site data.
-    return null;
-  }
-}
-
 function readProgress(brandingId: string): StoredProgress {
-  const raw = storage()?.getItem(STORAGE_PREFIX + brandingId);
+  const raw = safeLocalStorage.getItem(`${STORAGE_PREFIX}${brandingId}`);
   if (!raw) {
     return {};
   }
@@ -98,11 +90,10 @@ export function createGettingStartedManager(
 
   const write = (brandingId: string, change: StoredProgress) => {
     const next = { ...readProgress(brandingId), ...change };
-    try {
-      storage()?.setItem(STORAGE_PREFIX + brandingId, JSON.stringify(next));
-    } catch (error) {
-      console.warn("Couldn't save Getting started progress.", error);
-    }
+    safeLocalStorage.setItem(
+      `${STORAGE_PREFIX}${brandingId}`,
+      JSON.stringify(next)
+    );
     version.value += 1;
   };
 

@@ -340,6 +340,19 @@ describe("CustomizationExtensionPreferencesManager", () => {
     });
   }
 
+  it("handles the server being unreachable while loading", async () => {
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    getDataMock.mockRejectedValue(new TypeError("Failed to fetch"));
+    const manager = createCustomizationExtensionPreferencesManager(os, login);
+    // Node reports an unhandled rejection only after a full turn.
+    await new Promise((resolve) => setImmediate(resolve));
+    process.off("unhandledRejection", unhandled);
+
+    expect(unhandled).not.toHaveBeenCalled();
+    expect(manager.getExtraExtensionIds("L")).toEqual([]);
+  });
+
   it("skips a corrupt persisted payload rather than throwing", async () => {
     getDataMock.mockResolvedValue({
       success: true,

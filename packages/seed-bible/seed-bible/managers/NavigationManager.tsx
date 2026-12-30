@@ -12,6 +12,13 @@ export interface NavigationHistoryStatePatch {
    * at the top.
    */
   todayScrollPosition?: number | undefined;
+  /**
+   * Set on an entry a page was opened with from inside the app, so the entry
+   * before it is where it was opened from and the page's own Back can go
+   * there. Cleared on every other new entry: closing a popup or the editor adds
+   * one at the page's address, but with the popup or the editor before it.
+   */
+  openedInApp?: boolean | undefined;
 }
 
 /** The scroll offsets an entry can carry: the reader's, and Today's. */
@@ -271,6 +278,7 @@ export function createNavigationManager(
   let batchDepth = 0;
   let pendingHref: string | null = null;
   let pendingIsPush = false;
+  let pendingOpenedInApp = false;
 
   /**
    * Runs `fn`, collapsing every URL write it makes — directly or through the
@@ -300,10 +308,12 @@ export function createNavigationManager(
       if (batchDepth === 0) {
         const href = pendingHref;
         const isPush = pendingIsPush;
+        const openedInApp = pendingOpenedInApp;
         pendingHref = null;
         pendingIsPush = false;
+        pendingOpenedInApp = false;
         if (href !== null && href !== startHref) {
-          writeHistory(href, isPush);
+          writeHistory(href, isPush, openedInApp);
         }
       }
     }
@@ -315,7 +325,11 @@ export function createNavigationManager(
     { pathname: string; value: number }
   >();
 
-  const writeHistory = (url: string | URL, isPush: boolean) => {
+  const writeHistory = (
+    url: string | URL,
+    isPush: boolean,
+    openedInApp = false
+  ) => {
     if (disposed || typeof window === "undefined") {
       return;
     }
@@ -325,6 +339,7 @@ export function createNavigationManager(
     if (batchDepth > 0) {
       pendingHref = href;
       pendingIsPush = pendingIsPush || isPush;
+      pendingOpenedInApp = pendingOpenedInApp || openedInApp;
       // Publish the write immediately even though history hasn't been touched
       // yet. Everything downstream — later writes in the same batch, and the
       // URL -> state effects in `syncSignalsToUrl` — reads `currentUrl`, and if
@@ -359,6 +374,7 @@ export function createNavigationManager(
         mergeHistoryState(window.history.state, {
           scrollPosition: 0,
           todayScrollPosition: undefined,
+          openedInApp: openedInApp || undefined,
         }),
         "",
         href
@@ -424,6 +440,19 @@ export function createNavigationManager(
   const push = (url: string | URL) => {
     writeHistory(url, true);
   };
+
+  /**
+   * Pushes a page opened from inside the app, whose own Back goes to where it
+   * was opened from. See `isCurrentEntryOpenedInApp`.
+   */
+  const pushOpenedInApp = (url: string | URL) => {
+    writeHistory(url, true, true);
+  };
+
+  /** Whether the entry now showing was added by `pushOpenedInApp`. */
+  const isCurrentEntryOpenedInApp = (): boolean =>
+    typeof window !== "undefined" &&
+    asHistoryStateObject(window.history.state).openedInApp === true;
 
   const replace = (url: string | URL) => {
     writeHistory(url, false);
@@ -625,6 +654,8 @@ export function createNavigationManager(
     go,
     replace,
     push,
+    pushOpenedInApp,
+    isCurrentEntryOpenedInApp,
     stampCurrentState,
     saveScrollPositionOnLeave,
     getCurrentScrollPosition,

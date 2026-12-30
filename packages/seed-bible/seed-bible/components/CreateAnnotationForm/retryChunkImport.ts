@@ -29,11 +29,13 @@ if (typeof document !== "undefined") {
  * Re-requests stylesheets whose load failed. Vite's preload helper adds a
  * chunk's CSS `<link>` once and remembers it, so after an offline failure it
  * never asks for that CSS again; a fresh element with the same href does.
+ * Links marked `data-sb-retry` are skipped: the script in `index.html` is
+ * already retrying those, and stops if its link is swapped for another.
  */
 export function reloadFailedStylesheets(): void {
   for (const link of failedStylesheets) {
     failedStylesheets.delete(link);
-    if (link.isConnected) {
+    if (link.isConnected && !link.hasAttribute("data-sb-retry")) {
       link.replaceWith(link.cloneNode());
     }
   }

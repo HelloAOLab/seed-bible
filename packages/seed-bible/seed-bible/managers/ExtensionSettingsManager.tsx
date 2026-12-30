@@ -182,7 +182,7 @@ export function createExtensionSettingsManager(
       return null;
     }
     if (loadedUserId !== userId) {
-      await currentLoad.catch(() => undefined);
+      await currentLoad;
     }
     if (login.userId.value !== userId) {
       return null;
@@ -433,7 +433,9 @@ export function createExtensionSettingsManager(
     saveErrors.value = {};
     loadedUserId = null;
     if (userId) {
-      currentLoad = load(userId);
+      currentLoad = load(userId).catch((error: unknown) => {
+        console.warn("Failed to load extension setting values:", error);
+      });
     }
   });
 
