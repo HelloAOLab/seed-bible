@@ -143,6 +143,7 @@ function createQuickToolContext(
       ),
       discoveredStudyNotes: signal(overrides.discoveredStudyNotes ?? []),
       discoveredContent: signal(overrides.discoveredContent ?? []),
+      featuredContent: signal([]),
       discoverContentPanelInline: signal(
         overrides.discoverContentPanelInline ?? true
       ),
@@ -378,7 +379,7 @@ describe("getReaderShareLink", () => {
     } as unknown as Partial<BibleReadingState>) as any;
 
   it("shares the passage, which can be embedded, when the reader shows one", () => {
-    const link = getReaderShareLink(readerShowing(null));
+    const link = getReaderShareLink(readerShowing(null), null);
 
     expect(link.url.toString()).toBe("https://example.test/en/NIV/genesis/1");
     expect(link.embed?.kind).toBe("passage");
@@ -390,7 +391,8 @@ describe("getReaderShareLink", () => {
 
   it("shares the playlist step the reader is on, and embeds the playlist's page without it", () => {
     const link = getReaderShareLink(
-      readerShowing("/en/playlist/user-1.playlist-9/psalms/2")
+      readerShowing("/en/playlist/user-1.playlist-9/psalms/2"),
+      null
     );
 
     expect(link.url.toString()).toBe(
@@ -404,40 +406,58 @@ describe("getReaderShareLink", () => {
     expect(link.copyTitle).toBe("Copy link");
   });
 
-  // The reader's address carries no branding, so it comes from the playlist,
-  // as the playlist's own share link has it.
-  it("embeds a playing playlist in its own Custom Branding", () => {
-    const link = getReaderShareLink(
-      readerShowing("/en/playlist/user-1.playlist-9/psalms/2", {
-        id: "playlist-9",
-        recordName: "user-1",
-        customizationLocator: "brand.custom-1",
-      })
-    );
+  describe("a playing playlist's Custom Branding", () => {
+    const share = (options: { own?: string; active: string | null }) => {
+      const link = getReaderShareLink(
+        readerShowing("/en/playlist/user-1.playlist-9/psalms/2", {
+          id: "playlist-9",
+          recordName: "user-1",
+          customizationLocator: options.own,
+        }),
+        options.active
+      );
+      expect(link.url.pathname).toBe("/en/playlist/user-1.playlist-9/psalms/2");
+      return {
+        link: link.url.searchParams.get("customization"),
+        embed: link.embed?.customizationLocator,
+      };
+    };
 
-    expect(link.embed?.customizationLocator).toBe("brand.custom-1");
-  });
+    it("is the one the viewer is in", () => {
+      expect(share({ active: "viewer.custom-2" })).toEqual({
+        link: "viewer.custom-2",
+        embed: "viewer.custom-2",
+      });
+    });
 
-  it("embeds a playing playlist with no Custom Branding in none, not the viewer's", () => {
-    const link = getReaderShareLink(
-      readerShowing("/en/playlist/user-1.playlist-9/psalms/2", {
-        id: "playlist-9",
-        recordName: "user-1",
-      })
-    );
+    it("is the one the viewer is in, even when the playlist has its own", () => {
+      expect(
+        share({ own: "brand.custom-1", active: "viewer.custom-2" })
+      ).toEqual({ link: "viewer.custom-2", embed: "viewer.custom-2" });
+    });
 
-    expect(link.embed?.customizationLocator).toBeNull();
+    it("is the playlist's own when the viewer isn't in one", () => {
+      expect(share({ own: "brand.custom-1", active: null })).toEqual({
+        link: "brand.custom-1",
+        embed: "brand.custom-1",
+      });
+    });
+
+    it("is none when neither has one", () => {
+      expect(share({ active: null })).toEqual({ link: null, embed: null });
+    });
   });
 
   it("embeds a passage in the viewer's Custom Branding", () => {
-    const link = getReaderShareLink(readerShowing(null));
+    const link = getReaderShareLink(readerShowing(null), "viewer.custom-2");
 
     expect(link.embed?.customizationLocator).toBeUndefined();
   });
 
   it("embeds a playlist with no title slug at its page", () => {
     const link = getReaderShareLink(
-      readerShowing("/en/playlist/user-1.playlist-9/-/3")
+      readerShowing("/en/playlist/user-1.playlist-9/-/3"),
+      null
     );
 
     expect(link.embed?.url.toString()).toBe(
@@ -447,7 +467,8 @@ describe("getReaderShareLink", () => {
 
   it("offers nothing to embed for another address an extension owns", () => {
     const link = getReaderShareLink(
-      readerShowing("/en/reading-plan/user-1.plan-2/psalms/4")
+      readerShowing("/en/reading-plan/user-1.plan-2/psalms/4"),
+      null
     );
 
     expect(link.embed).toBeNull();
@@ -458,7 +479,8 @@ describe("getReaderShareLink", () => {
     const remove = injectNativeAppConfig();
     try {
       const link = getReaderShareLink(
-        readerShowing("/en/playlist/user-1.playlist-9/psalms/2")
+        readerShowing("/en/playlist/user-1.playlist-9/psalms/2"),
+        null
       );
 
       expect(link.url.toString()).toBe(
@@ -476,13 +498,19 @@ describe("getReaderShareLink", () => {
 describe("readingPlanDayPlaylist", () => {
   const plan = {
     address: "plan-address",
+    recordName: "record-1",
     title: "Through the Psalms",
     description: "Thirty days in the Psalter",
     heroImageUrl: "https://example.com/psalms.jpg",
     authorUserId: "author-1",
   } satisfies Pick<
     ReadingPlan,
-    "address" | "title" | "description" | "heroImageUrl" | "authorUserId"
+    | "address"
+    | "recordName"
+    | "title"
+    | "description"
+    | "heroImageUrl"
+    | "authorUserId"
   >;
   const items = [
     { type: "verse", reference: { bookId: "PSA", chapter: 1, verse: 1 } },
@@ -497,6 +525,7 @@ describe("readingPlanDayPlaylist", () => {
       description: "Thirty days in the Psalter",
       heroImageUrl: "https://example.com/psalms.jpg",
       authorUserId: "author-1",
+      sourceRecordName: "record-1",
       items,
     });
   });
@@ -1321,6 +1350,7 @@ describe("createBibleToolsManager", () => {
     it("does not reuse a shared chat or a local chat for a different agent", async () => {
       const sharedChat = {
         id: "shared-chat",
+        isShared: true,
         addParticipant: vi.fn(),
         participants: signal([
           { isSelf: true, isAI: false, isRemote: false },
@@ -2053,6 +2083,7 @@ describe("createBibleToolsManager", () => {
           discoveredCrossReferences: signal([]),
           discoveredStudyNotes: signal([]),
           discoveredContent: signal([]),
+          featuredContent: signal([]),
           hasHiddenDiscoveredContent: signal(false),
           userDismissedHiddenContentWarning: signal(false),
         } as any,

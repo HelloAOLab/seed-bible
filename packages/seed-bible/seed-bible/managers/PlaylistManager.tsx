@@ -69,8 +69,10 @@ import {
   createSharedPageLoader,
   loadSharedPageAuthorName,
   type SharedPage,
+  type SharedPageAuthor,
   type SharedPageSeed,
 } from "./SharedPageLoader";
+import type { LoadedCustomizationLookup } from "./customizationLookup";
 import { carryOverLinkPreview, createLinkPreviewLoader } from "./linkPreview";
 import { toShareableUrl } from "../app/publicLinks";
 import { isContentLibraryRecord, playlistMarker } from "./customContent/schema";
@@ -131,9 +133,18 @@ export type SimplePlaylist = Pick<
   /**
    * Who made it, when someone did: a saved playlist, or the reading plan a
    * day's queue came from. Absent for a queue no one authored, such as an
-   * AI-generated playlist played before it's saved.
+   * AI-generated playlist played before it's saved. `customizationLocator`
+   * when it's from a Custom Branding's content library, which it's then
+   * credited to.
    */
-  Partial<Pick<Playlist, "authorUserId">>;
+  Partial<Pick<Playlist, "authorUserId" | "customizationLocator">> & {
+    /**
+     * The record holding what a queue that isn't a playlist record was made
+     * from (a reading plan's day), so it's credited like that record. Not
+     * `recordName`, which would have play history offer to resume it.
+     */
+    sourceRecordName?: string;
+  };
 
 /** A shared `/{lang}/playlist/...` page's playlist and its author. */
 export type PlaylistPage = SharedPage<Playlist>;
@@ -1526,6 +1537,16 @@ export function createPlaylistManager(
       /** The book to start in, when it isn't the one being read. */
       bookId?: string
     ) => void;
+    /**
+     * The Custom Branding the app already has, so crediting a library's
+     * playlist to it doesn't read it again.
+     */
+    findLoadedCustomization?: LoadedCustomizationLookup;
+    /**
+     * `recordName.id` of the Custom Branding the viewer is in, which the
+     * playlists they share open in.
+     */
+    activeCustomizationLocator?: ReadonlySignal<string | null>;
   } = {}
 ) {
   const initialPlaybackRequest = playbackRequestFromUrl(
@@ -3715,7 +3736,7 @@ export function createPlaylistManager(
 
   /**
    * The link to share a playlist by: its page, opening in the Custom Branding
-   * whose library it's from, when it is one.
+   * the viewer is in, else the one whose library the playlist is from, if any.
    */
   const getPlaylistShareUrl = (
     playlist: Pick<
@@ -3725,7 +3746,8 @@ export function createPlaylistManager(
   ): string =>
     withCustomizationParam(
       getPlaylistUrl(playlist),
-      playlist.customizationLocator
+      options.activeCustomizationLocator?.peek() ??
+        playlist.customizationLocator
     );
 
   /** The list of steps' back button: leaves the playlist. */
@@ -4229,52 +4251,82 @@ export function createPlaylistManager(
     navigation,
     kind: "playlist",
     schema: PlaylistSchema,
-    authorUserId: (playlist) => playlist.authorUserId,
+    author: (playlist) => playlist,
     initialSeed: initialPlaylistPageSeed,
+    findLoadedCustomization: options.findLoadedCustomization,
   });
   const playlistPage = playlistPageLoader.page;
 
   /**
-   * Author names already looked up, by user id, so playback doesn't re-read
-   * a profile every time it starts. A lookup that found no name isn't kept,
-   * so a later playback can try again.
+   * Author names already looked up, so playback doesn't re-read a profile
+   * every time it starts. Keyed by everything the name depends on: a
+   * library's playlist falls back to its own author's name when its branding
+   * has none, so two authors in one library mustn't share an entry. A lookup
+   * that found no name isn't kept, so a later playback can try again.
    */
   const authorNameCache = new Map<string, Promise<string | null>>();
-  const getAuthorName = (userId: string): Promise<string | null> => {
-    const cached = authorNameCache.get(userId);
+  const getAuthorName = (author: SharedPageAuthor): Promise<string | null> => {
+    const key = JSON.stringify([
+      author.authorUserId,
+      author.recordName,
+      author.customizationLocator ?? null,
+    ]);
+    const cached = authorNameCache.get(key);
     if (cached) {
       return cached;
     }
-    const lookup = loadSharedPageAuthorName(os, userId).then((name) => {
+    const lookup = loadSharedPageAuthorName(
+      os,
+      author,
+      options.findLoadedCustomization
+    ).then((name) => {
       if (!name) {
-        authorNameCache.delete(userId);
+        authorNameCache.delete(key);
       }
       return name;
     });
-    authorNameCache.set(userId, lookup);
+    authorNameCache.set(key, lookup);
     return lookup;
   };
 
   /**
-   * The display name of whoever made the playlist (or reading plan) that's
-   * playing, for the player. Null while it loads, and for queues no one
-   * authored or whose author has no name.
+   * The name the playlist (or reading plan) that's playing is credited to,
+   * for the player: its Custom Branding's, or else its author's. Null while
+   * it loads, and for queues no one authored or whose author has no name.
    */
   const playingAuthorName = signal<string | null>(null);
   effect(() => {
-    const userId = playing.value?.playlists.value[0]?.authorUserId;
+    const first = playing.value?.playlists.value[0];
+    const userId = first?.authorUserId;
     playingAuthorName.value = null;
-    if (!userId) {
+    if (!first || !userId) {
       return;
     }
+    const recordName = isRecordedPlaylist(first)
+      ? first.recordName
+      : first.sourceRecordName;
+    // Without the record it's in, a branding can't be checked to own it, so
+    // it's credited to its author.
+    const author: SharedPageAuthor = recordName
+      ? {
+          authorUserId: userId,
+          recordName,
+          customizationLocator: first.customizationLocator,
+        }
+      : { authorUserId: userId, recordName: userId };
     // Started from a playlist page, the name is already loaded.
     const page = playlistPage.peek();
-    if (page?.item.authorUserId === userId && page.authorName) {
+    if (
+      page?.item.authorUserId === author.authorUserId &&
+      page.item.recordName === author.recordName &&
+      page.item.customizationLocator === author.customizationLocator &&
+      page.authorName
+    ) {
       playingAuthorName.value = page.authorName;
       return;
     }
     let current = true;
-    void getAuthorName(userId).then((name) => {
+    void getAuthorName(author).then((name) => {
       if (current) {
         playingAuthorName.value = name;
       }
@@ -4313,6 +4365,9 @@ export function createPlaylistManager(
     playlist: Pick<Playlist, "recordName" | "id" | "title">,
     loaded: Playlist | null
   ): void => {
+    // Read before the page opens, which closes Discover and clears the view.
+    const discoverOpenBefore = view.peek() === "discover";
+    const addressBefore = navigation.currentUrl.peek().href;
     // As opening the link would, so the page isn't a layer over playback.
     if (playing.peek()) {
       stopPlaying();
@@ -4320,31 +4375,62 @@ export function createPlaylistManager(
     if (loaded) {
       playlistPageLoader.show(getPlaylistLocator(playlist), loaded);
     }
-    navigation.push(getPlaylistUrl(playlist));
-    playlistPageOpenedHere = navigation.currentUrl.peek().href;
+    navigation.pushOpenedInApp(getPlaylistUrl(playlist));
+    playlistPageOpenedFrom = {
+      backHref: addressBefore,
+      discoverOpen: discoverOpenBefore,
+    };
   };
 
   /**
-   * The playlist page's address when it was opened from within the app (My
-   * content, Discover), so that its Back can return there; null when it was
-   * opened from its link.
+   * The address the last playlist page opened within the app (from My content,
+   * Discover) was opened from, and whether Discover was open then. Kept until
+   * that address shows again, even while the reader is elsewhere, such as
+   * reading from the page.
    */
-  let playlistPageOpenedHere: string | null = null;
+  let playlistPageOpenedFrom: {
+    backHref: string;
+    discoverOpen: boolean;
+  } | null = null;
 
   /**
    * The playlist page's Back: goes back to where in the app it was opened
-   * from, as the browser's Back would. False, and nothing done, when it wasn't
-   * opened from within the app, or the address has moved on since.
+   * from, as the browser's Back would. False, and nothing done, when the history
+   * entry before it isn't that place: it was opened from its link, or something
+   * opened over it (a popup, the editor) has since been closed.
    */
   const backFromPlaylistPage = (): boolean => {
-    const openedHere = playlistPageOpenedHere;
-    playlistPageOpenedHere = null;
-    if (!openedHere || navigation.currentUrl.peek().href !== openedHere) {
+    if (!navigation.isCurrentEntryOpenedInApp()) {
       return false;
     }
     navigation.go(-1);
     return true;
   };
+
+  // Going back to where the page was opened from, by its Back or the browser's,
+  // reopens Discover if it was open then. The address records that too, but
+  // each layout only acts on its own parameter (`discover` on a phone, `search`
+  // on desktop), so this covers a window that changed layout in between.
+  if (!import.meta.env.SSR) {
+    effect(() => {
+      const href = navigation.currentUrl.value.href;
+      untracked(() => {
+        const openedFrom = playlistPageOpenedFrom;
+        if (!openedFrom || href !== openedFrom.backHref) {
+          return;
+        }
+        playlistPageOpenedFrom = null;
+        if (openedFrom.discoverOpen) {
+          // Deferred: leaving the page also closes the page's pane in this
+          // same update, and the pane -> view effect would clear a view set
+          // before then, as its pane is still not open.
+          queueMicrotask(() => {
+            view.value = "discover";
+          });
+        }
+      });
+    });
+  }
 
   /**
    * Where to continue the current playlist page's playlist from, when the

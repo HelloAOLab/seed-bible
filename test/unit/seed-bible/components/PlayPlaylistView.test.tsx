@@ -283,6 +283,7 @@ describe("PlayPlaylistView", () => {
       const day = readingPlanDayPlaylist(
         {
           address: "plan-1",
+          recordName: "record-1",
           title: "Through the Gospels",
           description: null,
           heroImageUrl: null,

@@ -34,9 +34,10 @@ import {
 import type { BibleSelectorState } from "../managers/BibleSelectorManager";
 import { sortBy } from "es-toolkit";
 import type { BibleReadingSession } from "../managers/SessionsManager";
+import { askAi } from "./AskAi";
 import type { ChatsManager } from "./ChatsManager";
 import type { ModalManager } from "./ModalManager";
-import type { EmbedThemeChoice } from "./EmbedMode";
+import { withCustomizationParam, type EmbedThemeChoice } from "./EmbedMode";
 import type { AppState } from "./SeedBibleStateManager";
 import type {
   ReadingPlan,
@@ -70,6 +71,7 @@ import type { SettingsManager } from "./SettingsManager";
 import type { ScriptureChapterLoader } from "../components/PlaylistItemInlinePreview/PlaylistItemInlinePreview";
 import { toShareableUrl } from "../app/publicLinks";
 import { buildSharedPagePath, parsePlaylistPagePath } from "./SharedPagePath";
+import { shareViaDevice } from "../app/shareViaDevice";
 
 type BibleToolIcon<TContext> = (context: TContext) => JSX.Element | VNode;
 type ResolvedBibleToolIcon = () => JSX.Element | VNode;
@@ -259,6 +261,15 @@ export interface BibleToolContext {
   data?: BibleDataManager;
 }
 
+/**
+ * Context for the reader's main toolbar, which stays on screen when no tab is
+ * open, so there may be no chapter to act on.
+ */
+export type BibleToolbarToolContext = Omit<BibleToolContext, "readingState"> & {
+  /** Active reading state, or null when no tab is open. */
+  readingState: BibleReadingState | null;
+};
+
 /** Fully resolved reader toolbar tool ready for rendering. */
 export interface BibleReaderToolbarTool extends ResolvedBibleTool {
   isControllable: boolean;
@@ -288,20 +299,22 @@ export interface BibleReaderToolbarTool extends ResolvedBibleTool {
 }
 
 export type ManagedBibleToolbarToolItem =
-  ManagedBibleToolItem<BibleToolContext>;
+  ManagedBibleToolItem<BibleToolbarToolContext>;
 
 /** Registerable reader toolbar tool definition. */
-export interface ManagedBibleToolbarTool extends BibleTool<BibleToolContext> {
+export interface ManagedBibleToolbarTool extends BibleTool<BibleToolbarToolContext> {
   /** Whether the tool is controllable by the user. */
   isControllable?: boolean;
   /** Optional disabled predicate (boolean or signal). */
-  isDisabled?: ToolPredicate<BibleToolContext>;
+  isDisabled?: ToolPredicate<BibleToolbarToolContext>;
   /** Optional visibility predicate (boolean or signal). */
-  isVisible?: ToolPredicate<BibleToolContext>;
+  isVisible?: ToolPredicate<BibleToolbarToolContext>;
   /** Optional action callback for tool activation. Mutually exclusive with getItems(). */
-  onSelect?: (context: BibleToolContext) => void;
+  onSelect?: (context: BibleToolbarToolContext) => void;
   /** Optional context-menu items resolver. Mutually exclusive with onSelect(). */
-  getItems?: (context: BibleToolContext) => ManagedBibleToolbarToolItem[];
+  getItems?: (
+    context: BibleToolbarToolContext
+  ) => ManagedBibleToolbarToolItem[];
 
   /**
    * Optional address this tool navigates to (string, signal, or null).
@@ -311,7 +324,7 @@ export interface ManagedBibleToolbarTool extends BibleTool<BibleToolContext> {
    * middle-click it. Clicking still runs `onSelect`, so a tool with a href
    * must behave identically whether activated by click or by keyboard.
    */
-  getHref?: ToolHref<BibleToolContext>;
+  getHref?: ToolHref<BibleToolbarToolContext>;
 
   /**
    * Whether the label for this tool should be hidden.
@@ -685,7 +698,7 @@ function resolveToolPriority<TContext>(
  * {@link resolveTranslationUiLanguage} below.
  */
 function chapterToolHref(
-  context: BibleToolContext,
+  context: BibleToolbarToolContext,
   position: ReadingPosition | null
 ): string | null {
   if (!position) {
@@ -712,7 +725,7 @@ function chapterToolHref(
     position.translationId;
 
   const language = resolveTranslationUiLanguage({
-    translationLanguage: context.readingState.translation.value?.language,
+    translationLanguage: context.readingState?.translation.value?.language,
     translationId,
     // Not `i18n.language.value` like `canonicalUrl`'s version of this
     // fallback: this href names an address you might never actually be
@@ -780,42 +793,8 @@ function AskAiIcon() {
 }
 
 /**
- * Most recent local (non-shared) chat that already includes this AI provider.
- * Shared/remote chats are skipped so asking about verses stays a personal
- * conversation. Returns null when none exists so the caller can create one.
- */
-function findLocalChatForProvider(chats: ChatsManager, providerId: string) {
-  const sessions = chats.chats?.value ?? [];
-  for (let i = sessions.length - 1; i >= 0; i--) {
-    const chat = sessions[i];
-    if (!chat) {
-      continue;
-    }
-    const participants = chat.participants?.value;
-    if (
-      !participants ||
-      participants.some((participant) => participant.isRemote)
-    ) {
-      continue;
-    }
-    if (
-      participants.some(
-        (participant) =>
-          participant.isAI && participant.providerId === providerId
-      )
-    ) {
-      return chat;
-    }
-  }
-  return null;
-}
-
-/**
- * Opens (or reuses) a local chat with `providerId`, prefills the compose field
- * with the selected verses plus two trailing newlines, then dismisses the
- * verse selection. Reuses an existing thread with that agent when possible so
- * follow-up questions keep conversation context. No-ops when there is nothing
- * to ask about, the provider is gone, or a chat cannot be created.
+ * Opens a chat with `providerId`, prefilled with the selected verses plus two
+ * trailing newlines, ready for a question. No-ops when nothing is selected.
  */
 function openAskAiForSelectedVerses(
   context: BibleToolContext,
@@ -825,26 +804,13 @@ function openAskAiForSelectedVerses(
     return;
   }
 
-  const provider = context.chats.providers.value.find(
-    (entry) => entry.id === providerId
-  );
-  if (!provider) {
-    return;
-  }
-
   const verseText = formatSelectedVerses(context.readingState);
-  if (context.chats.composerDraft) {
-    context.chats.composerDraft.value = verseText ? `${verseText}\n\n` : "";
-  }
-
-  const existingChat = findLocalChatForProvider(context.chats, providerId);
-  const chat = existingChat ?? context.chats.createLocalSession?.();
-  if (!chat) {
-    return;
-  }
-  chat.addParticipant(providerId);
-  context.chats.selectChat(chat.id);
-  context.openChat?.();
+  askAi({
+    chats: context.chats,
+    openChat: context.openChat,
+    providerId,
+    text: verseText ? `${verseText}\n\n` : "",
+  });
 }
 
 function OpenInSelectorIcon() {
@@ -967,7 +933,8 @@ function getDefaultQuickToolbarTools(
         ),
       onSelect: (context) => {
         const { url, embed, copyTitle } = getReaderShareLink(
-          context.readingState
+          context.readingState,
+          context.customizationLocator?.value ?? null
         );
         openShareModal(context, url, undefined, { embed, copyTitle });
       },
@@ -988,7 +955,13 @@ function getDefaultQuickToolbarTools(
 export function readingPlanDayPlaylist(
   plan: Pick<
     ReadingPlan,
-    "address" | "title" | "description" | "heroImageUrl" | "authorUserId"
+    | "address"
+    | "title"
+    | "description"
+    | "heroImageUrl"
+    | "recordName"
+    | "authorUserId"
+    | "customizationLocator"
   >,
   items: PlaylistItemData[]
 ): SimplePlaylist {
@@ -999,6 +972,8 @@ export function readingPlanDayPlaylist(
     heroImageUrl: plan.heroImageUrl,
     // So the player can say who made the plan.
     authorUserId: plan.authorUserId,
+    customizationLocator: plan.customizationLocator,
+    sourceRecordName: plan.recordName,
     items,
   };
 }
@@ -1135,24 +1110,24 @@ function getDefaultToolbarTools(
       hideLabel: true,
       title: { key: "previous-chapter", defaultValue: "Previous Chapter" },
       icon: (context) =>
-        context.readingState.translation.value?.textDirection === "rtl" ? (
+        context.readingState?.translation.value?.textDirection === "rtl" ? (
           <ChevronRightIcon />
         ) : (
           <ChevronLeftIcon />
         ),
       // Deliberately not gated on `loading`: navigation no longer waits on the
       // text request, so pressing again mid-load is exactly what should work.
-      isDisabled: (context) => !context.readingState.hasPrevious.value,
+      isDisabled: (context) => !context.readingState?.hasPrevious.value,
       isVisible: (context) => !context.playlists?.playing?.value,
       getHref: (context) =>
         computed(() =>
           chapterToolHref(
             context,
-            context.readingState.previousChapterPosition.value
+            context.readingState?.previousChapterPosition.value ?? null
           )
         ),
       onSelect: (context) => {
-        context.readingState.loadPreviousChapter();
+        context.readingState?.loadPreviousChapter();
       },
       isControllable: false,
     },
@@ -1162,7 +1137,7 @@ function getDefaultToolbarTools(
       hideLabel: true,
       title: { key: "previous", defaultValue: "Previous" },
       icon: (context) =>
-        context.readingState.translation.value?.textDirection === "rtl" ? (
+        context.readingState?.translation.value?.textDirection === "rtl" ? (
           <NextItemIcon />
         ) : (
           <PreviousItemIcon />
@@ -1252,23 +1227,23 @@ function getDefaultToolbarTools(
       hideLabel: true,
       title: { key: "next-chapter", defaultValue: "Next Chapter" },
       icon: (context) =>
-        context.readingState.translation.value?.textDirection === "rtl" ? (
+        context.readingState?.translation.value?.textDirection === "rtl" ? (
           <ChevronLeftIcon />
         ) : (
           <ChevronRightIcon />
         ),
       // See `previous-chapter`: in-flight text must not block moving on.
-      isDisabled: (context) => !context.readingState.hasNext.value,
+      isDisabled: (context) => !context.readingState?.hasNext.value,
       isVisible: (context) => !context.playlists?.playing?.value,
       getHref: (context) =>
         computed(() =>
           chapterToolHref(
             context,
-            context.readingState.nextChapterPosition.value
+            context.readingState?.nextChapterPosition.value ?? null
           )
         ),
       onSelect: (context) => {
-        context.readingState.loadNextChapter();
+        context.readingState?.loadNextChapter();
       },
       isControllable: false,
     },
@@ -1278,7 +1253,7 @@ function getDefaultToolbarTools(
       hideLabel: true,
       title: { key: "next", defaultValue: "Next" },
       icon: (context) =>
-        context.readingState.translation.value?.textDirection === "rtl" ? (
+        context.readingState?.translation.value?.textDirection === "rtl" ? (
           <PreviousItemIcon />
         ) : (
           <NextItemIcon />
@@ -1498,7 +1473,9 @@ export interface ToolsManager {
   unregisterToolbarTool: (toolId: string) => void;
 
   /** Resolves/sorts reader toolbar tools for the given context. */
-  getToolbarTools: (context: BibleToolContext) => BibleReaderToolbarTool[];
+  getToolbarTools: (
+    context: BibleToolbarToolContext
+  ) => BibleReaderToolbarTool[];
 
   /** Lists reader toolbar tool metadata without resolving any context. */
   listToolbarTools: () => ToolMetadata[];
@@ -1573,8 +1550,8 @@ export interface ShareEmbed {
   url: URL;
   kind: "passage" | "playlist";
   /**
-   * The Custom Branding the embed opens in, when it's the content's own (a
-   * playlist's) rather than the one the viewer is in.
+   * The Custom Branding the embed opens in, or null for none. Left out, it's
+   * the one the viewer is in.
    */
   customizationLocator?: string | null;
 }
@@ -1588,8 +1565,15 @@ export interface ShareEmbed {
  * so its visitors start at the beginning. Any other address an extension
  * owns has nothing to embed. Copy names it only as a link, because any
  * extension can own the address.
+ *
+ * A playlist's link and embed both open in `activeCustomizationLocator`, the
+ * Custom Branding the viewer is in, else in the playlist's own, matching
+ * `PlaylistManager.getPlaylistShareUrl`.
  */
-export function getReaderShareLink(readingState: BibleReadingState): {
+export function getReaderShareLink(
+  readingState: BibleReadingState,
+  activeCustomizationLocator: string | null
+): {
   url: URL;
   embed: ShareEmbed | null;
   copyTitle: string;
@@ -1609,8 +1593,14 @@ export function getReaderShareLink(readingState: BibleReadingState): {
   const toUrl = (path: string) =>
     toShareableUrl(new URL(`${basePath}${path}`, window.location.origin));
   const playlistPage = parsePlaylistPagePath(pathOverride, "");
+  const customizationLocator = playlistPage
+    ? (activeCustomizationLocator ??
+      brandingOfPlaylistPlayingIn(readingState, playlistPage.locator))
+    : null;
   return {
-    url: toUrl(pathOverride),
+    url: new URL(
+      withCustomizationParam(toUrl(pathOverride).href, customizationLocator)
+    ),
     embed: playlistPage
       ? {
           url: toUrl(
@@ -1622,10 +1612,7 @@ export function getReaderShareLink(readingState: BibleReadingState): {
             })
           ),
           kind: "playlist",
-          customizationLocator: brandingOfPlaylistPlayingIn(
-            readingState,
-            playlistPage.locator
-          ),
+          customizationLocator,
         }
       : null,
     copyTitle: i18n.t("share-copy-link", { defaultValue: "Copy link" }),
@@ -1769,7 +1756,7 @@ export function openShareModal(
           modals.closeModal(modalId);
         }}
         onShareVia={() => {
-          void navigator.share?.({
+          void shareViaDevice({
             title: document.title,
             ...(shareText ? { text: shareText } : {}),
             url: shareUrl.toString(),
@@ -1902,7 +1889,7 @@ export function createBibleToolsManager(
     );
   };
 
-  const getToolbarTools = (context: BibleToolContext) => {
+  const getToolbarTools = (context: BibleToolbarToolContext) => {
     const tools = toolbarTools.value.map((tool) => ({
       id: tool.id,
       priority: resolveToolPriority(tool.priority, context),

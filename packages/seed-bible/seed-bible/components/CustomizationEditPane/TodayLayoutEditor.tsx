@@ -99,6 +99,10 @@ export function churchSectionName(
       return t("today-section-recent-content", {
         defaultValue: "Recent content",
       });
+    case "featuredContent":
+      return t("today-section-featured-content", {
+        defaultValue: "Featured content",
+      });
     case "readingPlan":
       return t("today-section-reading-plan", {
         defaultValue: "Featured reading plan",
@@ -121,6 +125,11 @@ function churchSectionDescription(
         defaultValue:
           "The newest sermons, videos or articles from your content library.",
       });
+    case "featuredContent":
+      return t("today-section-featured-content-description", {
+        defaultValue:
+          "Links, videos, playlists and reading plans you feature on the Today screen from your content library.",
+      });
     case "readingPlan":
       return t("today-section-reading-plan-description", {
         defaultValue:
@@ -132,6 +141,7 @@ function churchSectionDescription(
 const CHURCH_SECTION_ICONS: Record<ChurchTodaySectionType, string> = {
   announcement: "campaign",
   recentContent: "video_library",
+  featuredContent: "star",
   readingPlan: "event_note",
 };
 
@@ -142,6 +152,7 @@ function newChurchSection(type: ChurchTodaySectionType): ChurchTodaySection {
       return { id, type, title: "" };
     case "recentContent":
       return { id, type, count: TODAY_LAYOUT_LIMITS.defaultItems };
+    case "featuredContent":
     case "readingPlan":
       return { id, type };
   }
@@ -267,6 +278,7 @@ export function TodayLayoutEditor(props: { state: SeedBibleState }) {
         <div
           ref={canvasRef}
           className="sb-today-editor-canvas sb-today-pane"
+          data-sb-today-layout={screen.isMobile.value ? "mobile" : "desktop"}
           aria-label={t("today-editor-canvas", {
             defaultValue: "Today screen",
           })}
@@ -919,6 +931,12 @@ function SectionSettingsSheet(props: {
           section={section}
           update={update}
         />
+      ) : section.type === "featuredContent" ? (
+        <FeaturedContentSettings
+          state={props.state}
+          section={section}
+          update={update}
+        />
       ) : (
         <ReadingPlanSettings
           state={props.state}
@@ -1102,6 +1120,39 @@ function RecentContentSettings(props: {
           </option>
         ))}
       </SelectField>
+    </>
+  );
+}
+
+function FeaturedContentSettings(props: {
+  state: SeedBibleState;
+  section: Extract<ChurchTodaySection, { type: "featuredContent" }>;
+  update: UpdateSection;
+}) {
+  const { section, update } = props;
+  const { t } = useI18n();
+  const library = props.state.customContent.activeLibrary.value;
+  return (
+    <>
+      <p className="sb-today-editor-note">
+        {library
+          ? t("today-featured-content-how", {
+              defaultValue:
+                "Shows everything published that you feature on the Today screen. Choose “Feature on the Today screen” on an item, playlist or reading plan in your content library.",
+            })
+          : t("today-recent-content-no-library", {
+              defaultValue:
+                "This branding has no content library yet. Make one under Content library.",
+            })}
+      </p>
+      <TextField
+        label={t("today-editor-heading", { defaultValue: "Heading" })}
+        optional
+        placeholder={t("today-featured-content", { defaultValue: "Featured" })}
+        maxLength={TODAY_LAYOUT_LIMITS.heading}
+        value={section.heading ?? ""}
+        onValueInput={(heading) => update({ heading })}
+      />
     </>
   );
 }

@@ -22,6 +22,7 @@ import {
   createResponse,
   makeChapter,
   makeExampleUrl,
+  nivBooks,
   translations,
 } from "./testUtils/mockBibleApiData";
 import { signal, type ReadonlySignal } from "@preact/signals";
@@ -1809,6 +1810,104 @@ describe("createTabs", () => {
     await waitFor(() => readingState.chapterNumber.value === 2);
 
     expect(readingState.scrollPosition.value).toBe(500);
+  });
+
+  it("regression #2447: goes back to a book the translation on screen doesn't have", async () => {
+    setWebResponses(createExampleManagerResponseMap());
+    const { tabs: manager } = createTabsManager();
+    await waitForTabsToLoad(manager.tabs.value);
+
+    const readingState = manager.tabs.value[0]!.readingState;
+    expect(readingState.translationId.value).toBe("AAB");
+    expect(readingState.bookId.value).toBe("GEN");
+
+    // NIV has no Genesis, so switching lands on its first book.
+    await readingState.selectTranslation("NIV");
+    await waitFor(() => readingState.bookId.value === "MAT");
+
+    window.history.back();
+    await waitFor(() => readingState.translationId.value === "AAB");
+    await waitForInitialLoad(readingState);
+
+    expect(readingState.bookId.value).toBe("GEN");
+    expect(readingState.chapterNumber.value).toBe(1);
+    expect(readingState.error.value).toBeNull();
+  });
+
+  it("regression #2447: goes back to a chapter the translation on screen doesn't have", async () => {
+    window.history.replaceState(null, "", "/en/AAB/matthew/5");
+    setWebResponses({
+      ...createExampleManagerResponseMap(),
+      [makeExampleUrl("/api/NIV/books.json")]: createResponse({
+        ...nivBooks,
+        books: nivBooks.books.map((book) => ({
+          ...book,
+          numberOfChapters: 2,
+          lastChapterNumber: 2,
+        })),
+      }),
+      [makeExampleUrl("/api/AAB/MAT/1.json")]: createResponse(
+        makeChapter(aabBooks, "MAT", 1)
+      ),
+      [makeExampleUrl("/api/AAB/MAT/5.json")]: createResponse(
+        makeChapter(aabBooks, "MAT", 5)
+      ),
+    });
+    const { tabs: manager } = createTabsManager();
+    await waitForTabsToLoad(manager.tabs.value);
+
+    const readingState = manager.tabs.value[0]!.readingState;
+    expect(readingState.bookId.value).toBe("MAT");
+    expect(readingState.chapterNumber.value).toBe(5);
+
+    await readingState.selectTranslation("NIV");
+    await waitFor(() => readingState.translationId.value === "NIV");
+    await waitForInitialLoad(readingState);
+
+    window.history.back();
+    await waitFor(() => readingState.translationId.value === "AAB");
+    await waitForInitialLoad(readingState);
+
+    expect(readingState.bookId.value).toBe("MAT");
+    expect(readingState.chapterNumber.value).toBe(5);
+  });
+
+  it("regression #2447: a link to a book another translation lacks opens that translation's first book", async () => {
+    setWebResponses(createExampleManagerResponseMap());
+    const { tabs: manager, navigation } = createTabsManager();
+    await waitForTabsToLoad(manager.tabs.value);
+
+    const readingState = manager.tabs.value[0]!.readingState;
+    expect(readingState.translationId.value).toBe("AAB");
+
+    navigation.push("/en/NIV/genesis/1");
+    await waitFor(() => readingState.translationId.value === "NIV");
+    await waitForInitialLoad(readingState);
+
+    expect(readingState.bookId.value).toBe("MAT");
+    expect(readingState.chapterNumber.value).toBe(1);
+    expect(readingState.error.value).toBeNull();
+    expect(window.location.pathname).toBe("/en/NIV/matthew/1");
+  });
+
+  it("returns to the passage the reader was on after opening and closing the Today page", async () => {
+    window.history.replaceState(null, "", "/en/AAB/exodus/2");
+    setWebResponses(createExampleManagerResponseMap());
+    const { tabs: manager, navigation } = createTabsManager();
+    await waitForTabsToLoad(manager.tabs.value);
+
+    const readingState = manager.tabs.value[0]!.readingState;
+    expect(readingState.bookId.value).toBe("EXO");
+
+    navigation.updatePathAndQueryParams("/en/today", {});
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await waitForInitialLoad(readingState);
+
+    manager.leaveStaticPage({ push: true });
+
+    expect(window.location.pathname).toBe("/en/AAB/exodus/2");
+    expect(readingState.bookId.value).toBe("EXO");
+    expect(readingState.chapterNumber.value).toBe(2);
   });
 
   it("does not stamp a closed tab's scroll offset onto the entry that outlives it", async () => {

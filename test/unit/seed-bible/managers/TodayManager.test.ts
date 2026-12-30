@@ -2,6 +2,7 @@
 import {
   TODAY_PANE_ID,
   openTodayAnnotationThread,
+  openTodayFeatured,
   openTodayPassage,
 } from "@packages/seed-bible/seed-bible/managers/TodayManager";
 import type { Annotation } from "@packages/seed-bible/seed-bible/managers/AnnotationsManager";
@@ -162,6 +163,59 @@ describe("Today pane wiring", () => {
     window.history.back();
     await waitFor(() => paneIsOpen(state));
     expect(window.location.pathname).toBe("/en/today");
+  });
+
+  describe("openTodayFeatured", () => {
+    it("opens a featured video at its passage and plays it there", async () => {
+      window.history.replaceState(null, "", "/en/AAB/genesis/1");
+      const state = await createTestSeedBibleState();
+      state.today.open();
+      await waitFor(() => paneIsOpen(state));
+
+      openTodayFeatured(state, state.today, {
+        itemId: "video",
+        url: "https://gracecommunity.org/sermons/shepherd",
+        mediaUrl: "https://www.youtube.com/watch?v=abc123",
+        mediaKind: "embed",
+        title: "The Good Shepherd",
+        author: "Pastor Dana",
+        reference: { book: "JHN", chapter: 10, verse: 11 },
+        createdAt: 1,
+      });
+
+      await waitFor(() => !paneIsOpen(state));
+      const tab = state.tabs.tabs.value.find(
+        (candidate) => candidate.id === state.tabs.selectedTabId.value
+      )!;
+      expect(tab.readingState.bookId.value).toBe("JHN");
+      expect(tab.readingState.chapterNumber.value).toBe(10);
+      expect(state.discover.inlineVideo.value).toMatchObject({
+        title: "The Good Shepherd",
+        url: "https://www.youtube.com/watch?v=abc123",
+        author: "Pastor Dana",
+      });
+    });
+
+    it("opens a featured playlist's own page", async () => {
+      window.history.replaceState(null, "", "/en/AAB/genesis/1");
+      const state = await createTestSeedBibleState();
+      state.today.open();
+      await waitFor(() => paneIsOpen(state));
+
+      openTodayFeatured(state, state.today, {
+        itemId: "playlist.p1",
+        url: "/en/playlist/seedbible-content-1.p1",
+        title: "Advent songs",
+        collection: { kind: "playlist", locator: "seedbible-content-1.p1" },
+        createdAt: 1,
+      });
+
+      await waitFor(() => !paneIsOpen(state));
+      expect(window.location.pathname).toBe(
+        "/en/playlist/seedbible-content-1.p1/advent-songs"
+      );
+      expect(state.discover.inlineVideo.value).toBeNull();
+    });
   });
 
   describe("openTodayPassage tab reuse", () => {
@@ -501,7 +555,7 @@ describe("Today pane wiring", () => {
       };
     };
 
-    it("opens the note's chapter with its thread unfolded and its verse group targeted in Discover", async () => {
+    it("opens a reply's chapter with its thread unfolded and the reply targeted in Discover", async () => {
       window.history.replaceState(null, "", "/en/AAB/genesis/1");
       const state = await createTestSeedBibleState();
       setDiscoverSettings(state, true);
@@ -512,13 +566,63 @@ describe("Today pane wiring", () => {
       expect(tab.readingState.bookId.value).toBe("EXO");
       expect(tab.readingState.chapterNumber.value).toBe(2);
       expect([...state.annotations.openThreadIds.value]).toEqual(["parent"]);
-      expect(state.discover.scrollToVerse.value).toEqual({
+      expect(state.discover.scrollToAnnotation.value).toEqual({
         bookId: "EXO",
         chapterNumber: 2,
-        verseNumber: 3,
+        annotationId: "reply",
         tabId: tab.id,
       });
       expect(tab.readingState.discoverContentPanelInline.value).toBe(true);
+    });
+
+    it("opens a note that isn't a reply the same way, unfolding its own thread", async () => {
+      window.history.replaceState(null, "", "/en/AAB/genesis/1");
+      const state = await createTestSeedBibleState();
+      setDiscoverSettings(state, true);
+      const note = {
+        id: "note",
+        bookId: "EXO",
+        chapterNumber: 2,
+        verseNumber: 3,
+        data: { type: "comment", html: "<p>A thought</p>" },
+      } as Annotation;
+
+      openTodayAnnotationThread(state, state.today, note);
+
+      const tab = selectedTab(state);
+      expect(tab.readingState.chapterNumber.value).toBe(2);
+      expect([...state.annotations.openThreadIds.value]).toEqual(["note"]);
+      expect(state.discover.scrollToAnnotation.value).toEqual({
+        bookId: "EXO",
+        chapterNumber: 2,
+        annotationId: "note",
+        tabId: tab.id,
+      });
+      expect(tab.readingState.discoverContentPanelInline.value).toBe(true);
+    });
+
+    it("targets a reply to a note on the whole chapter, which has no verse", async () => {
+      window.history.replaceState(null, "", "/en/AAB/genesis/1");
+      const state = await createTestSeedBibleState();
+      setDiscoverSettings(state, true);
+      const chapterReply = {
+        ...reply,
+        id: "chapter-reply",
+        verseNumber: null,
+      } as unknown as Annotation;
+
+      openTodayAnnotationThread(state, state.today, chapterReply);
+
+      const tab = selectedTab(state);
+      expect(tab.readingState.bookId.value).toBe("EXO");
+      expect(tab.readingState.chapterNumber.value).toBe(2);
+      expect([...state.annotations.openThreadIds.value]).toEqual(["parent"]);
+      expect(state.discover.scrollToAnnotation.value).toEqual({
+        bookId: "EXO",
+        chapterNumber: 2,
+        annotationId: "chapter-reply",
+        tabId: tab.id,
+      });
     });
 
     it("puts the panel beside the note's verse when its chapter is already open", async () => {
@@ -588,14 +692,46 @@ describe("Today pane wiring", () => {
         openTodayAnnotationThread(state, state.today, reply);
 
         expect(state.discover.view.value).toBe("discover");
-        expect(state.discover.scrollToVerse.value).toMatchObject({
+        expect(state.discover.scrollToAnnotation.value).toMatchObject({
           bookId: "EXO",
           chapterNumber: 2,
-          verseNumber: 3,
+          annotationId: "reply",
         });
       } finally {
         restoreViewport();
       }
+    });
+
+    it("drops the target when the tab moves to another chapter before Discover shows the note, so it doesn't flash on coming back", async () => {
+      window.history.replaceState(null, "", "/en/AAB/genesis/1");
+      const state = await createTestSeedBibleState();
+      setDiscoverSettings(state, true);
+
+      openTodayAnnotationThread(state, state.today, reply);
+      const tab = selectedTab(state);
+      await tab.readingState.selectChapter("GEN", 1);
+
+      expect(tab.readingState.chapterNumber.value).toBe(1);
+      expect(state.discover.scrollToAnnotation.value).toBeNull();
+
+      await tab.readingState.selectChapter("EXO", 2);
+
+      expect(tab.readingState.chapterNumber.value).toBe(2);
+      expect(state.discover.scrollToAnnotation.value).toBeNull();
+    });
+
+    it("leaves a later target alone once its own has been replaced", async () => {
+      window.history.replaceState(null, "", "/en/AAB/genesis/1");
+      const state = await createTestSeedBibleState();
+      setDiscoverSettings(state, true);
+
+      openTodayAnnotationThread(state, state.today, reply);
+      const tab = selectedTab(state);
+      const verseTarget = { bookId: "GEN", chapterNumber: 1, verseNumber: 1 };
+      state.discover.scrollToAnnotation.value = verseTarget;
+      await tab.readingState.selectChapter("GEN", 1);
+
+      expect(state.discover.scrollToAnnotation.value).toBe(verseTarget);
     });
 
     it("leaves a note being written open in the Discover pane, so it isn't lost", async () => {
@@ -620,10 +756,10 @@ describe("Today pane wiring", () => {
       const tab = selectedTab(state);
       expect(tab.readingState.bookId.value).toBe("EXO");
       expect([...state.annotations.openThreadIds.value]).toEqual(["parent"]);
-      expect(state.discover.scrollToVerse.value).toEqual({
+      expect(state.discover.scrollToAnnotation.value).toEqual({
         bookId: "EXO",
         chapterNumber: 2,
-        verseNumber: 3,
+        annotationId: "reply",
         tabId: tab.id,
       });
     });

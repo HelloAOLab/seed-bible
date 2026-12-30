@@ -5,7 +5,7 @@ import {
   PUBLIC_PLAYLIST_MARKER,
 } from "../../../packages/seed-bible/seed-bible/managers/customContent/schema";
 import { createBibleMcpServer } from "../../../workers/seed-bible-mcp/src/mcp";
-import { noteHtml } from "../../../workers/seed-bible-mcp/src/playlist-tools";
+import { noteHtml } from "../../../workers/seed-bible-mcp/src/steps";
 import { FakeImportService, FakeRecordsServer } from "./harness";
 
 const USER = "user_me";
@@ -375,16 +375,26 @@ describe("a sermon series for a sample's showcase", () => {
 
   it("lists the library's drafts and published playlists, newest first", async () => {
     const sample = await createSampleWithLibrary();
-    const first = await call("createPlaylist", {
-      brandingId: sample.id,
-      title: "Romans",
-      steps: [{ type: "passage", passage: "Romans 1" }],
-    });
-    await call("publishPlaylist", { playlist: first.playlist });
-    const second = await call("createPlaylist", {
-      brandingId: sample.id,
-      title: "Mark",
-    });
+    // "Newest" is by millisecond, and two calls can land in the same one; the
+    // clock moves a second between saves so the order is always decided.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    let first, second;
+    try {
+      first = await call("createPlaylist", {
+        brandingId: sample.id,
+        title: "Romans",
+        steps: [{ type: "passage", passage: "Romans 1" }],
+      });
+      vi.setSystemTime(Date.now() + 1000);
+      await call("publishPlaylist", { playlist: first.playlist });
+      vi.setSystemTime(Date.now() + 1000);
+      second = await call("createPlaylist", {
+        brandingId: sample.id,
+        title: "Mark",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
 
     const listed = await call("listPlaylists", { brandingId: sample.id });
 

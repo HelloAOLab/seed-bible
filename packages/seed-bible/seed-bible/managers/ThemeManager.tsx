@@ -1163,6 +1163,14 @@ export const THEME_PRESET_STYLE_TEXT: Record<string, string> = {
 export const SYSTEM_THEME_ID = "system";
 
 /**
+ * Themes offered for a limited time. Switching to one remembers the reader's
+ * theme before it, which they return to once the seasonal theme is taken out
+ * of the app. That return doesn't consult this list (the theme is gone by
+ * then), so a seasonal theme can be removed from here along with its preset.
+ */
+const SEASONAL_THEME_IDS: ReadonlySet<string> = new Set([CHRISTMAS_THEME.id]);
+
+/**
  * Returns a function that seeds `prefersDarkScheme` from the OS setting and
  * keeps it in sync. Meant to run post-mount: the server always renders Light,
  * and the theme `<style>` tags only repaint on a *change*, so reading a dark
@@ -1477,16 +1485,20 @@ export function createTheme(
   const prefersDarkScheme = signal(false);
   const hydrateSystemColorScheme = watchSystemColorScheme(prefersDarkScheme);
 
+  const isOffered = (id: string) =>
+    id === SYSTEM_THEME_ID || themes.value.some((theme) => theme.id === id);
+
   const selectedThemeId = computed(() => {
-    const id = settings.settings.value.themeId;
-    if (
-      id === SYSTEM_THEME_ID ||
-      themes.value.some((theme) => theme.id === id)
-    ) {
-      return id;
+    const { themeId, themeIdBeforeSeasonal } = settings.settings.value;
+    if (isOffered(themeId)) {
+      return themeId;
     }
     // A saved theme that is no longer offered (e.g. a seasonal theme after it
-    // is removed) falls back to System rather than pinning the reader to Light.
+    // is removed) returns the reader to the theme they had before switching
+    // to it, or else System rather than pinning them to Light.
+    if (themeIdBeforeSeasonal && isOffered(themeIdBeforeSeasonal)) {
+      return themeIdBeforeSeasonal;
+    }
     return SYSTEM_THEME_ID;
   });
 
@@ -1577,13 +1589,18 @@ export function createTheme(
   }
 
   const setTheme = (themeId: string) => {
-    if (
-      themeId !== SYSTEM_THEME_ID &&
-      !themes.value.some((theme) => theme.id === themeId)
-    ) {
+    if (!isOffered(themeId)) {
       return;
     }
-    settings.setThemeId(themeId);
+    // Picking any non-seasonal theme is a deliberate choice that replaces the
+    // remembered one. Moving between seasonal themes keeps the original.
+    let themeIdBeforeSeasonal = "";
+    if (SEASONAL_THEME_IDS.has(themeId)) {
+      themeIdBeforeSeasonal = SEASONAL_THEME_IDS.has(selectedThemeId.value)
+        ? settings.settings.value.themeIdBeforeSeasonal
+        : selectedThemeId.value;
+    }
+    settings.setThemeId(themeId, themeIdBeforeSeasonal);
   };
 
   return {

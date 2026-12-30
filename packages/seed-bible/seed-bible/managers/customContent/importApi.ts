@@ -407,6 +407,12 @@ export type ContentFeed = z.infer<typeof contentFeedSchema>;
  */
 export const studioImporterSchema = z.object({
   status: z.enum(["active", "removed", "none"]),
+  /**
+   * The importer's account while it's in the studio, so a list of the
+   * studio's members can tell it apart from people. Null otherwise, and
+   * from a worker older than this field.
+   */
+  userId: z.string().nullable().default(null),
 });
 
 export type StudioImporter = z.infer<typeof studioImporterSchema>;
@@ -482,6 +488,12 @@ export type SampleClaimed = z.infer<typeof sampleClaimedSchema>;
 /** Longest note a showcase may carry. */
 export const MAX_SHOWCASE_NOTE_LENGTH = 600;
 
+/** Longest heading a showcase's note may have. */
+export const MAX_SHOWCASE_NOTE_HEADING_LENGTH = 100;
+
+/** Longest title the showcase's contact may have. */
+export const MAX_SHOWCASE_CONTACT_TITLE_LENGTH = 100;
+
 /**
  * The passage a showcase opens its reader frames at. `book` is a book id
  * ("JHN") and `verses` is the `?verse=` value ("16-17"), or null for the
@@ -499,15 +511,18 @@ export const showcasePassageSchema = z.object({
 export type ShowcasePassage = z.infer<typeof showcasePassageSchema>;
 
 /**
- * The playlist a showcase features as the ministry's current series: its
- * `{recordName}.{address}` locator. The page reads the playlist itself, so
- * a new title or cover shows without changing the showcase.
+ * A playlist or reading plan a showcase features, such as the ministry's
+ * current series: its `{recordName}.{address}` locator. The page reads it
+ * itself, so a new title or cover shows without changing the showcase.
  */
-export const showcasePlaylistSchema = z
+export const showcaseLocatorSchema = z
   .string()
   .max(500)
   // As `parseRecordLocator` splits one: on the last dot, with both sides set.
-  .regex(/^.+\.[^.]+$/, "A playlist is named as {recordName}.{address}.");
+  .regex(
+    /^.+\.[^.]+$/,
+    "Playlists and reading plans are named as {recordName}.{address}."
+  );
 
 /** Who the showcase's questions go to: the person who prepared the sample. */
 export const showcaseContactSchema = z.object({
@@ -515,6 +530,20 @@ export const showcaseContactSchema = z.object({
   email: z.string().min(3).max(320).nullable(),
   /** Their Seed Bible account, whose profile picture the page shows. */
   userId: z.string().min(1).max(200).nullable().default(null),
+  /** Their role, under their name on the note: "Executive Director at AO Lab". */
+  title: z
+    .string()
+    .min(1)
+    .max(MAX_SHOWCASE_CONTACT_TITLE_LENGTH)
+    .nullable()
+    .default(null),
+  /** An image of their signature: dark ink on a transparent background. */
+  signatureUrl: z
+    .string()
+    .max(2048)
+    .regex(/^https?:\/\//, "A signature is an image's web address.")
+    .nullable()
+    .default(null),
 });
 
 export type ShowcaseContact = z.infer<typeof showcaseContactSchema>;
@@ -525,10 +554,20 @@ export type ShowcaseContact = z.infer<typeof showcaseContactSchema>;
  * admin only.
  */
 export const showcaseFieldsSchema = z.object({
+  /**
+   * How the page's letter opens: "Dear Groundwork team,". With one, the page
+   * begins as a letter from the contact; without, with its usual headline.
+   */
+  noteHeading: z
+    .string()
+    .max(MAX_SHOWCASE_NOTE_HEADING_LENGTH)
+    .nullable()
+    .optional(),
   note: z.string().max(MAX_SHOWCASE_NOTE_LENGTH).nullable().optional(),
   contact: showcaseContactSchema.nullable().optional(),
   passage: showcasePassageSchema.nullable().optional(),
-  playlist: showcasePlaylistSchema.nullable().optional(),
+  playlist: showcaseLocatorSchema.nullable().optional(),
+  readingPlan: showcaseLocatorSchema.nullable().optional(),
 });
 
 export type ShowcaseFields = z.infer<typeof showcaseFieldsSchema>;
@@ -551,10 +590,12 @@ export const showcaseSchema = z.object({
   studioId: z.string(),
   brandingId: z.string(),
   preparedFor: z.string(),
+  noteHeading: z.string().nullable().default(null),
   note: z.string().nullable(),
   contact: showcaseContactSchema.nullable(),
   passage: showcasePassageSchema.nullable(),
-  playlist: showcasePlaylistSchema.nullable().default(null),
+  playlist: showcaseLocatorSchema.nullable().default(null),
+  readingPlan: showcaseLocatorSchema.nullable().default(null),
   claimed: z.boolean(),
   createdAt: z.number(),
   updatedAt: z.number(),

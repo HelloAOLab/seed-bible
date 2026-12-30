@@ -119,6 +119,9 @@ describe("CreateAnnotationForm retrying the rich text editor", () => {
       saveEditingAnnotation: vi.fn(),
       cancelEditingAnnotation: vi.fn(),
       setAnnotationEditorDirtyCheck: vi.fn(),
+      isDraftingNewAnnotation: signal(false),
+      editingRecordName: signal(null),
+      brandings: signal([]),
     } as unknown as AnnotationsManager;
     const tabs = {
       tabs: signal([]),

@@ -230,7 +230,7 @@ export function openPlaylistShareModal(options: {
     }),
     onSessionStarted: () => playSharedPlaylist(playlists, playlist),
     // The playlist's page, which an embed's visitors start it from, in the
-    // playlist's own Custom Branding.
+    // same Custom Branding as the link.
     embed: {
       url: pageUrl,
       customizationLocator: pageUrl.searchParams.get(
