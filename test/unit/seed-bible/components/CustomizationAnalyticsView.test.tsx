@@ -357,6 +357,68 @@ describe("CustomizationAnalyticsView", () => {
     expect(view.statValue("Favorite translation")).toBeUndefined();
   });
 
+  function withTopContent(topContent: unknown) {
+    return () => ({
+      status: 200,
+      body: { ...NUMBERS, analytics: { ...NUMBERS.analytics, topContent } },
+    });
+  }
+
+  it("lists the most opened content, with watch time for what was watched", async () => {
+    const view = await renderAnalytics(
+      makeCustomization(),
+      withTopContent([
+        {
+          itemId: "a",
+          title: "The Good Shepherd",
+          kind: "video",
+          openedBy: 1200,
+          opens: 1500,
+          watchedBy: 5,
+          watchedSeconds: 5400,
+        },
+        {
+          itemId: "b",
+          title: "Advent article",
+          kind: "link",
+          openedBy: 1,
+          opens: 1,
+          watchedBy: 0,
+          watchedSeconds: 0,
+        },
+      ])
+    );
+    cleanup = view.cleanup;
+
+    const rows = Array.from(
+      view.container.querySelectorAll(".sb-cz-analytics-content-item")
+    ).map((row) => row.textContent);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toContain("The Good Shepherd");
+    expect(rows[0]).toContain("Opened by 1,200 people");
+    expect(rows[0]).toContain("Watched for 1h 30m by 5 people");
+    expect(rows[1]).toContain("Opened by 1 person");
+    expect(rows[1]).not.toContain("Watched");
+  });
+
+  it("says so when no content has been opened, and nothing when the server couldn't tell", async () => {
+    const empty = await renderAnalytics(
+      makeCustomization(),
+      withTopContent([])
+    );
+    expect(empty.container.textContent).toContain(
+      "Nothing from your content library has been opened in this time."
+    );
+    empty.cleanup();
+
+    const unknown = await renderAnalytics(
+      makeCustomization(),
+      withTopContent(null)
+    );
+    cleanup = unknown.cleanup;
+    expect(unknown.container.textContent).not.toContain("Top content");
+  });
+
   it("asks again for the range picked", async () => {
     const view = await renderAnalytics(makeCustomization(), ({ body }) => ({
       status: 200,

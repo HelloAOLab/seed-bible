@@ -195,6 +195,21 @@ export interface CustomizationReading {
   favoriteTranslation: { translationId: string; readers: number } | null;
 }
 
+/** One thing from the branding's content library that visitors opened. */
+export interface CustomizationContentItem {
+  itemId: string;
+  /** As it was when last opened. */
+  title: string;
+  /** `video`, `link`, `playlist` or `readingPlan`. */
+  kind: string;
+  /** How many people opened it, and how many times in all. */
+  openedBy: number;
+  opens: number;
+  /** How many people played its video, and for how long together. */
+  watchedBy: number;
+  watchedSeconds: number;
+}
+
 /** Visitor numbers for one customization, from people who arrived through its link. */
 export interface CustomizationAnalytics {
   days: CustomizationAnalyticsRange;
@@ -211,6 +226,8 @@ export interface CustomizationAnalytics {
   daily: CustomizationAnalyticsDay[];
   /** `null` or missing when the server couldn't work it out, or predates it. */
   reading?: CustomizationReading | null;
+  /** The most opened library items, most people first. `null` or missing as for `reading`. */
+  topContent?: CustomizationContentItem[] | null;
 }
 
 /** Why a customization's analytics couldn't be loaded, as the server reports it. */

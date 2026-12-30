@@ -1,4 +1,8 @@
 import { computed, effect, signal, type ReadonlySignal } from "@preact/signals";
+import {
+  contentWatchTracker,
+  trackContentOpened,
+} from "./customContent/contentAnalytics";
 import type { CasualOSManager } from "./OsManager";
 import type { LoginManager } from "./LoginManager";
 import type { Friend, FriendsManager } from "./FriendsManager";
@@ -786,6 +790,7 @@ export function openTodayFeatured(
   entry: ContentFeaturedEntry
 ): void {
   if (entry.collection) {
+    trackContentOpened(entry, "today_featured");
     today.close();
     state.navigation.push(
       buildSharedPagePath({
@@ -807,7 +812,12 @@ export function openTodayFeatured(
   state.discover.openMedia({
     title: entry.title,
     author: entry.author,
-    media: { url: entry.mediaUrl ?? entry.url, playInline: entry.playInline },
+    media: {
+      url: entry.mediaUrl ?? entry.url,
+      playInline: entry.playInline,
+      onOpen: () => trackContentOpened(entry, "today_featured"),
+      onWatched: contentWatchTracker(entry),
+    },
   });
 }
 

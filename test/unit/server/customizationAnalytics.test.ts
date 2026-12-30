@@ -56,6 +56,10 @@ interface FakeWorld {
   posthogColumns: string[];
   /** The reading endpoint's rows (`[kind, id, amount]`), or a status to fail with. */
   reading: unknown[][] | number;
+  /** The content endpoint's rows, or a status to fail with. */
+  content: unknown[][] | number;
+  /** The customizations the content endpoint was asked about, per request. */
+  contentRequests: string[][];
   /** The customizations the reading endpoint was asked about, per request. */
   readingRequests: string[][];
   posthogRequests: {
@@ -92,6 +96,8 @@ function fakeWorld(overrides: Partial<FakeWorld> = {}): FakeWorld {
     ],
     posthogRequests: [],
     readingRequests: [],
+    content: [["item_1", "The Good Shepherd", "video", 12, 20, 5, 5400.4]],
+    contentRequests: [],
     ...overrides,
   };
 }
@@ -140,7 +146,8 @@ function fakeFetch(world: FakeWorld): typeof fetch {
     )?.[1];
     if (
       endpoint === "customization_analytics" ||
-      endpoint === "customization_reading"
+      endpoint === "customization_reading" ||
+      endpoint === "customization_content"
     ) {
       const variables = body.variables ?? {};
       // Like the real endpoint, every variable must be given.
@@ -151,6 +158,29 @@ function fakeFetch(world: FakeWorld): typeof fetch {
         typeof variables.time_zone !== "string"
       ) {
         return json(400, { detail: "Missing variables" });
+      }
+      if (endpoint === "customization_content") {
+        world.contentRequests.push(
+          [
+            variables.customization_id,
+            variables.previous_customization_id,
+          ].filter(Boolean)
+        );
+        return typeof world.content === "number"
+          ? json(world.content, { detail: "nope" })
+          : json(200, {
+              columns: [
+                "id",
+                "title",
+                "kind",
+                "opened_by",
+                "opens",
+                "watched_by",
+                "watched_seconds",
+              ],
+              results: world.content,
+              hasMore: false,
+            });
       }
       if (endpoint === "customization_reading") {
         world.readingRequests.push(
@@ -287,6 +317,57 @@ describe("customization analytics service", () => {
     });
   });
 
+  it("lists the library items visitors opened and watched", async () => {
+    const world = fakeWorld();
+    const service = createCustomizationAnalyticsService(CONFIG, {
+      fetch: fakeFetch(world),
+      now: () => NOW,
+    });
+
+    const result = await service.get({
+      sessionKey: sessionKeyFor(OWNER),
+      recordName: OWNER,
+      id: ID,
+      days: 30,
+      timeZone: "UTC",
+    });
+
+    expect(result.success && result.analytics.topContent).toEqual([
+      {
+        itemId: "item_1",
+        title: "The Good Shepherd",
+        kind: "video",
+        openedBy: 12,
+        opens: 20,
+        watchedBy: 5,
+        watchedSeconds: 5400,
+      },
+    ]);
+    expect(world.contentRequests).toEqual([[`${OWNER}.${ID}`]]);
+  });
+
+  it("still gives the visitor numbers when the content endpoint is missing", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const service = createCustomizationAnalyticsService(CONFIG, {
+      fetch: fakeFetch(fakeWorld({ content: 404 })),
+      now: () => NOW,
+    });
+
+    const result = await service.get({
+      sessionKey: sessionKeyFor(OWNER),
+      recordName: OWNER,
+      id: ID,
+      days: 30,
+      timeZone: "UTC",
+    });
+
+    expect(result.success && result.analytics).toMatchObject({
+      pageViews: 42,
+      topContent: null,
+    });
+    warn.mockRestore();
+  });
+
   it("still gives the visitor numbers when the reading endpoint is missing", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const service = createCustomizationAnalyticsService(CONFIG, {
@@ -349,6 +430,7 @@ describe("customization analytics service", () => {
     expect(result).toEqual({ success: false, errorCode: "not_authorized" });
     expect(world.posthogRequests).toEqual([]);
     expect(world.readingRequests).toEqual([]);
+    expect(world.contentRequests).toEqual([]);
   });
 
   it("refuses a missing, malformed or rejected session key", async () => {

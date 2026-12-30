@@ -106,6 +106,21 @@ export interface CustomizationReading {
   favoriteTranslation: { translationId: string; readers: number } | null;
 }
 
+/** One thing from the branding's content library that visitors opened. */
+export interface CustomizationContentItem {
+  itemId: string;
+  /** As it was when last opened. */
+  title: string;
+  /** `video`, `link`, `playlist` or `readingPlan`. */
+  kind: string;
+  /** How many people opened it, and how many times in all. */
+  openedBy: number;
+  opens: number;
+  /** How many people played its video, and for how long together. */
+  watchedBy: number;
+  watchedSeconds: number;
+}
+
 export interface CustomizationAnalytics {
   days: CustomizationAnalyticsRange;
   timeZone: string;
@@ -119,6 +134,8 @@ export interface CustomizationAnalytics {
   daily: CustomizationAnalyticsDay[];
   /** `null` when PostHog couldn't say; the visitor numbers are still good. */
   reading: CustomizationReading | null;
+  /** The most opened library items, most people first. `null` as for `reading`. */
+  topContent: CustomizationContentItem[] | null;
 }
 
 export type CustomizationAnalyticsErrorCode =
@@ -403,6 +420,28 @@ export const POSTHOG_READING_ENDPOINT_VERSION = 1;
 
 const POSTHOG_READING_COLUMNS = ["kind", "id", "amount"] as const;
 
+/**
+ * The PostHog endpoint for which library items visitors open and watch, with
+ * the same variables: one row per item with a `content_opened` or
+ * `content_watched` event, the one the most people opened first.
+ */
+export const POSTHOG_CONTENT_ENDPOINT_NAME = "customization_content";
+/** Pinned for the same reason as {@link POSTHOG_ENDPOINT_VERSION}. */
+export const POSTHOG_CONTENT_ENDPOINT_VERSION = 1;
+
+/** The endpoint itself stops at this many, so `hasMore` stays false. */
+const TOP_CONTENT_LIMIT = 10;
+
+const POSTHOG_CONTENT_COLUMNS = [
+  "id",
+  "title",
+  "kind",
+  "opened_by",
+  "opens",
+  "watched_by",
+  "watched_seconds",
+] as const;
+
 interface PostHogEndpoint<Column extends string> {
   name: string;
   version: number;
@@ -485,7 +524,7 @@ async function queryVisits(
   days: CustomizationAnalyticsRange,
   timeZone: string,
   now: number
-): Promise<Omit<CustomizationAnalytics, "reading"> | null> {
+): Promise<Omit<CustomizationAnalytics, "reading" | "topContent"> | null> {
   const results = await runPostHogEndpoint(
     fetchImpl,
     config,
@@ -576,6 +615,39 @@ async function queryReading(
   };
 }
 
+async function queryTopContent(
+  fetchImpl: Fetch,
+  config: CustomizationAnalyticsConfig,
+  locators: string[],
+  days: CustomizationAnalyticsRange,
+  timeZone: string
+): Promise<CustomizationContentItem[] | null> {
+  const rows = await runPostHogEndpoint(
+    fetchImpl,
+    config,
+    {
+      name: POSTHOG_CONTENT_ENDPOINT_NAME,
+      version: POSTHOG_CONTENT_ENDPOINT_VERSION,
+      limit: TOP_CONTENT_LIMIT,
+      columns: POSTHOG_CONTENT_COLUMNS,
+    },
+    locators,
+    days,
+    timeZone
+  );
+  return (
+    rows?.map((row) => ({
+      itemId: String(row.id ?? ""),
+      title: String(row.title ?? ""),
+      kind: String(row.kind ?? ""),
+      openedBy: toNumber(row.opened_by),
+      opens: toNumber(row.opens),
+      watchedBy: toNumber(row.watched_by),
+      watchedSeconds: Math.round(toNumber(row.watched_seconds)),
+    })) ?? null
+  );
+}
+
 function toNumber(value: unknown): number {
   const number = Number(value);
   return Number.isFinite(number) ? number : 0;
@@ -638,7 +710,7 @@ export function createCustomizationAnalyticsService(
       if (cached && cached.expiresAt > now()) {
         return { success: true, analytics: cached.analytics };
       }
-      const [visits, reading] = await Promise.all([
+      const [visits, reading, topContent] = await Promise.all([
         queryVisits(
           fetchImpl,
           config,
@@ -654,11 +726,22 @@ export function createCustomizationAnalyticsService(
           request.days,
           request.timeZone
         ),
+        queryTopContent(
+          fetchImpl,
+          config,
+          locators,
+          request.days,
+          request.timeZone
+        ),
       ]);
       if (!visits) {
         return { success: false, errorCode: "upstream_error" };
       }
-      const analytics: CustomizationAnalytics = { ...visits, reading };
+      const analytics: CustomizationAnalytics = {
+        ...visits,
+        reading,
+        topContent,
+      };
       cache.delete(cacheKey);
       cache.set(cacheKey, { expiresAt: now() + CACHE_TTL_MS, analytics });
       if (cache.size > CACHE_MAX_ENTRIES) {
