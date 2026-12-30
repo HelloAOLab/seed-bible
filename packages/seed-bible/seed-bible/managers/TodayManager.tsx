@@ -10,6 +10,10 @@ import type {
 } from "./DiscoverManager";
 import type { BibleDataManager } from "./BibleDataManager";
 import type { ReaderTab } from "./TabsManager";
+import {
+  hasCompactDiscoverPanel,
+  openDiscoverNotes,
+} from "./compactDiscoverPanel";
 import { findReusableTab, showReusedTab } from "./readerTabReuse";
 import type { SeedBibleState } from "./SeedBibleStateManager";
 import {
@@ -834,17 +838,13 @@ export function openTodayAnnotationThread(
     annotation.data.replyTo ?? annotation.id,
     true
   );
-  // A phone shows Discover only full screen, never beside the text.
-  if (
-    state.settings.settings.value.discoveredContent.showContent &&
-    !state.app.isCompactReader.value
-  ) {
+  if (hasCompactDiscoverPanel(state, tab)) {
     tab.readingState.discoverContentPanelInline.value = true;
   } else if (state.discover.view.peek() !== "create_annotation") {
     // Switching away from the note editor would throw away what's being
     // written. The thread is still unfolded and targeted, so it shows once
     // the note is saved or cancelled and Discover returns to its notes.
-    state.discover.view.value = "discover";
+    openDiscoverNotes(state);
   }
   const target: DiscoverScrollTarget = {
     bookId,

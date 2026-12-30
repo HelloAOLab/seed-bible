@@ -355,6 +355,8 @@ function createHost() {
     for (const listener of loadedListeners) listener();
   };
   const openedReferences: unknown[] = [];
+  /** For each opened reference, whether the Discover popup was left open. */
+  const keptDiscoverPopup: boolean[] = [];
   const userId = signal<string | null>(null);
   const profile = signal<UserProfile | null>(null);
   /** Other people's public profiles, by user id. */
@@ -400,8 +402,12 @@ function createHost() {
       toast: (message: string) => toasts.push(message),
       currentReadingState: reading,
       isMobile: signal(false),
-      openVerseReference: async (ref: unknown) => {
+      openVerseReference: async (
+        ref: unknown,
+        options?: { keepDiscoverPopup?: boolean }
+      ) => {
         openedReferences.push(ref);
+        keptDiscoverPopup.push(options?.keepDiscoverPopup ?? false);
       },
     },
     theme: {
@@ -584,6 +590,7 @@ function createHost() {
     loadAppStrings,
     loadedListenerCount: () => loadedListeners.size,
     openedReferences,
+    keptDiscoverPopup,
     userId,
     profile,
     publicProfiles,

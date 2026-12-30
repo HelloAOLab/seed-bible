@@ -1102,6 +1102,59 @@ describe("sandboxed extension services", () => {
     });
   });
 
+  describe("moving the reader", () => {
+    const john = { bookId: "JHN", chapter: 3, verse: 16 };
+
+    it("leaves the Discover popup open unless the user is in one of the extension's frames", async () => {
+      const { sb } = await install({
+        id: "ext.mover",
+        permissions: ["reading:navigate"],
+      });
+      // Typing in the popup is recent activity too, but not in this extension.
+      h.setUserActivation(true);
+
+      await sb.reading.open(john);
+      h.focusedFrame = h.frames[0]!;
+      await sb.reading.open(john);
+
+      expect(h.host.keptDiscoverPopup).toEqual([true, false]);
+    });
+
+    it("closes the Discover popup for a result the user chose", async () => {
+      const { sb } = await install({
+        id: "ext.results",
+        permissions: ["reading:navigate", "reading:position"],
+      });
+      await sb.discover.registerProvider({
+        id: "verses",
+        title: "Verses",
+        description: "",
+        discover: () => [
+          {
+            type: "content",
+            id: "john",
+            title: "John 3:16",
+            description: "",
+            reference: { bookId: "JHN", chapter: 3 },
+          },
+        ],
+        onSelect: () => void sb.reading.open(john),
+      });
+      const results = await h.host.discover.providers.value
+        .find((provider) => provider.title === "Verses")!
+        .discover({
+          translationId: "BSB",
+          book: "JHN",
+          chapter: 3,
+          language: "en",
+        } as never);
+
+      (results[0] as { onClick: () => void }).onClick();
+
+      await vi.waitFor(() => expect(h.host.keptDiscoverPopup).toEqual([false]));
+    });
+  });
+
   describe("dialogs", () => {
     it("opens one only right after the user interacts with the extension", async () => {
       const { sb } = await install({ id: "ext.dialog" });

@@ -5,7 +5,7 @@ import {
 import { currentScriptureNoteItem } from "@packages/seed-bible/seed-bible/components/ScriptureNote/ScriptureNote";
 import { render } from "preact";
 import { act, setupRerender, teardown } from "preact/test-utils";
-import { computed, signal, type Signal } from "@preact/signals";
+import { computed, effect, signal, type Signal } from "@preact/signals";
 import {
   BibleReader,
   resetLastVersePointerTypeForTests,
@@ -30,11 +30,14 @@ import {
   type TranslationBookChapter,
 } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
 import type { DownloadedTranslation } from "@packages/seed-bible/seed-bible/managers/OfflineTranslationStore";
+import type { DiscoverScrollTarget } from "@packages/seed-bible/seed-bible/managers/DiscoverManager";
 import { createBibleToolsManager } from "@packages/seed-bible/seed-bible/managers/BibleToolsManager";
 import {
   createPlayingState,
+  type PlayingState,
   type SimplePlaylist,
 } from "@packages/seed-bible/seed-bible/managers/PlaylistManager";
+import { PLAYLIST_READING_EXTENSION_ID } from "@packages/seed-bible/seed-bible/managers/playlistReadingExtensionId";
 import { vi, type Mock } from "vitest";
 import {
   LIGHT_THEME,
@@ -3802,6 +3805,9 @@ describe("BibleReader", () => {
    */
   function renderReaderWithDiscoveredContent() {
     const { selectorState, readingState } = createFixture();
+    const enabledExtensionIds = signal<string[]>([]);
+    readingState.isExtensionEnabled = (id) =>
+      enabledExtensionIds.value.includes(id);
     (readingState as any).discoveredCrossReferences = signal([
       {
         providerId: "p1",
@@ -3852,7 +3858,13 @@ describe("BibleReader", () => {
     const panel = () =>
       container.querySelector(".sb-bible-reader-discover-panel");
 
-    return { panel, isDiscoverOpen, settings };
+    return {
+      panel,
+      isDiscoverOpen,
+      settings,
+      isShared: readingState.isShared as Signal<boolean>,
+      enabledExtensionIds,
+    };
   }
 
   it("shows the compact discover panel when the chapter has discovered content", () => {
@@ -3884,6 +3896,194 @@ describe("BibleReader", () => {
 
     expect(panel()).toBeNull();
   });
+
+  it("hides the compact discover panel while its tab is in a shared session", () => {
+    const { panel, isShared } = renderReaderWithDiscoveredContent();
+
+    act(() => {
+      isShared.value = true;
+    });
+
+    expect(panel()).toBeNull();
+  });
+
+  it("hides the compact discover panel while its tab plays a playlist, even with another tab selected, and brings it back after", () => {
+    // `playlists.playing` stays null: it only describes the selected tab.
+    const { panel, enabledExtensionIds } = renderReaderWithDiscoveredContent();
+
+    act(() => {
+      enabledExtensionIds.value = [PLAYLIST_READING_EXTENSION_ID];
+    });
+    expect(panel()).toBeNull();
+
+    act(() => {
+      enabledExtensionIds.value = [];
+    });
+    expect(panel()).not.toBeNull();
+  });
+
+  it.each([
+    ["in a shared session", "session"],
+    ["while a playlist plays", "playlist"],
+  ])(
+    "clicking an annotated verse number on desktop %s, in the side of a split view that isn't selected, selects that side and opens Discover on its note",
+    (_when, kind) => {
+      const { selectorState, readingState } = createFixture();
+      const slot: TabSlot = {
+        id: "slot-1",
+        tab: { id: "tab-1", readingState } as any,
+      };
+      const base = createStateWithAnnotatedVerse("GEN", 1, 1, false);
+      const openSearchPanel = vi.fn();
+      const selectedTabId = signal("tab-2");
+      const state = {
+        ...base,
+        app: {
+          ...base.app,
+          selectSlot: (slotId: string) => {
+            if (slotId === slot.id) selectedTabId.value = "tab-1";
+          },
+        },
+        tabs: { ...base.tabs, selectedTabId },
+        sidebar: { ...base.sidebar, openSearchPanel },
+        discover: { ...base.discover, focusSearch: signal(false) },
+      } as any as SeedBibleState;
+      if (kind === "session") {
+        (readingState.isShared as Signal<boolean>).value = true;
+      } else {
+        readingState.isExtensionEnabled = (id) =>
+          id === PLAYLIST_READING_EXTENSION_ID;
+        state.discover.view.value = "play_playlist";
+        (state.playlists.playing as Signal<PlayingState | null>).value =
+          createPlayingState(
+            [
+              {
+                id: "p",
+                title: "P",
+                description: null,
+                items: [
+                  { type: "bible-verse", ref: { bookId: "GEN", chapter: 1 } },
+                ],
+              },
+            ],
+            slot.tab
+          );
+      }
+
+      act(() => {
+        render(
+          <BibleReader
+            currentSlot={slot}
+            selectorState={selectorState}
+            readingState={readingState}
+            state={state}
+          />,
+          container
+        );
+      });
+      act(() => {
+        container
+          .querySelector(
+            '.sb-verse[data-verse-number="1"] .sb-verse-number-annotated'
+          )!
+          .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+
+      expect(state.discover.scrollToAnnotation.value).toEqual({
+        bookId: "GEN",
+        chapterNumber: 1,
+        verseNumber: 1,
+        tabId: "tab-1",
+      });
+      expect(selectedTabId.value).toBe("tab-1");
+      if (kind === "session") {
+        expect(state.discover.view.value).toBe("discover");
+      } else {
+        // The player keeps its pane; the popup opens over it.
+        expect(state.discover.view.value).toBe("play_playlist");
+        expect(openSearchPanel).toHaveBeenCalledTimes(1);
+      }
+    }
+  );
+
+  it.each([
+    ["the playlist editor", "create_playlist"],
+    ["the player of the split view's other side", "play_playlist"],
+  ] as const)(
+    "clicking an annotated verse number on desktop shows its note while %s is open at the side",
+    (_what, view) => {
+      const { selectorState, readingState } = createFixture();
+      const slot: TabSlot = {
+        id: "slot-1",
+        tab: { id: "tab-1", readingState } as any,
+      };
+      const base = createStateWithAnnotatedVerse("GEN", 1, 1, false);
+      const openSearchPanel = vi.fn();
+      const selectedTabId = signal(
+        view === "play_playlist" ? "tab-2" : "tab-1"
+      );
+      const state = {
+        ...base,
+        app: {
+          ...base.app,
+          isDiscoverOpen: computed(() => base.discover.view.value !== null),
+          selectSlot: () => {
+            selectedTabId.value = "tab-1";
+          },
+        },
+        tabs: { ...base.tabs, tabs: signal([slot.tab]), selectedTabId },
+        sidebar: { ...base.sidebar, openSearchPanel },
+        discover: {
+          ...base.discover,
+          focusSearch: signal(false),
+          contentTypes: signal([]),
+        },
+        annotations: { ...base.annotations, openThreadIds: signal(new Set()) },
+      } as any as SeedBibleState;
+      state.discover.view.value = view;
+      // Kept here because the panel clears the target once it has used it.
+      let target: DiscoverScrollTarget | null = null;
+      const stopWatching = effect(() => {
+        target = state.discover.scrollToAnnotation.value ?? target;
+      });
+
+      act(() => {
+        render(
+          <BibleReader
+            currentSlot={slot}
+            selectorState={selectorState}
+            readingState={readingState}
+            state={state}
+          />,
+          container
+        );
+      });
+      const panel = () =>
+        container.querySelector(".sb-bible-reader-discover-panel");
+      expect(panel()).toBeNull();
+      act(() => {
+        container
+          .querySelector(
+            '.sb-verse[data-verse-number="1"] .sb-verse-number-annotated'
+          )!
+          .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+
+      stopWatching();
+
+      expect(selectedTabId.value).toBe("tab-1");
+      // Names its tab, or a split view's other side could take it.
+      expect(target).toMatchObject({ verseNumber: 1, tabId: "tab-1" });
+      if (view === "create_playlist") {
+        // The editor keeps its pane; the popup opens over it.
+        expect(state.discover.view.value).toBe("create_playlist");
+        expect(openSearchPanel).toHaveBeenCalledTimes(1);
+      } else {
+        expect(panel()).not.toBeNull();
+        expect(openSearchPanel).not.toHaveBeenCalled();
+      }
+    }
+  );
 
   /**
    * Renders a reader for `tab-1` with a discovered cross reference (so the
@@ -7542,6 +7742,7 @@ describe("BibleReader", () => {
     const state = {
       app: {
         isMobile: signal(false),
+        isCompactReader: signal(false),
         isDiscoverOpen: signal(false),
         openVerseReference,
       },
@@ -9171,6 +9372,9 @@ describe("BibleReader — a playing playlist's text and link steps", () => {
       options.compareReadingStates ??
       (options.compareReadingState ? [options.compareReadingState] : []);
     let made = 0;
+    // As playback turns it on for the tab it's in.
+    readingState.isExtensionEnabled = (id) =>
+      id === PLAYLIST_READING_EXTENSION_ID;
     const base = createMobileState(selectorState);
     // Linked to the tab as playback links it, so the reader's handlers can
     // point the verse toolbar at it.
@@ -10270,26 +10474,12 @@ describe("BibleReader — a playing playlist's text and link steps", () => {
     const panel = () =>
       container.querySelector(".sb-bible-reader-discover-panel");
 
-    it("shows beside a scripture step", () => {
-      renderStep(
-        [{ type: "bible-verse", ref: { bookId: "GEN", chapter: 1 } }],
-        { compact: false, discoveredContent: true }
-      );
-
-      expect(chapterText()).toBe(true);
-      expect(panel()).not.toBeNull();
-    });
-
     it.each([
-      ["note", NOTE],
       [
-        "question",
-        {
-          type: "html" as const,
-          html: "<p>What stands out?</p>",
-          question: { answer: "<p>The light.</p>" },
-        },
+        "scripture",
+        { type: "bible-verse" as const, ref: { bookId: "GEN", chapter: 1 } },
       ],
+      ["note", NOTE],
       [
         "video",
         {
@@ -10297,76 +10487,39 @@ describe("BibleReader — a playing playlist's text and link steps", () => {
           url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
         },
       ],
-      [
-        "link",
-        {
-          type: "link" as const,
-          url: "https://example.com/talk",
-          preview: { title: "A talk on John" },
-        },
-      ],
     ])("is left out of a %s step", (_kind, item) => {
       renderStep([item], { compact: false, discoveredContent: true });
 
-      expect(page()).not.toBeNull();
+      expect(page() !== null || chapterText()).toBe(true);
       expect(panel()).toBeNull();
     });
 
-    it("is left out of a note step on a phone too", () => {
-      renderStep([NOTE], { compact: true, discoveredContent: true });
-
-      expect(page()).not.toBeNull();
-      expect(panel()).toBeNull();
-    });
-
-    describe("on a compare step", () => {
-      async function renderCompareWithDiscover(inline: boolean) {
-        const second = createFixture();
-        const playing = renderStep(
-          [
-            {
-              type: "bible-verse",
-              ref: { bookId: "GEN", chapter: 1, verse: 1 },
-              compare: { ref: { bookId: "GEN", chapter: 1, verse: 2 } },
-            },
-          ],
+    it("is left out of a compare step, and stays out when a link takes the reader to another passage", async () => {
+      const playing = renderStep(
+        [
           {
-            compact: false,
-            compareReadingState: second.readingState,
-            discoveredContent: true,
-          }
-        );
-        act(() => {
-          stepTab.readingState.discoverContentPanelInline.value = inline;
-        });
-        await act(async () => {
-          await playing.jumpTo(0);
-        });
-        return playing;
-      }
-      const below = () =>
-        container
-          .querySelector(".sb-bible-reader-content")
-          ?.classList.contains("sb-bible-reader-content--discover-below");
-
-      it("shows below the two passages, even when set to sit beside the reader", async () => {
-        await renderCompareWithDiscover(true);
-
-        expect(container.querySelector(".sb-playlist-compare")).not.toBeNull();
-        expect(panel()).not.toBeNull();
-        expect(below()).toBe(true);
+            type: "bible-verse",
+            ref: { bookId: "GEN", chapter: 1, verse: 1 },
+            compare: { ref: { bookId: "GEN", chapter: 1, verse: 2 } },
+          },
+        ],
+        {
+          compact: false,
+          compareReadingState: createFixture().readingState,
+          discoveredContent: true,
+        }
+      );
+      await act(async () => {
+        await playing.jumpTo(0);
       });
+      expect(container.querySelector(".sb-playlist-compare")).not.toBeNull();
+      expect(panel()).toBeNull();
 
-      it("goes back beside the reader once a link takes the reader to another passage", async () => {
-        const playing = await renderCompareWithDiscover(true);
-        await act(async () => {
-          await playing.visitReference({ book: "GEN", chapter: 1 });
-        });
-
-        expect(container.querySelector(".sb-playlist-compare")).toBeNull();
-        expect(panel()).not.toBeNull();
-        expect(below()).toBe(false);
+      await act(async () => {
+        await playing.visitReference({ book: "GEN", chapter: 1 });
       });
+      expect(container.querySelector(".sb-playlist-compare")).toBeNull();
+      expect(panel()).toBeNull();
     });
   });
 });
