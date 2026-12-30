@@ -32,10 +32,8 @@ interface QuickToolbarProps {
   toast?: (message: string) => void;
   modals?: ModalManager;
   app?: AppState;
-  /** Theme presets the share sheet's Embed picker offers besides System. */
+  /** Theme presets the share sheet offers an embedded reader besides System. */
   embedThemes?: { readonly value: readonly EmbedThemeChoice[] };
-  /** Active customization locator, kept on the embed URL. */
-  customizationLocator?: { readonly value: string | null };
   readingPlans: ReadingPlansManager;
   /** Limits the toolbar to the tools this returns true for. */
   toolFilter?: (toolId: string) => boolean;
@@ -65,7 +63,6 @@ export function QuickToolbar(props: QuickToolbarProps) {
     modals: props.modals,
     app: props.app,
     embedThemes: props.embedThemes,
-    customizationLocator: props.customizationLocator,
     settings,
     readingPlans,
   });

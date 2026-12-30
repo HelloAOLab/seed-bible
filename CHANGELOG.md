@@ -24,6 +24,7 @@
   - When Seed Bible is updated, a notice links to what's new in that version.
   - Turn on push notifications to get friend requests on your phone or computer even when Seed Bible is closed. On iPhone and iPad this needs Seed Bible added to the Home Screen.
 - Let the MCP server create, edit, publish and delete reading plans, in your account or a Custom Branding's content library. ([#2509](https://github.com/HelloAOLab/seed-bible/pull/2509))
+- Add a passage, playlist, reading plan or your own profile to a website from Share. **Add to a website** replaces Embed, which could only put a chapter's reader on the page: now you can also choose a card, badge, icon or text link, see it on a sample page and copy the code. In a Custom Branding, it has your name, logo and colors.
 
 ### 🔧 Changed
 

@@ -1,6 +1,7 @@
 import type { ModalManager } from "../../managers/ModalManager";
 import type { AppState } from "../../managers/SeedBibleStateManager";
 import type { BibleReadingSession } from "../../managers/SessionsManager";
+import type { WebsiteTarget } from "../../managers/websiteEmbedCode";
 import type { QRCodeKind } from "../SessionQRCode/SessionQRCode";
 import { ShareModal } from "./shareModal";
 
@@ -25,6 +26,8 @@ export function openLinkShareModal(options: {
   onSessionStarted?: (session: BibleReadingSession) => void;
   /** Leaves out starting a reading session, for a link that isn't reading. */
   hideSession?: boolean;
+  /** What the link opens, to offer it for websites. */
+  website?: WebsiteTarget;
 }) {
   const { id, modals, app, url } = options;
   const close = () => modals.closeModal(id);
@@ -49,6 +52,8 @@ export function openLinkShareModal(options: {
       <ShareModal
         app={app}
         modals={modals}
+        modalId={id}
+        website={options.website && { url, target: options.website }}
         // A new session is always started rather than offering the current
         // one, so sharing never switches what an existing session is reading.
         session={null}

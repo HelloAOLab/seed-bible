@@ -162,17 +162,27 @@ function openDeleteReadingPlanConfirm(
 export function openReadingPlanShareModal(
   modals: ModalManager,
   app: AppState,
-  plan: Pick<ReadingPlan, "recordName" | "address" | "title">,
+  plan: Pick<
+    ReadingPlan,
+    "recordName" | "address" | "title" | "description" | "heroImageUrl"
+  >,
   url: string
 ) {
+  const title =
+    plan.title ??
+    i18n.t("untitled-reading-plan", { defaultValue: "Untitled plan" });
   openLinkShareModal({
     id: `share-reading-plan-${plan.recordName}-${plan.address}`,
     modals,
     app,
     url,
-    title:
-      plan.title ??
-      i18n.t("untitled-reading-plan", { defaultValue: "Untitled plan" }),
+    title,
+    website: {
+      kind: "readingPlan",
+      name: title,
+      description: plan.description ?? null,
+      imageUrl: plan.heroImageUrl ?? null,
+    },
     kind: "readingPlan",
     copyTitle: i18n.t("share-copy-plan-link", {
       defaultValue: "Copy plan link",

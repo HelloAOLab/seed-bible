@@ -519,7 +519,14 @@ export function ProfilePane(props: ProfileScreenProps) {
               label={t("edit-profile", { defaultValue: "Edit profile" })}
               onClick={onEditProfile}
             />
-            <ProfileMenu state={state} userId={userId} name={displayName} />
+            <ProfileMenu
+              state={state}
+              userId={userId}
+              name={displayName}
+              own={{
+                pictureUrl: state.login.profile.value?.pictureUrl ?? null,
+              }}
+            />
           </div>
 
           {/* Changing the picture is part of editing, on the edit screen. */}

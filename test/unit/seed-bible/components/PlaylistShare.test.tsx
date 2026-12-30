@@ -100,6 +100,18 @@ describe("sharing a playlist", () => {
     expect(action("Start and share session")).toBeDefined();
   });
 
+  it("offers the playlist for websites, by its title", async () => {
+    await openShareSheet();
+    await act(async () => action("Add to a website")!.click());
+
+    expect(document.body.querySelector('[role="dialog"] h2')?.textContent).toBe(
+      "Add this playlist to a website"
+    );
+    const code = document.body.querySelector("textarea")!.value;
+    expect(code).toContain("Morning devotions");
+    expect(code).toContain(state.playlists.getPlaylistUrl(PLAYLIST));
+  });
+
   it("shows a QR code of the playlist link", async () => {
     await openShareSheet();
     await waitFor(() =>

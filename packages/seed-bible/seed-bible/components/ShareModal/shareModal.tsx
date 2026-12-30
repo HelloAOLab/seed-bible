@@ -8,20 +8,13 @@ import {
   openSessionQRCodeModal,
   type QRCodeKind,
 } from "../SessionQRCode/SessionQRCode";
-import {
-  buildEmbedIframeHtml,
-  buildEmbedUrl,
-  type EmbedThemeChoice,
-} from "../../managers/EmbedMode";
-import { SYSTEM_THEME_ID } from "../../managers/ThemeManager";
-import { localizedThemeName } from "../SettingsPage/localizedThemeName";
+import type { EmbedThemeChoice } from "../../managers/EmbedMode";
+import type { WebsiteTarget } from "../../managers/websiteEmbedCode";
 import {
   getSessionUrl,
   type BibleReadingSession,
 } from "../../managers/SessionsManager";
-import { Button } from "../Button/Button";
-import { TextInput } from "../TextField/TextField";
-import { SelectField } from "../Select/Select";
+import { WebsiteEmbed, websiteEmbedTitle } from "../WebsiteEmbed/WebsiteEmbed";
 
 export interface ShareModalProps {
   /** Called when the sheet should close (Cancel). */
@@ -42,19 +35,17 @@ export interface ShareModalProps {
   hideShareLink?: boolean;
   /** The session to share, or null. */
   session: BibleReadingSession | null;
+  /** The modal this is in, whose title changes for "Add to a website". */
+  modalId?: string;
   /**
-   * Passage link the Embed view turns into an iframe. Absent on the
-   * session-only sheet, which has nothing to embed.
+   * The link and what it opens, to offer it for websites. Absent where there's
+   * nothing to put on one, as on the session-only sheet.
    */
-  shareUrl?: URL;
-  /** Leaves out Embed though there's a link, for one that isn't a passage. */
-  hideEmbed?: boolean;
+  website?: { url: string; target: WebsiteTarget };
   /** Leaves out the reading session action, for a link that isn't reading. */
   hideSession?: boolean;
-  /** Theme presets offered besides System. */
+  /** Theme presets an embedded reader can have besides System. */
   themes?: { readonly value: readonly EmbedThemeChoice[] };
-  /** Active customization locator (`recordName.id`), if the viewer is in one. */
-  customizationLocator?: { readonly value: string | null };
   /**
    * A link to show as a QR code when there's no session to show one for.
    */
@@ -68,8 +59,7 @@ export interface ShareModalProps {
 
 export const ShareModal = (props: ShareModalProps) => {
   const { t } = useI18n();
-  const [view, setView] = useState<"actions" | "embed">("actions");
-  const [themeId, setThemeId] = useState(SYSTEM_THEME_ID);
+  const [view, setView] = useState<"actions" | "website">("actions");
   const [showMore, setShowMore] = useState(false);
   const isMobile = props.app.isMobile.value;
 
@@ -104,33 +94,23 @@ export const ShareModal = (props: ShareModalProps) => {
     }
   };
 
-  const themeChoices = (props.themes?.value ?? []).filter(
-    (theme) => theme.id !== SYSTEM_THEME_ID
-  );
-  const customizationLocator = props.customizationLocator?.value ?? null;
-  const embedUrl = props.shareUrl
-    ? buildEmbedUrl(props.shareUrl, {
-        themeId,
-        customizationLocator,
-      })
-    : null;
-  const embedTitle =
-    props.app.siteName.value.trim() ||
-    t("seed-bible", { defaultValue: "Seed Bible" });
-  const embedHtml = embedUrl ? buildEmbedIframeHtml(embedUrl, embedTitle) : "";
-
-  const copyEmbedHtml = async () => {
-    if (!embedHtml) return;
-    try {
-      await navigator.clipboard.writeText(embedHtml);
-      props.app.toast(t("copied", { defaultValue: "Copied" }));
-    } catch (error) {
-      console.error("Failed to copy the embed code.", error);
-      props.app.toast(
-        t("share-embed-copy-failed", {
-          defaultValue: "Couldn't copy the embed code",
-        })
-      );
+  const { modalId, modals, website } = props;
+  const showActions = () => {
+    setView("actions");
+    if (modalId) {
+      modals.updateModalHeader(modalId, {
+        title: { key: "share-sheet-title", defaultValue: "Share" },
+        onBack: null,
+      });
+    }
+  };
+  const showWebsite = (target: WebsiteTarget) => {
+    setView("website");
+    if (modalId) {
+      modals.updateModalHeader(modalId, {
+        title: websiteEmbedTitle(target, t),
+        onBack: showActions,
+      });
     }
   };
 
@@ -192,15 +172,20 @@ export const ShareModal = (props: ShareModalProps) => {
             }
           },
         },
-    props.shareUrl && !props.hideEmbed
+    website
       ? {
-          key: "embed",
-          icon: "code",
-          title: t("share-embed", { defaultValue: "Embed" }),
-          subtitle: t("share-embed-subtitle", {
-            defaultValue: "Add this passage to a website",
-          }),
-          onClick: () => setView("embed"),
+          key: "website",
+          icon: "web",
+          title: t("website-embed", { defaultValue: "Add to a website" }),
+          subtitle:
+            website.target.kind === "passage"
+              ? t("website-embed-subtitle-passage", {
+                  defaultValue: "A reader, card, badge or link",
+                })
+              : t("website-embed-subtitle", {
+                  defaultValue: "A card, badge or link",
+                }),
+          onClick: () => showWebsite(website.target),
         }
       : null,
   ].filter(
@@ -210,8 +195,8 @@ export const ShareModal = (props: ShareModalProps) => {
       !(hideSharedSession && action.key === "session")
   );
 
-  const primaryActions = actions.filter((action) => action.key !== "embed");
-  const embedAction = actions.find((action) => action.key === "embed");
+  const primaryActions = actions.filter((action) => action.key !== "website");
+  const websiteAction = actions.find((action) => action.key === "website");
 
   const renderAction = (action: (typeof actions)[number]) => (
     <button
@@ -235,62 +220,14 @@ export const ShareModal = (props: ShareModalProps) => {
     </button>
   );
 
-  if (view === "embed" && embedUrl) {
+  if (view === "website" && website) {
     return (
-      <div className="sb-share sb-share-embed">
-        <div className="sb-share-embed-scroll">
-          <button
-            type="button"
-            className="sb-share-embed-back"
-            onClick={() => setView("actions")}
-          >
-            <span className="material-symbols-outlined rtl-mirror">
-              arrow_back
-            </span>
-            {t("back", { defaultValue: "Back" })}
-          </button>
-          <iframe
-            key={embedUrl.href}
-            className="sb-share-embed-preview"
-            src={embedUrl.href}
-            title={t("share-embed-preview", { defaultValue: "Preview" })}
-          />
-          <SelectField
-            label={t("share-embed-theme", { defaultValue: "Theme" })}
-            value={themeId}
-            onValueChange={setThemeId}
-          >
-            <option value={SYSTEM_THEME_ID}>
-              {localizedThemeName(t, { id: SYSTEM_THEME_ID, name: "System" })}
-            </option>
-            {themeChoices.map((theme) => (
-              <option key={theme.id} value={theme.id}>
-                {localizedThemeName(t, theme)}
-              </option>
-            ))}
-          </SelectField>
-          <TextInput
-            multiline
-            className="sb-share-embed-code"
-            readOnly
-            rows={4}
-            spellcheck={false}
-            aria-label={t("share-embed-code", { defaultValue: "Embed code" })}
-            value={embedHtml}
-          />
-        </div>
-        <footer className="sb-share-embed-footer">
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={() => {
-              void copyEmbedHtml();
-            }}
-          >
-            {t("copy", { defaultValue: "Copy" })}
-          </Button>
-        </footer>
-      </div>
+      <WebsiteEmbed
+        app={props.app}
+        url={website.url}
+        target={website.target}
+        themes={props.themes?.value}
+      />
     );
   }
 
@@ -298,7 +235,7 @@ export const ShareModal = (props: ShareModalProps) => {
     <div className="sb-share">
       <div className="sb-share-actions">
         {primaryActions.map(renderAction)}
-        {embedAction && !isMobile && renderAction(embedAction)}
+        {websiteAction && !isMobile && renderAction(websiteAction)}
       </div>
       {props.session ? (
         <SessionQRCode
@@ -312,7 +249,7 @@ export const ShareModal = (props: ShareModalProps) => {
           modals={props.modals}
         />
       ) : null}
-      {embedAction && isMobile && (
+      {websiteAction && isMobile && (
         <div className="sb-share-more">
           <button
             type="button"
@@ -325,7 +262,7 @@ export const ShareModal = (props: ShareModalProps) => {
               {showMore ? "expand_less" : "expand_more"}
             </span>
           </button>
-          {showMore && renderAction(embedAction)}
+          {showMore && renderAction(websiteAction)}
         </div>
       )}
     </div>

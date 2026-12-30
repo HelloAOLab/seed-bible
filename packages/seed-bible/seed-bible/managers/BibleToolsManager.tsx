@@ -1,3 +1,4 @@
+import type { WebsiteTarget } from "./websiteEmbedCode";
 import {
   AskIcon,
   DiscoverSearchIcon,
@@ -236,12 +237,8 @@ export interface BibleToolContext {
    */
   app?: AppState;
 
-  /** Theme presets the share sheet's Embed picker offers besides System. */
+  /** Theme presets the share sheet offers an embedded reader besides System. */
   embedThemes?: { readonly value: readonly EmbedThemeChoice[] };
-  /**
-   * `recordName.id` of the customization on screen, kept on the embed URL.
-   */
-  customizationLocator?: { readonly value: string | null };
 
   /**
    * Navigation manager, for tools that build their own links. Only
@@ -487,12 +484,8 @@ export interface QuickToolContext {
    */
   app?: AppState;
 
-  /** Theme presets the share sheet's Embed picker offers besides System. */
+  /** Theme presets the share sheet offers an embedded reader besides System. */
   embedThemes?: { readonly value: readonly EmbedThemeChoice[] };
-  /**
-   * `recordName.id` of the customization on screen, kept on the embed URL.
-   */
-  customizationLocator?: { readonly value: string | null };
 }
 
 /** Fully resolved quick toolbar tool ready for rendering. */
@@ -930,10 +923,10 @@ function getDefaultQuickToolbarTools(
             !playlistStepsBeside(context)
         ),
       onSelect: (context) => {
-        const { url, embeddable, copyTitle } = getReaderShareLink(
+        const { url, passage, copyTitle } = getReaderShareLink(
           context.readingState
         );
-        openShareModal(context, url, undefined, { embeddable, copyTitle });
+        openShareModal(context, url, undefined, { passage, copyTitle });
       },
     },
   ];
@@ -1426,6 +1419,7 @@ function getDefaultVerseToolbarTools(): ManagedBibleVerseToolbarTool[] {
           getShareUrl(context.readingState),
           formatSelectedVerses(context.readingState),
           {
+            passage: getSharedPassage(context.readingState),
             copyTitle: i18n.t("share-copy-verse", {
               count,
               defaultValue_one: "Copy verse",
@@ -1544,19 +1538,19 @@ function playlistStepsBeside(context: QuickToolContext): boolean {
  * That's its passage (`getShareUrl`), except while an extension owns the
  * reader's address, as a playing saved playlist does with its current step;
  * then it's that address, so the link opens the playlist at that step. Such a
- * link isn't a passage, so it can't be embedded, and Copy names it only as a
- * link because any extension can own the address.
+ * link isn't a passage, so it isn't offered for websites, and Copy names it only
+ * as a link because any extension can own the address.
  */
 export function getReaderShareLink(readingState: BibleReadingState): {
   url: URL;
-  embeddable: boolean;
+  passage: SharedPassage | null;
   copyTitle: string;
 } {
   const pathOverride = readingState.getUrlPathOverride();
   if (!pathOverride) {
     return {
       url: getShareUrl(readingState),
-      embeddable: true,
+      passage: getSharedPassage(readingState),
       copyTitle: i18n.t("share-copy-chapter-link", {
         defaultValue: "Copy chapter link",
       }),
@@ -1567,8 +1561,39 @@ export function getReaderShareLink(readingState: BibleReadingState): {
     url: toShareableUrl(
       new URL(`${basePath}${pathOverride}`, window.location.origin)
     ),
-    embeddable: false,
+    passage: null,
     copyTitle: i18n.t("share-copy-link", { defaultValue: "Copy link" }),
+  };
+}
+
+type SharedPassage = Extract<WebsiteTarget, { kind: "passage" }>;
+
+/** The passage a reader shows, with the verses selected in it. */
+export function getSharedPassage(
+  readingState: BibleReadingState
+): SharedPassage {
+  const translationId =
+    readingState.translation.value?.id ?? readingState.defaultTranslation.id;
+  const bookId = readingState.bookId.value ?? DEFAULT_BOOK_ID;
+  const chapter = readingState.chapterNumber.value;
+  const book = readingState.translationBooks.value?.books.find(
+    ({ id }) => id === bookId
+  );
+  const verses = readingState.selectedVerses.value
+    .filter(
+      (v) =>
+        v.bookId === bookId &&
+        v.chapterNumber === chapter &&
+        v.translationId === translationId
+    )
+    .map((v) => v.verse.number);
+  return {
+    kind: "passage",
+    bookId,
+    bookName: book?.name ?? book?.commonName ?? bookId,
+    chapter,
+    verses: verses.length > 0 ? formatVerseSelection(verses) || null : null,
+    translationId,
   };
 }
 
@@ -1583,10 +1608,12 @@ export function getShareUrl(readingState: BibleReadingState) {
   // if (configBot.tags.pattern) {
   //   url.searchParams.set("pattern", configBot.tags.pattern);
   // }
-  const translation =
-    readingState.translation.value?.id ?? readingState.defaultTranslation.id;
-  const bookId = readingState.bookId.value ?? DEFAULT_BOOK_ID;
-  const chapter = readingState.chapterNumber.value;
+  const {
+    translationId: translation,
+    bookId,
+    chapter,
+    verses,
+  } = getSharedPassage(readingState);
   const { basePath } = readInjectedConfig();
   // Written into the path rather than as `?translation=&book=&chapter=`, so a
   // shared link is the canonical URL for the passage instead of one that
@@ -1600,21 +1627,8 @@ export function getShareUrl(readingState: BibleReadingState) {
     fallbackLanguage: uiLocaleForDefaultTranslation(translation) ?? undefined,
   });
 
-  if (readingState.selectedVerses.value.length > 0) {
-    const verses = readingState.selectedVerses.value
-      .filter(
-        (v) =>
-          v.bookId === bookId &&
-          v.chapterNumber === chapter &&
-          v.translationId === translation
-      )
-      .map((v) => v.verse.number);
-    if (verses.length > 0) {
-      const formatted = formatVerseSelection(verses);
-      if (formatted) {
-        url.searchParams.set("verse", formatted);
-      }
-    }
+  if (verses) {
+    url.searchParams.set("verse", verses);
   }
   return toShareableUrl(url);
 }
@@ -1629,12 +1643,8 @@ type ShareSheetContext = {
   app?: AppState;
   toast?: (message: string) => void;
   sharedSession?: BibleReadingSession | null;
-  /** Theme presets the Embed picker offers besides System. */
+  /** Theme presets an embedded reader can have besides System. */
   embedThemes?: { readonly value: readonly EmbedThemeChoice[] };
-  /**
-   * `recordName.id` of the customization on screen, kept on the embed URL.
-   */
-  customizationLocator?: { readonly value: string | null };
 };
 
 function buildCopyText(shareText: string, url: string) {
@@ -1658,10 +1668,11 @@ export function openShareModal(
   shareUrl: URL,
   shareText?: string,
   /**
-   * `embeddable: false` leaves out Embed, for a link that isn't a passage.
+   * `passage` is what the link opens, to add it to a website. Leave it out
+   * for a link that isn't a passage.
    * `copyTitle` names what Copy puts on the clipboard.
    */
-  options: { embeddable?: boolean; copyTitle?: string } = {}
+  options: { passage?: SharedPassage | null; copyTitle?: string } = {}
 ) {
   const modals = context.modals;
   const app = context.app;
@@ -1675,11 +1686,14 @@ export function openShareModal(
         app={app}
         modals={modals}
         session={context.sharedSession ?? null}
-        shareUrl={shareUrl}
-        hideEmbed={options.embeddable === false}
+        modalId={modalId}
+        website={
+          options.passage
+            ? { url: shareUrl.href, target: options.passage }
+            : undefined
+        }
         copyTitle={options.copyTitle}
         themes={context.embedThemes}
-        customizationLocator={context.customizationLocator}
         onClose={() => modals.closeModal(modalId)}
         onShareLink={async () => {
           const url = shareUrl.toString();

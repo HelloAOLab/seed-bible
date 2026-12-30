@@ -11,6 +11,8 @@ export interface DialogProps {
   onClose: () => void;
   /** Visible title, which also names the dialog for screen readers. */
   title?: ComponentChildren;
+  /** Shown before the `title`, such as a back button. */
+  headerStart?: ComponentChildren;
   /** Accessible name, for a dialog without a visible `title`. */
   label?: string;
   /**
@@ -51,6 +53,7 @@ export function Dialog(props: DialogProps) {
   const {
     onClose,
     title,
+    headerStart,
     label,
     dismissible = true,
     showClose = true,
@@ -100,6 +103,7 @@ export function Dialog(props: DialogProps) {
           <div
             className={`sb-dialog-header${hasTitle ? "" : " sb-dialog-header-untitled"}`}
           >
+            {headerStart}
             {hasTitle && (
               <h2 id={titleId} className="sb-dialog-title">
                 {title}

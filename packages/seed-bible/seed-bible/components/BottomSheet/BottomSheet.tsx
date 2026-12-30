@@ -71,6 +71,8 @@ export interface BottomSheetProps {
   label: string;
   /** Visible title, shown in a header row with the close button. */
   title?: ComponentChildren;
+  /** Shown before the `title`, such as a back button. */
+  headerStart?: ComponentChildren;
   /** Material Symbols icon name shown before the title. */
   titleIcon?: string;
   /** Show the ✕ button. Defaults to true. */
@@ -167,6 +169,7 @@ export function BottomSheet(props: BottomSheetProps) {
     onClose,
     label,
     title,
+    headerStart,
     titleIcon,
     showClose = true,
     onCloseButton,
@@ -495,6 +498,7 @@ export function BottomSheet(props: BottomSheetProps) {
         )}
         {title !== undefined ? (
           <div className="sb-bottom-sheet-header">
+            {headerStart}
             <div className="sb-bottom-sheet-title">
               {titleIcon && (
                 <span
