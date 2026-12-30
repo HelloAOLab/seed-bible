@@ -333,11 +333,14 @@ export function ReadingHistoryTimeline<TTooltipData = unknown>({
           className="reading-history-timeline"
           onKeyDown={(event) => {
             if (event.defaultPrevented || hasShortcutModifier(event)) return;
-            if (
-              handleGridKeyNav(event, event.currentTarget, {
-                itemSelector: ".reading-history-timeline-item",
-              })
-            ) {
+            const moved = handleGridKeyNav(event, event.currentTarget, {
+              itemSelector: ".reading-history-timeline-item",
+            });
+            // An arrow at the edge of the squares moves nothing, but must
+            // still not reach the reader, which would change chapter or open
+            // search.
+            if (moved || event.key.startsWith("Arrow")) {
+              event.preventDefault();
               event.stopPropagation();
             }
           }}
