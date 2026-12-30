@@ -1497,7 +1497,7 @@ export interface DatasetVersesHoliday {
 }
 
 export const FREE_USE_BIBLE_API_ENDPOINT = "https://bible.helloao.org/";
-const PRIVATE_API_ENDPOINT = "https://vmfnri.helloao.org/";
+const PRIVATE_API_ENDPOINT = "https://bible.helloao.org/";
 
 /**
  * Translations only the private API serves. A Custom Branding's own domain

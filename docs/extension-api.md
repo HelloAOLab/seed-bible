@@ -108,6 +108,8 @@ Each view component receives:
 
 **Seed Bible's shared components bring their own styles.** Import them from `seed-bible/components` (`Button`, `CloseButton`, `BottomSheet` and the rest) and they look the way they do in the app, in the user's theme.
 
+**A `BottomSheet` can be dragged from anywhere on it with a finger.** Taps, scrolling, text fields and sliders inside it keep working. If you put something with its own drag in a sheet, such as a reorder handle or a drawing area, give it `touch-action: none` in your CSS so the sheet leaves it alone, or pass a selector that matches it as `dragIgnoreSelector`. To let only the handle and title row move the sheet, pass `dragSurface="handle"`. A mouse always drags by the handle or title row, so it can still select text.
+
 ```tsx
 export default defineExtension({
   main: async (sb) => {

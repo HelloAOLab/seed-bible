@@ -1502,7 +1502,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
 
   /**
    * True when the open drawer is shorter than its notes, so the overflow row
-   * scrolls and must not also be a drag surface.
+   * scrolls.
    */
   const isVerseSheetOverflowScrollable = useComputed(
     () =>
@@ -1944,18 +1944,6 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       coveredByPinned;
     scroller.scrollTop = Math.max(0, nextTop);
   };
-
-  /**
-   * Elements inside the mobile sheet that must keep their own tap/scroll
-   * behavior instead of starting the sheet drag, beyond the buttons and inputs
-   * the sheet already skips: the horizontal highlight-color
-   * strip (its own swipe gesture would fight the sheet's vertical one),
-   * discovered content (extension cards often toggle on a plain `div`, which
-   * `button` doesn't cover), and the notes once they scroll (a drag there
-   * moves the note, not the sheet).
-   */
-  const VERSE_SHEET_DRAG_IGNORE_SELECTOR =
-    ".sb-verse-toolbar-swatches, .sb-verse-toolbar-discovered, .sb-verse-toolbar-overflow-scrollable";
 
   /**
    * Escape on the floating verse toolbar: in the highlight colors it goes back
@@ -3506,12 +3494,6 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
               // Suppresses the settle animations, so the sheet tracks the
               // finger exactly instead of easing towards it.
               isVerseSheetDragging.value ? " sb-verse-sheet-dragging" : ""
-            }${
-              // Lets the notes scroll. The sheet itself must not keep
-              // `touch-action: none`, or that would block the scroller.
-              isVerseSheetOverflowScrollable.value
-                ? " sb-verse-sheet-scrollable"
-                : ""
             }`,
             label: t("verse-actions", { defaultValue: "Verse actions" }),
             onCloseStart: () => {
@@ -3574,14 +3556,12 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
             backdrop: false,
             portal: false,
             scrollBody: false,
-            dragSurface: "sheet",
-            dragIgnoreSelector: VERSE_SHEET_DRAG_IGNORE_SELECTOR,
-            // The picker has no overflow row to reveal, and its swatch strip
-            // already owns horizontal swipes.
-            dragDisabled: isHighlightPickerOpen.value,
             expansion: {
               expanded: isVerseSheetExpanded.value,
               onExpandedChange: (expanded) => {
+                // The picker has nothing to expand, so a small drag on it
+                // reports "collapsed". Keep what Back should return to.
+                if (isHighlightPickerOpen.peek()) return;
                 isVerseSheetExpanded.value = expanded;
               },
               canExpand: hasVerseSheetOverflow.value,

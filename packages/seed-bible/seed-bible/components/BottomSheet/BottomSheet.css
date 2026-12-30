@@ -61,11 +61,13 @@
 
 /* A sheet that drags from anywhere must stop the browser turning the gesture
  * into a page scroll, or it answers our first pointermove or two with a
- * `pointercancel` and the drag snaps back. A sheet with content that scrolls
- * sets --sb-bottom-sheet-touch-action: auto and puts `none` back on its own
- * parts that still drag; the handle and ✕ keep theirs. */
+ * `pointercancel` and the drag snaps back. Anything inside that scrolls still
+ * does: a scroll container starts afresh rather than taking this from its
+ * parents. There, BottomSheet.tsx tells a scroll from a drag as it happens.
+ * Don't repeat `none` on parts of the sheet: it reads that as something with a
+ * drag of its own, and leaves it alone. */
 .sb-bottom-sheet-drag-anywhere {
-  touch-action: var(--sb-bottom-sheet-touch-action, none);
+  touch-action: none;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -99,6 +101,8 @@
 .sb-bottom-sheet-dragging {
   transition: none;
   animation: none;
+  /* A mouse would otherwise select the text it passes over. */
+  user-select: none;
 }
 
 /* Sliding out after ✕, Escape, the backdrop, or a dismiss drag. It starts from
@@ -174,11 +178,6 @@
 
 .sb-bottom-sheet-title-icon {
   font-size: var(--sb-font-size-22);
-}
-
-/* Part of the sheet's own drag surface, with or without a header around it. */
-.sb-bottom-sheet-close {
-  touch-action: none;
 }
 
 /* No title row: the close button sits in the top corner on the reading side's

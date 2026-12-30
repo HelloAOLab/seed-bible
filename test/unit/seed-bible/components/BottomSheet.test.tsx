@@ -75,7 +75,8 @@ describe("BottomSheet", () => {
   function pointer(
     target: HTMLElement,
     type: "pointerdown" | "pointermove" | "pointerup" | "pointercancel",
-    clientY: number
+    clientY: number,
+    init: PointerEventInit = {}
   ) {
     act(() => {
       target.dispatchEvent(
@@ -84,15 +85,21 @@ describe("BottomSheet", () => {
           clientY,
           bubbles: true,
           cancelable: true,
+          ...init,
         })
       );
     });
   }
 
-  function drag(target: HTMLElement, fromY: number, toY: number) {
-    pointer(target, "pointerdown", fromY);
-    pointer(target, "pointermove", toY);
-    pointer(target, "pointerup", toY);
+  function drag(
+    target: HTMLElement,
+    fromY: number,
+    toY: number,
+    init?: PointerEventInit
+  ) {
+    pointer(target, "pointerdown", fromY, init);
+    pointer(target, "pointermove", toY, init);
+    pointer(target, "pointerup", toY, init);
   }
 
   function pressKey(target: EventTarget, key: string, shiftKey = false) {
@@ -707,19 +714,13 @@ describe("BottomSheet", () => {
       expect(onClose).toHaveBeenCalledTimes(1);
     });
 
-    it("leaves the body free to scroll", () => {
-      const { onClose } = renderSheet();
+    it("drags only from the top of the sheet when asked to", () => {
+      const { onClose } = renderSheet({ dragSurface: "handle" });
       drag(document.querySelector<HTMLElement>(".content")!, 500, 600);
       expect(onClose).not.toHaveBeenCalled();
       expect(sheet()!.style.transform).toBe("");
-    });
 
-    it("drags from anywhere outside buttons when asked to", () => {
-      const { onClose } = renderSheet({ dragSurface: "sheet" });
-      drag(document.querySelector<HTMLElement>(".first-action")!, 500, 600);
-      expect(onClose).not.toHaveBeenCalled();
-
-      drag(document.querySelector<HTMLElement>(".content")!, 500, 600);
+      drag(handle(), 500, 600);
       expect(onClose).toHaveBeenCalledTimes(1);
     });
 
@@ -742,6 +743,275 @@ describe("BottomSheet", () => {
       renderSheet();
       expect(handle().getAttribute("aria-hidden")).toBe("true");
       expect(handle().hasAttribute("role")).toBe(false);
+    });
+  });
+
+  describe("dragging the rest of the sheet", () => {
+    const query = (selector: string) =>
+      document.querySelector<HTMLElement>(selector)!;
+
+    /** jsdom does no layout, so say how far the body has to scroll. */
+    function makeBodyScroll(scrollTop: number) {
+      const body = query(".sb-bottom-sheet-body");
+      body.style.overflowY = "auto";
+      Object.defineProperty(body, "scrollHeight", { value: 1000 });
+      Object.defineProperty(body, "clientHeight", { value: 300 });
+      body.scrollTop = scrollTop;
+    }
+
+    /** Whether the browser is kept from scrolling with this finger move. */
+    function touchMoveBlocked(
+      target: HTMLElement,
+      x: number,
+      y: number,
+      otherFingers: { clientX: number; clientY: number }[] = []
+    ) {
+      const event = new Event("touchmove", { bubbles: true, cancelable: true });
+      const finger = { clientX: x, clientY: y };
+      Object.defineProperty(event, "touches", {
+        value: [...otherFingers, finger],
+      });
+      Object.defineProperty(event, "targetTouches", { value: [finger] });
+      act(() => {
+        target.dispatchEvent(event);
+      });
+      return event.defaultPrevented;
+    }
+
+    function click(target: HTMLElement, detail = 1) {
+      act(() => {
+        target.dispatchEvent(
+          new MouseEvent("click", { bubbles: true, cancelable: true, detail })
+        );
+      });
+    }
+
+    it("closes when its content is dragged down", () => {
+      const { onClose } = renderSheet();
+      drag(query(".content"), 500, 600);
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it("drags from a button without pressing it", () => {
+      const onPress = vi.fn();
+      const { onClose } = renderSheet({
+        children: <button className="action" onClick={onPress} />,
+      });
+      drag(query(".action"), 500, 530);
+      click(query(".action"));
+      expect(onPress).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
+
+      drag(query(".action"), 500, 600);
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it("still presses a button that is tapped, or used after a drag", () => {
+      const onPress = vi.fn();
+      renderSheet({
+        children: <button className="action" onClick={onPress} />,
+      });
+      drag(query(".action"), 500, 503);
+      expect(sheet()!.style.transform).toBe("");
+      click(query(".action"));
+      expect(onPress).toHaveBeenCalledTimes(1);
+
+      // Usually no click follows a drag, and the next one is a real one: from
+      // the keyboard (no detail)...
+      drag(query(".action"), 500, 530);
+      click(query(".action"), 0);
+      expect(onPress).toHaveBeenCalledTimes(2);
+
+      // ...or from a new tap.
+      drag(query(".action"), 500, 500);
+      click(query(".action"));
+      expect(onPress).toHaveBeenCalledTimes(3);
+    });
+
+    it("leaves a drag to things that have one of their own", () => {
+      const { onClose } = renderSheet({
+        children: (
+          <>
+            <input type="range" className="own" />
+            <textarea className="own" />
+            <div role="slider" className="own" />
+            <div draggable className="own" />
+            <div className="own custom" />
+            <div onPointerDown={(event) => event.preventDefault()}>
+              <span className="own" />
+            </div>
+          </>
+        ),
+        dragIgnoreSelector: ".custom",
+      });
+      const targets = document.querySelectorAll<HTMLElement>(".own");
+      expect(targets).toHaveLength(6);
+      for (const target of targets) drag(target, 500, 600);
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it("leaves a drag to a handle that turns off the browser's own touch gestures", () => {
+      const { onClose } = renderSheet({
+        children: (
+          <div className="reorder">
+            <span className="grip" />
+          </div>
+        ),
+      });
+      // jsdom doesn't know `touch-action`.
+      const original = window.getComputedStyle;
+      const spy = vi
+        .spyOn(window, "getComputedStyle")
+        .mockImplementation((el, pseudo) => {
+          const style = original.call(window, el, pseudo);
+          Object.defineProperty(style, "touchAction", {
+            configurable: true,
+            value: el.classList.contains("reorder") ? "none" : "auto",
+          });
+          return style;
+        });
+      try {
+        drag(query(".grip"), 500, 600);
+        expect(onClose).not.toHaveBeenCalled();
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it("lets content scroll until it reaches the top, then drags", () => {
+      const { onClose } = renderSheet();
+      makeBodyScroll(200);
+      pointer(query(".content"), "pointerdown", 500);
+      expect(touchMoveBlocked(query(".content"), 0, 510)).toBe(false);
+      pointer(query(".content"), "pointermove", 600);
+      pointer(query(".content"), "pointerup", 600);
+      expect(onClose).not.toHaveBeenCalled();
+
+      makeBodyScroll(0);
+      pointer(query(".content"), "pointerdown", 500);
+      // Swiping up is still a scroll...
+      expect(touchMoveBlocked(query(".content"), 0, 490)).toBe(false);
+      // ...but down has nowhere to scroll to.
+      expect(touchMoveBlocked(query(".content"), 0, 510)).toBe(true);
+      pointer(query(".content"), "pointermove", 600);
+      pointer(query(".content"), "pointerup", 600);
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves sideways swipes alone", () => {
+      renderSheet();
+      pointer(query(".content"), "pointerdown", 500);
+      expect(touchMoveBlocked(query(".content"), 60, 520)).toBe(false);
+      act(() => {
+        query(".content").dispatchEvent(
+          new window.PointerEvent("pointermove", {
+            pointerId: 1,
+            clientX: 60,
+            clientY: 520,
+            bubbles: true,
+          })
+        );
+      });
+      // The gesture was decided as sideways, so turning down later is too late.
+      pointer(query(".content"), "pointermove", 600);
+      expect(sheet()!.style.transform).toBe("");
+    });
+
+    it("still presses a button when the finger slips a little", () => {
+      const onPress = vi.fn();
+      renderSheet({
+        children: <button className="action" onClick={onPress} />,
+      });
+      pointer(query(".action"), "pointerdown", 500);
+      pointer(query(".action"), "pointermove", 512);
+      expect(sheet()!.style.transform).toBe("");
+      pointer(query(".action"), "pointerup", 512);
+      click(query(".action"));
+      expect(onPress).toHaveBeenCalledTimes(1);
+    });
+
+    it("follows the finger on it, not one resting on the page behind", () => {
+      renderSheet({ backdrop: false });
+      pointer(query(".content"), "pointerdown", 500);
+      const elsewhere = { clientX: 0, clientY: 100 };
+      expect(touchMoveBlocked(query(".content"), 0, 510, [elsewhere])).toBe(
+        true
+      );
+    });
+
+    it("takes down a held button's label when the drag starts", () => {
+      vi.useFakeTimers();
+      // A browser gives a touch to the element it started on, and tells that
+      // element when something else takes it. jsdom has no pointer capture.
+      const original = Object.getOwnPropertyDescriptor(
+        Element.prototype,
+        "setPointerCapture"
+      );
+      Element.prototype.setPointerCapture = () => {
+        closeButton()!.dispatchEvent(
+          new window.PointerEvent("lostpointercapture", { bubbles: true })
+        );
+      };
+      try {
+        renderSheet();
+        const touch = (type: string, clientY: number) =>
+          act(() => {
+            closeButton()!.dispatchEvent(
+              new window.PointerEvent(type, {
+                pointerId: 1,
+                pointerType: "touch",
+                clientY,
+                bubbles: true,
+                cancelable: true,
+              })
+            );
+          });
+        touch("pointerdown", 500);
+        act(() => void vi.advanceTimersByTime(600));
+        expect(document.querySelector(".sb-tooltip")).not.toBeNull();
+
+        touch("pointermove", 540);
+        expect(sheet()!.style.transform).toBe("translateY(40px)");
+        expect(document.querySelector(".sb-tooltip")).toBeNull();
+      } finally {
+        if (original) {
+          Object.defineProperty(
+            Element.prototype,
+            "setPointerCapture",
+            original
+          );
+        } else {
+          Reflect.deleteProperty(Element.prototype, "setPointerCapture");
+        }
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  describe("dragging with a mouse", () => {
+    const mouse = { pointerType: "mouse", buttons: 1 };
+
+    it("leaves the content's text to be selected", () => {
+      const { onClose } = renderSheet();
+      drag(document.querySelector<HTMLElement>(".content")!, 500, 600, mouse);
+      expect(onClose).not.toHaveBeenCalled();
+      expect(sheet()!.style.transform).toBe("");
+    });
+
+    it("closes from the title row", () => {
+      const { onClose } = renderSheet({ title: "Theme & text" });
+      const title = document.querySelector<HTMLElement>(
+        ".sb-bottom-sheet-title"
+      )!;
+      drag(title, 500, 600, mouse);
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it("stops once the button is let go outside the sheet", () => {
+      renderSheet({ title: "Theme & text" });
+      pointer(closeButton()!, "pointerdown", 500, mouse);
+      pointer(closeButton()!, "pointermove", 560, { ...mouse, buttons: 0 });
+      expect(sheet()!.style.transform).toBe("");
     });
   });
 
@@ -813,6 +1083,37 @@ describe("BottomSheet", () => {
       expect(expanded.value).toBe(true);
       drag(handle(), 500, 500);
       expect(expanded.value).toBe(false);
+    });
+
+    it("expands from a swipe up on a button", () => {
+      const { expanded } = renderExpandable();
+      drag(document.querySelector<HTMLElement>(".first-action")!, 500, 420);
+      expect(expanded.value).toBe(true);
+    });
+
+    it("opens on a tap on its content, but closes only from the handle", () => {
+      const { expanded } = renderExpandable();
+      const content = document.querySelector<HTMLElement>(".content")!;
+      drag(document.querySelector<HTMLElement>(".first-action")!, 500, 500);
+      expect(expanded.value).toBe(false);
+
+      drag(content, 500, 500);
+      expect(expanded.value).toBe(true);
+      drag(content, 500, 500);
+      expect(expanded.value).toBe(true);
+      drag(handle(), 500, 500);
+      expect(expanded.value).toBe(false);
+    });
+
+    it("opens on a mouse click on its content, but not on selecting a word", () => {
+      const { expanded } = renderExpandable();
+      const content = document.querySelector<HTMLElement>(".content")!;
+      const mouse = { pointerType: "mouse", buttons: 1 };
+      drag(content, 500, 510, mouse);
+      expect(expanded.value).toBe(false);
+
+      drag(content, 500, 500, mouse);
+      expect(expanded.value).toBe(true);
     });
 
     it("ignores a tap when there is nothing to reveal", () => {

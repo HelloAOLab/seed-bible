@@ -39,6 +39,7 @@ export interface TooltipTriggerHandlers {
   onPointerMove: Handler<PointerEvent>;
   onPointerUp: Handler<PointerEvent>;
   onPointerCancel: Handler<PointerEvent>;
+  onLostPointerCapture: Handler<PointerEvent>;
   onFocus: Handler<FocusEvent>;
   onBlur: Handler<FocusEvent>;
   onKeyDown: Handler<KeyboardEvent>;
@@ -69,6 +70,7 @@ export function useTooltip(label: string): {
   // also taken as a tap (which would run the button's action) or as the
   // browser's own long-press menu.
   const heldOpen = useRef(false);
+  const fingerDown = useRef(false);
   // The element the label is over, to notice it turning disabled underneath
   // (a send button after sending).
   const shownFor = useRef<HTMLElement | null>(null);
@@ -171,6 +173,7 @@ export function useTooltip(label: string): {
       }
       const element = event.currentTarget;
       heldOpen.current = false;
+      fingerDown.current = true;
       // With no label to show, a hold is only a slow tap and must stay one.
       if (!label || isDisabled(element)) return;
       holdStart.current = { x: event.clientX, y: event.clientY };
@@ -193,6 +196,7 @@ export function useTooltip(label: string): {
       }
     },
     onPointerUp: () => {
+      fingerDown.current = false;
       cancelHold();
       if (heldOpen.current) {
         clearTimeout(lingerTimer.current);
@@ -206,6 +210,16 @@ export function useTooltip(label: string): {
       }
     },
     onPointerCancel: () => {
+      fingerDown.current = false;
+      cancelHold();
+      if (heldOpen.current) hide();
+    },
+    onLostPointerCapture: () => {
+      // This follows every lift. Before one, it means something else (a bottom
+      // sheet being dragged) took the finger over, and its lift won't be seen
+      // here.
+      if (!fingerDown.current) return;
+      fingerDown.current = false;
       cancelHold();
       if (heldOpen.current) hide();
     },
