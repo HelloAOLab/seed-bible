@@ -11,12 +11,10 @@ import {
   gameDateToday,
   emojiFor,
   bonusIn,
-  EXACT_BONUS,
   formatGameDate,
   isPracticeGame,
   pointsToEmoji,
   exactPoints,
-  fullScore,
   newPracticeGame,
   playedOnTheDay,
   scoreOf,
@@ -30,7 +28,7 @@ import { displayNameOf } from "../../managers/Utils";
 import { Button } from "../Button/Button";
 import { MaterialIcon } from "../icons";
 import { openLinkShareModal } from "../ShareModal/openLinkShareModal";
-import { BonusNote } from "./BonusNote";
+import { ScoreBreakdown, scoreBreakdown } from "./ScoreBreakdown";
 import { SharingSetting } from "./FiveVersesSettings";
 import { ScoreList } from "./ScoreList";
 
@@ -209,11 +207,16 @@ export function FiveVersesResults(props: {
       }),
       text: `${t("five-verses-share-text", {
         date: formatGameDate(date, language),
-        score,
-        max: fullScore(scoring),
-        defaultValue:
-          "Seed Bible Chapter and Verse Guessing Game, {{date}}: {{score}}/{{max}}",
-      })}\n${pointsToEmoji(result.points, scoring)}`,
+        defaultValue: "Seed Bible Chapter and Verse Guessing Game, {{date}}",
+      })}\n${t("five-verses-points", {
+        count: score,
+        defaultValue: "{{count}} points",
+      })}\n${scoreBreakdown(
+        t,
+        language,
+        result.points,
+        scoring
+      )}\n\n${pointsToEmoji(result.points, scoring)}`,
       kind: "game",
       copyTitle: t("five-verses-copy", { defaultValue: "Copy result" }),
       note: t("five-verses-share-note", {
@@ -234,12 +237,12 @@ export function FiveVersesResults(props: {
       <div className="sb-five-verses-total">
         <strong>{score}</strong>
         <span>
-          {t("five-verses-out-of", {
-            max: fullScore(scoring),
-            defaultValue: "out of {{max}}",
+          {t("five-verses-total-points", {
+            count: score,
+            defaultValue: "points",
           })}
         </span>
-        <BonusNote points={result.points} scoring={scoring} />
+        <ScoreBreakdown points={result.points} scoring={scoring} />
         {!isPractice && streak > 1 && (
           <span className="sb-five-verses-streak">
             <MaterialIcon aria-hidden="true">
@@ -310,7 +313,7 @@ export function FiveVersesResults(props: {
                 {result.points[index] === exactPoints(scoring) && (
                   <small>
                     {t("five-verses-bonus", {
-                      bonus: EXACT_BONUS,
+                      bonus: scoring.bonus,
                       defaultValue: "Bonus +{{bonus}}",
                     })}
                   </small>

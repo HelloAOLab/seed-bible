@@ -18,7 +18,11 @@ export function openLinkShareModal(options: {
   url: string;
   /** Title handed to the device share sheet. */
   title: string;
-  /** A message that goes with the link, both when copied and when shared. */
+  /**
+   * A message that goes with the link, both when copied and when shared. The
+   * two are always handed over as one text: apps given them separately may
+   * keep only the link.
+   */
   text?: string;
   kind: QRCodeKind;
   /** Names what Copy puts on the clipboard, such as "Copy playlist link". */
@@ -34,9 +38,10 @@ export function openLinkShareModal(options: {
 }) {
   const { id, modals, app, url } = options;
   const close = () => modals.closeModal(id);
+  const message = options.text ? `${options.text}\n\n${url}` : null;
 
   const copyLink = async () => {
-    const text = options.text ? `${options.text}\n\n${url}` : url;
+    const text = message ?? url;
     if (await copyText(text)) {
       app.toast(options.copiedMessage);
       return;
@@ -79,8 +84,7 @@ export function openLinkShareModal(options: {
           void navigator
             .share?.({
               title: options.title,
-              ...(options.text ? { text: options.text } : {}),
-              url,
+              ...(message ? { text: message } : { url }),
             })
             .catch((error: unknown) => {
               if ((error as Error)?.name === "AbortError") return;

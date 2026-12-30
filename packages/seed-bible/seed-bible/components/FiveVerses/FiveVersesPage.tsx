@@ -6,9 +6,10 @@ import type { TranslationBook } from "../../managers/FreeUseBibleAPI";
 import {
   bonusIn,
   chapterLengths,
-  EXACT_BONUS,
+  emojiFor,
   formatGameDate,
   gameDateToday,
+  isNewTestament,
   isPracticeGame,
   maxScore,
   missOf,
@@ -21,6 +22,7 @@ import {
   scoringOf,
   stepCost,
   type Scoring,
+  type SectionId,
 } from "../../managers/fiveVerses/game";
 import {
   VERSES_PER_DAY,
@@ -264,12 +266,6 @@ type VerseText =
   | { status: "missing" }
   | { status: "failed" };
 
-/** A chapter opens on its middle verse, the safest guess at one. */
-function withChapter(bookId: string, chapter: number): GuessDraft {
-  const verses = chapterLengths(bookId)[chapter - 1]!;
-  return { bookId, chapter, verse: Math.ceil(verses / 2) };
-}
-
 const scrollTo = (block: ScrollLogicalPosition): ScrollIntoViewOptions => ({
   block,
   behavior: prefersReducedMotion() ? "auto" : "smooth",
@@ -327,6 +323,11 @@ function VerseRound(props: {
   }, [translationId, answer, props.attempt]);
 
   const { bookId, chapter, verse } = draft;
+  const verseCount =
+    bookId && chapter !== null ? chapterLengths(bookId)[chapter - 1]! : 0;
+  // Where a chapter's verses open, with none picked: a match should always be
+  // the player's own choice.
+  const middleVerse = Math.ceil(verseCount / 2);
   const current = loaded.value;
   const ready = !!books && current.status !== "loading";
   useEffect(() => {
@@ -354,7 +355,8 @@ function VerseRound(props: {
       const tiles = panel.querySelectorAll<HTMLButtonElement>(
         ".sb-five-verses-number"
       );
-      const target = verse ?? returnChapter.current ?? 1;
+      const target =
+        verse ?? returnChapter.current ?? (chapter === null ? 1 : middleVerse);
       returnChapter.current = null;
       const tile = tiles[target - 1];
       if (keyboard.current) tile?.focus({ preventScroll: true });
@@ -365,7 +367,7 @@ function VerseRound(props: {
         // Too tall to show whole, so from its top, under the shelf.
         panel.scrollIntoView?.(scrollTo("start"));
       } else {
-        tile?.scrollIntoView?.(scrollTo("nearest"));
+        tile?.scrollIntoView?.(scrollTo(verse ? "nearest" : "center"));
       }
     } else if (returnBook.current) {
       const book = root.querySelector<HTMLButtonElement>(
@@ -434,12 +436,10 @@ function VerseRound(props: {
     }
     setDraft(
       chapterLengths(picked).length === 1
-        ? withChapter(picked, 1)
+        ? { bookId: picked, chapter: 1, verse: null }
         : { ...NOTHING_PICKED, bookId: picked }
     );
   };
-  const verseCount =
-    bookId && chapter !== null ? chapterLengths(bookId)[chapter - 1]! : 0;
   const pickVerse = (picked: number) => {
     setDraft({ bookId, chapter, verse: picked });
   };
@@ -522,7 +522,8 @@ function VerseRound(props: {
             <div className="sb-five-verses-trail">
               <strong dir="auto">
                 {bookName(bookId)}
-                {chapter !== null && ` ${chapter}:${verse}`}
+                {chapter !== null && ` ${chapter}`}
+                {verse !== null && `:${verse}`}
               </strong>
               <span>{promptFor(t, step)}</span>
             </div>
@@ -534,7 +535,7 @@ function VerseRound(props: {
                 bookId={bookId}
                 picked={null}
                 onPick={(picked) => {
-                  setDraft(withChapter(bookId, picked));
+                  setDraft({ bookId, chapter: picked, verse: null });
                 }}
               />
             ) : (
@@ -545,6 +546,7 @@ function VerseRound(props: {
                   count={verseCount}
                   bookId={bookId}
                   picked={verse}
+                  start={middleVerse}
                   onPick={pickVerse}
                 />
                 <div className="sb-five-verses-slider">
@@ -554,7 +556,7 @@ function VerseRound(props: {
                       defaultValue: "Previous verse",
                     })}
                     disabled={verse === 1}
-                    onClick={() => pickVerse(verse! - 1)}
+                    onClick={() => pickVerse(verse ? verse - 1 : middleVerse)}
                   >
                     −
                   </Button>
@@ -563,8 +565,17 @@ function VerseRound(props: {
                     aria-label={promptFor(t, "verse")}
                     min={1}
                     max={verseCount}
-                    value={verse!}
+                    value={verse ?? middleVerse}
+                    data-empty={verse === null ? "" : undefined}
+                    aria-valuetext={
+                      verse === null ? promptFor(t, "verse") : undefined
+                    }
                     onInput={(event) =>
+                      pickVerse(Number(event.currentTarget.value))
+                    }
+                    // Pressing it right where it rests changes nothing, so no
+                    // input event comes.
+                    onClick={(event) =>
                       pickVerse(Number(event.currentTarget.value))
                     }
                   />
@@ -574,7 +585,7 @@ function VerseRound(props: {
                       defaultValue: "Following verse",
                     })}
                     disabled={verse === verseCount}
-                    onClick={() => pickVerse(verse! + 1)}
+                    onClick={() => pickVerse(verse ? verse + 1 : middleVerse)}
                   >
                     +
                   </Button>
@@ -590,12 +601,17 @@ function VerseRound(props: {
                   variant="primary"
                   size="lg"
                   shape="pill"
+                  disabled={verse === null}
                   onClick={lockIn}
                 >
-                  {t("five-verses-lock-in", {
-                    guess: `${bookName(bookId!)} ${chapter}:${verse}`,
-                    defaultValue: "Lock in {{guess}}",
-                  })}
+                  {verse === null
+                    ? t("five-verses-lock-in-empty", {
+                        defaultValue: "Lock in",
+                      })
+                    : t("five-verses-lock-in", {
+                        guess: `${bookName(bookId!)} ${chapter}:${verse}`,
+                        defaultValue: "Lock in {{guess}}",
+                      })}
                 </Button>
               )}
             </div>
@@ -630,7 +646,8 @@ function VerseRound(props: {
             </p>
           )}
           <p className={bonus ? "sb-five-verses-outcome-bonus" : undefined}>
-            <Distance answer={answer} guess={guess} />
+            <span aria-hidden="true">{emojiFor(props.points, scoring)}</span>{" "}
+            <Distance answer={answer} guess={guess} scoring={scoring} />
           </p>
           <BibleBar answer={answer} guess={guess} order={order} />
           <Button
@@ -662,6 +679,7 @@ interface ScoringStep {
   points: string;
 }
 
+/** For the rules that add up the parts of a guess. */
 function scoringSteps(t: Translate, scoring: Scoring): ScoringStep[] {
   const hasFixedSteps = scoring.version === 3;
   const { testament, book, chapter, verse } = PART_POINTS;
@@ -719,21 +737,22 @@ function scoringSteps(t: Translate, scoring: Scoring): ScoringStep[] {
       detail: t("five-verses-score-exact-on-top", {
         defaultValue: "A bonus on top",
       }),
-      points: `+${EXACT_BONUS}`,
+      points: `+${scoring.bonus}`,
     },
   ];
 }
 
-/** For the days before the rules changed. */
-function firstScoringSteps(t: Translate): ScoringStep[] {
+/** For the rules that go by the most a guess got right. */
+function scoringRanges(t: Translate, scoring: Scoring): ScoringStep[] {
+  const isFirst = scoring.version === 2;
   return [
     {
       name: t("five-verses-score-exact", { defaultValue: "The exact verse" }),
       detail: t("five-verses-score-exact-detail", {
-        bonus: EXACT_BONUS,
+        bonus: scoring.bonus,
         defaultValue: "With a {{bonus}}-point bonus",
       }),
-      points: `200 + ${EXACT_BONUS}`,
+      points: `${scoring.closeness} + ${scoring.bonus}`,
     },
     {
       name: t("five-verses-score-chapter", {
@@ -742,14 +761,14 @@ function firstScoringSteps(t: Translate): ScoringStep[] {
       detail: t("five-verses-score-chapter-detail", {
         defaultValue: "More the nearer you are to the verse",
       }),
-      points: "180–190",
+      points: isFirst ? "180–190" : "191–199",
     },
     {
       name: t("five-verses-score-book", { defaultValue: "The right book" }),
       detail: t("five-verses-score-book-detail", {
         defaultValue: "More the nearer you are to the chapter",
       }),
-      points: "140–176",
+      points: isFirst ? "140–176" : "152–190",
     },
     {
       name: t("five-verses-score-section", {
@@ -758,13 +777,18 @@ function firstScoringSteps(t: Translate): ScoringStep[] {
       detail: t("five-verses-score-section-detail", {
         defaultValue: "Another book of the same color",
       }),
-      points: "80",
+      points: isFirst ? "80" : "105–138",
     },
     {
       name: t("five-verses-score-testament", {
         defaultValue: "The right testament",
       }),
-      points: "30",
+      detail: isFirst
+        ? undefined
+        : t("five-verses-score-testament-detail", {
+            defaultValue: "More the nearer you are to the book",
+          }),
+      points: isFirst ? "30" : "36–78",
     },
     {
       name: t("five-verses-score-wrong-testament", {
@@ -783,8 +807,8 @@ function ScoringHelp(props: { scoring: Scoring }) {
   const label = t("five-verses-scoring", { defaultValue: "How scoring works" });
   const { closeness } = props.scoring;
   const steps =
-    props.scoring.version === 2
-      ? firstScoringSteps(t)
+    props.scoring.version === 2 || props.scoring.version === 5
+      ? scoringRanges(t, props.scoring)
       : scoringSteps(t, props.scoring);
   return (
     <>
@@ -841,16 +865,22 @@ function promptFor(t: Translate, step: "chapter" | "verse"): string {
 }
 
 /** How far off the guess was, in words: what was right, then what wasn't. */
-function Distance(props: { answer: PuzzleVerse; guess: PuzzleVerse }) {
+function Distance(props: {
+  answer: PuzzleVerse;
+  guess: PuzzleVerse;
+  scoring: Scoring;
+}) {
   const { t } = useI18n();
+  const { closeness, bonus } = props.scoring;
   const miss = missOf(props.answer, props.guess);
   switch (miss.by) {
     case "nothing":
       return (
         <>
           {t("five-verses-exact", {
-            bonus: EXACT_BONUS,
-            defaultValue: "Exact match! Bonus +{{bonus}}",
+            points: closeness,
+            bonus,
+            defaultValue: "Exact match! {{points}} + {{bonus}} bonus",
           })}
         </>
       );
@@ -859,7 +889,7 @@ function Distance(props: { answer: PuzzleVerse; guess: PuzzleVerse }) {
         <>
           {t("five-verses-off-verses", {
             count: miss.count,
-            defaultValue: "Right chapter, {{count}} verses off.",
+            defaultValue: "Right chapter! {{count}} verses away.",
           })}
         </>
       );
@@ -868,23 +898,76 @@ function Distance(props: { answer: PuzzleVerse; guess: PuzzleVerse }) {
         <>
           {t("five-verses-off-chapters", {
             count: miss.count,
-            defaultValue: "Right book, {{count}} chapters off.",
+            defaultValue: "Right book! {{count}} chapters away.",
           })}
         </>
       );
     case "books":
+      if (!miss.sameTestament) {
+        return (
+          <>
+            {isNewTestament(props.answer.bookId)
+              ? t("five-verses-in-new-testament", {
+                  defaultValue: "This one's in the New Testament.",
+                })
+              : t("five-verses-in-old-testament", {
+                  defaultValue: "This one's in the Old Testament.",
+                })}
+          </>
+        );
+      }
       return (
         <>
-          {miss.sameTestament
-            ? t("five-verses-off-books", {
-                count: miss.count,
-                defaultValue: "Right testament, {{count}} books off.",
-              })
-            : t("five-verses-off-testament", {
-                count: miss.count,
-                defaultValue: "Wrong testament, {{count}} books off.",
-              })}
+          {miss.section
+            ? sharedSection(t, miss.section)
+            : t("five-verses-same-testament", {
+                defaultValue: "Right testament.",
+              })}{" "}
+          {t("five-verses-books-away", {
+            count: miss.count,
+            defaultValue: "{{count}} books away.",
+          })}
         </>
       );
+  }
+}
+
+/** Says that both books are in a section. No two are in Acts or Revelation. */
+function sharedSection(t: Translate, section: SectionId): string | null {
+  switch (section) {
+    case "law":
+      return t("five-verses-both-law", {
+        defaultValue: "Both are in the Law!",
+      });
+    case "history":
+      return t("five-verses-both-history", {
+        defaultValue: "Both are books of History!",
+      });
+    case "wisdom":
+      return t("five-verses-both-wisdom", {
+        defaultValue: "Both are books of Wisdom!",
+      });
+    case "major-prophets":
+      return t("five-verses-both-major-prophets", {
+        defaultValue: "Both are Major Prophets!",
+      });
+    case "minor-prophets":
+      return t("five-verses-both-minor-prophets", {
+        defaultValue: "Both are Minor Prophets!",
+      });
+    case "gospels":
+      return t("five-verses-both-gospels", {
+        defaultValue: "Both are Gospels!",
+      });
+    case "pauls-letters":
+      return t("five-verses-both-pauls-letters", {
+        defaultValue: "Both are Paul's letters!",
+      });
+    case "other-letters":
+      return t("five-verses-both-other-letters", {
+        defaultValue: "Both are among the Other Letters!",
+      });
+    default:
+      return null;
   }
 }

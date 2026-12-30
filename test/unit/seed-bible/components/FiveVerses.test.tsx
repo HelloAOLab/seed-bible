@@ -301,14 +301,14 @@ describe("Chapter and Verse Guessing Game", () => {
     press("Back");
     press(`Book ${answer.bookId}`);
     // Nothing on the way says whether any of that was right.
-    expect(text()).not.toMatch(/off|Dead on|Right|Wrong/);
+    expect(text()).not.toMatch(/away|Dead on|Right|Wrong/);
     expect(button(`Book ${wrong}`)!.disabled).toBe(false);
     const other = answer.chapter === 1 ? 2 : answer.chapter - 1;
     press(String(other));
     press("1");
     press(`Lock in Book ${answer.bookId} ${other}:1`);
 
-    await seeText("Right book, 1 chapter off.");
+    await seeText("Right book! 1 chapter away.");
     expect(text()).toContain(
       `Book ${answer.bookId} ${answer.chapter}:${answer.verse}`
     );
@@ -411,19 +411,63 @@ describe("Chapter and Verse Guessing Game", () => {
     expect(container.querySelectorAll(".sb-five-verses-book")).toHaveLength(66);
   });
 
-  it("starts a chapter on its middle verse, ready to lock in", async () => {
+  it("leaves the verse for the player to pick before it can be locked in", async () => {
     await open({ query: `five-verses=${TODAY}` });
     await seeText(verseText("AAB", 0));
     press("Book GEN");
     press("1");
-    expect(button("Lock in Book GEN 1:16")!.disabled).toBe(false);
+    expect(
+      container.querySelector('.sb-five-verses-number[aria-pressed="true"]')
+    ).toBeNull();
+    expect(button("Lock in")!.disabled).toBe(true);
+    press("Lock in");
+    expect(state.fiveVerses.getGame(TODAY).guesses).toHaveLength(0);
 
-    act(() =>
-      container
-        .querySelector<HTMLButtonElement>('[aria-label="Following verse"]')!
-        .click()
-    );
+    const following = () =>
+      act(() =>
+        container
+          .querySelector<HTMLButtonElement>('[aria-label="Following verse"]')!
+          .click()
+      );
+    // The slider rests in the middle, so that's where stepping starts.
+    following();
+    expect(button("Lock in Book GEN 1:16")!.disabled).toBe(false);
+    following();
     expect(button("Lock in Book GEN 1:17")).toBeDefined();
+  });
+
+  it("picks the verse the slider rests on when it's pressed there", async () => {
+    await open({ query: `five-verses=${TODAY}` });
+    await seeText(verseText("AAB", 0));
+    press("Book GEN");
+    press("1");
+    act(() =>
+      container.querySelector<HTMLInputElement>('input[type="range"]')!.click()
+    );
+    expect(button("Lock in Book GEN 1:16")!.disabled).toBe(false);
+  });
+
+  it.each([
+    [["EXO", "GEN"], "📖 Both are in the Law! 1 book away."],
+    [["1SA", "2SA"], "📖 Both are books of History! 1 book away."],
+    [["ACT", "JHN"], "🙂 Right testament. 1 book away."],
+    [["GEN", "REV"], "🙈 This one's in the Old Testament."],
+    [["JHN", "GEN"], "🙈 This one's in the New Testament."],
+  ])("says how a guess at the wrong book did: %s", async ([to, from], says) => {
+    const answer = { bookId: to!, chapter: 1, verse: 1 };
+    const round = Array.from({ length: 2000 }, (_, index) => index).find(
+      (seed) => puzzleFor(`practice-${seed}`)[0]!.bookId === answer.bookId
+    );
+    expect(round).toBeDefined();
+    await open({ query: `five-verses=practice-${round}` });
+    const [first] = puzzleFor(`practice-${round}`);
+    state.fiveVerses.guess(`practice-${round}`, {
+      bookId: from!,
+      chapter: 1,
+      verse: 1,
+    });
+    expect(first!.bookId).toBe(to);
+    await seeText(says);
   });
 
   it("stands the books in the Tanakh's order when asked, for the same points", async () => {
@@ -458,7 +502,7 @@ describe("Chapter and Verse Guessing Game", () => {
 
     await playThrough();
     expect(state.fiveVerses.results.value[TODAY]!.points).toEqual([
-      200, 200, 200, 200, 200,
+      220, 220, 220, 220, 220,
     ]);
   });
 
@@ -486,6 +530,7 @@ describe("Chapter and Verse Guessing Game", () => {
     await open({ query: `five-verses=${TODAY}` });
     await seeText(verseText("AAB", 0));
     press("Book JUD");
+    press("13");
     expect(button("Lock in Book JUD 1:13")).toBeDefined();
   });
 
@@ -513,9 +558,9 @@ describe("Chapter and Verse Guessing Game", () => {
     await playThrough(1);
 
     await seeText("You said Book REV 1:1");
-    expect(text()).toContain("Includes 400 bonus points");
-    expect(text()).toContain("100 pointsBonus +100");
-    expect(text()).not.toContain("200 points");
+    expect(text()).toContain("+ 80 bonus");
+    expect(text()).toContain("200 pointsBonus +20");
+    expect(text()).not.toContain("220 points");
     expect(text()).toContain("Exact match");
     expect(text()).not.toContain(`You said Book ${PUZZLE[1]!.bookId}`);
   });
@@ -531,8 +576,8 @@ describe("Chapter and Verse Guessing Game", () => {
 
     await seeText(verseText("AAB", 1));
     guess(PUZZLE[1]!);
-    await seeText("Exact match! Bonus +100");
-    expect(text()).toContain("100 of 100");
+    await seeText("Exact match! 200 + 20 bonus");
+    expect(text()).toContain("200 of 200");
     expect(confetti()).not.toBeNull();
     press("Next verse");
     expect(confetti()).toBeNull();
@@ -543,6 +588,7 @@ describe("Chapter and Verse Guessing Game", () => {
     await seeText(verseText("AAB", 0));
     press("Book GEN");
     press("1");
+    press("16");
     act(() =>
       container
         .querySelector<HTMLButtonElement>('[aria-label="Game settings"]')!
@@ -615,19 +661,49 @@ describe("Chapter and Verse Guessing Game", () => {
   it("shares a finished day as a score, squares and a link to the same verses", async () => {
     await open({ query: `five-verses=${TODAY}`, signedIn: true });
     await playThrough();
-    await seeText("out of 500");
+    await seeText("1,000 of 1,000 + 100 bonus");
 
     await copyResult();
 
-    expect(copied[0]).toContain("1000/500");
-    expect(copied[0]).toContain(
-      "🌟100+100 🌟100+100 🌟100+100 🌟100+100 🌟100+100"
-    );
+    expect(copied[0]).toContain("1100 points\n1,000 of 1,000 + 100 bonus\n");
+    expect(copied[0]).toContain("🌟200+20 🌟200+20 🌟200+20 🌟200+20 🌟200+20");
     // Which verses they were stays secret.
     expect(copied[0]).not.toContain("Book ");
     const link = new URL(copied[0]!.split("\n").at(-1)!);
     expect(link.searchParams.get("five-verses")).toBe(TODAY);
-    expect(link.searchParams.get("challenger")).toBe(`1000.${ME}`);
+    expect(link.searchParams.get("challenger")).toBe(`1100.${ME}`);
+  });
+
+  it("shares to other apps the same single message that Copy gives", async () => {
+    const share = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(window.navigator, "share", {
+      configurable: true,
+      value: share,
+    });
+    try {
+      await open({ query: `five-verses=${TODAY}` });
+      await playThrough();
+      await seeText("1,000 of 1,000 + 100 bonus");
+      await copyResult();
+      act(() =>
+        Array.from(container.querySelectorAll("button"))
+          .find((b) => b.textContent?.includes("Share your results"))!
+          .click()
+      );
+      const sheet = await renderTopModal();
+      act(() =>
+        Array.from(sheet.querySelectorAll("button"))
+          .find((b) => b.textContent?.includes("Share via"))!
+          .click()
+      );
+      expect(share).toHaveBeenCalledOnce();
+      const sent = share.mock.calls[0]![0] as ShareData;
+      expect(sent.text).toBe(copied[0]);
+      // An app given a link of its own may drop the rest.
+      expect(sent.url).toBeUndefined();
+    } finally {
+      Reflect.deleteProperty(window.navigator, "share");
+    }
   });
 
   it("offers the result to copy by hand where the browser won't copy it", async () => {
@@ -638,7 +714,7 @@ describe("Chapter and Verse Guessing Game", () => {
     });
     await open({ query: `five-verses=${TODAY}` });
     await playThrough();
-    await seeText("out of 500");
+    await seeText("1,000 of 1,000 + 100 bonus");
     await pressCopyResult();
     await vi.waitFor(() =>
       expect(state.modals.modals.value.at(-1)!.id).toBe(
@@ -647,28 +723,28 @@ describe("Chapter and Verse Guessing Game", () => {
     );
     const byHand = await renderTopModal();
     const shown = byHand.querySelector("textarea")!.value;
-    expect(shown).toContain("1000/500");
-    expect(shown).toContain("challenger=1000");
+    expect(shown).toContain("1100 points\n1,000 of 1,000 + 100 bonus\n");
+    expect(shown).toContain("challenger=1100");
   });
 
   it("challenges a friend without anyone signing in", async () => {
     await open({ query: `five-verses=${TODAY}` });
     await playThrough();
-    await seeText("out of 500");
+    await seeText("1,000 of 1,000 + 100 bonus");
     await copyResult();
 
     const link = new URL(copied[0]!.split("\n").at(-1)!);
     act(() => render(null, container));
     localStorage.clear();
     await open({ query: link.search.slice(1) });
-    await seeText("Your friend scored 1000. Can you match it?");
+    await seeText("Your friend scored 1100. Can you match it?");
 
     await playThrough();
-    await seeText("You and your friend both scored 1000.");
+    await seeText("You and your friend both scored 1100.");
   });
 
   it("ignores a score to beat that nobody could have", async () => {
-    await open({ query: `five-verses=${TODAY}&challenger=1501` });
+    await open({ query: `five-verses=${TODAY}&challenger=1101` });
     await seeText(verseText("AAB", 0));
     expect(text()).not.toContain("Can you beat it?");
   });
@@ -723,11 +799,11 @@ describe("Chapter and Verse Guessing Game", () => {
     await open({ query: `five-verses=${TODAY}`, signedIn: true });
     await act(async () => void (await state.fiveVerses.setSharing(false)));
     await playThrough();
-    await seeText("out of 500");
+    await seeText("1,000 of 1,000 + 100 bonus");
     await copyResult();
     expect(
       new URL(copied[0]!.split("\n").at(-1)!).searchParams.get("challenger")
-    ).toBe("1000");
+    ).toBe("1100");
   });
 
   it("switches to practice and back to where the day had got to", async () => {
@@ -766,15 +842,15 @@ describe("Chapter and Verse Guessing Game", () => {
           scoring: SCORING_VERSION,
           results: {
             [TODAY]: {
-              points: [200, 200, 200, 200, 76],
+              points: [220, 220, 220, 120, 96],
               completedAtMs: Date.now(),
-              scoring: 4,
+              scoring: 5,
             },
             // Days late, so not in the running.
             [LONG_AGO]: {
-              points: [200, 200, 200, 200, 200],
+              points: [220, 220, 220, 220, 220],
               completedAtMs: Date.now(),
-              scoring: 4,
+              scoring: 5,
             },
           },
         },
@@ -799,7 +875,7 @@ describe("Chapter and Verse Guessing Game", () => {
             (row) => row.textContent
           )
         ).toEqual([
-          expect.stringMatching(/You.*1000/),
+          expect.stringMatching(/You.*1100/),
           expect.stringMatching(/Ada.*876/),
         ])
       );
@@ -819,7 +895,7 @@ describe("Chapter and Verse Guessing Game", () => {
             [LONG_AGO]: {
               points: [0, 0, 0, 0, 0],
               completedAtMs: Date.now(),
-              scoring: 4,
+              scoring: 5,
             },
           },
         })
@@ -952,7 +1028,7 @@ describe("Chapter and Verse Guessing Game", () => {
     it("goes with Done at the end of the game", async () => {
       await open({ query: `five-verses=${TODAY}` });
       await playThrough();
-      await seeText("out of 500");
+      await seeText("1,000 of 1,000 + 100 bonus");
       press("Done");
       expect(pane()).toBeUndefined();
       expect(state.fiveVersesTab.tab.value).toBeNull();

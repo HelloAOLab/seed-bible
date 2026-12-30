@@ -383,7 +383,7 @@
   }
   .sb-five-verses-book {
     --sb-five-verses-book-width: calc(
-      1.875rem * (1 + 1.5 * var(--sb-five-verses-book-length, 0))
+      1.75rem * (1 + 0.9 * var(--sb-five-verses-book-length, 0))
     );
 
     flex-basis: var(--sb-five-verses-book-width);
@@ -657,6 +657,11 @@
   height: 2.75rem;
   cursor: pointer;
   accent-color: var(--sb-primary-color);
+}
+
+/* It rests in the middle, but nothing is picked yet. */
+.sb-five-verses-slider > input[data-empty] {
+  opacity: 0.45;
 }
 
 /* How the guess turned out */

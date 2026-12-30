@@ -29,6 +29,7 @@ import {
   parseGameResults,
   resultOf,
   SCORING_VERSION,
+  withOtherBuildsDays,
   scoringOf,
   type GameProgress,
   type GameResults,
@@ -145,12 +146,19 @@ const sharingSeenKey = (userId: string) =>
 const storageKey = (userId: string | null) =>
   `sb-five-verses:${userId ?? GUEST}` as const;
 
+/** Null when there's nothing there, or it's damaged. */
+function readJson(key: ReturnType<typeof storageKey>): unknown {
+  try {
+    return JSON.parse(safeLocalStorage.getItem(key) ?? "null");
+  } catch {
+    return null;
+  }
+}
+
 function readSaved(userId: string | null): SavedGames {
   const empty: SavedGames = { games: {}, results: {} };
-  const raw = safeLocalStorage.getItem(storageKey(userId));
-  if (!raw) return empty;
   try {
-    const saved = JSON.parse(raw) as
+    const saved = readJson(storageKey(userId)) as
       | (Partial<SavedGames> & { scoring?: unknown })
       | null;
     if (saved?.scoring !== SCORING_VERSION) return empty;
@@ -244,19 +252,30 @@ export function createFiveVersesManager(options: {
       results: lastFinished(next.results),
     };
     saved.value = kept;
+    const key = storageKey(login.userId.peek());
     safeLocalStorage.setItem(
-      storageKey(login.userId.peek()),
-      JSON.stringify({ scoring: SCORING_VERSION, ...kept })
+      key,
+      JSON.stringify({
+        scoring: SCORING_VERSION,
+        ...kept,
+        results: withOtherBuildsDays(readJson(key), kept.results),
+      })
     );
   };
 
   const readRemote = async (
     userId: string
-  ): Promise<{ results: GameResults; shared: boolean | null }> => {
+  ): Promise<{
+    results: GameResults;
+    /** As saved, including the days this build can't read. */
+    data: unknown;
+    shared: boolean | null;
+  }> => {
     const result = await os.getData(userId, FIVE_VERSES_ADDRESS);
     if (result.success) {
       return {
         results: parseGameResults(result.data),
+        data: result.data,
         shared: result.markers.includes(SHARED_RESULTS_MARKER),
       };
     }
@@ -264,7 +283,7 @@ export function createFiveVersesManager(options: {
       result.errorCode === "data_not_found" ||
       result.errorCode === "record_not_found"
     ) {
-      return { results: {}, shared: null };
+      return { results: {}, data: null, shared: null };
     }
     throw new Error(result.errorCode);
   };
@@ -308,10 +327,14 @@ export function createFiveVersesManager(options: {
       const shared = share ?? remote.shared ?? true;
       if (share === undefined) sharing.value = shared;
       store({ ...saved.peek(), results: merged });
-      const hasNews = !sameResults(merged, remote.results);
+      const toSave = withOtherBuildsDays(remote.data, merged);
+      const hasNews = !sameResults(
+        parseGameResults({ scoring: SCORING_VERSION, results: toSave }),
+        remote.results
+      );
       if (hasNews || (share !== undefined && share !== remote.shared)) {
         try {
-          await writeRemote(userId, merged, shared);
+          await writeRemote(userId, toSave, shared);
         } catch (error) {
           // Some accounts (a child's, say) may not publish anything. Theirs
           // is still saved, for them alone.
@@ -322,7 +345,7 @@ export function createFiveVersesManager(options: {
           ) {
             throw error;
           }
-          await writeRemote(userId, merged, false);
+          await writeRemote(userId, toSave, false);
           if (isCurrent()) sharing.value = false;
         }
       }

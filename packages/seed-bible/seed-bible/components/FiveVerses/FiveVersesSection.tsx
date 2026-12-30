@@ -2,7 +2,6 @@ import { useI18n } from "../../i18n";
 import type { FiveVersesManager } from "../../managers/fiveVerses/FiveVersesManager";
 import {
   gameDateToday,
-  fullScore,
   scoreOf,
   scoringOf,
 } from "../../managers/fiveVerses/game";
@@ -11,7 +10,7 @@ import { Button } from "../Button/Button";
 import { MaterialIcon } from "../icons";
 import { TitledSection } from "../TodayPane/TitledSection";
 import { useTimeContext } from "../TodayPane/TimeContext";
-import { BonusNote } from "./BonusNote";
+import { ScoreBreakdown } from "./ScoreBreakdown";
 import { ResultMarks } from "./ResultMarks";
 
 /** Today's card for the day's game: play it, carry on, or see how it went. */
@@ -42,14 +41,13 @@ export function FiveVersesSection(props: {
           {result ? (
             <>
               <strong className="sb-five-verses-card-title">
-                {t("five-verses-score", {
-                  score: scoreOf(result.points),
-                  max: fullScore(scoring),
-                  defaultValue: "{{score}} of {{max}}",
+                {t("five-verses-points", {
+                  count: scoreOf(result.points),
+                  defaultValue: "{{count}} points",
                 })}
               </strong>
               <ResultMarks points={result.points} scoring={scoring} />
-              <BonusNote points={result.points} scoring={scoring} />
+              <ScoreBreakdown points={result.points} scoring={scoring} />
             </>
           ) : (
             <>

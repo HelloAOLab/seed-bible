@@ -19,7 +19,7 @@ import {
 
 const TODAY = "2027-01-15";
 const YESTERDAY = shiftGameDate(TODAY, -1);
-const PERFECT = [200, 200, 200, 200, 200];
+const PERFECT = [220, 220, 220, 220, 220];
 
 interface SavedRecord {
   data: unknown;
@@ -213,7 +213,7 @@ describe("playing", () => {
 
   it("doesn't let a day finished on another device be played again", async () => {
     const results = {
-      [TODAY]: { points: PERFECT, completedAtMs: 1, scoring: 4 },
+      [TODAY]: { points: PERFECT, completedAtMs: 1, scoring: 5 },
     };
     const { game } = setUp({
       userId: "me",
@@ -244,7 +244,7 @@ describe("playing", () => {
   it("adds to the days saved from another device rather than replacing them", async () => {
     const records = fakeRecords({
       me: shared({
-        [YESTERDAY]: { points: PERFECT, completedAtMs: 1, scoring: 4 },
+        [YESTERDAY]: { points: PERFECT, completedAtMs: 1, scoring: 5 },
       }),
     });
     const { game } = setUp({ userId: "me", records });
@@ -256,6 +256,54 @@ describe("playing", () => {
         TODAY,
       ])
     );
+  });
+});
+
+describe("days scored by a build this one doesn't know", () => {
+  const newer = { points: [1, 2, 3, 4, 5], completedAtMs: 1, scoring: 99 };
+
+  it("stay in the account when this build saves", async () => {
+    const { game, records } = setUp({
+      userId: "me",
+      records: fakeRecords({ me: shared({ [YESTERDAY]: newer }) }),
+    });
+    finish(game, TODAY);
+
+    await vi.waitFor(() =>
+      expect(records.of("me")?.[TODAY]?.points).toEqual(PERFECT)
+    );
+    expect(records.of("me")?.[YESTERDAY]).toEqual(newer);
+    // Not shown, since these rules can't say what the points mean.
+    expect(game.results.value[YESTERDAY]).toBeUndefined();
+  });
+
+  it("stay on the device when this build saves", () => {
+    localStorage.setItem(
+      "sb-five-verses:guest",
+      JSON.stringify({
+        scoring: SCORING_VERSION,
+        games: {},
+        results: { [YESTERDAY]: newer },
+      })
+    );
+    finish(setUp().game, TODAY);
+
+    const { results } = JSON.parse(
+      localStorage.getItem("sb-five-verses:guest")!
+    );
+    expect(results[YESTERDAY]).toEqual(newer);
+    expect(results[TODAY].points).toEqual(PERFECT);
+  });
+
+  it("aren't replaced by this build's own score, or saved over and over", async () => {
+    const records = fakeRecords({ me: shared({ [TODAY]: newer }) });
+    const write = vi.spyOn(records.os, "recordData");
+    const { game } = setUp({ userId: "me", records });
+    finish(game, TODAY);
+    await game.setSharing(false);
+
+    expect(records.of("me")?.[TODAY]).toEqual(newer);
+    expect(write).toHaveBeenCalledOnce();
   });
 });
 
@@ -318,7 +366,7 @@ describe("sharing", () => {
       userId: "me",
       records: fakeRecords({
         me: shared({
-          [YESTERDAY]: { points: PERFECT, completedAtMs: 1, scoring: 4 },
+          [YESTERDAY]: { points: PERFECT, completedAtMs: 1, scoring: 5 },
         }),
       }),
     });
@@ -366,7 +414,7 @@ describe("sharing", () => {
 });
 
 describe("friends' results", () => {
-  const ada = { [TODAY]: { points: PERFECT, completedAtMs: 1, scoring: 4 } };
+  const ada = { [TODAY]: { points: PERFECT, completedAtMs: 1, scoring: 5 } };
 
   it("are read from their own record", async () => {
     const { game } = setUp({
@@ -402,7 +450,7 @@ describe("the score to beat in a link", () => {
   it.each([
     [formatChallenger(742, null), { score: 742, userId: null }],
     [formatChallenger(742, "a.b-1"), { score: 742, userId: "a.b-1" }],
-    ["1001", null],
+    ["1101", null],
     ["ada", null],
     ["-5", null],
   ])("from %s", (text, challenger) => {

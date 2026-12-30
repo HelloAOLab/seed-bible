@@ -8,18 +8,17 @@ import {
   type PuzzleVerse,
 } from "./puzzle";
 
-/** What the exact verse gets on top, shown apart from the rest. */
-export const EXACT_BONUS = 100;
-
 /**
  * One set of rules for the points. A day keeps the rules it was played by, so
  * that everyone's scores for it match.
  */
 export interface Scoring {
   /** Saved with each result, except by the first rules, from before it was. */
-  version: 2 | 3 | 4;
+  version: 2 | 3 | 4 | 5;
   /** The most a verse gets for being close, and what its points read out of. */
   closeness: number;
+  /** What the exact verse gets on top, shown apart from the rest. */
+  bonus: number;
   pointsFor: (answer: PuzzleVerse, guess: PuzzleVerse) => number;
   /** The fewest points for a guess in the right chapter, right book and so on. */
   emoji: readonly (readonly [number, string])[];
@@ -27,7 +26,7 @@ export interface Scoring {
 
 /** An exact verse's points, with its bonus. */
 export const exactPoints = (scoring: Scoring) =>
-  scoring.closeness + EXACT_BONUS;
+  scoring.closeness + scoring.bonus;
 
 /** What a day's score is shown out of. Bonuses can take it past this. */
 export const fullScore = (scoring: Scoring) =>
@@ -155,7 +154,7 @@ export function groupOf<T extends { from: string }>(
 export const sectionOf = (bookId: string): SectionId =>
   groupOf(SECTIONS, bookId).id;
 
-const isNewTestament = (bookId: string) =>
+export const isNewTestament = (bookId: string) =>
   CANON.indexOf(bookId) >= FIRST_NEW_TESTAMENT;
 
 /** How many verses each chapter of a book has. Empty for an unknown book. */
@@ -182,10 +181,17 @@ export function versesBefore({ bookId, chapter, verse }: PuzzleVerse): number {
 export type Miss =
   | { by: "nothing" }
   | { by: "verses" | "chapters"; count: number }
-  | { by: "books"; count: number; sameTestament: boolean };
+  | {
+      by: "books";
+      count: number;
+      sameTestament: boolean;
+      /** The section both books are in, if they share one. */
+      section: SectionId | null;
+    };
 
 export function missOf(answer: PuzzleVerse, guess: PuzzleVerse): Miss {
   if (guess.bookId !== answer.bookId) {
+    const section = sectionOf(answer.bookId);
     return {
       by: "books",
       count: Math.abs(
@@ -193,6 +199,7 @@ export function missOf(answer: PuzzleVerse, guess: PuzzleVerse): Miss {
       ),
       sameTestament:
         isNewTestament(guess.bookId) === isNewTestament(answer.bookId),
+      section: sectionOf(guess.bookId) === section ? section : null,
     };
   }
   if (guess.chapter !== answer.chapter) {
@@ -206,21 +213,25 @@ export function missOf(answer: PuzzleVerse, guess: PuzzleVerse): Miss {
     : { by: "verses", count: Math.abs(guess.verse - answer.verse) };
 }
 
+/** The bonus up to December 30, 2026. */
+const FIRST_BONUS = 100;
+
 /** The rules up to December 28, 2026, out of 200, by the Bible's sections. */
 const FIRST_SCORING: Scoring = {
   version: 2,
   closeness: 200,
+  bonus: FIRST_BONUS,
   pointsFor: (answer, guess) => {
     const miss = missOf(answer, guess);
     switch (miss.by) {
       case "nothing":
-        return 200 + EXACT_BONUS;
+        return 200 + FIRST_BONUS;
       case "verses":
         return Math.max(180, 191 - miss.count);
       case "chapters":
         return Math.max(140, 180 - 4 * miss.count);
       case "books":
-        if (sectionOf(guess.bookId) === sectionOf(answer.bookId)) return 80;
+        if (miss.section) return 80;
         return miss.sameTestament ? 30 : 0;
     }
   },
@@ -263,6 +274,7 @@ function scoringByCloseness(version: 3 | 4, reachOf: ReachOf): Scoring {
   return {
     version,
     closeness: testament + book + chapter + verse,
+    bonus: FIRST_BONUS,
     pointsFor: (answer, guess) => {
       const partPoints = (part: Closeness, stepsAway: number) => {
         const reach = reachOf(part, answer);
@@ -274,7 +286,7 @@ function scoringByCloseness(version: 3 | 4, reachOf: ReachOf): Scoring {
       const miss = missOf(answer, guess);
       switch (miss.by) {
         case "nothing":
-          return testament + book + chapter + verse + EXACT_BONUS;
+          return testament + book + chapter + verse + FIRST_BONUS;
         case "verses":
           return testament + book + chapter + partPoints("verse", miss.count);
         case "chapters":
@@ -304,12 +316,13 @@ const farthest = (position: number, count: number) =>
   Math.max(position - 1, count - position);
 
 /**
+ * The rules on December 30, 2026.
  * Measures each part against the farthest it could have been from the answer:
  * a book within its testament, a chapter within its book, and a verse within
  * its chapter. Short books and chapters keep the fixed reach, since there the
  * next chapter along can also be the farthest.
  */
-const CURRENT_SCORING = scoringByCloseness(4, (part, answer) => {
+const PERCENTAGE_SCORING = scoringByCloseness(4, (part, answer) => {
   const chapters = BOOK_CHAPTER_VERSE_COUNTS[answer.bookId]!;
   switch (part) {
     case "book": {
@@ -328,9 +341,50 @@ const CURRENT_SCORING = scoringByCloseness(4, (part, answer) => {
   }
 });
 
+/**
+ * Points for the most a guess got right, more the nearer it was. The ranges
+ * don't meet, so one that got more right always beats one that got less.
+ * The first steps away cost the most, except among verses. Acts and Revelation
+ * are each the only book of their section, so no other book shares it.
+ */
+const CURRENT_SCORING: Scoring = {
+  version: 5,
+  closeness: 200,
+  bonus: 20,
+  pointsFor: (answer, guess) => {
+    const miss = missOf(answer, guess);
+    switch (miss.by) {
+      case "nothing":
+        return 200 + 20;
+      case "verses":
+        // Full marks are only for the exact verse.
+        return Math.min(199, Math.round(190 + 10 / (1 + miss.count / 20)));
+      case "chapters": {
+        // A step means less in a book with many chapters.
+        const chapters = chapterLengths(answer.bookId).length;
+        const spread = Math.max(10, (chapters - 1) / 5);
+        return Math.round(150 + 40 / (1 + (miss.count / spread) ** 2));
+      }
+      case "books":
+        return miss.sameTestament
+          ? Math.round(30 + 240 / (4 + miss.count) + (miss.section ? 60 : 0))
+          : 0;
+    }
+  },
+  emoji: [
+    [220, "🌟"],
+    [191, "🎯"],
+    [150, "🔥"],
+    [90, "📖"],
+    [1, "🙂"],
+    [0, "🙈"],
+  ],
+};
+
 /** The rules for a day, or for a round of practice. */
 export function scoringOf(date: string): Scoring {
-  if (isPracticeGame(date) || date >= "2026-12-30") return CURRENT_SCORING;
+  if (isPracticeGame(date) || date >= "2026-12-31") return CURRENT_SCORING;
+  if (date === "2026-12-30") return PERCENTAGE_SCORING;
   return date === "2026-12-29" ? FIXED_STEP_SCORING : FIRST_SCORING;
 }
 
@@ -389,7 +443,7 @@ export function scoreOf(points: readonly number[]): number {
 /** The part of a score, or of one verse's points, that is bonuses. */
 export function bonusIn(points: readonly number[], scoring: Scoring): number {
   const exact = exactPoints(scoring);
-  return points.filter((each) => each === exact).length * EXACT_BONUS;
+  return points.filter((each) => each === exact).length * scoring.bonus;
 }
 
 /** "December 26", in the reader's language. */
@@ -468,6 +522,10 @@ export function parseGameResults(data: unknown): GameResults {
     } = (value ?? {}) as Partial<GameResult>;
     const rules = scoringOf(date);
     const exact = exactPoints(rules);
+    // Before there was a bonus, an exact verse was saved with full marks alone.
+    // Nothing else gets them.
+    const isExact = (each: number) =>
+      each === exact || (version === 2 && each === rules.closeness);
     if (
       parseGameDate(date) &&
       // An older build scores every day by its own rules.
@@ -476,21 +534,53 @@ export function parseGameResults(data: unknown): GameResults {
       points.length === VERSES_PER_DAY &&
       points.every(
         (each) =>
-          each === exact ||
-          (Number.isInteger(each) && each >= 0 && each <= rules.closeness)
+          isExact(each) ||
+          (Number.isInteger(each) && each >= 0 && each < rules.closeness)
       ) &&
       typeof completedAtMs === "number" &&
       Number.isFinite(completedAtMs)
     ) {
       results[date] = {
-        // Saved before exact verses got their bonus. Nothing else gets full marks.
-        points: points.map((each) => (each === rules.closeness ? exact : each)),
+        points: points.map((each) => (isExact(each) ? exact : each)),
         completedAtMs,
         ...(version === 2 ? {} : { scoring: version }),
       };
     }
   }
   return results;
+}
+
+/**
+ * `results` with the days that `saved` holds but {@link parseGameResults} drops
+ * for being scored by other rules, so that saving never erases them. A day by
+ * newer rules also takes the place of this build's own score for it.
+ */
+export function withOtherBuildsDays(
+  saved: unknown,
+  results: GameResults
+): GameResults {
+  const record = (saved ?? {}) as { scoring?: unknown; results?: unknown };
+  if (
+    record.scoring !== SCORING_VERSION ||
+    !record.results ||
+    typeof record.results !== "object"
+  ) {
+    return results;
+  }
+  const kept = { ...results };
+  for (const [date, value] of Object.entries(record.results)) {
+    const { scoring = 2 } = (value ?? {}) as Partial<GameResult>;
+    const own = scoringOf(date).version;
+    if (
+      value &&
+      parseGameDate(date) &&
+      Number.isInteger(scoring) &&
+      (scoring > own || (scoring !== own && !results[date]))
+    ) {
+      kept[date] = value;
+    }
+  }
+  return kept;
 }
 
 /** Both sets of days; one played on two devices keeps the earlier finish. */
@@ -521,7 +611,7 @@ export function pointsToEmoji(
     .map((each) => {
       const emoji = emojiFor(each, scoring);
       return each === exactPoints(scoring)
-        ? `${emoji}${scoring.closeness}+${EXACT_BONUS}`
+        ? `${emoji}${scoring.closeness}+${scoring.bonus}`
         : `${emoji}${each}`;
     })
     .join(" ");

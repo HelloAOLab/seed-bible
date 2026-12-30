@@ -199,6 +199,8 @@ export function NumberTiles(props: {
   count: number;
   bookId: string;
   picked: number | null;
+  /** Where Tab lands while nothing is picked. The first one if left out. */
+  start?: number;
   onPick: (value: number) => void;
 }) {
   return (
@@ -255,7 +257,7 @@ export function NumberTiles(props: {
             key={number}
             type="button"
             className="sb-five-verses-number"
-            tabIndex={number === (props.picked ?? 1) ? 0 : -1}
+            tabIndex={number === (props.picked ?? props.start ?? 1) ? 0 : -1}
             aria-pressed={props.picked === number}
             onClick={() => props.onPick(number)}
           >
