@@ -31,7 +31,7 @@ import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import { MaterialIcon, SettingsIcon, StarIcon } from "../../components/icons";
 import { CustomizableIcon } from "../CustomizableIcon/CustomizableIcon";
 import { SettingsPage } from "../../components/SettingsPage/SettingsPage";
-import { ShareModal } from "../ShareModal/shareModal";
+import { openShareSessionModal } from "../ShareModal/shareModal";
 import {
   AskToComeBackButton,
   getParticipantLocation,
@@ -54,7 +54,6 @@ import {
   getSessionUrl,
 } from "../../managers/SessionsManager";
 import { safeLocalStorage } from "../../app/localStorage";
-import { shareViaDevice } from "../../app/shareViaDevice";
 import { useI18n } from "../../i18n/I18nManager";
 import {
   handleGridKeyNav,
@@ -915,35 +914,6 @@ export function openSessionSettingsModal(
           if (tab) state.app.closeTab(tab.id);
         }}
         onClose={() => {
-          state.modals.closeModal(modalId);
-        }}
-      />
-    ),
-  });
-}
-
-export function openShareSessionModal(
-  state: SeedBibleState,
-  session: BibleReadingSession
-) {
-  const shareUrl = getSessionUrl(session);
-  const modalId = `share-session-${session.id}`;
-  state.modals.openModal({
-    id: modalId,
-    title: { key: "share-sheet-title", defaultValue: "Share" },
-    mobileSheet: true,
-    content: () => (
-      <ShareModal
-        app={state.app}
-        modals={state.modals}
-        session={session}
-        hideShareLink
-        onClose={() => state.modals.closeModal(modalId)}
-        onShareVia={() => {
-          void shareViaDevice({
-            title: document.title,
-            url: shareUrl.href,
-          });
           state.modals.closeModal(modalId);
         }}
       />

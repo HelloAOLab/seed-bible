@@ -141,7 +141,7 @@ describe("sharing a reading plan", () => {
     );
   });
 
-  it("starts a session and copies its invite link", async () => {
+  it("starts a session and offers its invite link", async () => {
     const session = { id: "plan-session" } as BibleReadingSession;
     vi.spyOn(state.app, "createSharedSession").mockResolvedValue(session);
     await openShareSheet();
@@ -150,7 +150,10 @@ describe("sharing a reading plan", () => {
       action("Start and share session")!.click();
     });
 
-    await waitFor(() => writeText.mock.calls.length > 0);
+    await waitFor(() => action("Copy session link") !== undefined);
+    await act(async () => {
+      action("Copy session link")!.click();
+    });
     expect(writeText).toHaveBeenCalledWith(
       expect.stringContaining("sessionId=plan-session")
     );

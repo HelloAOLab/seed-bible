@@ -14,11 +14,8 @@ import {
   SessionUserAvatar,
   sortUsersByRole,
 } from "../Avatar/Avatar";
-import {
-  isLocalSessionHost,
-  openSessionSettingsModal,
-  openShareSessionModal,
-} from "../Tabs/Tabs";
+import { isLocalSessionHost, openSessionSettingsModal } from "../Tabs/Tabs";
+import { openShareSessionModal } from "../ShareModal/shareModal";
 import { MaterialIcon } from "../icons";
 import { ParticipantFollowButton } from "../FollowReading/ParticipantFollowButton";
 import {

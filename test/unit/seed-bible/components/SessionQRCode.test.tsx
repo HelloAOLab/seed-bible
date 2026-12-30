@@ -230,7 +230,7 @@ describe("SessionQRCode", () => {
 
       const sessionAction = Array.from(
         container.querySelectorAll<HTMLButtonElement>(".sb-share-action")
-      ).find((button) => button.textContent?.includes("Share current session"));
+      ).find((button) => button.textContent?.includes("Copy session link"));
       await click(sessionAction ?? null);
 
       expect(writeText).toHaveBeenCalledWith(

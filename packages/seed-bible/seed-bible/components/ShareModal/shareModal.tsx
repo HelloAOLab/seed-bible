@@ -19,6 +19,7 @@ import {
   getSessionUrl,
   type BibleReadingSession,
 } from "../../managers/SessionsManager";
+import { shareViaDevice } from "../../app/shareViaDevice";
 import { Button } from "../Button/Button";
 import { TextInput } from "../TextField/TextField";
 import { SelectField } from "../Select/Select";
@@ -61,7 +62,7 @@ export interface ShareModalProps {
   linkQRCode?: { url: string; kind: QRCodeKind };
   /**
    * Runs after "Start and share session" creates the session (and selects
-   * its tab), before the invite link is copied.
+   * its tab), before the session's own share sheet opens.
    */
   onSessionStarted?: (session: BibleReadingSession) => void;
 }
@@ -161,7 +162,7 @@ export const ShareModal = (props: ShareModalProps) => {
           key: "session",
           icon: "group",
           title: t("share-current-session", {
-            defaultValue: "Share current session",
+            defaultValue: "Copy session link",
           }),
           subtitle: t("share-current-session-subtitle", {
             defaultValue: "Copy a link to invite others to read along live",
@@ -185,7 +186,8 @@ export const ShareModal = (props: ShareModalProps) => {
             try {
               const session = await props.app.createSharedSession();
               props.onSessionStarted?.(session);
-              await copySessionLink(session);
+              props.onClose?.();
+              openShareSessionModal(props, session);
             } catch (error) {
               console.error("Failed to start and share a session.", error);
               props.onClose?.();
@@ -331,3 +333,35 @@ export const ShareModal = (props: ShareModalProps) => {
     </div>
   );
 };
+
+/**
+ * Opens the share sheet for a live session: the device share sheet, copying
+ * the invite link, and its QR code.
+ */
+export function openShareSessionModal(
+  { app, modals }: { app: AppState; modals: ModalManager },
+  session: BibleReadingSession
+) {
+  const modalId = `share-session-${session.id}`;
+  modals.openModal({
+    id: modalId,
+    title: { key: "share-sheet-title", defaultValue: "Share" },
+    mobileSheet: true,
+    content: () => (
+      <ShareModal
+        app={app}
+        modals={modals}
+        session={session}
+        hideShareLink
+        onClose={() => modals.closeModal(modalId)}
+        onShareVia={() => {
+          void shareViaDevice({
+            title: document.title,
+            url: getSessionUrl(session).href,
+          });
+          modals.closeModal(modalId);
+        }}
+      />
+    ),
+  });
+}

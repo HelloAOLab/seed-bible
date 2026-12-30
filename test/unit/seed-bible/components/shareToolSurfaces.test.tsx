@@ -148,6 +148,6 @@ describe("share button — surface wiring", () => {
 
     expect(container.textContent).toContain("Copy to clipboard");
     expect(container.textContent).not.toContain("Start and share session");
-    expect(container.textContent).not.toContain("Share current session");
+    expect(container.textContent).not.toContain("Copy session link");
   });
 });

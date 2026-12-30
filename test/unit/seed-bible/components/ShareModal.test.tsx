@@ -7,7 +7,11 @@ import { QuickToolbar } from "@packages/seed-bible/seed-bible/components/QuickTo
 import { openShareModal } from "@packages/seed-bible/seed-bible/managers/BibleToolsManager";
 import { createModalManager } from "@packages/seed-bible/seed-bible/managers/ModalManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
-import { createTestSeedBibleState } from "../testUtils/createTestSeedBibleState";
+import type { BibleReadingSession } from "@packages/seed-bible/seed-bible/managers/SessionsManager";
+import {
+  createTestSeedBibleState,
+  waitFor,
+} from "../testUtils/createTestSeedBibleState";
 import { TestHost } from "./TestHost";
 
 const shareUrl = new URL("http://localhost:3000/en/BSB/genesis/1?verse=2");
@@ -413,6 +417,102 @@ describe("ShareModal actions", () => {
 
     expect(container.textContent).toContain("Text, email, WhatsApp, and more");
     expect(container.textContent).not.toContain("share sheet");
+  });
+});
+
+describe("starting a session from the share sheet", () => {
+  let container: HTMLDivElement;
+  let state: SeedBibleState;
+  let writeText: ReturnType<typeof vi.fn>;
+  let share: ReturnType<typeof vi.fn>;
+  const originalShare = window.navigator.share;
+
+  beforeEach(async () => {
+    writeText = vi.fn().mockResolvedValue(undefined);
+    share = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(window.navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    Object.defineProperty(window.navigator, "share", {
+      configurable: true,
+      value: share,
+    });
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    state = await createTestSeedBibleState();
+    openShareModal(
+      { modals: state.modals, app: state.app, toast: state.app.toast },
+      shareUrl
+    );
+    await act(async () => {
+      render(
+        <TestHost state={state}>
+          <ModalHost manager={state.modals} isMobile={state.app.isMobile} />
+        </TestHost>,
+        container
+      );
+    });
+  });
+
+  afterEach(() => {
+    render(null, container);
+    container.remove();
+    vi.restoreAllMocks();
+    Object.defineProperty(window.navigator, "share", {
+      configurable: true,
+      value: originalShare,
+    });
+  });
+
+  const actionTitles = () =>
+    Array.from(
+      document.querySelectorAll(".sb-share-action-title"),
+      (title) => title.textContent
+    );
+
+  async function clickAction(label: string) {
+    const button = Array.from(
+      document.querySelectorAll<HTMLButtonElement>(".sb-share-action")
+    ).find((candidate) => candidate.textContent?.includes(label));
+    await act(async () => {
+      button!.click();
+    });
+  }
+
+  it("reopens as the session's share sheet, leaving how to share to the user", async () => {
+    vi.spyOn(state.app, "createSharedSession").mockResolvedValue({
+      id: "new-session",
+    } as BibleReadingSession);
+
+    await clickAction("Start and share session");
+    await waitFor(() =>
+      Boolean(document.querySelector(".sb-session-qr-code img"))
+    );
+
+    expect(actionTitles()).toEqual(["Share via…", "Copy session link"]);
+    expect(state.modals.modals.value).toHaveLength(1);
+    expect(writeText).not.toHaveBeenCalled();
+
+    await clickAction("Share via…");
+    expect(share).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: expect.stringContaining("sessionId=new-session"),
+      })
+    );
+    expect(actionTitles()).toEqual([]);
+  });
+
+  it("closes without reopening when the session can't be started", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(state.app, "createSharedSession").mockRejectedValue(
+      new Error("offline")
+    );
+
+    await clickAction("Start and share session");
+
+    await waitFor(() => state.modals.modals.value.length === 0);
+    expect(actionTitles()).toEqual([]);
   });
 });
 

@@ -4,9 +4,9 @@ import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
 import {
   openSessionSettingsModal,
-  openShareSessionModal,
   Sidebar,
 } from "@packages/seed-bible/seed-bible/components/Tabs/Tabs";
+import { openShareSessionModal } from "@packages/seed-bible/seed-bible/components/ShareModal/shareModal";
 import type { ChatSession } from "@packages/seed-bible/seed-bible/managers/ChatsManager";
 import type { BibleReadingSession } from "@packages/seed-bible/seed-bible/managers/SessionsManager";
 import {

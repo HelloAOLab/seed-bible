@@ -154,7 +154,7 @@ describe("sharing a playlist", () => {
     );
   });
 
-  it("starts a session that plays the playlist and copies its invite link", async () => {
+  it("starts a session that plays the playlist and offers its invite link", async () => {
     const session = { id: "playlist-session" } as BibleReadingSession;
     vi.spyOn(state.app, "createSharedSession").mockResolvedValue(session);
     await openShareSheet();
@@ -163,9 +163,13 @@ describe("sharing a playlist", () => {
       action("Start and share session")!.click();
     });
 
-    await waitFor(() => writeText.mock.calls.length > 0);
+    await waitFor(() => action("Copy session link") !== undefined);
     expect(state.playlists.playing.value).not.toBeNull();
     expect(onPlay).not.toHaveBeenCalled();
+
+    await act(async () => {
+      action("Copy session link")!.click();
+    });
     expect(writeText).toHaveBeenCalledWith(
       expect.stringContaining("sessionId=playlist-session")
     );
@@ -263,7 +267,9 @@ describe("sharing from a playlist's page", () => {
       start!.click();
     });
 
-    await waitFor(() => writeText.mock.calls.length > 0);
+    await waitFor(() =>
+      Boolean(document.body.textContent?.includes("Copy session link"))
+    );
     expect(state.tabs.tabs.value).toHaveLength(tabsBefore + 1);
     expect(state.app.selectedTab.value?.sharedSession).not.toBeNull();
     expect(
