@@ -8,6 +8,11 @@
   height: 100%;
 }
 
+/* Or it fills the pane, pushing the Close button under it to the bottom. */
+.sb-lazy-screen-notice .sb-loading-status-panel {
+  flex-grow: 0;
+}
+
 .sb-lazy-screen-notice-actions {
   display: flex;
   flex-wrap: wrap;

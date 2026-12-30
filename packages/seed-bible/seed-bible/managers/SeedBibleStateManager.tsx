@@ -5866,10 +5866,11 @@ export function createSeedBibleState(
     openCustomizationEditor(created.id, { onBack: openYourContent });
     // First-time-only overview: the customization name and logo, then a
     // deep-linked tour of the new theme's editor sections. It points at parts
-    // of the editor, so it waits for that to download, and doesn't start if
-    // the user has left by then.
-    const editor = await customizationEditorUi.load();
-    if (editor && customizationEditorIdSignal.peek() === created.id) {
+    // of the editor, so it waits for that to download, however many tries that
+    // takes, and doesn't start if the user has left by then.
+    void customizationEditorUi.load();
+    const editor = await customizationEditorUi.loaded;
+    if (customizationEditorIdSignal.peek() === created.id) {
       tutorial.startContextual(
         "customization-created",
         editor.buildCustomizationTutorialSteps(state, created.defaultVariantId)

@@ -16,6 +16,8 @@ export interface LazyUi<T> {
    * Never rejects. Calling it after a failure tries again.
    */
   load: () => Promise<T | null>;
+  /** Resolves once it's here, whichever try brings it; never on failure. */
+  loaded: Promise<T>;
   /** The module if it's here already, without downloading it. */
   peek: () => T | null;
   /** The module, downloading it once `needed`; null until it's here. */
@@ -39,11 +41,15 @@ export function createLazyUi<T>(
   const ui = signal<{ module: T } | null>(null);
   const failed = signal(false);
   let loading: Promise<T | null> | null = null;
+  let resolveLoaded: (module: T) => void;
+  const loaded = new Promise<T>((resolve) => {
+    resolveLoaded = resolve;
+  });
 
   const load = (): Promise<T | null> => {
-    const loaded = ui.peek();
-    if (loaded) {
-      return Promise.resolve(loaded.module);
+    const current = ui.peek();
+    if (current) {
+      return Promise.resolve(current.module);
     }
     if (!loading) {
       const isRetry = failed.peek();
@@ -51,6 +57,7 @@ export function createLazyUi<T>(
       loading = (isRetry ? retryChunkImport(importUi) : importUi())
         .then((module) => {
           ui.value = { module };
+          resolveLoaded(module);
           return module;
         })
         .catch((error: unknown) => {
@@ -79,7 +86,7 @@ export function createLazyUi<T>(
     return ui.value?.module ?? null;
   };
 
-  return { failed, load, peek: () => ui.peek()?.module ?? null, use };
+  return { failed, load, loaded, peek: () => ui.peek()?.module ?? null, use };
 }
 
 /** Stands in for a lazy screen while it downloads, or when it couldn't be. */

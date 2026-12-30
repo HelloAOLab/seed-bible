@@ -36,3 +36,9 @@
 .sb-playlist-editor-waiting .sb-pane-reader {
   display: none;
 }
+
+/* Clear of the phone's tab bar, which covers the bottom of the page. */
+.sb-playlist-editor-waiting .sb-lazy-screen-notice {
+  box-sizing: border-box;
+  padding-bottom: var(--sb-reader-bottom-chrome);
+}

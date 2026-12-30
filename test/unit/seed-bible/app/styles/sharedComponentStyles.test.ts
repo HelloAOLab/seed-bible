@@ -6,6 +6,27 @@ const root = resolve(
   "../../../../../packages/seed-bible/seed-bible"
 );
 
+/** `modules` and the other components they're built from. */
+function withInnerComponents(modules: string[]): string[] {
+  const files = new Set<string>();
+  const visit = (path: string) => {
+    const file = [`${path}.tsx`, `${path}.ts`].find(existsSync);
+    if (!file || files.has(file) || !file.startsWith(`${root}/components/`)) {
+      return;
+    }
+    files.add(file);
+    const source = readFileSync(file, "utf8");
+    // Not `import type`, which brings in no code or CSS.
+    for (const [, from] of source.matchAll(
+      /^import (?!type\b)[^;]*?from "(\.[^"]+)";/gm
+    )) {
+      visit(resolve(dirname(file), from!));
+    }
+  };
+  modules.forEach(visit);
+  return [...files];
+}
+
 /** The non-inlined stylesheets a file imports, relative to the app's folder. */
 function stylesheetImports(file: string): string[] {
   return [...readFileSync(file, "utf8").matchAll(/^import "([^"]+\.css)";/gm)]
@@ -22,12 +43,10 @@ describe("shared component stylesheets", () => {
     const modules = [
       ...readFileSync(index, "utf8").matchAll(/from "(\.[^"]+)"/g),
     ].map((match) => resolve(dirname(index), match[1]!));
-    const used = modules.flatMap((path) => {
-      const file = [`${path}.tsx`, `${path}.ts`].find(existsSync);
-      return file ? stylesheetImports(file) : [];
-    });
+    const used = withInnerComponents(modules).flatMap(stylesheetImports);
 
     expect(used).toContain("components/TextField/TextField.css");
+    expect(used).toContain("components/Field/Field.css");
     expect(used.filter((path) => !listed.includes(path))).toEqual([]);
   });
 
