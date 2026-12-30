@@ -60,3 +60,15 @@
   align-items: center;
   gap: 4px;
 }
+
+/* An extension's translated name can be longer than the window. Leave room
+   for the pane title and the host's Close button, including on phones. */
+.sb-pane-header-actions:has(.sb-sandbox-pane-badge) {
+  max-width: 45%;
+  min-width: 0;
+}
+
+.sb-sandbox-pane-badge {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

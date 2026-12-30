@@ -154,7 +154,13 @@ describe("extension screenshot strip", () => {
             button.querySelector("img")!.getAttribute("loading") === "lazy"
         )
       ).toBe(true);
+      expect(
+        thumbnails()[0]!.querySelector("img")!.getAttribute("referrerpolicy")
+      ).toBe("no-referrer");
       open(1);
+      expect(
+        dialog().querySelector("img")!.getAttribute("referrerpolicy")
+      ).toBe("no-referrer");
       expect(dialog().textContent).toContain("2 of 3");
       expect(dialog().textContent).toContain("Read a timeline");
       expect(extensions.extensions.value[0]?.installed).toBe(false);

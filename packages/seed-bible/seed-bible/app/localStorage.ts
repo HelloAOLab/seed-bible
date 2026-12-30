@@ -65,6 +65,7 @@ const KEYS = [
 ] as const;
 
 const KEY_PREFIXES = [
+  "sb-extension-sources:",
   "sb-profile-cache-",
   "sb-today-history-",
   "sb-getting-started:",

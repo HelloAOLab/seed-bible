@@ -1,5 +1,10 @@
 import "./ExtensionConsentModal.css";
-import { useSignal, type ReadonlySignal } from "@preact/signals";
+import {
+  signal,
+  useSignal,
+  type Signal,
+  type ReadonlySignal,
+} from "@preact/signals";
 import type { ComponentChildren } from "preact";
 import { useI18n } from "../../i18n/I18nManager";
 import { withSlot } from "../../i18n/withSlot";
@@ -12,7 +17,10 @@ import type {
   SandboxUploader,
 } from "../../managers/ExtensionPermissions";
 import type { FriendsManager } from "../../managers/FriendsManager";
-import type { ExtensionReviewsManager } from "../../managers/ExtensionReviewsManager";
+import {
+  extensionReviewAddress,
+  type ExtensionReviewsManager,
+} from "../../managers/ExtensionReviewsManager";
 import {
   ExtensionReviewNotice,
   useExtensionReview,
@@ -22,6 +30,7 @@ import {
   SANDBOX_PERMISSION_INFO,
   type SandboxPermission,
 } from "../../extensions/protocol";
+import { Checkbox } from "../Checkbox/Checkbox";
 import { Button } from "../Button/Button";
 import { formatList } from "../../i18n/I18nContext";
 
@@ -65,6 +74,8 @@ function permissionLabel(t: Translate, permission: SandboxPermission): string {
       return t("extension-permission-clipboard-write");
     case "embed:casualos":
       return t("extension-permission-embed-casualos");
+    case "embed:external":
+      return t("extension-permission-embed-external");
     case "device:microphone":
       return t("extension-permission-device-microphone");
     case "device:camera":
@@ -187,6 +198,7 @@ const PERMISSION_GROUPS: Record<SandboxPermission, PermissionGroup> = {
   "session:read": "people",
   "audio:playback": "media",
   "embed:casualos": "media",
+  "embed:external": "network",
   "clipboard:write": "device",
   "device:microphone": "device",
   "device:camera": "device",
@@ -220,6 +232,7 @@ function groupTitle(t: Translate, group: PermissionGroup): string {
 }
 
 export interface ConsentLine {
+  embedOrigin?: string;
   key: string;
   label: string;
   highRisk: boolean;
@@ -231,10 +244,14 @@ export interface ConsentLine {
 export function PermissionCards({
   permissions,
   network,
+  embedOrigins = [],
+  embedChoice,
   control,
 }: {
   permissions: SandboxPermission[];
   network: string[];
+  embedOrigins?: string[];
+  embedChoice?: (origin: string) => ComponentChildren;
   /** Drawn at the end of each line, e.g. a switch to turn it off. */
   control?: (line: ConsentLine) => ComponentChildren;
 }) {
@@ -242,7 +259,18 @@ export function PermissionCards({
   const lines = new Map<PermissionGroup, ConsentLine[]>();
   const add = (group: PermissionGroup, line: ConsentLine) =>
     lines.set(group, [...(lines.get(group) ?? []), line]);
+  // An update can add a site without adding a new permission.
+  for (const origin of embedOrigins) {
+    add("network", {
+      key: origin,
+      embedOrigin: origin,
+      label: t("extension-permission-embed-origin", { origin }),
+      highRisk: false,
+      permission: "embed:external",
+    });
+  }
   for (const permission of permissions) {
+    if (permission === "embed:external" && embedOrigins.length) continue;
     add(PERMISSION_GROUPS[permission], {
       key: permission,
       label: permissionLabel(t, permission),
@@ -282,9 +310,11 @@ export function PermissionCards({
                   <li
                     key={line.key}
                     className={
-                      control
-                        ? "sb-extension-consent-line-with-control"
-                        : undefined
+                      line.embedOrigin && embedChoice
+                        ? "sb-extension-embed-choice"
+                        : control
+                          ? "sb-extension-consent-line-with-control"
+                          : undefined
                     }
                   >
                     <span>
@@ -295,7 +325,9 @@ export function PermissionCards({
                         </span>
                       )}
                     </span>
-                    {control?.(line)}
+                    {line.embedOrigin && embedChoice
+                      ? embedChoice(line.embedOrigin)
+                      : control?.(line)}
                   </li>
                 ))}
               </ul>
@@ -392,6 +424,7 @@ const PERMISSION_ICONS: Record<SandboxPermission, string> = {
   "session:read": "groups",
   "audio:playback": "volume_up",
   "embed:casualos": "map",
+  "embed:external": "web",
   "clipboard:write": "content_paste",
   "device:microphone": "mic",
   "device:camera": "photo_camera",
@@ -431,6 +464,8 @@ function permissionNoun(t: Translate, permission: SandboxPermission): string {
       return t("extension-permission-noun-audio");
     case "embed:casualos":
       return t("extension-permission-noun-casualos");
+    case "embed:external":
+      return t("extension-permission-noun-external");
     case "clipboard:write":
       return t("extension-permission-noun-clipboard");
     case "device:microphone":
@@ -502,7 +537,14 @@ function ExtensionRequestContent({
     .slice(0, STILL_LACKS_SHOWN);
 
   const alreadyLines = [
-    ...alreadyAllowed.permissions.map((p) => permissionLabel(t, p)),
+    ...alreadyAllowed.permissions
+      .filter(
+        (p) => p !== "embed:external" || !alreadyAllowed.embedOrigins?.length
+      )
+      .map((p) => permissionLabel(t, p)),
+    ...(alreadyAllowed.embedOrigins ?? []).map((origin) =>
+      t("extension-permission-embed-origin", { origin })
+    ),
     ...alreadyAllowed.network.map((host) =>
       t("extension-permission-network", { host })
     ),
@@ -629,21 +671,30 @@ function ExtensionRequestContent({
 }
 
 function ExtensionConsentContent({
+  autoLoad,
   request,
   people,
   reviews,
 }: {
   request: SandboxConsentRequest;
+  autoLoad: Signal<string[]>;
   people?: ConsentPeople;
   reviews?: ExtensionReviewsManager;
 }) {
   const { t } = useI18n();
-  const review = useExtensionReview(reviews, request.extensionId);
+  const review = useExtensionReview(
+    reviews,
+    extensionReviewAddress(request.extensionId, request.registryReleaseId)
+  );
   // An update lists only what's new: the rest was already agreed to.
   const isUpdate = request.reason === "update";
   const permissions = isUpdate ? request.newPermissions : request.permissions;
   const network = isUpdate ? request.newNetwork : request.network;
-  const nothingRequested = permissions.length === 0 && network.length === 0;
+  const embedOrigins = isUpdate
+    ? request.newEmbedOrigins
+    : request.embedOrigins;
+  const nothingRequested =
+    permissions.length === 0 && network.length === 0 && !embedOrigins?.length;
 
   return (
     <div className="sb-extension-consent">
@@ -681,7 +732,28 @@ function ExtensionConsentContent({
           <h4 className="sb-extension-consent-section-title">
             {sectionTitle(t, request.reason)}
           </h4>
-          <PermissionCards permissions={permissions} network={network} />
+          <PermissionCards
+            permissions={permissions}
+            network={network}
+            embedOrigins={embedOrigins}
+            embedChoice={(origin) => (
+              <Checkbox
+                label={t("extension-embed-remember")}
+                aria-label={t("extension-embed-remember-site", { origin })}
+                checked={autoLoad.value.includes(origin)}
+                onToggled={(checked) => {
+                  autoLoad.value = checked
+                    ? [...autoLoad.value, origin]
+                    : autoLoad.value.filter((site) => site !== origin);
+                }}
+              />
+            )}
+          />
+          {!!embedOrigins?.length && (
+            <p className="sb-extension-consent-note">
+              {t("extension-embed-notice")}
+            </p>
+          )}
         </section>
       )}
       {request.optionalPermissions.length > 0 && (
@@ -772,12 +844,15 @@ export function openExtensionConsentModal(
 ): Promise<boolean> {
   const id = `extension-consent-${request.extensionId}`;
   return new Promise((resolve) => {
+    const autoLoad = signal<string[]>([]);
     let answered = false;
     const answer = (agreed: boolean) => {
       if (answered) {
         return;
       }
       answered = true;
+      if (agreed && request.reason !== "request")
+        request.onAutoLoadChange?.(autoLoad.peek());
       modals.closeModal(id);
       resolve(agreed);
     };
@@ -789,6 +864,7 @@ export function openExtensionConsentModal(
           <ExtensionRequestContent request={request} />
         ) : (
           <ExtensionConsentContent
+            autoLoad={autoLoad}
             request={request}
             people={people}
             reviews={reviews}

@@ -23,6 +23,48 @@ describe("PaneLayout", () => {
     container.remove();
   });
 
+  it("fits a floating pane to a smaller screen and restores its position when space returns", async () => {
+    const state = await createTestSeedBibleState({
+      config: { ...DEFAULT_APP_CONFIG, renderedAsMobile: false },
+    });
+    const width = state.app.viewportWidth as { value: number };
+    const height = state.app.viewportHeight as { value: number };
+    width.value = 1200;
+    height.value = 800;
+    const pane = state.panes.openPane({
+      placement: "floating",
+      title: "Map",
+      component: () => null,
+      size: { width: 760, height: 620 },
+    });
+    state.panes.setPanePosition(pane.id, 300, 150);
+    act(() =>
+      render(
+        <TestHost state={state}>
+          <PaneLayout state={state} />
+        </TestHost>,
+        container
+      )
+    );
+    const shell = container.querySelector<HTMLElement>(
+      '[data-placement="floating"]'
+    )!;
+    act(() => {
+      width.value = 800;
+      height.value = 550;
+    });
+    expect(shell.style.left).toBe("40px");
+    expect(shell.style.top).toBe("0px");
+    expect(shell.style.height).toBe("550px");
+    act(() => {
+      width.value = 1200;
+      height.value = 800;
+    });
+    expect(shell.style.left).toBe("300px");
+    expect(shell.style.top).toBe("150px");
+    expect(shell.style.height).toBe("620px");
+  });
+
   describe("header visibility", () => {
     it("shows the header by default", async () => {
       const state = await createTestSeedBibleState({

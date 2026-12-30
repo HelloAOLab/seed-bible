@@ -259,6 +259,9 @@ export function isCacheableStaticAsset(
   input: CacheableStaticAssetInput
 ): boolean {
   const { url, origin, assetBaseHref } = input;
+  // Registry approvals are mutable, even on the same host as the app.
+  // Let the reader revalidate the catalog before it authorizes an install.
+  if (url.pathname.endsWith("/catalog.json")) return false;
   if (!STATIC_FILE_RE.test(url.pathname)) return false;
   if (url.href.startsWith(assetBaseHref)) return true;
   if (url.origin !== origin) return false;

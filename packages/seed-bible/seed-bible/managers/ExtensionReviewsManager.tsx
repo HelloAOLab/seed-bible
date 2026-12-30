@@ -26,9 +26,31 @@ const MAX_ADDRESS_LENGTH = 512;
 const INTERNAL_NOTES_PREFIX = "internal/";
 
 /**
+ * Reviews of direct installs stay at the original ID. Each store snapshot
+ * gets its own public and private review keys, including when the version
+ * string is reused. The digest already commits to the full sourced ID.
+ */
+export function extensionReviewAddress(
+  extensionId: string,
+  registryReleaseId?: string
+) {
+  if (!registryReleaseId) return extensionId;
+  const key = "registry/" + registryReleaseId;
+  const labeled = key + "/" + extensionId;
+  return INTERNAL_NOTES_PREFIX.length + labeled.length <= MAX_ADDRESS_LENGTH
+    ? labeled
+    : key;
+}
+
+/** Older direct and built-in reviews use the extension ID as their address. */
+export function parseRegistryReviewAddress(address: string) {
+  const match = /^registry\/([a-f0-9]{64})(?:\/(.+))?$/.exec(address);
+  return match ? { releaseId: match[1]!, id: match[2] } : null;
+}
+
+/**
  * What the reviews record says publicly about one extension. It's stored as
- * public data at the extension's full id (for a third-party extension, its
- * source and declared id, like `https://example.com/ext/#my-ext`).
+ * public data at the address returned by `extensionReviewAddress`.
  */
 export interface ExtensionVerification {
   verified: boolean;
