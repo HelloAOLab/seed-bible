@@ -11,6 +11,7 @@ export * from "./Checkbox/Checkbox";
 export * from "./SettingRow/SettingRow";
 export * from "./TextField/TextField";
 export * from "./Select/Select";
+export * from "./MenuSelect/MenuSelect";
 export {
   ContextMenuWithButton,
   ContextMenuItem,

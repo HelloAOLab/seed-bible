@@ -4,7 +4,7 @@
 
 ### ✨ Added
 
-- Play the Chapter and Verse Guessing Game from Today: five verses a day, one guess at each, with up to 100 points for how close you get to the testament, book, chapter and verse, and a 100-point bonus for each exact verse. ([#2517](https://github.com/HelloAOLab/seed-bible/pull/2517))
+- Play the Chapter and Verse Guessing Game from Today: five verses a day, one guess at each, with up to 200 points for how close you get and a 20-point bonus for each exact verse. ([#2517](https://github.com/HelloAOLab/seed-bible/pull/2517))
   - Play in the AAB, the BSB or any other translation, or practice with as many extra rounds as you like.
   - Friends' scores show in Today's community feed on their own, one row a day that opens to everyone's, and the next morning it says who won. You can stop sharing yours.
   - Play it all, and copy your result to share, without signing in. Sign in later and your streak comes with you.
@@ -13,6 +13,20 @@
   - The game has a tab of its own beside your chapters, so you can look something up and come back to it.
   - The gear at the top holds the game's translation, book order and sharing.
   - Line the books up in the Contemporary or the Tanakh order (Torah, Prophets, Writings). Settings now calls the first one Contemporary too. The order never changes your score.
+- Lay out the Today screen for a Custom Branding: a new Today screen section in the editor shows the real Today screen, where each section can be picked, dragged into place, hidden or removed. The church's own sections sit together in a group, which can be dragged around the built-in sections as a whole.
+  - Add the church's own sections: an announcement (with an optional button and the days it shows), recent sermons and videos from the content library, and a featured reading plan with each person's progress.
+  - The church's sections sit together under a heading ("From {name}" unless you write one), which visitors can fold away; visitors can also dismiss an announcement.
+  - First-time visitors see the church's sections under the Welcome screen.
+- Mark a Custom Branding content library item with its language, so it only shows in Discover to readers whose app or Bible is in that language. Set an item to "Always show" to show it to everyone. ([#2299](https://github.com/HelloAOLab/seed-bible/pull/2299))
+  - Imports fill in each item's language when they can tell: from a website page's text, a YouTube video's details, the language a followed feed declares, or a pasted link's page. A CSV can have a language column, and each import can set one language for everything it brings in.
+  - Or show an item only to readers of one Bible translation, such as the BSB, whatever their language. A CSV's translation column does the same for each link.
+  - Each import (links, a CSV, a website, a YouTube playlist or a followed feed) can choose who sees everything it brings in, instead of setting each item afterwards.
+- Keep playlists and reading plans in a Custom Branding's content library. Start one from Add content, which now also holds each way of adding links: by hand or pasted, from a website, from a YouTube playlist, or from an RSS feed; they're made in the same editors as your own and listed with the library's links.
+  - Save a draft as often as you like: only you can open it. Publish it when it's ready to get a link to share, and unpublish it to take it back to a draft.
+  - Its share link opens Seed Bible in your Custom Branding, so readers see your look and your library beside it.
+  - Choose the passages a playlist or reading plan goes with, and once it's published, readers find it in Discover beside them, under "Playlists & reading plans".
+  - They're kept in the library rather than in your own lists, and deleting the library deletes them too.
+- Make the chat panel larger on desktop with the new expand button in its header; it reopens at the size you last used on that device.
 - Get notifications in Seed Bible: a bell at the top of Today opens a list of friend requests and update notices, each of which can be dismissed. ([#2156](https://github.com/HelloAOLab/seed-bible/pull/2156))
   - Accept or decline a friend request straight from the list.
   - A toast says when something new arrives, including right after signing in on another device.
