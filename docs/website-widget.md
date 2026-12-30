@@ -97,11 +97,12 @@ Use a different `data-state` on each page if your extension can open at differen
 | ---------------------- | -------------------------------------------------------------- | ------------------------------------- | ---------------- |
 | `widget` (the default) | A card about your extension, or Seed Bible                     | The bottom-right corner of the window | Yes              |
 | `inline`               | Only the **Add to Seed Bible** or **Open in Seed Bible** badge | Where the `<script>` tag is           | No               |
-| `icon-widget`          | Only the Seed Bible icon                                       | The bottom-right corner of the window | Yes              |
+| `icon-widget`          | Only the Seed Bible icon                                       | The bottom-right corner of the window | No               |
 | `icon-inline`          | Only the Seed Bible icon                                       | Where the `<script>` tag is           | No               |
 
 - **The card** has the badge along its bottom edge on a computer. On a screen 600 pixels wide or less, like a phone's, it's a slim bar with an **Add** or **Open** button, so it covers less of your page.
 - **The inline layouts** sit in a line of text the way an image does: to center one, center the text of the element around it.
+- **The corner icon** always stays in view, so check that it doesn't cover anything on your page, especially on phones.
 - **The icon layouts** don't say what they do, except in a tooltip on hover (which phones don't have) and to screen readers. Use them where the page around them makes it clear.
 
 A page can use more than one:
@@ -127,7 +128,7 @@ With an extension, the card shows your extension's icon, title and one-line desc
 Either card has:
 
 - **Add to Seed Bible** (or **Open in Seed Bible**), a link that opens Seed Bible in a new tab.
-- A **Dismiss** button (×). Once a visitor dismisses the card, it stays hidden on your site for them, on every page. Dismissing the corner icon does the same, and each covers the other. The inline layouts stay. That's remembered in their browser.
+- A **Dismiss** button (×). Once a visitor dismisses the card, it stays hidden on your site for them, on every page. That's remembered in their browser. The other layouts have no Dismiss button, and stay even if the visitor dismissed the card.
 
 No layout takes keyboard focus by itself. Every control can be reached with the keyboard, and is labelled for screen readers.
 

@@ -26,9 +26,9 @@ import {
 } from "./widgetWords";
 
 /**
- * What the widget shows. The `widget` ones sit in a corner of the window and
- * can be dismissed; the `inline` ones are part of the page, where the script
- * is.
+ * What the widget shows. The `widget` ones sit in a corner of the window; the
+ * `inline` ones are part of the page, where the script is. Only the card can
+ * be dismissed.
  * - `widget`: a card about the extension, or Seed Bible.
  * - `inline`: the "Add to Seed Bible" or "Open in Seed Bible" badge.
  * - `icon-widget`, `icon-inline`: only the Seed Bible icon.
@@ -360,16 +360,12 @@ const dismissedKey = ({ extension }: WidgetConfig) =>
   DISMISSED_KEY_PREFIX +
   (extension ? `${extension.set}#${extension.id}` : "link");
 
-/**
- * Whether the visitor closed the card or the corner icon on this site before.
- * Closing either covers both. Inline ones are part of the page, so they can't
- * be closed.
- */
+/** Whether this is the card, and the visitor closed it on this site before. */
 export function isWidgetDismissed(
   config: WidgetConfig,
   storage: Pick<Storage, "getItem"> | null
 ): boolean {
-  if (isInline(config.layout)) {
+  if (config.layout !== "widget") {
     return false;
   }
   try {
@@ -641,25 +637,10 @@ const WIDGET_CSS = `
   width: 32px;
 }
 .corner-icon {
-  position: relative;
-}
-.corner-icon .icon-link {
   width: 56px;
   height: 56px;
   border-radius: 50%;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
-}
-.corner-icon .close {
-  position: absolute;
-  top: -8px;
-  left: -8px;
-  box-sizing: border-box;
-  width: 24px;
-  height: 24px;
-  margin: 0;
-  border: 1px solid var(--border);
-  background: var(--bg);
-  font-size: 16px;
 }
 .badge:focus-visible,
 .icon-link:focus-visible,
@@ -944,22 +925,6 @@ function createCloseButton(
   return close;
 }
 
-/** The icon in a corner of the window, with a small dismiss button on it. */
-function createCornerIcon(
-  doc: Document,
-  href: string,
-  content: WidgetContent,
-  onDismiss: () => void
-): HTMLElement {
-  const wrapper = doc.createElement("div");
-  wrapper.className = "corner-icon";
-  wrapper.append(
-    createIconLink(doc, href, content),
-    createCloseButton(doc, content, onDismiss)
-  );
-  return wrapper;
-}
-
 /**
  * The card: the badge along its bottom edge, or on a narrow screen a slim
  * bar with a short "Add" or "Open" button. One set of elements for both, so it follows
@@ -1092,12 +1057,13 @@ export function renderWidget(
     }
   };
   const iconOnly = config.layout === "icon-widget";
-  root.append(
-    style,
-    iconOnly
-      ? createCornerIcon(doc, href, content, dismiss)
-      : createCard(doc, href, content, dismiss)
-  );
+  if (iconOnly) {
+    const icon = createIconLink(doc, href, content);
+    icon.classList.add("corner-icon");
+    root.append(style, icon);
+  } else {
+    root.append(style, createCard(doc, href, content, dismiss));
+  }
   pinStyles(host, {
     "pointer-events": "auto",
     "align-self": iconOnly ? "flex-end" : "stretch",
@@ -1144,7 +1110,7 @@ async function fetchExtensionInfo(
 /**
  * Starts the widget for its `<script>` tag: reads its settings, fetches the
  * extension's details if it names one, and shows the widget unless the
- * visitor dismissed it on this site. Settles with the widget, or null when
+ * visitor dismissed the card on this site. Settles with the widget, or null when
  * it isn't shown.
  */
 export async function startWidget(

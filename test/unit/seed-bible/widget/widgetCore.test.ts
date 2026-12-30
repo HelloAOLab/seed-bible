@@ -842,36 +842,30 @@ describe("startWidget", () => {
     expect(root.querySelector(".close")).toBeNull();
   });
 
-  it("shows only the icon in a corner, and closing it closes the card too", async () => {
+  it("shows only the icon in a corner, with no way to close it", async () => {
     const host = await start(commentaryScript({ layout: "icon-widget" }));
 
     expect(host!.parentElement!.localName).toBe("seed-bible-widget-stack");
     const root = host!.shadowRoot!;
     expect(root.querySelector("a")?.textContent).toBe("");
-    expect(root.querySelector("aside")).toBeNull();
-
-    root.querySelector<HTMLButtonElement>(".close")!.click();
-
-    expect(document.querySelector("seed-bible-widget-stack")).toBeNull();
-    expect(await start(commentaryScript({ layout: "icon-widget" }))).toBeNull();
-    expect(await start(commentaryScript())).toBeNull();
-    expect(
-      await start(commentaryScript({ layout: "icon-inline" }))
-    ).not.toBeNull();
+    expect(root.querySelector("aside, button")).toBeNull();
   });
 
-  it("keeps the inline badge when the visitor dismisses the card", async () => {
-    const badge = await start(commentaryScript({ layout: "inline" }));
-    const card = await start(commentaryScript());
+  it.each(["inline", "icon-widget", "icon-inline"])(
+    "keeps the '%s' layout when the visitor dismisses the card",
+    async (layout) => {
+      const other = await start(commentaryScript({ layout }));
+      const card = await start(commentaryScript());
 
-    card!.shadowRoot!.querySelector<HTMLButtonElement>(".close")!.click();
+      card!.shadowRoot!.querySelector<HTMLButtonElement>(".close")!.click();
 
-    expect(badge!.isConnected).toBe(true);
-    // And after a reload.
-    document.body.innerHTML = "";
-    expect(await start(commentaryScript({ layout: "inline" }))).not.toBeNull();
-    expect(await start(commentaryScript())).toBeNull();
-  });
+      expect(other!.isConnected).toBe(true);
+      // And after a reload.
+      document.body.innerHTML = "";
+      expect(await start(commentaryScript({ layout }))).not.toBeNull();
+      expect(await start(commentaryScript())).toBeNull();
+    }
+  );
 
   it("labels the dismiss button", async () => {
     const host = await start(commentaryScript());
