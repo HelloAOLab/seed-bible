@@ -1403,7 +1403,8 @@ function createCard(
   // "Grace Church" needs no "Grace Church Bible" below it.
   if (content.source || !content.name.startsWith(content.title)) {
     byline.append(
-      createMark(doc, content),
+      // Beside another app's name. Our own needs the room on a phone.
+      ...(content.source ? [createMark(doc, content)] : []),
       textElement(doc, "span", "byline", content.source ?? content.name)
     );
   }
