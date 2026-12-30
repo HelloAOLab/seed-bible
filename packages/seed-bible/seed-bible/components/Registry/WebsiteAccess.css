@@ -1,0 +1,33 @@
+.sb-registry-sites {
+  width: 100%;
+  margin-top: 0.875rem;
+  border-block: 1px solid var(--sb-divider-color);
+  padding-block: 0.875rem;
+}
+
+.sb-registry-sites :is(h4, dl, dd) {
+  margin: 0;
+}
+
+.sb-registry-sites h4 {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+}
+
+.sb-registry-sites dl > div {
+  display: grid;
+  grid-template-columns: minmax(0, 6rem) minmax(0, 1fr);
+  gap: 0.25rem 0.75rem;
+  margin-top: 0.625rem;
+}
+
+.sb-registry-sites dt {
+  font-weight: 600;
+}
+
+.sb-registry-sites dd {
+  grid-column: 2;
+}

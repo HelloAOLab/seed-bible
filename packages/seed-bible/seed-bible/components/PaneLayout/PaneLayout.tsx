@@ -1,7 +1,11 @@
 import "./PaneLayout.inline.css";
 import "./PaneLayout.css";
 import { PaneHeader } from "../PaneHeader/PaneHeader";
-import type { Pane, PanesManager } from "../../managers/PanesManager";
+import {
+  fitFloatingPane,
+  type Pane,
+  type PanesManager,
+} from "../../managers/PanesManager";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import { UI_SIZE_SCALE_MAP } from "../../managers/SettingsManager";
 import { durationMs } from "../../app/styles/sharedTokens";
@@ -93,7 +97,16 @@ function usePaneDrag(state: SeedBibleState) {
           (viewportTop - originY) / scaleY
         );
       } else {
-        panesManager.resizePane(dragState.paneId, deltaX, deltaY, getUiScale());
+        panesManager.resizePane(
+          dragState.paneId,
+          deltaX,
+          deltaY,
+          getUiScale(),
+          {
+            width: app.viewportWidth.peek(),
+            height: app.viewportHeight.peek(),
+          }
+        );
       }
 
       dragStateRef.current = {
@@ -183,9 +196,18 @@ export function PaneLayout(props: PaneLayoutProps) {
   const { state } = props;
 
   const { app, panes: panesManager } = state;
-  const overlayPanes = app.effectivePanes.value.filter(
-    (pane) => pane.placement === "floating"
-  );
+  const overlayPanes = app.effectivePanes.value
+    .filter((pane) => pane.placement === "floating")
+    .map((pane) =>
+      fitFloatingPane(
+        pane,
+        {
+          width: app.viewportWidth.value,
+          height: app.viewportHeight.value,
+        },
+        UI_SIZE_SCALE_MAP[state.settings.settings.value.uiSize]
+      )
+    );
   const selectedPaneId = panesManager.selectedPaneId.value;
   const { startMove, startResize, registerPaneElement } = usePaneDrag(state);
 
