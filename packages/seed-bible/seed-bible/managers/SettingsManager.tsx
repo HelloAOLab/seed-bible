@@ -111,6 +111,17 @@ export interface DiscoveredContentBehavior {
 export const VERSE_LINE_HEIGHT_OPTIONS: number[] = [1.5, 1.8, 2, 2.5];
 export const DEFAULT_VERSE_LINE_HEIGHT = 1.8;
 
+/**
+ * Index in `VERSE_LINE_HEIGHT_OPTIONS` of the choice nearest to `lineHeight`.
+ * A saved value may not be a choice itself, such as 1.7, the former default.
+ */
+export function nearestVerseLineHeightIndex(lineHeight: number): number {
+  const distances = VERSE_LINE_HEIGHT_OPTIONS.map((option) =>
+    Math.abs(option - lineHeight)
+  );
+  return distances.indexOf(Math.min(...distances));
+}
+
 export type VerseSelectionEffects = "default" | "enabled" | "disabled";
 
 /**

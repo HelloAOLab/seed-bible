@@ -168,6 +168,38 @@ describe("MobileSettingsSheet — sheet", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it("treats a saved line spacing that is no longer a choice as the nearest one", () => {
+    const state = createSheetState(false);
+    const button = () =>
+      sheet()!.querySelector<HTMLButtonElement>(
+        '[aria-label="Change line spacing"]'
+      )!;
+    const saveLineHeight = (verseLineHeight: number) => {
+      state.settings.settings.value = {
+        ...state.settings.settings.value,
+        verseLineHeight,
+      };
+    };
+    saveLineHeight(1.8);
+    act(() => {
+      render(
+        <MobileSettingsSheet
+          state={state}
+          onClose={() => {}}
+          onOpenAllSettings={() => {}}
+        />,
+        container
+      );
+    });
+    const nearestIcon = button().innerHTML;
+
+    act(() => saveLineHeight(1.7));
+    expect(button().innerHTML).toBe(nearestIcon);
+
+    act(() => button().click());
+    expect(state.settings.setVerseLineHeight).toHaveBeenCalledWith(2);
+  });
+
   it("keeps settings changes from closing it", () => {
     const onClose = renderSheet();
     act(() => {

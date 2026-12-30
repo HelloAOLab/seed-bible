@@ -149,6 +149,32 @@ describe("Display & Theme settings view", () => {
     expect(fontSelect().value).toBe("default");
   });
 
+  const lineSpacingButton = () =>
+    container.querySelector<HTMLButtonElement>(
+      '[aria-label="Change line spacing"]'
+    )!;
+
+  it("treats a saved line spacing that is no longer a choice as the nearest one", () => {
+    settings.setVerseLineHeight(1.8);
+    renderView();
+    const nearestIcon = lineSpacingButton().innerHTML;
+
+    act(() => settings.setVerseLineHeight(1.7));
+    expect(lineSpacingButton().innerHTML).toBe(nearestIcon);
+
+    act(() => lineSpacingButton().click());
+    expect(settings.settings.value.verseLineHeight).toBe(2);
+  });
+
+  it("goes back to the tightest line spacing after the widest", () => {
+    settings.setVerseLineHeight(2.5);
+    renderView();
+
+    act(() => lineSpacingButton().click());
+
+    expect(settings.settings.value.verseLineHeight).toBe(1.5);
+  });
+
   function switchNamed(name: string) {
     const toggle = [
       ...container.querySelectorAll<HTMLInputElement>('[role="switch"]'),

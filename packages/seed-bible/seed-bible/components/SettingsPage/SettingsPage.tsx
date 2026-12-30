@@ -15,6 +15,7 @@ import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import {
   UI_SIZE_OPTIONS,
   VERSE_LINE_HEIGHT_OPTIONS,
+  nearestVerseLineHeightIndex,
   type BookOrientation,
   type TextSize,
   type UISize,
@@ -458,10 +459,7 @@ function DisplayAndThemeSettingsView(props: { state: SeedBibleState }) {
 
   const currentScriptureWidth = settings.settings.value.scriptureWidth;
   const currentLineHeight = settings.settings.value.verseLineHeight;
-  const lineHeightIndex = (() => {
-    const idx = VERSE_LINE_HEIGHT_OPTIONS.indexOf(currentLineHeight);
-    return idx === -1 ? 0 : idx;
-  })();
+  const lineHeightIndex = nearestVerseLineHeightIndex(currentLineHeight);
   const fontSizeIndex = FONT_SIZE_OPTIONS.indexOf(selectedFontSize);
 
   const onBack = () => {
@@ -483,10 +481,9 @@ function DisplayAndThemeSettingsView(props: { state: SeedBibleState }) {
   };
 
   const handleCycleLineHeight = () => {
-    const idx = VERSE_LINE_HEIGHT_OPTIONS.indexOf(
+    const currentIdx = nearestVerseLineHeightIndex(
       settings.settings.value.verseLineHeight
     );
-    const currentIdx = idx === -1 ? 0 : idx;
     const nextIndex = (currentIdx + 1) % VERSE_LINE_HEIGHT_OPTIONS.length;
     const next = VERSE_LINE_HEIGHT_OPTIONS[nextIndex];
     if (next !== undefined) settings.setVerseLineHeight(next);
