@@ -30,6 +30,7 @@
 - On a wide screen, a video playing beside the passage now plays in a theater layout: it fills most of the reader's width and the Bible text moves over to the left (to the right for a right-to-left Bible) to make room. Before, it played in a narrow column the width of the Discover panel. ([#2483](https://github.com/HelloAOLab/seed-bible/pull/2483))
   - The video and the Discover panel under it scroll together, separately from the text: scroll down beside the text to move the video out of the way and see everything Discover found. Before, the Discover panel was squeezed under the video and scrolled inside itself.
 - Show one or two of the ministry's own videos or links at the top of the reader on a sample's showcase page, beside a playlist short enough to finish, when an AI assistant makes it.
+  - The assistant also makes a reading plan of the ministry's current sermon series, one sermon a day, when it has at least a week's worth.
 
 ### 🐛 Fixed
 
