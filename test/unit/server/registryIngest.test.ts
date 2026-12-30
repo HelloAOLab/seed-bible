@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { nativeRuntime, downloadAsset } from "../../../script/registry/native";
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { Readable } from "node:stream";
@@ -7,12 +8,11 @@ import sharp from "sharp";
 import stringify from "@casual-simulation/fast-json-stable-stringify";
 import {
   IngestionError,
-  downloadAsset,
   parseSubmission,
   validateImage,
   verifySource,
   verifyAssets,
-} from "../../../server/registry/ingest";
+} from "../../../workers/seed-bible-mcp/registry/ingest";
 import { verifyRegistryRelease } from "../../../packages/seed-bible/seed-bible/managers/extensionRegistrySchema";
 
 const { lookup, get } = vi.hoisted(() => ({ lookup: vi.fn(), get: vi.fn() }));
@@ -65,7 +65,7 @@ function hosted(input: ReturnType<typeof fixture>, bytes = code) {
     return files.get(url.slice(directory.length))!;
   });
   const parsed = parseSubmission(input, base);
-  const verify = () => verifySource(parsed, read);
+  const verify = () => verifySource(parsed, nativeRuntime, read);
   return { files, parsed, read, verify };
 }
 
@@ -263,20 +263,28 @@ describe("static registry ingestion", () => {
       expect(url.startsWith(base)).toBe(true);
       return assets.get(url.slice(base.length))!;
     });
-    expect(await verifyAssets(parsed, archive, base)).toEqual(assets);
+    expect(await verifyAssets(parsed, nativeRuntime, archive, base)).toEqual(
+      assets
+    );
     expect(archive).toHaveBeenCalledTimes(2);
     archive.mockResolvedValueOnce(Buffer.from("replaced"));
-    await expect(verifyAssets(parsed, archive, base)).rejects.toThrow(
-      /integrity/
-    );
+    await expect(
+      verifyAssets(parsed, nativeRuntime, archive, base)
+    ).rejects.toThrow(/integrity/);
     files.set("cover.png", code);
     await expect(verify()).rejects.toThrow(/Media integrity/);
-    await expect(validateImage("cover.jpg", png)).rejects.toThrow();
     await expect(
-      validateImage("cover.png", png.subarray(0, 16))
+      validateImage(nativeRuntime, "cover.jpg", png)
     ).rejects.toThrow();
     await expect(
-      validateImage("cover.png", Buffer.from("<svg><script/></svg>"))
+      validateImage(nativeRuntime, "cover.png", png.subarray(0, 16))
+    ).rejects.toThrow();
+    await expect(
+      validateImage(
+        nativeRuntime,
+        "cover.png",
+        Buffer.from("<svg><script/></svg>")
+      )
     ).rejects.toThrow();
   });
 });

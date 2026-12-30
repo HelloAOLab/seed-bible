@@ -4,11 +4,12 @@ import * as z from "zod/v4";
 import {
   parseSubmission,
   verifyAssets,
+  type RegistryRuntime,
   verifySource,
   IngestionError,
 } from "./ingest";
 import { digest, RegistryError } from "./storage";
-import type { Submission } from "../../packages/seed-bible/seed-bible/registry/contracts";
+import type { Submission } from "../../../packages/seed-bible/seed-bible/registry/contracts";
 
 export const upload = z.strictObject({
   category: z.string(),
@@ -92,6 +93,7 @@ export type Challenge = {
   expires: number;
 };
 export async function freeze(
+  runtime: RegistryRuntime,
   base: string,
   user: string,
   input: Upload,
@@ -108,8 +110,8 @@ export async function freeze(
   )
     throw new RegistryError(400, "Request a new proof for this release.");
   const assets = input.source
-    ? await verifySource({ ...item, proof: challenge!.token })
-    : await verifyAssets(item, async (url) => {
+    ? await verifySource({ ...item, proof: challenge!.token }, runtime)
+    : await verifyAssets(item, runtime, async (url) => {
         const file = files.get("./" + new URL(url).pathname.split("/").pop());
         if (!file)
           throw new IngestionError(

@@ -1,3 +1,5 @@
+import { registerRegistryTools } from "../registry/tools";
+import type { registryService } from "../registry/service";
 // The MCP server: the Bible tools, and the account tools when signed in.
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { CfWorkerJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/cfworker";
@@ -44,6 +46,7 @@ import { ContentService } from "./content-service";
 import { createContentImportClient } from "../../../packages/seed-bible/seed-bible/managers/customContent/importClient";
 
 export interface BibleMcpOptions {
+  registry?: ReturnType<typeof registryService>;
   /** Base URL of the Free Use Bible API. Defaults to https://bible.helloao.org/api */
   apiBase?: string;
   /** Seed Bible's accounts and records server. Defaults to https://auth.seedbible.org */
@@ -645,6 +648,8 @@ export function createBibleMcpServer(
   );
 
   if (account) {
+    if (options.registry)
+      registerRegistryTools(server, options.registry, account.sessionKey);
     const brandings = new BrandingService({
       client: new RecordsClient(
         options.recordsEndpoint,

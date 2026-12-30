@@ -1,15 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import sharp from "sharp";
+
 import * as z from "zod/v4";
 import {
   parseRegistryCatalog,
   parseRegistryListing,
-} from "../../packages/seed-bible/seed-bible/managers/extensionRegistrySchema";
+} from "../../../packages/seed-bible/seed-bible/managers/extensionRegistrySchema";
 import type {
   ReviewQueue,
   Submission,
-} from "../../packages/seed-bible/seed-bible/registry/contracts";
+} from "../../../packages/seed-bible/seed-bible/registry/contracts";
 import {
   archive,
   conflict,
@@ -18,8 +17,8 @@ import {
   type Storage,
 } from "./storage";
 import { candidate, freeze, upload, type Challenge } from "./submission";
-import { validateImage } from "./ingest";
-import builtins from "../../packages/seed-bible/seed-bible/registry/builtins.json";
+import { validateImage, type RegistryRuntime } from "./ingest";
+import builtins from "../../../packages/seed-bible/seed-bible/registry/builtins.json";
 
 export interface Caller {
   user: string;
@@ -39,7 +38,7 @@ const decision = z.object({
   revision: z.int(),
   releaseId: z.string(),
 });
-const commands = z.discriminatedUnion("action", [
+export const commands = z.discriminatedUnion("action", [
   z.object({ action: z.literal("mine") }),
   z.object({ action: z.literal("review") }),
   z.object({ action: z.literal("proof"), input: upload }),
@@ -85,7 +84,11 @@ function catalog(state: Index) {
   if (data.length > 4 * 1024 * 1024) invalid("Catalog exceeds 4 MiB.");
   return data;
 }
-async function initial(base: string, store: Storage): Promise<Index> {
+async function initial(
+  runtime: RegistryRuntime,
+  base: string,
+  store: Storage
+): Promise<Index> {
   const state: Index = {
     base,
     revision: 0,
@@ -99,14 +102,7 @@ async function initial(base: string, store: Storage): Promise<Index> {
   for (const { id, editorial } of structuredClone(builtins)) {
     const feature = editorial.feature;
     if (feature) {
-      const svg = await readFile(
-        new URL(
-          "../../packages/seed-bible/seed-bible/registry/artwork/" +
-            feature.artwork,
-          import.meta.url
-        )
-      );
-      const bytes = await sharp(svg).resize(720).png().toBuffer();
+      const bytes = await runtime.artwork(feature.artwork);
       const path = "artwork/" + digest(bytes) + ".png";
       await archive(store, path, bytes);
       state.published[path] = digest(bytes);
@@ -128,13 +124,14 @@ export function createRegistry(
   base: string,
   store: Storage,
   journal: Journal,
+  runtime: RegistryRuntime,
   publisherBase = base
 ) {
   const key = "index.json";
   async function load() {
     let object = await store.read(key);
     if (!object) {
-      const state = await initial(base, store);
+      const state = await initial(runtime, base, store);
       try {
         await store.write(key, Buffer.from(JSON.stringify(state)));
       } catch (e) {
@@ -208,6 +205,7 @@ export function createRegistry(
         });
       } else {
         const result = await freeze(
+          runtime,
           base,
           user,
           cmd.input,
@@ -241,7 +239,7 @@ export function createRegistry(
         const data = Buffer.from(cmd.feature.png, "base64");
         if (data.length > 1024 * 1024)
           invalid("Artwork must be at most 1 MiB.");
-        await validateImage("cover.png", data);
+        await validateImage(runtime, "cover.png", data);
         const path = "artwork/" + digest(data) + ".png";
         await archive(store, path, data);
         artwork = base + path;

@@ -1,25 +1,36 @@
 import { createHash } from "node:crypto";
-import { lookup } from "node:dns/promises";
-import { get } from "node:https";
 import { isDeepStrictEqual } from "node:util";
 import stringify from "@casual-simulation/fast-json-stable-stringify";
-import sharp from "sharp";
 import * as z from "zod/v4";
-import { sourcedExtensionId } from "../../packages/seed-bible/seed-bible/managers/ExtensionPermissions";
+import { sourcedExtensionId } from "../../../packages/seed-bible/seed-bible/managers/ExtensionPermissions";
 import {
   parseRegistryListing,
   parseRegistryRelease,
   registryReleaseId,
   registryBundlePath,
-} from "../../packages/seed-bible/seed-bible/managers/extensionRegistrySchema";
-import { isFetchableLogoUrl, isPublicAddress } from "../brandingIcons";
+} from "../../../packages/seed-bible/seed-bible/managers/extensionRegistrySchema";
+export function isFetchableLogoUrl(url: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "https:" || parsed.port !== "") return false;
+  if (parsed.username || parsed.password) return false;
+  const host = parsed.hostname.toLowerCase();
+  // IP addresses (v6 ones are bracketed), and names that stay inside a network.
+  if (host.startsWith("[") || /^[\d.]+$/.test(host)) return false;
+  if (!host.includes(".")) return false;
+  return !/(^|\.)(localhost|local|internal|localdomain|home\.arpa)$/.test(host);
+}
 
 const MANIFEST_LIMIT = 256 * 1024;
 const BUNDLE_LIMIT = 10 * 1024 * 1024;
 
 export class IngestionError extends Error {}
 
-function checkedUrl(value: string): URL {
+export function checkedUrl(value: string): URL {
   if (!value.trim() || !URL.canParse(value)) {
     throw new IngestionError("Missing or invalid release URL.");
   }
@@ -38,69 +49,11 @@ function checkedUrl(value: string): URL {
   return url;
 }
 
-// Connect directly to the checked address. A second lookup by the HTTP
-// client could return a different address. Keep the original hostname for
-// TLS verification and virtual hosting, and never follow a redirect.
-export async function downloadAsset(
-  url: string,
-  limit: number
-): Promise<Uint8Array> {
-  const { hostname, pathname, search } = checkedUrl(url);
-  const signal = AbortSignal.timeout(10_000);
-  const addresses = await lookup(hostname, { all: true });
-  const first = addresses[0];
-  if (
-    !first ||
-    addresses.some(
-      ({ address, family }) =>
-        !isPublicAddress(address) ||
-        (family === 6 && !/^[23][0-9a-f]{3}:/i.test(address))
-    )
-  )
-    throw new IngestionError("Release URLs must resolve to public addresses.");
-  return new Promise((resolve, reject) => {
-    const request = get(
-      {
-        hostname: first.address,
-        servername: hostname,
-        path: pathname + search,
-        headers: { Host: hostname },
-        agent: false,
-        signal,
-      },
-      (response) => {
-        if (
-          response.statusCode !== 200 ||
-          response.headers["content-encoding"]
-        ) {
-          response.destroy();
-          reject(
-            new IngestionError(
-              "Use a direct public download without redirects or compression."
-            )
-          );
-          return;
-        }
-        let size = 0;
-        const chunks: Buffer[] = [];
-        response.on("error", reject);
-        response.on("data", (chunk: Buffer) => {
-          size += chunk.length;
-          if (size > limit) {
-            response.destroy(
-              new IngestionError("Release file exceeds its size limit.")
-            );
-            return;
-          }
-          chunks.push(chunk);
-        });
-        response.on("end", () => resolve(Buffer.concat(chunks)));
-      }
-    );
-    request.on("error", reject);
-  });
+export interface RegistryRuntime {
+  download(url: string, limit: number): Promise<Uint8Array>;
+  decodeImage(bytes: Uint8Array, format: string): Promise<void>;
+  artwork(name: string): Promise<Uint8Array>;
 }
-
 const imagePath = z
   .string()
   .max(255)
@@ -241,6 +194,7 @@ export function parseSubmission(input: unknown, base: string) {
 }
 
 export async function validateImage(
+  runtime: RegistryRuntime,
   filename: string,
   bytes: Uint8Array
 ): Promise<void> {
@@ -260,13 +214,7 @@ export async function validateImage(
       "Image bytes must match their PNG, JPEG or WebP extension."
     );
   try {
-    const image = sharp(bytes, {
-      limitInputPixels: 16_000_000,
-      failOn: "warning",
-    });
-    const info = await image.metadata();
-    if (info.format !== format || (info.pages ?? 1) > 1) throw new Error();
-    await image.raw().toBuffer();
+    await runtime.decodeImage(bytes, format);
   } catch {
     throw new IngestionError(
       "Use a valid, static raster image of at most 16 megapixels."
@@ -282,7 +230,7 @@ function decode(bytes: Uint8Array) {
   }
 }
 
-function boundedReader(source: string, download: typeof downloadAsset) {
+function boundedReader(source: string, download: RegistryRuntime["download"]) {
   return async (path: string, limit: number) => {
     const bytes = await download(new URL(path, source).href, limit);
     if (!bytes.length || bytes.length > limit)
@@ -294,7 +242,8 @@ function boundedReader(source: string, download: typeof downloadAsset) {
 /** Fetch only data, never load submitted code as a module or run its build. */
 export async function verifySource(
   submission: ReturnType<typeof parseSubmission>,
-  download = downloadAsset
+  runtime: RegistryRuntime,
+  download = runtime.download
 ): Promise<Map<string, Uint8Array>> {
   const { source, extension, proof } = submission;
   const read = boundedReader(source, download);
@@ -320,14 +269,15 @@ export async function verifySource(
     throw new IngestionError(
       "Published manifest differs from the reviewed descriptor."
     );
-  return verifyAssets(submission, download);
+  return verifyAssets(submission, runtime, download);
 }
 
 /** A previously archived release uses the same byte checks, even when the
  * original site has changed or disappeared. Never mix the two sources. */
 export async function verifyAssets(
   submission: ReturnType<typeof parseSubmission>,
-  download = downloadAsset,
+  runtime: RegistryRuntime,
+  download = runtime.download,
   archiveBase?: string
 ): Promise<Map<string, Uint8Array>> {
   const { source, extension, media, bundlePath } = submission;
@@ -354,7 +304,7 @@ export async function verifyAssets(
     );
     if (createHash("sha256").update(bytes).digest("hex") !== digest)
       throw new IngestionError("Media integrity mismatch.");
-    await validateImage(path, bytes);
+    await validateImage(runtime, path, bytes);
     assets.set(archived, bytes);
   }
   return assets;

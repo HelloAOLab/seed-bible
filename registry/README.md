@@ -30,7 +30,7 @@ The server binds to loopback. Do not expose it through a tunnel.
 Stop the server and run `pnpm dev:registry:reset` to remove local submissions,
 artifacts and journal entries under `~/.seed-bible/dev-registry/data/` across
 checkouts. Restart to seed the built-ins. Clear site data separately for a
-clean reader install. Real roles, service signing and S3 policies need staging.
+clean reader install. Real roles, service signing and R2 bindings need staging.
 
 ## Submit a release
 
@@ -91,35 +91,41 @@ installations are outside this workflow.
 
 ## Hosting and operations
 
-The existing Bun host handles the [v1 reader contract](../docs/extension-registry.md)
-and same-origin management requests. Deploy the host image as well as the client.
-The branch artifact upload alone cannot update host code.
+The Seed Bible MCP worker serves the [v1 reader contract](../docs/extension-registry.md)
+and handles submissions and moderation. The app sends its existing CasualOS
+session to the same-origin management route. OAuth clients use the signed-in
+`extensionRegistry` tool on `/account/mcp`, for example with
+`{"command":{"action":"mine"}}`. Both adapters check the current studio role.
+The SSR deployment needs no registry credentials.
 
-- Reserve a **private**, versioned S3 bucket per environment with public access
-  blocked. Set `REGISTRY_PRIVATE_BUCKET` on the host. Keep it separate from the
-  deployment bucket and CDN. Give the host scoped ListBucket (missing-key checks),
-  GetObject and PutObject access. Require conditional writes, allow replacements
-  only for `index.json`, deny deletion and exclude approved files from expiration.
-  Restrict runtime credentials and the SSR allowlist to trusted deployments.
-  Keep production credentials out of previews. Worker threads are not a
-  security boundary against untrusted server code.
+- Create a private R2 bucket per environment. Disable public access and object
+  expiration. Back up the index and approved snapshots. Set the repository
+  variable `EXTENSION_REGISTRY_ALPHA_BUCKET` for develop or
+  `EXTENSION_REGISTRY_BUCKET` for main. CD adds the R2 and Cloudflare Images
+  bindings only for configured environments. Enable Images on the account.
+- Before first use, render the two bundled SVGs to PNG with the following command
+  from the repository root. Upload each PNG under `seed/<filename>.png` in the
+  private bucket. These assets initialize the catalog once.
+
+  ```sh
+  node -e 'const dir="packages/seed-bible/seed-bible/registry/artwork/"; for(const name of require("node:fs").readdirSync(dir).filter(n=>n.endsWith(".svg")))require("sharp")(dir+name).resize(720).png().toFile(name.replace(".svg",".png"))'
+  ```
+
 - Use a distinct CasualOS service identity for the private decision journal.
   Configure a separate Ed25519 key and service ID as described in the
   [service-account guide](../workers/content-import/README.md). Provision a user
   with `createServiceAccount` for that service. Give it a private personal record
   with data writes enabled, no shared keys and no studio membership. Set
   `REGISTRY_KEY_ID`, `REGISTRY_SIGNING_KEY` (base64 32-byte seed) and
-  `REGISTRY_SERVICE_USER` (user ID) only on the host. Set `REGISTRY_AUDIENCE`
+  `REGISTRY_SERVICE_USER` (user ID) as MCP worker secrets. Set `REGISTRY_AUDIENCE`
   if different from the Records origin. The signing key obtains short-lived
   sessions. Never reuse the importer identity or expose credentials to clients.
-- Set `RECORDS_ENDPOINT` and `RECORDS_ORIGIN` as for customization analytics.
-  These control outbound CasualOS calls and default to https://auth.seedbible.org
-  and https://seedbible.org. Management requests must come from the origin of
-  `EXTENSION_REGISTRY_URL`.
-  Configure the host and reader build with the same stable
-  `EXTENSION_REGISTRY_URL=https://seedbible.org/extension-registry/v1/`
-  (substitute the staging site when rehearsing). The main site offers management.
-  Other origins can read public assets anonymously. Keep the base stable for pins.
+- Keep the worker's existing `SEED_BIBLE_RECORDS_ENDPOINT`, `SEED_BIBLE_ORIGIN`
+  and OAuth `AUTH_SECRET`. Route only `/extension-registry/v1/*` on the app
+  domain to that environment's MCP worker. Set the reader build variable
+  `EXTENSION_REGISTRY_URL` to that origin plus `/extension-registry/v1/`.
+  Keep the base stable for pins. Allow no private network bindings for hosted
+  package downloads. Keep `global_fetch_strictly_public` enabled.
 - Enable proxy request limits, per-account and IP rate limits, timeouts and a
   26 MiB maximum JSON request. Never log authorization headers, submissions or
   feedback. Bypass caches for management and errors. Serve direct GET responses
@@ -127,9 +133,9 @@ The branch artifact upload alone cannot update host code.
   The first read seeds bundled listings. Test signed-out discovery, concurrent
   review, private feedback, withdrawal, restore and unlisting before launch.
 
-All files first enter private, create-only storage. The server rechecks hashes
+All files first enter private, create-only storage. The worker rechecks hashes
 before approval. A private CasualOS event records the actor, action, release and
-previous event address. Only events linked from the committed S3 index are
+previous event address. Only events linked from the committed R2 index are
 effective. Failed conditional writes can leave unreferenced events or files.
 The index atomically selects moderation state, listing visibility and the set
 of publicly readable paths. Requests never list the bucket or return the index.

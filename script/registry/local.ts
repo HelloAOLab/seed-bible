@@ -1,14 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { serveRegistry } from "../../server/registry/http";
-import { createRegistry, type Journal } from "../../server/registry/registry";
+import { serveRegistry } from "./http";
+import { nativeRuntime } from "./native";
+import {
+  createRegistry,
+  type Journal,
+} from "../../workers/seed-bible-mcp/registry/registry";
 import {
   conflict,
   digest,
   RegistryError,
   type Storage,
-} from "../../server/registry/storage";
+} from "../../workers/seed-bible-mcp/registry/storage";
 
 // Only the loopback launcher imports this adapter. Keep private files outside
 // Vite's workspace and map object keys to opaque filenames.
@@ -50,6 +54,7 @@ export function localHandler(root: string, origin: string) {
     origin + "/extension-registry/v1/",
     localStorage(root),
     journal,
+    nativeRuntime,
     "https://registry.invalid/"
   );
   return serveRegistry(origin, registry, async (token) => {

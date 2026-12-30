@@ -331,6 +331,7 @@ jobs:
       WORKER_ENV: ${{ github.ref == 'refs/heads/main' && 'production' || 'alpha' }}
       CONTENT_IMPORT_URL: ${{ github.ref == 'refs/heads/main' && vars.CONTENT_IMPORT_URL || vars.CONTENT_IMPORT_ALPHA_URL }}
       CUSTOM_DOMAIN_TARGET: ${{ vars.CUSTOM_DOMAIN_TARGET }}
+      REGISTRY_BUCKET: ${{ github.ref == 'refs/heads/main' && vars.EXTENSION_REGISTRY_BUCKET || github.ref == 'refs/heads/develop' && vars.EXTENSION_REGISTRY_ALPHA_BUCKET || '' }}
       WRANGLER: pnpm dlx wrangler@4.127.1
     steps:
       - uses: actions/checkout@v4
@@ -360,6 +361,10 @@ jobs:
           fi
           if [ -n "$CUSTOM_DOMAIN_TARGET" ]; then
             VARS+=(--var "CUSTOM_DOMAIN_TARGET:$CUSTOM_DOMAIN_TARGET")
+          fi
+          if [ -n "$REGISTRY_BUCKET" ]; then
+            node registry/configure.mjs "$WORKER_ENV" "$REGISTRY_BUCKET"
+            VARS+=(--config wrangler.registry.toml)
           fi
           $WRANGLER deploy --env "$WORKER_ENV" "${VARS[@]}"
 

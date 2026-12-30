@@ -1,6 +1,6 @@
 import { createPrivateKey, sign, randomUUID } from "node:crypto";
-import { parseSessionKey } from "@casual-simulation/aux-common/records/AuthUtils";
-import { ADMIN_STUDIO_ID } from "../../packages/seed-bible/seed-bible/managers/AdminManager";
+import { sessionKeyUserId } from "../../content-import/src/sessionKeys";
+import { ADMIN_STUDIO_ID } from "../../../packages/seed-bible/seed-bible/managers/AdminManager";
 import { RegistryError } from "./storage";
 
 const sessionErrors = new Set([
@@ -12,7 +12,7 @@ const sessionErrors = new Set([
   "not_authorized",
 ]);
 
-export function records(env: NodeJS.ProcessEnv) {
+export function records(env: Record<string, string | undefined>) {
   const endpoint = new URL(env.RECORDS_ENDPOINT || "https://auth.seedbible.org")
     .origin;
   const origin = env.RECORDS_ORIGIN || "https://seedbible.org";
@@ -34,7 +34,7 @@ export function records(env: NodeJS.ProcessEnv) {
     return result;
   }
   async function identify(token: string) {
-    const user = parseSessionKey(token)?.[0];
+    const user = sessionKeyUserId(token);
     if (!user) throw new RegistryError(401, "Sign in to Seed Bible.");
     const result = await request(
       JSON.stringify({ procedure: "listStudios", input: { userId: user } }),

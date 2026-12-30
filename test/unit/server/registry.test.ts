@@ -1,10 +1,14 @@
 // @vitest-environment node
+import { nativeRuntime } from "../../../script/registry/native";
 import { createHash } from "node:crypto";
 import { afterEach, expect, it, vi } from "vitest";
 import { formatV1SessionKey } from "@casual-simulation/aux-common/records/AuthUtils";
-import { createRegistry } from "../../../server/registry/registry";
-import { records } from "../../../server/registry/records";
-import { conflict, type Storage } from "../../../server/registry/storage";
+import { createRegistry } from "../../../workers/seed-bible-mcp/registry/registry";
+import { records } from "../../../workers/seed-bible-mcp/registry/records";
+import {
+  conflict,
+  type Storage,
+} from "../../../workers/seed-bible-mcp/registry/storage";
 import { ADMIN_STUDIO_ID } from "../../../packages/seed-bible/seed-bible/managers/AdminManager";
 import {
   parseRegistryCatalog,
@@ -52,7 +56,7 @@ function setup() {
     },
   };
   const journal = vi.fn(async () => "event-" + etag);
-  const registry = createRegistry(base, store, journal);
+  const registry = createRegistry(base, store, journal, nativeRuntime);
   const catalog = async () =>
     parseRegistryCatalog(
       JSON.parse(Buffer.from(await registry.read("catalog.json")).toString())

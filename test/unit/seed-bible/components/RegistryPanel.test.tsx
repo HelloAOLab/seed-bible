@@ -1,3 +1,4 @@
+// @vitest-environment-options {"url":"https://seedbible.org/"}
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
@@ -39,6 +40,10 @@ it("offers management only for the same-origin registry and clears private conte
   expect(canSubmit(state)).toBe(true);
   registry.baseUrl = "https://other.example.org/";
   expect(canSubmit(state)).toBe(false);
+  await act(async () => render(<RegistryPanel state={state} />, screen));
+  expect(request).not.toHaveBeenCalled();
+  await act(async () => render(null, screen));
+  registry.baseUrl = location.origin + "/extension-registry/v1/";
   await act(async () => render(<RegistryPanel state={state} />, screen));
   await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1));
   expect(request.mock.calls[0]![1]).toMatchObject({

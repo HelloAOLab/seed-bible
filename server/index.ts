@@ -58,7 +58,7 @@ import { PointerCache } from "./pointerCache";
 import { parseAcceptLanguages } from "./lang.js";
 import { appLinksConfigFromEnv, appLinksFileFor } from "./appLinks";
 import { BRANDING_ICONS_API_PATH } from "../packages/seed-bible/seed-bible/app/brandingIcons";
-import { registryHandler, registryPath } from "./registry/http";
+
 import { handleBrandingIconsRequest, logoHostsFromEnv } from "./brandingIcons";
 import {
   CustomDomains,
@@ -132,7 +132,7 @@ const SSR_LOAD_FAILURE_TTL_MS = Number(
 
 const INVALIDATION_SECRET = process.env.INVALIDATION_SECRET ?? "";
 const APP_LINKS = appLinksConfigFromEnv(process.env);
-const registry = registryHandler(process.env);
+
 const customizationAnalytics = createCustomizationAnalyticsService(
   customizationAnalyticsConfigFromEnv(process.env)
 );
@@ -980,10 +980,6 @@ async function dispatch(
     return;
   }
 
-  if (registry && parsedUrl.pathname.startsWith(registryPath)) {
-    await registry(req, res, parsedUrl.pathname);
-    return;
-  }
   if (parsedUrl.pathname === BRANDING_ICONS_API_PATH) {
     await handleBrandingIconsRequest(req, res, { allowedHosts: LOGO_HOSTS });
     return;
@@ -1256,11 +1252,15 @@ export function startProdServer(port: number = PORT): Server {
  * only need to be installed — when running outside production.
  */
 export async function startDevServer(local?: {
-  handler: NonNullable<ReturnType<typeof registryHandler>>;
+  handler: (
+    req: IncomingMessage,
+    res: ServerResponse,
+    path: string
+  ) => Promise<void>;
   tls: { key: Buffer; cert: Buffer };
   origin: string;
 }): Promise<void> {
-  const devRegistry = local?.handler ?? registry;
+  const devRegistry = local?.handler;
   const { default: express } = await import("express");
   const { createServer: createViteServer } = await import("vite");
   const fs = await import("node:fs");
@@ -1286,7 +1286,7 @@ export async function startDevServer(local?: {
 
   if (devRegistry)
     app.use((req, res, next) => {
-      if (req.path.startsWith(registryPath))
+      if (req.path.startsWith("/extension-registry/v1/"))
         void devRegistry(req, res, req.path);
       else next();
     });

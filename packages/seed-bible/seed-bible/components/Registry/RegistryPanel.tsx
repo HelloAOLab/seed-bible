@@ -1,3 +1,4 @@
+import { registryManagementPath } from "../../managers/extensionRegistry";
 import { useI18n } from "../../i18n/I18nManager";
 import { useSignal } from "@preact/signals";
 import { useEffect } from "preact/hooks";
@@ -15,11 +16,12 @@ import {
 import "./RegistryPanel.css";
 
 export function canSubmit(state: SeedBibleState) {
-  const base = state.extensions?.registry?.baseUrl;
   return (
-    !!base &&
     typeof location !== "undefined" &&
-    base === location.origin + "/extension-registry/v1/"
+    !!registryManagementPath(
+      state.extensions?.registry?.baseUrl,
+      location.origin
+    )
   );
 }
 type Action = (
@@ -455,7 +457,12 @@ function Queue({
     busy.value = true;
     message.value = "";
     try {
-      const result = await fetch("/extension-registry/v1/manage", {
+      const path = registryManagementPath(
+        state.extensions?.registry?.baseUrl,
+        location.origin
+      );
+      if (!path) return false;
+      const result = await fetch(path, {
         method: "POST",
         redirect: "error",
         credentials: "omit",
