@@ -1,0 +1,56 @@
+## Purpose
+
+Help readers discover, compare and install extensions from the same searchable storefront on desktop and mobile.
+
+## ADDED Requirements
+
+### Requirement: Featured discovery
+
+The storefront SHALL display eligible featured picks above the unfiltered catalog, respect the active customization and omit empty featured sections. Browsing MUST NOT execute or install extensions.
+
+#### Scenario: Hidden featured item
+
+- **WHEN** a customization hides a featured extension
+- **THEN** it is omitted from recommendations, discovery results and discovery counts while any existing installation remains manageable
+
+#### Scenario: Mobile discovery
+
+- **WHEN** a reader opens Extensions from Settings on a phone
+- **THEN** the reader can browse every featured pick and open its detail page without horizontal page overflow
+
+### Requirement: Combined search and filters
+
+Readers SHALL be able to combine localized title or description search with category and installation filters, see matching counts and clear all criteria. Returning from details SHALL preserve the current criteria.
+
+#### Scenario: Search within a category
+
+- **WHEN** a reader selects Visual guides, filters for available extensions and enters a search
+- **THEN** only matching available visual guides appear and featured picks are hidden
+
+#### Scenario: Empty search
+
+- **WHEN** no extension matches and the reader clears filters
+- **THEN** the search and filters reset and eligible featured picks return
+
+### Requirement: Details and installation
+
+The storefront SHALL expose source, verification, installation state, descriptions, permissions and existing icon and screenshot behavior. Hosted installations and permission increases MUST use the existing consent flow.
+
+#### Scenario: Decline additional permissions
+
+- **WHEN** a reader declines the new permissions of an approved update
+- **THEN** the prior working release remains installed and no additional permission is granted
+
+#### Scenario: Direct installation matches a listing
+
+- **WHEN** a reader already has a direct installation matching a store listing
+- **THEN** its origin is visible and switching to the approved release requires an explicit choice
+
+### Requirement: Retire manual link entry
+
+The store and Settings SHALL omit manual link entry. Existing direct installs and developer links SHALL continue to work independently of public listing.
+
+#### Scenario: Open a developer install link
+
+- **WHEN** a reader follows a valid direct install link for an unlisted extension
+- **THEN** the app offers installation with consent without publicly listing it or implying store approval
