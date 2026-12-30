@@ -115,6 +115,13 @@ export function readStoredTabsState(): PersistedTabsState | null {
   }
 }
 
+/**
+ * On a link (`?newTab=1`) that opens its chapter in a tab of its own, instead
+ * of moving a saved tab there. The server's links use it where the app would
+ * open a new tab, as it can't see which tabs a visitor has saved.
+ */
+export const NEW_TAB_PARAM = "newTab";
+
 /** Tab state to persist, without the storage `version` (stamped on write). */
 export type PersistableTabsState = Omit<PersistedTabsState, "version">;
 
@@ -213,6 +220,8 @@ export function readQueryReadingParams(url: URL): QueryReadingParams {
  * - No visible tab matches the translation → update the single visible tab if
  *   there is exactly one, otherwise append a new tab for the query and select it.
  *
+ * With `inNewTab`, only a visible tab already at that chapter is reused.
+ *
  * Missing `book`/`chapter` default to `GEN`/`1`, matching how the app already
  * interprets a deep link — except for a language-only link (`?lang=es`), which
  * keeps the matched tab's book/chapter (or, for a new tab, the selected tab's)
@@ -221,7 +230,8 @@ export function readQueryReadingParams(url: URL): QueryReadingParams {
 export function reconcileStoredTabs(
   state: PersistedTabsState,
   query: QueryReadingParams,
-  defaultTranslationId: string
+  defaultTranslationId: string,
+  options: { inNewTab?: boolean } = {}
 ): { tabs: PersistedTab[]; selectedTabId: string } {
   const tabs = state.tabs.map((tab) => ({ ...tab }));
 
@@ -249,7 +259,10 @@ export function reconcileStoredTabs(
           chapterNumber: targetChapter,
         };
 
-  const isVisible = (tab: PersistedTab) => !tab.slotOnly;
+  const isCandidate = (tab: PersistedTab) =>
+    !tab.slotOnly &&
+    (!options.inNewTab ||
+      (tab.bookId === targetBook && tab.chapterNumber === targetChapter));
 
   // Prefer the restored selected tab when it is visible and already on the
   // query translation (the plain-refresh case), before falling back to the
@@ -258,11 +271,11 @@ export function reconcileStoredTabs(
     tabs.find((tab) => tab.id === state.selectedTabId) ?? null;
   const matchTab =
     selectedTab &&
-    isVisible(selectedTab) &&
+    isCandidate(selectedTab) &&
     selectedTab.translationId === targetTranslation
       ? selectedTab
       : (tabs.find(
-          (tab) => isVisible(tab) && tab.translationId === targetTranslation
+          (tab) => isCandidate(tab) && tab.translationId === targetTranslation
         ) ?? null);
 
   if (matchTab) {
@@ -271,15 +284,15 @@ export function reconcileStoredTabs(
     return { tabs, selectedTabId: tabs[index]!.id };
   }
 
-  const visibleTabs = tabs.filter(isVisible);
-  if (visibleTabs.length === 1) {
+  const visibleTabs = tabs.filter(isCandidate);
+  if (visibleTabs.length === 1 && !options.inNewTab) {
     const index = tabs.indexOf(visibleTabs[0]!);
     tabs[index] = applyQuery(tabs[index]!);
     return { tabs, selectedTabId: tabs[index]!.id };
   }
 
   const placeSource =
-    query.languageOnly && selectedTab && isVisible(selectedTab)
+    query.languageOnly && selectedTab && isCandidate(selectedTab)
       ? selectedTab
       : null;
   const newTab: PersistedTab = {

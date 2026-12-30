@@ -821,6 +821,46 @@ describe("createTabs", () => {
     expect(readingState.chapterNumber.value).toBe(2);
   });
 
+  it("opens a ?newTab=1 link beside the saved tab, whose place it keeps", async () => {
+    window.history.replaceState(null, "", "/en/AAB/genesis/1?newTab=1");
+    window.localStorage.setItem(
+      "sb-tabs-state",
+      JSON.stringify({
+        version: 1,
+        tabs: [
+          {
+            id: "tab-1",
+            translationId: "AAB",
+            bookId: "EXO",
+            chapterNumber: 2,
+          },
+        ],
+        selectedTabId: "tab-1",
+        layout: "single",
+        slotTabIds: ["tab-1"],
+        selectedSlotIndex: 0,
+      })
+    );
+    setWebResponses(createExampleManagerResponseMap());
+
+    const { tabs: manager } = createTabsManager();
+    await waitForTabsToLoad(manager.tabs.value);
+    manager.hydrateStoredTabs();
+    await waitForTabsToLoad(manager.tabs.value);
+
+    const places = manager.tabs.value.map(({ readingState }) => [
+      readingState.bookId.value,
+      readingState.chapterNumber.value,
+    ]);
+    expect(places).toEqual([
+      ["EXO", 2],
+      ["GEN", 1],
+    ]);
+    expect(manager.selectedTabId.value).toBe(manager.tabs.value[1]!.id);
+    // So a reload doesn't treat it as a new visit to the link.
+    expect(window.location.search).not.toContain("newTab");
+  });
+
   describe("a returning visitor opening a ?lang= link", () => {
     const spanishBooks = {
       ...aabBooks,

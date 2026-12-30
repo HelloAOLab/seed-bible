@@ -12,6 +12,8 @@ export interface ToolActionElementProps {
   onActivate: () => void;
   className?: string;
   ariaLabel?: string;
+  /** With `href`, e.g. `nofollow` for a page search engines needn't visit. */
+  rel?: string;
   /**
    * Stable identifier for tests to select the element by, independent of its
    * translatable `aria-label` — rendered as `data-tool-id`.
@@ -19,6 +21,45 @@ export interface ToolActionElementProps {
   dataToolId?: string;
   onPointerDown?: JSX.PointerEventHandler<HTMLElement>;
   children?: ComponentChildren;
+}
+
+/**
+ * Props for an `<a href>` the app handles itself on a plain activation, while
+ * the browser keeps new-tab clicks, "Copy link", and any tap made before the
+ * app's JavaScript has loaded.
+ */
+export function inAppLinkProps(onActivate: () => void) {
+  return {
+    // Anchors are draggable by default, which starts a link-drag ghost on
+    // press-and-move — jarring on something shaped like a button.
+    draggable: false,
+    onKeyDown: (event: JSX.TargetedKeyboardEvent<HTMLElement>) => {
+      // A native <a> activates on Enter (as a click) but not Space, which a
+      // keyboard user expects of something that looks like a button.
+      if (event.key !== " " && event.key !== "Spacebar") {
+        return;
+      }
+      event.preventDefault();
+      onActivate();
+    },
+    onClick: (event: JSX.TargetedMouseEvent<HTMLElement>) => {
+      // Leave new-tab/new-window/download intents to the browser — that is
+      // the benefit of having a real href. Middle-click never reaches this
+      // handler (it fires `auxclick`, not `click`); `button` is just cheap
+      // defense.
+      if (
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey ||
+        event.button !== 0
+      ) {
+        return;
+      }
+      event.preventDefault();
+      onActivate();
+    },
+  };
 }
 
 /**
@@ -44,6 +85,7 @@ export interface ToolActionElementProps {
  */
 export function ToolActionElement({
   href,
+  rel,
   disabled,
   onActivate,
   className,
@@ -56,44 +98,12 @@ export function ToolActionElement({
     return (
       <a
         href={href}
+        rel={rel}
         className={className}
         aria-label={ariaLabel}
         data-tool-id={dataToolId}
-        // Anchors are draggable by default, which starts a link-drag ghost on
-        // press-and-move — jarring on a button-shaped chevron that used to be
-        // a real `<button>` (never draggable).
-        draggable={false}
         onPointerDown={onPointerDown}
-        onKeyDown={(event: JSX.TargetedKeyboardEvent<HTMLAnchorElement>) => {
-          // A native <a> activates on Enter (as a click) but not Space — only
-          // a <button> does that. This tool used to be a <button>, so Space
-          // has to keep working: a keyboard reader who tabs to "Next Chapter"
-          // and presses Space, as they always could, should still advance.
-          if (event.key !== " " && event.key !== "Spacebar") {
-            return;
-          }
-          event.preventDefault();
-          onActivate();
-        }}
-        onClick={(event: JSX.TargetedMouseEvent<HTMLAnchorElement>) => {
-          // Leave new-tab/new-window/download intents to the browser — that is
-          // the whole benefit of having a real href here. Middle-click never
-          // reaches this handler at all (it fires `auxclick`, not `click`, in
-          // every current browser); the modifier-key checks are what actually
-          // does the work, `button` is just cheap defense against whatever a
-          // future browser or synthetic event does differently.
-          if (
-            event.metaKey ||
-            event.ctrlKey ||
-            event.shiftKey ||
-            event.altKey ||
-            event.button !== 0
-          ) {
-            return;
-          }
-          event.preventDefault();
-          onActivate();
-        }}
+        {...inAppLinkProps(onActivate)}
       >
         {children}
       </a>

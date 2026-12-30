@@ -5223,7 +5223,7 @@ describe("BibleReaderToolbar — the mobile Today tab", () => {
       );
     });
     const tab = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Today"]'
+      '.sb-reader-toolbar-mobile-tab-button[aria-label="Today"]'
     );
     if (!tab) throw new Error("The Today bottom tab did not render.");
     return { state, tab };
@@ -5248,7 +5248,9 @@ describe("BibleReaderToolbar — the mobile Today tab", () => {
     const { state, tab } = await renderToolbar();
     const isActive = () =>
       container
-        .querySelector('button[aria-label="Today"]')!
+        .querySelector(
+          '.sb-reader-toolbar-mobile-tab-button[aria-label="Today"]'
+        )!
         .classList.contains("sb-reader-toolbar-mobile-tab-button-active");
     expect(isActive()).toBe(false);
 
@@ -5357,11 +5359,15 @@ describe("BibleReaderToolbar — the mobile bottom tab bar", () => {
   }
 
   const tabButton = (label: string) =>
-    container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+    container.querySelector<HTMLButtonElement>(
+      `.sb-reader-toolbar-mobile-tab-button[aria-label="${label}"]`
+    );
 
   const tap = async (button: HTMLButtonElement) => {
     await act(async () => {
-      button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      button.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true })
+      );
     });
   };
 
@@ -5436,6 +5442,47 @@ describe("BibleReaderToolbar — the mobile bottom tab bar", () => {
       expect(tabButton("More")).not.toBeNull();
     }
   );
+
+  it("links Today and Discover to their own addresses, keeping the branding", async () => {
+    const { state } = await renderToolbar();
+    await act(async () => {
+      state.navigation.replace(
+        "/en/AAB/john/3?customization=rec.abc&verse=5&profile=open"
+      );
+    });
+
+    expect(tabButton("Today")!.getAttribute("href")).toBe(
+      "/en/today?customization=rec.abc"
+    );
+    expect(tabButton("Discover")!.getAttribute("href")).toBe(
+      "/en/AAB/john/3?customization=rec.abc&discover=open&verse=5"
+    );
+    // Neither has an address that would show what the tab opens.
+    expect(tabButton("You")!.tagName).toBe("BUTTON");
+    expect(tabButton("Bible")!.tagName).toBe("BUTTON");
+  });
+
+  it("doesn't link Today in a shared session, which a page load would join and leave Today for", async () => {
+    const { state } = await renderToolbar();
+    await act(async () => {
+      state.navigation.replace("/en/AAB/john/3?sessionId=session-1");
+    });
+    expect(tabButton("Today")!.hasAttribute("href")).toBe(false);
+  });
+
+  it("doesn't link Discover from Today, or an older address, where the path has no chapter", async () => {
+    const { state } = await renderToolbar();
+    await act(async () => {
+      state.navigation.replace("/en/today");
+    });
+    expect(tabButton("Discover")!.hasAttribute("href")).toBe(false);
+
+    // An older address, whose chapter isn't in its path.
+    await act(async () => {
+      state.navigation.replace("/?book=JHN&chapter=3");
+    });
+    expect(tabButton("Discover")!.hasAttribute("href")).toBe(false);
+  });
 
   it("puts Saves and Tabs in the More menu without chatFirst", async () => {
     await renderToolbar();

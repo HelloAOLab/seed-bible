@@ -202,21 +202,25 @@ interface MobileBottomTabProps {
   label: string;
   active?: boolean;
   onClick: () => void;
+  /** Its screen's address, to draw the tab as a link; see `ToolActionElement`. */
+  href?: string | null;
+  rel?: string;
   "aria-label"?: string;
 }
 
 function MobileBottomTab(props: MobileBottomTabProps) {
-  const { iconName, iconNode, label, active, onClick } = props;
+  const { iconName, iconNode, label, active, onClick, href, rel } = props;
   const ariaLabel = props["aria-label"] ?? label;
   return (
     <div className="sb-reader-toolbar-item sb-reader-toolbar-mobile-tab">
-      <button
-        type="button"
-        onClick={onClick}
+      <ToolActionElement
+        href={href}
+        rel={rel}
+        onActivate={onClick}
         className={`sb-reader-toolbar-button sb-reader-toolbar-mobile-tab-button${
           active ? " sb-reader-toolbar-mobile-tab-button-active" : ""
         }`}
-        aria-label={ariaLabel}
+        ariaLabel={ariaLabel}
       >
         {iconNode ? (
           <span
@@ -234,7 +238,7 @@ function MobileBottomTab(props: MobileBottomTabProps) {
           </span>
         )}
         <span className="sb-reader-toolbar-mobile-tab-label">{label}</span>
-      </button>
+      </ToolActionElement>
     </div>
   );
 }
@@ -3280,6 +3284,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
                     }
                     label={t("today", { defaultValue: "Today" })}
                     active={activeMobileTab.value === "today"}
+                    href={props.state.app.todayHref.value}
                     onClick={() => {
                       void openTodayScreen();
                     }}
@@ -3333,6 +3338,9 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
                     }
                     label={t("discover", { defaultValue: "Discover" })}
                     active={activeMobileTab.value === "discover"}
+                    href={props.state.app.discoverHref.value}
+                    // The same chapter again, as far as a crawler can tell.
+                    rel="nofollow"
                     onClick={() => {
                       isMoreMenuOpen.value = false;
                       // Dismiss whatever else covers the reader (Today, the

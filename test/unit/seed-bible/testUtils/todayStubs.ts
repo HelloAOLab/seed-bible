@@ -73,6 +73,7 @@ export function todayScreenPropsStub(
     customizationLogoUrl: signal(null),
     customizationPending: signal(false),
     onOpenPassage: vi.fn(),
+    passageHref: ({ bookId, chapter }) => `/${bookId}/${chapter}`,
     onOpenProfile: vi.fn(),
     onOpenBookSelector: vi.fn(),
     onTakeTour: vi.fn(),

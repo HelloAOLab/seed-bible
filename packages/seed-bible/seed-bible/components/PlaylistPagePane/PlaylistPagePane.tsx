@@ -1,3 +1,4 @@
+import { useLayoutEffect } from "preact/hooks";
 import { useI18n } from "../../i18n/I18nManager";
 import type { Playlist } from "../../managers/PlaylistManager";
 import {
@@ -13,6 +14,14 @@ import { IconButton } from "../IconButton/IconButton";
 import { SaveStarIcon, savePlaylistLabel } from "../Tabs/Tabs";
 
 /**
+ * On `<html>` while a signed-in reader's playlist page is still the server's,
+ * which says Start Reading whether or not they're partway through. Starting
+ * would replace their saved place, so index.html ignores clicks on it until
+ * the app has loaded and knows.
+ */
+export const EARLY_PLAYLIST_ATTR = "data-sb-early-playlist";
+
+/**
  * What a playlist's link (or its play button) opens on, filling the screen:
  * the playlist's overview, with a Start Reading button that starts it, Save
  * and Share at the top, and for its owner a menu to edit or delete it. When
@@ -25,8 +34,12 @@ export function PlaylistPagePane(props: {
   /** A book's name in the reader's translation, for the scripture items. */
   resolveBookName: (bookId: string) => string;
   onStart: () => void;
+  /** The address of its first step playing, which `onStart` opens. */
+  startHref?: string;
   /** Given when the user is partway through; picks up where they left off. */
   onContinue?: () => void;
+  /** The address of the step `onContinue` opens. */
+  continueHref?: string;
   /** The item they're partway through, highlighted in the list. */
   resumeItemIndex?: number | null;
   /**
@@ -47,6 +60,9 @@ export function PlaylistPagePane(props: {
 }) {
   const { playlist, resolveBookName } = props;
   const { t } = useI18n();
+  useLayoutEffect(() => {
+    document.documentElement.removeAttribute(EARLY_PLAYLIST_ATTR);
+  }, []);
 
   return (
     <PlaylistOverview
@@ -118,10 +134,12 @@ export function PlaylistPagePane(props: {
                 defaultValue: "Continue Reading",
               }),
               onClick: props.onContinue,
+              href: props.continueHref,
             }
           : {
               label: t("start-reading", { defaultValue: "Start Reading" }),
               onClick: props.onStart,
+              href: props.startHref,
               disabled: playlist.items.length === 0,
               loading: props.progressLoading,
             }
@@ -133,6 +151,7 @@ export function PlaylistPagePane(props: {
                 defaultValue: "Start over",
               }),
               onClick: props.onStart,
+              href: props.startHref,
             }
           : null
       }

@@ -89,6 +89,7 @@ import {
   normalizeStoredTabsState,
   readQueryReadingParams,
   readStoredTabsState,
+  NEW_TAB_PARAM,
   reconcileStoredTabs,
   type PersistedTab,
   type QueryReadingParams,
@@ -645,6 +646,12 @@ export function createTabs(
     }
     storedTabsHydrated = true;
 
+    // Read once: a reload should come back to the tab it opened.
+    const inNewTab = navigation.initialUrl.searchParams.has(NEW_TAB_PARAM);
+    if (inNewTab) {
+      navigation.updateQueryParams({ [NEW_TAB_PARAM]: null }, true);
+    }
+
     const storedState = normalizeStoredTabsState(readStoredTabsState());
     if (!storedState || storedState.tabs.length === 0) {
       return;
@@ -666,7 +673,9 @@ export function createTabs(
         }
       : readInitialReadingParams(navigation.initialUrl, navigation.basePath);
     const { tabs: descriptors, selectedTabId: restoredSelectedTabId } =
-      reconcileStoredTabs(storedState, query, defaultTranslation.id);
+      reconcileStoredTabs(storedState, query, defaultTranslation.id, {
+        inNewTab,
+      });
 
     const bootTab = tabs.value[0] ?? null;
 

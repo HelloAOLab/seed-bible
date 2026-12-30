@@ -1,6 +1,7 @@
 import { useSignal, type ReadonlySignal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "preact/hooks";
 import { MaterialIcon, SeedBibleIcon } from "../icons";
+import { inAppLinkProps } from "../ToolActionElement";
 import { useI18n } from "../../i18n";
 import type { LoginManager } from "../../managers/LoginManager";
 import { trimmedOrNull } from "../../managers/Utils";
@@ -42,6 +43,7 @@ export const Welcome = (props: {
   isMobile: ReadonlySignal<boolean>;
   onOpenBookSelector: () => void;
   onOpenPassage: (target: TodayPassageTarget) => void;
+  passageHref: (target: TodayPassageTarget) => string;
   onTakeTour: () => void;
 }) => {
   const {
@@ -91,6 +93,15 @@ export const Welcome = (props: {
   // loads, rather than guessing, so nothing below renders the wrong book.
   const welcomeBookId = johnBookName !== undefined ? "JHN" : firstBook?.id;
   const welcomeBookName = johnBookName ?? firstBook?.name;
+  const startTarget: TodayPassageTarget | null =
+    welcomeBookId !== undefined
+      ? {
+          bookId: welcomeBookId,
+          chapter: 1,
+          // `onOpenPassage` falls back to the default translation when unset.
+          translationId: lastTranslationId.value,
+        }
+      : null;
   const translationId =
     lastTranslationId.value ?? getDefaultTranslation() ?? "";
   // The table only covers John 1:1 -- once the target has fallen back to a
@@ -266,22 +277,19 @@ export const Welcome = (props: {
             />
             {t("open-bible", { defaultValue: "Open Bible" })}
           </button>
-          <button
-            className={
-              "sb-today-welcome-screen-start-button sb-today-clickable"
-            }
-            disabled={welcomeBookId === undefined}
-            onClick={() => {
-              if (welcomeBookId === undefined) {
-                return;
+          {/* A link rather than a button so it works before the app's
+              JavaScript arrives. Without an address until the book is known,
+              and one element throughout, so its reveal can animate. */}
+          <a
+            className="sb-today-welcome-screen-start-button sb-today-clickable"
+            href={startTarget ? props.passageHref(startTarget) : undefined}
+            role={startTarget ? undefined : "link"}
+            aria-disabled={startTarget ? undefined : "true"}
+            {...inAppLinkProps(() => {
+              if (startTarget) {
+                props.onOpenPassage(startTarget);
               }
-              // `onOpenPassage` falls back to the default translation when unset.
-              props.onOpenPassage({
-                bookId: welcomeBookId,
-                chapter: 1,
-                translationId: lastTranslationId.value,
-              });
-            }}
+            })}
           >
             <span className="sb-today-welcome-screen-reveal">
               {welcomeBookId !== undefined
@@ -293,7 +301,7 @@ export const Welcome = (props: {
                 : t("read-the-bible", { defaultValue: "Read the Bible" })}
               <MaterialIcon>arrow_right_alt</MaterialIcon>
             </span>
-          </button>
+          </a>
         </div>
         <button
           className="sb-today-welcome-screen-tour-button sb-today-clickable"

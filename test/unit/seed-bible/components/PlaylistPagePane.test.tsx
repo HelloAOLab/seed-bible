@@ -1,6 +1,9 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { PlaylistPagePane } from "@packages/seed-bible/seed-bible/components/PlaylistPagePane/PlaylistPagePane";
+import {
+  EARLY_PLAYLIST_ATTR,
+  PlaylistPagePane,
+} from "@packages/seed-bible/seed-bible/components/PlaylistPagePane/PlaylistPagePane";
 import {
   PlaylistSchema,
   type Playlist,
@@ -183,6 +186,14 @@ describe("PlaylistPagePane", () => {
     });
   });
 
+  it("takes the early mark off the page once it can answer taps itself", () => {
+    document.documentElement.setAttribute(EARLY_PLAYLIST_ATTR, "signed-in");
+    renderPane(makePlaylist());
+    expect(document.documentElement.hasAttribute(EARLY_PLAYLIST_ATTR)).toBe(
+      false
+    );
+  });
+
   it("puts the title under the cover, out of the header's way", () => {
     renderPane(makePlaylist());
 
@@ -326,6 +337,75 @@ describe("PlaylistPagePane", () => {
     expect(start.disabled).toBe(true);
     act(() => start.click());
     expect(onStart).not.toHaveBeenCalled();
+  });
+
+  describe("before the app has loaded", () => {
+    const hrefs = () =>
+      Array.from(
+        container.querySelectorAll(
+          ".sb-playlist-page-start, .sb-playlist-page-start-secondary"
+        )
+      ).map((el) => [el.textContent, el.getAttribute("href")]);
+
+    function renderWithLinks(
+      props: {
+        onContinue?: () => void;
+        progressLoading?: boolean;
+      } = {}
+    ) {
+      const onStart = vi.fn();
+      act(() => {
+        render(
+          <PlaylistPagePane
+            playlist={makePlaylist()}
+            authorName={null}
+            resolveBookName={(bookId) => bookId}
+            onStart={onStart}
+            startHref="/en/playlist/x/1"
+            continueHref="/en/playlist/x/3"
+            onBack={vi.fn()}
+            isSaved={false}
+            onSave={vi.fn()}
+            onShare={vi.fn()}
+            {...props}
+          />,
+          container
+        );
+      });
+      return onStart;
+    }
+
+    it("links Start Reading to the first step, and still starts it in the app", () => {
+      const onStart = renderWithLinks();
+      expect(hrefs()).toEqual([["Start Reading", "/en/playlist/x/1"]]);
+
+      const event = new MouseEvent("click", {
+        bubbles: true,
+        cancelable: true,
+      });
+      act(() => {
+        container
+          .querySelector(".sb-playlist-page-start")!
+          .dispatchEvent(event);
+      });
+      expect(event.defaultPrevented).toBe(true);
+      expect(onStart).toHaveBeenCalledTimes(1);
+    });
+
+    it("links each button to its own step when partway through", () => {
+      renderWithLinks({ onContinue: vi.fn() });
+      expect(hrefs()).toEqual([
+        ["Start over", "/en/playlist/x/1"],
+        ["Continue Reading", "/en/playlist/x/3"],
+      ]);
+    });
+
+    it("isn't a link while the user's progress is unknown", () => {
+      renderWithLinks({ progressLoading: true });
+      expect(
+        container.querySelector(".sb-playlist-page-start")!.hasAttribute("href")
+      ).toBe(false);
+    });
   });
 
   it("only offers Start Reading when the user isn't partway through", () => {

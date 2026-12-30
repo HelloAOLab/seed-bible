@@ -846,6 +846,24 @@ describe("render() server-rendered meta tags", () => {
     return result.html;
   };
 
+  /** The address of the first link with `className`, as the server sent it. */
+  const linkAddress = (html: string, className: string) => {
+    const link = new DOMParser()
+      .parseFromString(html, "text/html")
+      .querySelector(`a.${className}`);
+    return link && new URL(link.getAttribute("href")!, "http://ssr.local");
+  };
+
+  it("links Read John 1 to a tab of its own, so it can't replace a saved one", async () => {
+    const address = linkAddress(
+      await renderHtml("/en/today?useFreeBibleAPI=true"),
+      "sb-today-welcome-screen-start-button"
+    );
+
+    expect(address?.pathname).toMatch(/^\/en\/AAB\/[^/]+\/1$/);
+    expect(address?.searchParams.get("newTab")).toBe("1");
+  });
+
   it("reads Bible text from the Free Use Bible API on a Custom Branding's own domain", async () => {
     // No `?useFreeBibleAPI`: only the domain sends the app to the endpoint the
     // mocked responses are keyed on. The private API's would be refused.
@@ -2608,6 +2626,16 @@ describe("render() server-rendered meta tags", () => {
       expect(html).toContain("By Ruth");
       expect(html).toContain("Start Reading");
       expect(html).toContain("1 item");
+    });
+
+    it("links Start Reading to the first step", async () => {
+      mockRecords({ "owner/playlist_shared": PLAYLIST });
+
+      const { html } = await renderResult(PAGE_PATH);
+
+      expect(linkAddress(html, "sb-playlist-page-start")?.pathname).toBe(
+        "/en/playlist/owner.playlist_shared/psalms-for-hard-days/1"
+      );
     });
 
     it("leaves the author out of the title when they have no profile", async () => {

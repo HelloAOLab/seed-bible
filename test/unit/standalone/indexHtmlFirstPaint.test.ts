@@ -20,6 +20,7 @@ import {
   UI_SIZE_SCALE_MAP,
 } from "@packages/seed-bible/seed-bible/managers/SettingsManager";
 import { EARLY_TODAY_ATTR } from "@packages/seed-bible/seed-bible/components/TodayPane/TodayPane";
+import { EARLY_PLAYLIST_ATTR } from "@packages/seed-bible/seed-bible/components/PlaylistPagePane/PlaylistPagePane";
 import { LAYOUT_ATTRIBUTE } from "@packages/seed-bible/seed-bible/app/layoutAttribute";
 import {
   isMobileViewport,
@@ -492,6 +493,85 @@ describe("index.html layout fallback script", () => {
       expect({ device, layout: script }).toEqual({ device, layout: app });
       restoreViewport();
     }
+  });
+});
+
+describe("index.html early taps script", () => {
+  const sessionKey = `vSK1.${btoa("user-1")}.secret`;
+  const playlistPath = "/en/playlist/owner.playlist_1/psalms";
+  let stop = new AbortController();
+
+  /** Whether the browser would follow the link in `html` when it's clicked. */
+  function follows(html: string, init: MouseEventInit = {}): boolean {
+    document.body.innerHTML = html;
+    const event = new MouseEvent("click", {
+      bubbles: true,
+      cancelable: true,
+      ...init,
+    });
+    // jsdom can't navigate, so stop it after the page's own listeners ran.
+    let followed = false;
+    document.body.addEventListener(
+      "click",
+      (e) => {
+        followed = !e.defaultPrevented;
+        e.preventDefault();
+      },
+      { once: true }
+    );
+    document.body.querySelector("span")!.dispatchEvent(event);
+    return followed;
+  }
+
+  function load(path: string) {
+    window.history.replaceState({}, "", path);
+    const script = Array.from(
+      indexHtml.matchAll(/<script>([\s\S]*?)<\/script>/g),
+      (match) => match[1]!
+    ).find((body) => body.includes(EARLY_PLAYLIST_ATTR));
+    if (!script) throw new Error("index.html has no early taps script");
+    const add = document.addEventListener.bind(document);
+    vi.spyOn(document, "addEventListener").mockImplementation(
+      (type: string, listener: EventListenerOrEventListenerObject) =>
+        add(type, listener, { capture: true, signal: stop.signal })
+    );
+    new Function(script)();
+    vi.mocked(document.addEventListener).mockRestore();
+  }
+
+  afterEach(() => {
+    stop.abort();
+    stop = new AbortController();
+    localStorage.clear();
+    document.body.innerHTML = "";
+    document.documentElement.removeAttribute(EARLY_PLAYLIST_ATTR);
+    window.history.replaceState({}, "", "/");
+  });
+
+  const start = `<a class="sb-playlist-page-start" href="${playlistPath}/1"><span>Start</span></a>`;
+  const tab = (active: boolean) =>
+    `<a class="${active ? "sb-reader-toolbar-mobile-tab-button-active" : ""}" href="/en/today"><span>Today</span></a>`;
+
+  it("lets a guest start a playlist", () => {
+    load(playlistPath);
+    expect(follows(start)).toBe(true);
+  });
+
+  it("holds Start Reading for a signed-in reader until the app takes the mark off", () => {
+    localStorage.setItem("sessionKey", sessionKey);
+    load(playlistPath);
+    expect(follows(start)).toBe(false);
+    expect(follows(start, { ctrlKey: true })).toBe(false);
+
+    document.documentElement.removeAttribute(EARLY_PLAYLIST_ATTR);
+    expect(follows(start)).toBe(true);
+  });
+
+  it("doesn't start the page over for the tab already showing", () => {
+    load("/en/today");
+    expect(follows(tab(true))).toBe(false);
+    expect(follows(tab(true), { metaKey: true })).toBe(true);
+    expect(follows(tab(false))).toBe(true);
   });
 });
 

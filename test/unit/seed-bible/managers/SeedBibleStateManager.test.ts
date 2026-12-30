@@ -5600,12 +5600,6 @@ describe("editors opened from Profile and Your content", () => {
     }
   );
 
-  function buttonWithText(root: ParentNode, text: string) {
-    return Array.from(root.querySelectorAll("button")).find((button) =>
-      button.textContent?.includes(text)
-    );
-  }
-
   it.each(discoverLayouts)(
     "shows Discover again on $layout when Back leaves a playlist page returned to after Start Reading",
     async ({ openDiscover, isDiscoverOpen }) => {
@@ -5615,7 +5609,7 @@ describe("editors opened from Profile and Your content", () => {
       await renderPane(state, PLAYLIST_PAGE_PANE_ID);
 
       const pageUrl = state.navigation.currentUrl.value.href;
-      click(buttonWithText(container, "Start Reading"));
+      click(container.querySelector(".sb-playlist-page-start"));
       await waitFor(
         () =>
           state.playlists.playing.value !== null &&

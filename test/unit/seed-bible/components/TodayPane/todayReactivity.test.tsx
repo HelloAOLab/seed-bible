@@ -157,6 +157,7 @@ describe("Today screen reactivity", () => {
           customizationLogoUrl={signal(null)}
           customizationPending={signal(false)}
           onOpenPassage={vi.fn()}
+          passageHref={() => "/"}
           onOpenProfile={vi.fn()}
           onOpenBookSelector={vi.fn()}
           onTakeTour={vi.fn()}

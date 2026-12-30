@@ -17,7 +17,7 @@ import {
   type ReadingEvent,
 } from "./ReadingHistoryManager";
 import { getDefaultTranslationForLanguage } from "./BibleReadingManager";
-import { hasReadingUrlPosition } from "./ReadingUrlPath";
+import { READING_ONLY_PARAMS, hasReadingUrlPosition } from "./ReadingUrlPath";
 import {
   buildStaticPagePath,
   isNonReadingPagePath,
@@ -96,19 +96,6 @@ type TranslationBookSummary = {
 export function isTodayPagePath(pathname: string, basePath: string): boolean {
   return parseStaticPagePath(pathname, basePath)?.page === "today";
 }
-
-/**
- * Query params that only mean something on a reading URL, so a redirect to
- * the Today page drops them along with the reading path.
- */
-const READING_ONLY_PARAMS = [
-  "book",
-  "chapter",
-  "translation",
-  "translationId",
-  "lang",
-  "verse",
-];
 
 /**
  * Whether a visit to `url` should land on the Today page instead. A compact

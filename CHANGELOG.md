@@ -31,6 +31,7 @@
   - The video and the Discover panel under it scroll together, separately from the text: scroll down beside the text to move the video out of the way and see everything Discover found. Before, the Discover panel was squeezed under the video and scrolled inside itself.
 - Show one or two of the ministry's own videos or links at the top of the reader on a sample's showcase page, beside a playlist short enough to finish, when an AI assistant makes it.
   - The assistant also suggests whether to make a reading plan of the ministry's current sermon series, one sermon a day, and makes it if you agree. The page can show it under the playlist or on its own.
+- "Read John 1" on Today, "Start Reading" on a playlist's page, and the Today and Discover tabs on a phone now work as soon as you can see them. Before, on a slow connection, taps on them did nothing until the app had finished loading. They can also be opened in a new tab. ([#2539](https://github.com/HelloAOLab/seed-bible/pull/2539))
 
 ### 🐛 Fixed
 
