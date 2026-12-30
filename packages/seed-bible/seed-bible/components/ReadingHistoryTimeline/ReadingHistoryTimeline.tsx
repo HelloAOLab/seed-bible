@@ -4,6 +4,7 @@ import { useState, useMemo, useRef } from "preact/hooks";
 import { memo } from "preact/compat";
 
 import { useClickOutside } from "../useClickOutside";
+import { handleGridKeyNav, hasShortcutModifier } from "../../app/keyboardNav";
 import type { TooltipAnchor } from "../Tooltip/Tooltip";
 
 export type Range = {
@@ -117,6 +118,9 @@ type ItemProps =
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   ReadingHistoryItemProps<any> & {
     Tooltip?: ReadingHistoryTooltip;
+    /** The one square Tab lands on; arrow keys move between the others. */
+    isTabStop: boolean;
+    onItemFocus: (id: string) => void;
   };
 
 const Item = memo(
@@ -130,6 +134,8 @@ const Item = memo(
     id,
     isUpcoming,
     Tooltip,
+    isTabStop,
+    onItemFocus,
   }: ItemProps) => {
     const [containerRect, setContainerRect] = useState<DOMRect | null>(null);
 
@@ -161,15 +167,28 @@ const Item = memo(
         id={id}
         aria-label={label}
         aria-pressed={!!selected}
+        tabIndex={isTabStop ? 0 : -1}
         onPointerEnter={(e) =>
           setContainerRect(e.currentTarget.getBoundingClientRect())
         }
         onPointerLeave={() => {
           setContainerRect(null);
         }}
-        onFocus={(e) =>
-          setContainerRect(e.currentTarget.getBoundingClientRect())
-        }
+        onFocus={(e) => {
+          const square = e.currentTarget;
+          onItemFocus(id);
+          // A tap focuses the square after the finger lifts; opening the
+          // tooltip for that would leave it stuck on a phone.
+          if (!square.matches(":focus-visible")) return;
+          // Smooth scrolling would still be moving when the position is
+          // measured, leaving the tooltip off its square.
+          square.scrollIntoView({
+            behavior: "instant",
+            block: "nearest",
+            inline: "nearest",
+          });
+          setContainerRect(square.getBoundingClientRect());
+        }}
         onBlur={() => {
           setContainerRect(null);
         }}
@@ -290,16 +309,46 @@ export function ReadingHistoryTimeline<TTooltipData = unknown>({
   Tooltip,
   footer,
 }: ReadingHistoryTimelineProps<TTooltipData>) {
+  const [focusedId, setFocusedId] = useState<string | null>(null);
+  const tabStopId = useMemo(() => {
+    const items = itemsData.filter((data) => data.type === "item");
+    if (focusedId && items.some((item) => item.id === focusedId)) {
+      return focusedId;
+    }
+    const selected = items.find(
+      (item) =>
+        item.readingHistoryRangeSeconds &&
+        item.range.start === item.readingHistoryRangeSeconds.start &&
+        item.range.end === item.readingHistoryRangeSeconds.end
+    );
+    const today = [...items].reverse().find((item) => !item.isUpcoming);
+    return (selected ?? today ?? items[0])?.id ?? null;
+  }, [itemsData, focusedId]);
+
   return (
     <>
       <div className="reading-history-timeline-container">
-        <div ref={timelineRef} className="reading-history-timeline">
+        <div
+          ref={timelineRef}
+          className="reading-history-timeline"
+          onKeyDown={(event) => {
+            if (event.defaultPrevented || hasShortcutModifier(event)) return;
+            if (
+              handleGridKeyNav(event, event.currentTarget, {
+                itemSelector: ".reading-history-timeline-item",
+              })
+            ) {
+              event.stopPropagation();
+            }
+          }}
+        >
           {itemsData.map((data) => {
             switch (data.type) {
               case "item": {
                 const {
                   id,
                   key,
+                  label,
                   tooltipContentsData,
                   range,
                   handleItemClick,
@@ -319,6 +368,9 @@ export function ReadingHistoryTimeline<TTooltipData = unknown>({
                     style={style}
                     isUpcoming={isUpcoming}
                     Tooltip={Tooltip}
+                    label={label}
+                    isTabStop={id === tabStopId}
+                    onItemFocus={setFocusedId}
                   />
                 );
               }

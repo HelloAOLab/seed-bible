@@ -259,6 +259,7 @@
 .sb-translation-view-mode-option {
   display: flex;
   width: 100%;
+  margin-bottom: 0.3125rem;
   border: none;
   background: transparent;
   color: color-mix(in srgb, var(--sb-font-color), transparent 25%);

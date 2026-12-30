@@ -1,6 +1,5 @@
 import "./TranslationList.css";
 import { useEffect, useMemo, useRef } from "preact/hooks";
-import { handleVerticalListKeyNav } from "../../app/keyboardNav";
 import { useSingleTabStop } from "./useSingleTabStop";
 import { signal } from "@preact/signals";
 import type { ComponentChild } from "preact";
@@ -131,62 +130,7 @@ export function TranslationList(props: TranslationListProps) {
       ref={listRef}
       className="sb-translation-list"
       onScroll={onScroll}
-      onKeyDown={(e) => {
-        if (
-          (e.key === "ArrowLeft" || e.key === "ArrowRight") &&
-          !e.defaultPrevented &&
-          !hasShortcutModifier(e)
-        ) {
-          // Left/Right walk along one row's buttons (name, info, share,
-          // download). On a heading the heading's own handler opens/closes it.
-          const list = e.currentTarget as HTMLElement;
-          const active = document.activeElement as HTMLElement | null;
-          const row = active?.closest(".translation-option-row");
-          if (!active || !row) return;
-          const controls = Array.from(
-            row.querySelectorAll<HTMLElement>(
-              ":is(button, a[href], [role='button']):not([disabled])"
-            )
-          ).filter((el) => el.offsetParent !== null);
-          const index = controls.indexOf(active);
-          if (index === -1) return;
-          const rtl = getComputedStyle(list).direction === "rtl";
-          const step = (e.key === "ArrowRight") !== rtl ? 1 : -1;
-          e.preventDefault();
-          e.stopPropagation();
-          controls[
-            Math.min(Math.max(index + step, 0), controls.length - 1)
-          ]?.focus();
-          return;
-        }
-        if (e.key === "ArrowUp" || e.key === "ArrowDown") {
-          // Keep arrow keys inside the list; stopPropagation prevents the
-          // reader's global window handler from opening search / changing chapter.
-          e.stopPropagation();
-          const list = e.currentTarget as HTMLElement;
-          const active = document.activeElement as HTMLElement | null;
-          const stops = Array.from(
-            list.querySelectorAll<HTMLElement>(LIST_STOP_SELECTOR)
-          ).filter((el) => el.offsetParent !== null);
-          // From a row's own button (info, share, download) the arrows go to
-          // the neighbouring row, not back to the top of the list.
-          const rowPick = active
-            ?.closest(".translation-option-row")
-            ?.querySelector<HTMLElement>("button.sb-translation-pick");
-          if (active && rowPick && active !== rowPick) {
-            const target =
-              stops[stops.indexOf(rowPick) + (e.key === "ArrowDown" ? 1 : -1)];
-            if (target) {
-              e.preventDefault();
-              target.focus();
-            }
-            return;
-          }
-          handleVerticalListKeyNav(e, list, {
-            itemSelector: LIST_STOP_SELECTOR,
-          });
-        }
-      }}
+      onKeyDown={handleListArrowKeys}
     >
       {leadingItem}
       {groups.map((group) => (
@@ -238,6 +182,70 @@ export function TranslationList(props: TranslationListProps) {
 
 const LIST_STOP_SELECTOR =
   "button.sb-translation-list-language, button.sb-translation-pick, button.sb-translation-list-load-more";
+
+/**
+ * Up/Down move between language headings and translations (Home/End jump to
+ * the ends, and nothing wraps). From a row's share, download or info button
+ * they move to the neighbouring row. Left/Right move along a row's own buttons
+ * (the name, info, share, download); on a heading they open and close it,
+ * which the heading handles itself. Claiming the keys also keeps the reader
+ * from turning them into a chapter change or opening search.
+ */
+function handleListArrowKeys(event: KeyboardEvent) {
+  const keys = [
+    "ArrowUp",
+    "ArrowDown",
+    "Home",
+    "End",
+    "ArrowLeft",
+    "ArrowRight",
+  ];
+  if (
+    !keys.includes(event.key) ||
+    event.defaultPrevented ||
+    hasShortcutModifier(event)
+  ) {
+    return;
+  }
+  const list = event.currentTarget as HTMLElement;
+  const active = document.activeElement as HTMLElement | null;
+  if (!active || !list.contains(active)) return;
+  if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+    const row = active.closest(".translation-option-row");
+    if (!row) return;
+    const controls = Array.from(
+      row.querySelectorAll<HTMLElement>(
+        ":is(button, a[href], [role='button']):not([disabled])"
+      )
+    ).filter((el) => el.offsetParent !== null);
+    const index = controls.indexOf(active);
+    if (index === -1) return;
+    const rtl = getComputedStyle(list).direction === "rtl";
+    const step = (event.key === "ArrowRight") !== rtl ? 1 : -1;
+    event.preventDefault();
+    event.stopPropagation();
+    controls[Math.min(Math.max(index + step, 0), controls.length - 1)]?.focus();
+    return;
+  }
+  event.stopPropagation();
+  const stops = Array.from(
+    list.querySelectorAll<HTMLElement>(LIST_STOP_SELECTOR)
+  ).filter((el) => el.offsetParent !== null);
+  if (stops.length === 0) return;
+  const current =
+    stops.find((el) => el === active) ??
+    active
+      .closest(".translation-option-row")
+      ?.querySelector<HTMLElement>("button.sb-translation-pick");
+  const index = current ? stops.indexOf(current) : -1;
+  let next = index;
+  if (event.key === "ArrowDown") next = Math.min(index + 1, stops.length - 1);
+  else if (event.key === "ArrowUp") next = Math.max(index - 1, 0);
+  else if (event.key === "Home") next = 0;
+  else next = stops.length - 1;
+  event.preventDefault();
+  stops[next]?.focus();
+}
 
 /** Books in the Protestant canon, the whole a translation is measured against. */
 const CANON_BOOK_COUNT = 66;
@@ -352,10 +360,8 @@ function TranslationLanguageSection(props: {
         onKeyDown={(event: KeyboardEvent) => {
           if (event.target !== event.currentTarget) return;
           if (hasShortcutModifier(event)) return;
-          if (event.key === "Enter" || event.key === " ") {
-            event.preventDefault();
-            showSig.value = !showSig.value;
-          } else if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+          // Enter and Space are left to the button's own click.
+          if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
             // Always claimed, even with nothing to open or close: left to
             // bubble, the reader would turn it into a chapter change.
             event.preventDefault();

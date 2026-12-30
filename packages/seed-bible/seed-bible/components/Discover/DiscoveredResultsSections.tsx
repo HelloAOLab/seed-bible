@@ -287,19 +287,18 @@ function ContentResultsList(props: {
             key={index}
             className={`sb-discover-item${result.onClick ? " sb-discover-item--clickable" : ""}`}
             // A mouse click anywhere on the card opens it; keyboard and
-            // screen reader users get the button around the image and title.
+            // screen reader users get the button around the title. The image
+            // stays a direct child of the card, which the lone-card layout in
+            // DiscoverContentPanel.css relies on.
             onClick={result.onClick}
           >
+            {resultImage}
             {result.onClick ? (
               <button type="button" className="sb-discover-item-open">
-                {resultImage}
                 <span className="sb-discover-item-title">{result.title}</span>
               </button>
             ) : (
-              <>
-                {resultImage}
-                <span className="sb-discover-item-title">{result.title}</span>
-              </>
+              <span className="sb-discover-item-title">{result.title}</span>
             )}
             {result.description ? (
               <ExpandableText

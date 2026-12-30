@@ -169,22 +169,24 @@ export function TranslationPickerMenuContent(props: {
         }}
         leadingItem={
           props.noneLabel === undefined ? undefined : (
-            <button
-              type="button"
-              className="translation-option flex-between-center-gap-md"
-              onClick={() => pick(null)}
-            >
-              <span className="translation-title inline-flex-start-center-gap-sm">
-                {selectedId ? (
-                  <span className="emptyCircle" aria-hidden="true" />
-                ) : (
-                  <TickIcon height={15} width={15} />
-                )}
-                <span className="translation-description">
-                  {props.noneLabel}
+            <div className="translation-option-row">
+              <button
+                type="button"
+                className="translation-option sb-translation-pick flex-between-center-gap-md"
+                onClick={() => pick(null)}
+              >
+                <span className="translation-title inline-flex-start-center-gap-sm">
+                  {selectedId ? (
+                    <span className="emptyCircle" aria-hidden="true" />
+                  ) : (
+                    <TickIcon height={15} width={15} />
+                  )}
+                  <span className="translation-description">
+                    {props.noneLabel}
+                  </span>
                 </span>
-              </span>
-            </button>
+              </button>
+            </div>
           )
         }
       />
