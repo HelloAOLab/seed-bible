@@ -161,7 +161,7 @@ export const ShareModal = (props: ShareModalProps) => {
       ? {
           key: "session",
           icon: "group",
-          title: t("share-current-session", {
+          title: t("share-copy-session-link", {
             defaultValue: "Copy session link",
           }),
           subtitle: t("share-current-session-subtitle", {
