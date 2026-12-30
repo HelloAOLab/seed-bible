@@ -38,8 +38,12 @@ import {
   type SandboxJsonValue,
   type SandboxMethod,
   type SandboxMethods,
+  type SandboxNewPlaylistItem,
   type SandboxPaneOptions,
   type SandboxPermission,
+  type SandboxPlaylist,
+  type SandboxPlaylistItem,
+  type SandboxPlaylistSummary,
   type SandboxPortalOptions,
   type SandboxRequest,
   type SandboxResponse,
@@ -56,6 +60,9 @@ export type {
   SandboxCapture,
   SandboxMethod,
   SandboxMethods,
+  SandboxNewPlaylistItem,
+  SandboxPlaylist,
+  SandboxPlaylistItem,
   SandboxState,
   SandboxToolDefinition,
   SandboxToolItem,
@@ -104,6 +111,14 @@ export interface TestHostOptions {
   appTranslations?: Record<string, Record<string, string>>;
   /** The extension's own settings, for `sb.settings.get`. */
   settings?: Record<string, string | number | boolean>;
+  /** The user's playlists `sb.playlists` starts with. */
+  playlists?: SandboxPlaylist[];
+  /**
+   * How the user answers when Seed Bible shows them the links an extension
+   * is saving to a playlist. Defaults to saving them; `false` declines, and
+   * the call resolves to `null` with nothing saved.
+   */
+  approveLinks?: boolean;
   /**
    * Answers for calls the stand-in doesn't simulate (Bible text, user data,
    * audio, devices, modals, sensitive requests), or replacements for ones it
@@ -149,6 +164,10 @@ export interface TestHost {
   storage: Map<string, SandboxJsonValue>;
   /** What `sb.clipboard.writeText` copied. */
   clipboard: string[];
+  /** The user's playlists, as `sb.playlists` made or changed them. */
+  playlists: SandboxPlaylist[];
+  /** The links the user was asked to approve, one list per ask. */
+  linkApprovals: string[][];
   /** Every call that got past the permission check, in order. */
   calls: TestCall[];
   /**
@@ -226,6 +245,40 @@ const DEFAULT_STATE: SandboxState = {
   session: null,
   playback: null,
 };
+
+/** The most steps `sb.playlists` lets a playlist end up with, as in the app. */
+const MAX_PLAYLIST_ITEMS = 1000;
+
+/** A new step as `sb.playlists.get` reads it back. */
+function toPlaylistItem(item: SandboxNewPlaylistItem): SandboxPlaylistItem {
+  switch (item.type) {
+    case "passage":
+      return {
+        type: "passage",
+        passage: item.passage,
+        translationId: item.translationId ?? null,
+        note: item.note ?? null,
+        noteTitle: item.noteTitle ?? null,
+        compareWith: [],
+      };
+    case "note":
+      return { type: "note", title: item.title ?? null, text: item.text };
+    case "link":
+      return {
+        type: "link",
+        title: item.title ?? null,
+        url: new URL(item.url).href,
+      };
+  }
+}
+
+const playlistSummary = ({
+  items,
+  ...summary
+}: SandboxPlaylist): SandboxPlaylistSummary => ({
+  ...summary,
+  itemCount: items.length,
+});
 
 class TestHostError extends Error {
   constructor(
@@ -312,6 +365,8 @@ export async function createTestHost(
     opened: [],
     storage: new Map(),
     clipboard: [],
+    playlists: structuredClone(options.playlists ?? []),
+    linkApprovals: [],
     calls: [],
     requests: [],
     discoverProviders: new Set(),
@@ -419,6 +474,26 @@ export async function createTestHost(
     });
   }
 
+  const findPlaylist = (id: string) => {
+    const playlist = host.playlists.find((playlist) => playlist.id === id);
+    if (!playlist) {
+      throw new TestHostError("not_found", `No playlist '${id}'.`);
+    }
+    return playlist;
+  };
+
+  /** Whether the user lets these steps' links be saved, asking if any. */
+  const approveLinks = (items: SandboxNewPlaylistItem[]) => {
+    const links = items.flatMap((item) =>
+      item.type === "link" ? [new URL(item.url).href] : []
+    );
+    if (links.length === 0) {
+      return true;
+    }
+    host.linkApprovals.push(links);
+    return options.approveLinks ?? true;
+  };
+
   const answer = async (
     method: SandboxMethod,
     params: unknown,
@@ -503,6 +578,52 @@ export async function createTestHost(
       case "clipboard.writeText":
         host.clipboard.push(p.text as string);
         return null;
+      case "playlists.list":
+        return host.playlists.map(playlistSummary);
+      case "playlists.get":
+        return findPlaylist(p.id as string);
+      case "playlists.create": {
+        const {
+          title,
+          description,
+          items = [],
+        } = params as SandboxMethods["playlists.create"]["params"];
+        if (!approveLinks(items)) {
+          return null;
+        }
+        const now = Date.now();
+        const id = `playlist-${host.playlists.length + 1}`;
+        const playlist: SandboxPlaylist = {
+          id,
+          title: title.trim(),
+          description: description ?? null,
+          itemCount: items.length,
+          shareUrl: `https://seedbible.org/playlist/test-user/${id}`,
+          createdAt: now,
+          updatedAt: now,
+          items: items.map(toPlaylistItem),
+        };
+        host.playlists.push(playlist);
+        return playlistSummary(playlist);
+      }
+      case "playlists.addItems": {
+        const { id, items } =
+          params as SandboxMethods["playlists.addItems"]["params"];
+        const playlist = findPlaylist(id);
+        if (playlist.items.length + items.length > MAX_PLAYLIST_ITEMS) {
+          throw new TestHostError(
+            "limit_exceeded",
+            `A playlist can have at most ${MAX_PLAYLIST_ITEMS} steps.`
+          );
+        }
+        if (!approveLinks(items)) {
+          return null;
+        }
+        playlist.items.push(...items.map(toPlaylistItem));
+        playlist.itemCount = playlist.items.length;
+        playlist.updatedAt = Date.now();
+        return playlistSummary(playlist);
+      }
       case "discover.register":
       case "chats.register":
       case "discover.unregister":

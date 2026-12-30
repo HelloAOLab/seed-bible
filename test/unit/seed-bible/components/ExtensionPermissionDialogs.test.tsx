@@ -246,7 +246,7 @@ describe("extension permission dialogs", () => {
           title: "Only if you agree later",
           cards: [
             {
-              title: "Your highlights, notes and saves",
+              title: "Your highlights, notes, saves and playlists",
               lines: [
                 "Add and remove your highlightsSensitive",
                 "Read your notesSensitive",

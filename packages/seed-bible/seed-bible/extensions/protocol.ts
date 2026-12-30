@@ -27,6 +27,8 @@ export const SANDBOX_PERMISSIONS = [
   "notes:write",
   "saves:read",
   "saves:write",
+  "playlists:read",
+  "playlists:write",
   "profile:read",
   "chat:respond",
   "chat:shared",
@@ -76,7 +78,7 @@ export interface SandboxPermissionInfo {
 /**
  * The policy for each permission. Reading what the extension is working
  * with — the passage, the selection, and the user's own reading history,
- * highlights and saves — can be required, and so can the low-risk actions
+ * highlights, saves and playlists — can be required, and so can the low-risk actions
  * the user starts themselves (reading aloud, copying, showing a CasualOS
  * view). Anything that changes the user's data, identifies them, reads
  * their private writing, involves other people, or uses their microphone or
@@ -100,6 +102,13 @@ export const SANDBOX_PERMISSION_INFO: Record<
   "notes:write": { risk: "high", requirable: false, implies: ["notes:read"] },
   "saves:read": { risk: "medium", requirable: true },
   "saves:write": { risk: "high", requirable: false, implies: ["saves:read"] },
+  "playlists:read": { risk: "medium", requirable: true },
+  // Playlists are shared with other people, so what's written reaches them.
+  "playlists:write": {
+    risk: "high",
+    requirable: false,
+    implies: ["playlists:read"],
+  },
   "profile:read": { risk: "high", requirable: false },
   // It only ever sees the chats the user adds it to, which is a choice made
   // in the moment, so a chat extension may require it.
@@ -425,6 +434,87 @@ export interface SandboxSave {
   /** Milliseconds since the epoch. */
   createdAt: number;
 }
+
+/** One of the user's playlists, without its steps (`sb.playlists.list`). */
+export interface SandboxPlaylistSummary {
+  /** For `sb.playlists.get` and `addItems`. */
+  id: string;
+  title: string | null;
+  description: string | null;
+  /** How many steps it has. */
+  itemCount: number;
+  /** The playlist's page, the link the user shares it by. */
+  shareUrl: string;
+  /** Milliseconds since the epoch. */
+  createdAt: number;
+  /** Milliseconds since the epoch. */
+  updatedAt: number;
+}
+
+/** A playlist with its steps, in order (`sb.playlists.get`). */
+export interface SandboxPlaylist extends SandboxPlaylistSummary {
+  items: SandboxPlaylistItem[];
+}
+
+/** One step of a playlist, as `sb.playlists.get` reads it. */
+export type SandboxPlaylistItem =
+  | {
+      type: "passage";
+      passage: SandboxReference;
+      /** Null when the step follows whatever translation the reader has open. */
+      translationId: string | null;
+      /** The step's note as plain text; null when it has none. */
+      note: string | null;
+      noteTitle: string | null;
+      /** A compare step's other passages, shown beside `passage`; else empty. */
+      compareWith: SandboxReference[];
+    }
+  | {
+      /** Text between passages, such as an introduction or a question. */
+      type: "note";
+      title: string | null;
+      /** Plain text. */
+      text: string;
+    }
+  | {
+      /** A web page or video. */
+      type: "link";
+      title: string | null;
+      url: string;
+    };
+
+/**
+ * A step to add with `sb.playlists.create` or `addItems`. Text is plain:
+ * blank lines become paragraphs, as for notes.
+ */
+export type SandboxNewPlaylistItem =
+  | {
+      type: "passage";
+      passage: SandboxReference;
+      /** Left out, the step follows whatever translation the reader has open. */
+      translationId?: string;
+      /** Up to 10,000 characters. */
+      note?: string;
+      /** Up to 200 characters. */
+      noteTitle?: string;
+    }
+  | {
+      type: "note";
+      /** Up to 200 characters. */
+      title?: string;
+      /** 1–10,000 characters. */
+      text: string;
+    }
+  | {
+      /**
+       * An `https:` link, on any host. Seed Bible shows the user every link
+       * and saves only if they agree.
+       */
+      type: "link";
+      url: string;
+      /** Up to 200 characters. */
+      title?: string;
+    };
 
 /** One sitting with a chapter; times in milliseconds since the epoch. */
 export interface SandboxReadingEvent {
@@ -1017,6 +1107,25 @@ export interface SandboxMethods {
     result: null;
   };
   "saves.remove": { params: { id: string }; result: null };
+  "playlists.list": {
+    params: Record<string, never>;
+    result: SandboxPlaylistSummary[];
+  };
+  "playlists.get": { params: { id: string }; result: SandboxPlaylist };
+  /** Null if the user didn't agree to the links in `items`. */
+  "playlists.create": {
+    params: {
+      title: string;
+      description?: string;
+      items?: SandboxNewPlaylistItem[];
+    };
+    result: SandboxPlaylistSummary | null;
+  };
+  /** Null if the user didn't agree to the links in `items`. */
+  "playlists.addItems": {
+    params: { id: string; items: SandboxNewPlaylistItem[] };
+    result: SandboxPlaylistSummary | null;
+  };
   "history.list": {
     params: { from: number; to: number };
     result: SandboxReadingEvent[];
@@ -1202,6 +1311,10 @@ export const SANDBOX_METHOD_PERMISSIONS: Partial<
   "saves.list": "saves:read",
   "saves.add": "saves:write",
   "saves.remove": "saves:write",
+  "playlists.list": "playlists:read",
+  "playlists.get": "playlists:read",
+  "playlists.create": "playlists:write",
+  "playlists.addItems": "playlists:write",
   "history.list": "reading:history",
   "profile.get": "profile:read",
   // A provider is told which chapter is open every time it's asked.

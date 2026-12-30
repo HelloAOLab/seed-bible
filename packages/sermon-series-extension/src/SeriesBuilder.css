@@ -1,0 +1,65 @@
+.sermon-series {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1rem;
+  color: var(--sb-font-color);
+  font-size: var(--sb-font-size-14);
+}
+
+.sermon-series-intro,
+.sermon-series-note {
+  margin: 0;
+  opacity: 0.75;
+}
+
+.sermon-series-week {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0.75rem 1rem 1rem;
+  border: 1px solid var(--sb-divider-color);
+  border-radius: var(--sb-radius-lg);
+}
+
+.sermon-series-week legend {
+  padding: 0 0.25rem;
+  font-size: var(--sb-font-size-15);
+  font-weight: 600;
+}
+
+.sermon-series-week > button {
+  align-self: flex-start;
+}
+
+.sermon-series-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.sermon-series-error {
+  margin: 0;
+  color: var(--sb-error-color);
+}
+
+.sermon-series-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--sb-divider-color);
+}
+
+.sermon-series-saved {
+  margin: 0;
+  font-size: var(--sb-font-size-16);
+  font-weight: 600;
+}
+
+.sermon-series-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}

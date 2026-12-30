@@ -1,0 +1,34 @@
+.sb-extension-playlist-links {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  max-height: 40vh;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.sb-extension-playlist-link {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--sb-radius-md);
+  background: color-mix(in srgb, var(--sb-font-color), transparent 94%);
+  font-size: var(--sb-font-size-13);
+  overflow-wrap: anywhere;
+}
+
+.sb-extension-playlist-link-title {
+  font-weight: 600;
+}
+
+.sb-extension-playlist-link-url {
+  color: color-mix(in srgb, var(--sb-font-color), transparent 35%);
+}
+
+.sb-extension-playlist-link-host {
+  color: var(--sb-font-color);
+  font-weight: 600;
+}
