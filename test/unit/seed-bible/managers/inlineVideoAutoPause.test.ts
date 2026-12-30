@@ -174,6 +174,7 @@ describe("startInlineVideoAutoPause", () => {
 
   it("pauses the video again only when a playlist starts in a tab that had none", () => {
     const s = track(setup());
+    s.onScreenTabIds.value = ["tab-1", "tab-2"];
     s.discover.playInline(video);
     s.playlistTabIds.value = ["tab-1"];
     s.discover.markInlineVideoPlaying();
@@ -190,6 +191,17 @@ describe("startInlineVideoAutoPause", () => {
 
     s.playlistTabIds.value = ["tab-2", "tab-1"];
     expect(s.discover.inlineVideoPaused.value).toBe(true);
+  });
+
+  it("lets the video play when a playlist starts in a tab off screen, then or once that tab is shown beside it", () => {
+    const s = track(setup());
+    s.discover.playInline(video);
+
+    s.playlistTabIds.value = ["tab-2"];
+    expect(s.discover.inlineVideoPaused.value).toBe(false);
+
+    s.onScreenTabIds.value = ["tab-1", "tab-2"];
+    expect(s.discover.inlineVideoPaused.value).toBe(false);
   });
 
   it("pauses the video when the app goes to the background on a phone, and doesn't resume it on return", () => {

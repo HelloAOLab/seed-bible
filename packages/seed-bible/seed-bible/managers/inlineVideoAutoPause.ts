@@ -37,7 +37,8 @@ export interface InlineVideoAutoPauseOptions {
 /**
  * Pauses the reader's inline video when nobody would want it to keep playing:
  * the reader is covered, its tab leaves the screen, other audio starts (chapter
- * narration or a playlist), or the app goes to the background on a phone.
+ * narration, or a playlist in a tab on screen), or the app goes to the
+ * background on a phone.
  * Starting the video pauses chapter narration in turn, so the two never play
  * at once. (A playlist isn't paused when the video starts: it's a way of
  * reading, not a sound.)
@@ -84,10 +85,14 @@ export function startInlineVideoAutoPause(
       if (audioPlayback.isAnyPlaying.value) pause();
     }),
     // Selecting a playlist's tab, such as its side of a split view, isn't a
-    // playlist starting.
+    // playlist starting. One starting off screen (a group session's host can
+    // start one in the session's tab) isn't what the reader is following.
     effect(() => {
       const tabs = options.playlistTabIds.value;
-      const started = tabs.some((id) => !playlistTabs.includes(id));
+      const onScreen = options.onScreenTabIds.peek();
+      const started = tabs.some(
+        (id) => !playlistTabs.includes(id) && onScreen.includes(id)
+      );
       playlistTabs = tabs;
       if (started) pause();
     }),
