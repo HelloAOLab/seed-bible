@@ -1,5 +1,7 @@
+import { RegistryPanel, canSubmit } from "../Registry/RegistryPanel";
 import { EmptyState } from "../EmptyState/EmptyState";
 import "./ExtensionsPage.css";
+import { extensionReviewAddress } from "../../managers/ExtensionReviewsManager";
 import { useSignal } from "@preact/signals";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import {
@@ -72,7 +74,11 @@ function ExtensionCard(props: {
   const url = extension && "url" in extension ? extension.url : null;
   const uploader = useExtensionUploader(state.extensions, entry.id, url);
   const builtIn = catalog.isBuiltIn(entry);
-  const review = useExtensionReview(state.extensionReviews, entry.id, builtIn);
+  const review = useExtensionReview(
+    state.extensionReviews,
+    extensionReviewAddress(entry.id, entry.registryReleaseId),
+    builtIn
+  );
   let sourceHost: string | null = null;
   try {
     sourceHost = url ? new URL(url).host : null;
@@ -150,6 +156,7 @@ export function ExtensionsPage(props: { state: SeedBibleState }) {
   const { t } = useI18n();
   const catalog = useExtensionCatalog(state);
   const searchQuery = useSignal("");
+  const publishing = useSignal(false);
   const filter = useSignal<Filter>("all");
 
   const openEntry = catalog.entries.find(
@@ -177,6 +184,15 @@ export function ExtensionsPage(props: { state: SeedBibleState }) {
     );
   }
 
+  if (publishing.value && canSubmit(state))
+    return (
+      <div className="sb-section-page sb-extensions-page sb-extensions-publisher">
+        <Button icon="arrow_back" onClick={() => (publishing.value = false)}>
+          {t("registry-back")}
+        </Button>
+        <RegistryPanel state={state} />
+      </div>
+    );
   const inFilter = (entry: ExtensionListEntry, key: Filter) => {
     switch (key) {
       case "all":
@@ -322,6 +338,14 @@ export function ExtensionsPage(props: { state: SeedBibleState }) {
               {filterButton("built-in", t("extensions-page-filter-built-in"))}
               {filterButton("linked", t("extensions-page-filter-linked"))}
             </>
+          )}
+          {canSubmit(state) && (
+            <SectionNavItem
+              icon="publish"
+              label={t("extensions-submit", { defaultValue: "My submissions" })}
+              selected={false}
+              onClick={() => (publishing.value = true)}
+            />
           )}
         </>
       }

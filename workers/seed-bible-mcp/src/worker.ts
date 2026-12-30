@@ -1,7 +1,18 @@
+import type { Images } from "../registry/cloudflare";
+import { registryClient, type RegistryNamespace } from "../registry/writer";
+export { RegistryWriter } from "../registry/writer";
+import { prefix } from "../registry/service";
 // Cloudflare Workers entrypoint.
 import { handleRequest } from "./handler";
 
 export interface Env {
+  REGISTRY_WRITER?: RegistryNamespace;
+  REGISTRY_IMAGES?: Images;
+  REGISTRY_SERVICE_USER?: string;
+  REGISTRY_KEY_ID?: string;
+  REGISTRY_SIGNING_KEY?: string;
+  REGISTRY_AUDIENCE?: string;
+
   /** Optional override for the Free Use Bible API base URL. */
   BIBLE_API_BASE?: string;
   /**
@@ -32,7 +43,13 @@ export interface Env {
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
+    const registry = registryClient(env);
+    if (new URL(request.url).pathname.startsWith(prefix))
+      return registry
+        ? registry.handle(request)
+        : new Response("Registry disabled", { status: 404 });
     return handleRequest(request, {
+      registry,
       apiBase: env.BIBLE_API_BASE,
       authSecret: env.AUTH_SECRET,
       recordsEndpoint: env.SEED_BIBLE_RECORDS_ENDPOINT,
