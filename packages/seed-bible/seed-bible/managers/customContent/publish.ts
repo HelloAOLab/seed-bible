@@ -8,11 +8,14 @@ import {
 } from "./chapterIndex";
 import {
   collectionChapterKeys,
+  isFeaturedOnToday,
   loadCollectionChapterSources,
 } from "./collectionChapters";
+import { buildFeaturedRecord } from "./featured";
 import { buildRecentRecord } from "./recent";
 import {
   CONTENT_CHAPTER_INDEX_ADDRESS,
+  CONTENT_FEATURED_ADDRESS,
   CONTENT_RECENT_ADDRESS,
   CONTENT_CHAPTER_MARKER,
   CONTENT_ITEM_MARKER,
@@ -285,21 +288,35 @@ export async function publishChapters(
     ),
     "save the chapter index"
   );
-  // Only Today's recent sections read this, and the chapters it summarizes
-  // are already out, so a failed write is no reason to call the publish a
-  // failure. The next publish writes it again.
-  try {
-    assertStored(
-      await store.recordData(
-        recordName,
-        CONTENT_RECENT_ADDRESS,
-        buildRecentRecord(items, now, defaultAuthor),
-        CONTENT_LIBRARY_MARKER
-      ),
-      "save the recent items"
-    );
-  } catch (error) {
-    console.warn("Could not update the library's recent items", error);
+  // Only Today's sections read these, and the chapters they summarize are
+  // already out, so a failed write is no reason to call the publish a
+  // failure. The next publish writes them again.
+  const summaries = [
+    {
+      address: CONTENT_RECENT_ADDRESS,
+      data: buildRecentRecord(items, now, defaultAuthor),
+      what: "recent items",
+    },
+    {
+      address: CONTENT_FEATURED_ADDRESS,
+      data: buildFeaturedRecord(sources, now, defaultAuthor),
+      what: "featured content",
+    },
+  ];
+  for (const { address, data, what } of summaries) {
+    try {
+      assertStored(
+        await store.recordData(
+          recordName,
+          address,
+          data,
+          CONTENT_LIBRARY_MARKER
+        ),
+        `save the ${what}`
+      );
+    } catch (error) {
+      console.warn(`Could not update the library's ${what}`, error);
+    }
   }
   return index;
 }
@@ -333,7 +350,7 @@ export async function readChapterIndex(
  * Rebuilds the chapters a library's playlist or reading plan was shown on
  * (`before`, as stored until now) and is shown on now (`after`), so Discover
  * follows it being published, unpublished, renamed or given other passages.
- * Does nothing when it's on no chapter either way.
+ * Does nothing when it's on no chapter and isn't featured on Today either way.
  */
 export async function publishCollectionChange(
   store: ContentRecordStore,
@@ -345,7 +362,8 @@ export async function publishCollectionChange(
     ...collectionChapterKeys(before),
     ...collectionChapterKeys(after),
   ]);
-  if (keys.size > 0) {
+  // One without passages is on no chapter, but Today can still list it.
+  if (keys.size > 0 || isFeaturedOnToday(before) || isFeaturedOnToday(after)) {
     await publishChapters(store, recordName, { keys });
   }
 }

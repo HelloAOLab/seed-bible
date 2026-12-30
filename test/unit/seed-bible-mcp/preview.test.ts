@@ -152,6 +152,7 @@ describe("getCustomBrandingPreview", () => {
     const result = await preview();
 
     expect(failing(result)).toEqual([]);
+    expect(result.contrast).toEqual([]);
     expect(result).toMatchObject({
       branding: {
         id: "c_grace",
@@ -262,6 +263,95 @@ describe("getCustomBrandingPreview", () => {
     expect(
       result.checks.find((c: any) => c.check === "publishedContent").detail
     ).toContain("createContentLibrary()");
+  });
+
+  it("flags text a theme makes hard to read, in each theme, with the nearest shade that reads", async () => {
+    // The two problems found by eye on a real sample: blue text on pale-blue
+    // tab chips, and white text on dark mode's secondary buttons.
+    saveBranding(
+      finishedSample({
+        variants: [
+          variant("Grace Light", "light", {
+            themes: { primaryColor: "#60a5fa", secondaryColor: "#dbeafe" },
+          }),
+          variant("Grace Dark", "dark", {
+            logoUrl: "https://cdn.test/white.png",
+            themes: { secondaryColor: "#93c5fd" },
+          }),
+        ],
+      })
+    );
+    addItem("a", "published", [["JHN", 3]]);
+
+    const result = await preview();
+
+    expect(failing(result)).toEqual(["contrast"]);
+    expect(result.ready).toBe(false);
+    const detail = result.checks.find(
+      (c: any) => c.check === "contrast"
+    ).detail;
+    expect(detail).toContain("“Grace Light”");
+    expect(detail).toContain("“Grace Dark”");
+
+    const light = result.contrast.find(
+      (w: any) =>
+        w.theme === "Grace Light" &&
+        w.pair === "Primary on secondary (selected tabs)"
+    );
+    expect(light).toMatchObject({
+      themeId: "Grace Light",
+      foreground: { key: "primaryColor", color: "#60a5fa" },
+      background: { key: "secondaryColor", color: "#dbeafe" },
+      nearestContrastFixedKey: "primaryColor",
+    });
+    expect(light.ratio).toBeLessThan(4.5);
+    expect(light.detail).toContain(
+      `The nearest shade of primaryColor that reaches 4.5:1 is ${light.nearestContrastFixedColor}`
+    );
+
+    const dark = result.contrast.find(
+      (w: any) =>
+        w.theme === "Grace Dark" && w.pair === "Secondary text on secondary"
+    );
+    // The light text stays; the button behind it gets darker.
+    expect(dark).toMatchObject({
+      foreground: { key: "secondaryFontColor" },
+      background: { key: "secondaryColor", color: "#93c5fd" },
+      nearestContrastFixedKey: "secondaryColor",
+    });
+    expect(dark.nearestContrastFixedColor).toMatch(/^#[0-9a-f]{6}$/);
+  });
+
+  it("checks colors written as names, and says which pairs it couldn't measure", async () => {
+    saveBranding(
+      finishedSample({
+        variants: [
+          variant("Grace Light", "light", {
+            themes: { primaryColor: "yellow", primaryFontColor: "white" },
+          }),
+          variant("Grace Dark", "dark", {
+            logoUrl: "https://cdn.test/white.png",
+            themes: { readerToolbarBackground: "transparent" },
+          }),
+        ],
+      })
+    );
+    addItem("a", "published", [["JHN", 3]]);
+
+    const result = await preview();
+
+    expect(failing(result)).toEqual(["contrast"]);
+    expect(
+      result.contrast.find((w: any) => w.pair === "Primary text on primary")
+    ).toMatchObject({
+      foreground: { key: "primaryFontColor", color: "#ffffff" },
+      background: { key: "primaryColor", color: "#ffff00" },
+    });
+    expect(
+      result.checks.find((c: any) => c.check === "contrast").detail
+    ).toContain(
+      "Not measured, because a color is transparent, inherited or see-through: Reader toolbar text on reader toolbar background in “Grace Dark”"
+    );
   });
 
   it("answers an unknown branding with an error, not a preview", async () => {

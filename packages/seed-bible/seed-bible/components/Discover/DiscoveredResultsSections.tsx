@@ -8,6 +8,9 @@ import type {
   DiscoverReference,
 } from "../../managers/DiscoverManager";
 import type { TranslationBook } from "../../managers/FreeUseBibleAPI";
+import { formatDuration } from "../../managers/ExtensionDiscoverKinds";
+import { isPlayableVideo } from "../../managers/resolveLinkMedia";
+import { SHARED_CONTENT_TYPES } from "../../managers/DiscoverSharedContentTypes";
 import { translateTitle } from "../../app/utils";
 import { ExpandableText } from "../ExpandableText/ExpandableText";
 import { DiscoverSection, DiscoverEmpty } from "./DiscoverSection";
@@ -276,11 +279,18 @@ function ContentResultsList(props: {
             onClick={result.onClick}
           >
             {result.image ? (
-              <img
-                className="sb-discover-item-image"
-                src={result.image}
-                alt=""
-              />
+              isVideoResult(result) ? (
+                <VideoThumbnail
+                  image={result.image}
+                  durationSeconds={result.durationSeconds}
+                />
+              ) : (
+                <img
+                  className="sb-discover-item-image"
+                  src={result.image}
+                  alt=""
+                />
+              )
             ) : null}
             <span className="sb-discover-item-title">{result.title}</span>
             {result.description ? (
@@ -299,6 +309,41 @@ function ContentResultsList(props: {
         )
       )}
     </ul>
+  );
+}
+
+/**
+ * Whether a result is a video: one an extension declared as one, or one whose
+ * media is a link core can play.
+ */
+function isVideoResult(result: DiscoverContentResult): boolean {
+  return (
+    result.contentType === SHARED_CONTENT_TYPES.video ||
+    (!!result.media && isPlayableVideo(result.media.url))
+  );
+}
+
+/**
+ * A video's preview image, dimmed under a play button so it reads as
+ * something to watch rather than a picture, with the running time in the
+ * corner when the source knows it.
+ */
+function VideoThumbnail(props: { image: string; durationSeconds?: number }) {
+  return (
+    <div className="sb-discover-item-video">
+      <img className="sb-discover-item-image" src={props.image} alt="" />
+      <span
+        className="sb-discover-item-video-play material-symbols-outlined"
+        aria-hidden="true"
+      >
+        play_arrow
+      </span>
+      {props.durationSeconds != null ? (
+        <span className="sb-discover-item-video-duration">
+          {formatDuration(props.durationSeconds)}
+        </span>
+      ) : null}
+    </div>
   );
 }
 

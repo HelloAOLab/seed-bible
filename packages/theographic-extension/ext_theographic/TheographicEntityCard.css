@@ -206,7 +206,6 @@
 .sb-theographic-card-description {
   max-height: 18.75rem;
   overflow-y: auto;
-  overscroll-behavior: contain;
   scrollbar-width: none;
   border: 1px solid var(--sb-divider-color);
   padding: 5px;

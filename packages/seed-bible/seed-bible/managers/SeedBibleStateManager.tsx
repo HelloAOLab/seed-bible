@@ -19,17 +19,27 @@ import {
   getTodayPageRedirect,
   isTodayPagePath,
   openTodayAnnotationThread,
+  openTodayFeatured,
   openTodayPassage,
   shouldRedirectToTodayPage,
   type TodayManager,
   type TodayPassageTarget,
 } from "../managers/TodayManager";
-import { isMinimalEmbedUrl } from "../managers/EmbedMode";
+import {
+  isCompactEmbedUrl,
+  isMinimalEmbedUrl,
+  isDesktopShowcaseEmbedUrl,
+  isShowcaseEmbedUrl,
+} from "../managers/EmbedMode";
 import {
   TodayPane,
   TodayPaneTitle,
   type TodayScreenProps,
 } from "../components/TodayPane/TodayPane";
+import {
+  NOTIFICATIONS_MODAL_ID,
+  NotificationsFeed,
+} from "../components/NotificationsFeed/NotificationsFeed";
 import { openExtensionConsentModal } from "../components/ExtensionConsentModal/ExtensionConsentModal";
 import { AboutPage, AboutPaneTitle } from "../components/AboutPage/AboutPage";
 import {
@@ -51,6 +61,7 @@ import {
   parseSharedPagePath,
   type SharedPageKind,
 } from "../managers/SharedPagePath";
+import { firstFontFamily } from "../app/fontStylesheets";
 import type { TodayChurchSources } from "../components/TodayPane/ChurchSections";
 import type {
   FinishedPlaylist,
@@ -185,10 +196,19 @@ import {
 } from "../managers/CustomContentManager";
 import {
   createShowcaseManager,
-  showcaseTitle,
-  showcaseTokenFrom,
+  nameAfterThe,
+  namesABible,
+  isShowcaseBrandingGone,
+  showcaseCustomizationLocator,
+  showcaseMeta,
   type ShowcaseManager,
+  type ShowcaseMeta,
 } from "./ShowcaseManager";
+import {
+  buildShowcasePath,
+  getShowcaseRedirect,
+  parseShowcasePath,
+} from "./ShowcasePath";
 import {
   createContentImportClient,
   type ContentImportService,
@@ -197,6 +217,10 @@ import {
   createCustomDomainManager,
   type CustomDomainManager,
 } from "../managers/CustomDomainManager";
+import {
+  createGettingStartedManager,
+  type GettingStartedManager,
+} from "../managers/GettingStartedManager";
 import {
   createCustomizationsManager,
   CUSTOMIZATION_FONT_FIELDS,
@@ -215,6 +239,7 @@ import {
   signal,
   untracked,
   type ReadonlySignal,
+  type Signal,
 } from "@preact/signals";
 import {
   createReadingHistoryManager,
@@ -255,6 +280,15 @@ import {
 } from "../managers/FriendsManager";
 import { createFriendReadLimiter } from "./friendContentFreshness";
 import {
+  createNotificationsManager,
+  NEW_NOTIFICATIONS_TOAST_KEY,
+  type NotificationsManager,
+} from "./NotificationsManager";
+import {
+  createPushNotificationsManager,
+  type PushNotificationsManager,
+} from "./PushNotificationsManager";
+import {
   createFriendContentManager,
   type FriendContentManager,
 } from "./FriendContentManager";
@@ -272,8 +306,10 @@ import {
   type SessionStartPosition,
 } from "../managers/SessionsManager";
 import {
+  annotationVerseNumbers,
   createAnnotationsManager,
   type Annotation,
+  type AnnotationBranding,
   type AnnotationsManager,
 } from "../managers/AnnotationsManager";
 import { syncAnnotationConflictModal } from "../components/AnnotationConflictModal/AnnotationConflictModal";
@@ -500,6 +536,16 @@ export interface AppState {
    */
   isMinimalEmbed: ReadonlySignal<boolean>;
   /**
+   * A showcase page's reader frame (`?embed=showcase`): a compact embed that
+   * also shows the branding's featured content.
+   */
+  isShowcaseEmbed: ReadonlySignal<boolean>;
+  /**
+   * An embed drawn in the compact chrome, without the sidebar or the full
+   * toolbar: every embed but a showcase page's desktop frame.
+   */
+  isCompactEmbed: ReadonlySignal<boolean>;
+  /**
    * Phone layout, or a compact embed. Drives the swipe reader, mobile
    * header, and floating chapter nav — not pane placement or the sidebar.
    */
@@ -672,6 +718,15 @@ export interface AppState {
    */
   toggleDiscoverSearch: () => void;
 
+  /** Shows the Today screen, dismissing whatever would cover it. */
+  openTodayScreen: () => void;
+
+  /**
+   * Closes a tab because the user asked to. When it was the last one, opens
+   * the Today screen rather than leaving an empty reader.
+   */
+  closeTab: (tabId: string) => void;
+
   /**
    * Whether crawlers should be told not to index this page: when it previews
    * as a friend link (see `canonicalUrl`), or shows a sample branding.
@@ -778,6 +833,16 @@ export interface SeedBibleState {
   customContent: CustomContentManager;
   /** The Today screen: its open state and the data its cards read. */
   today: TodayManager;
+  /**
+   * Friend requests, update notices and the like: what's unread, what's been
+   * dismissed, and whether the list is open. See docs/notifications.md.
+   */
+  notifications: NotificationsManager;
+  /**
+   * Push notifications on this device: whether they can work here, and
+   * turning them on or off. See docs/notifications.md §7.
+   */
+  pushNotifications: PushNotificationsManager;
   /**
    * What the Today screen is drawn with, so the Custom Branding editor can
    * draw the same sections the screen shows.
@@ -902,10 +967,17 @@ export interface SeedBibleState {
   /** The content import worker, which also hands samples over. Null when the build has none. */
   contentImportService: ContentImportService | null;
   /**
-   * The sample showcase page the link opened (`&showcase=`), which takes the
-   * place of the reader; null on every other page.
+   * Whether the dialog for claiming the active sample branding is open. Today's
+   * sample card opens it, and so does arriving at a sample's claim link.
    */
-  showcase: ShowcaseManager | null;
+  sampleClaimOpen: Signal<boolean>;
+  /** The welcome kit after claiming a sample, and the editor's Getting started screen. */
+  gettingStarted: GettingStartedManager;
+  /**
+   * The sample showcase page the address shows (`/{lang}/showcase/{token}`),
+   * which takes the place of the reader; null on every other page.
+   */
+  showcase: ReadonlySignal<ShowcaseManager | null>;
   /** Moves the open editor to another screen. */
   showCustomizationEditorSection: (
     section: CustomizationEditorSection | null
@@ -920,6 +992,22 @@ export interface SeedBibleState {
   editLibraryPlaylist: (playlist: Playlist) => void;
   createLibraryReadingPlan: () => void;
   editLibraryReadingPlan: (plan: ReadingPlanMetadata) => void;
+  /**
+   * Leaves the Custom Branding editor to write a note on the passage being
+   * read, saved as the branding's, and comes back to its library afterwards.
+   */
+  createLibraryAnnotation: () => void;
+  /**
+   * Leaves the Custom Branding editor to edit one of its library's notes,
+   * with the reader on the note's passage, and comes back to the library
+   * once it's saved or cancelled.
+   */
+  editLibraryAnnotation: (note: Annotation) => void;
+  /**
+   * Deletes one of the open library's notes, from Discover too, then reads
+   * the library's notes again. Rethrows if it couldn't be deleted.
+   */
+  deleteLibraryAnnotation: (note: Annotation) => Promise<void>;
 
   /** True when the Profile screen is showing. */
   isProfileOpen: ReadonlySignal<boolean>;
@@ -1025,6 +1113,7 @@ import {
   ADD_FRIEND_PARAM,
   PERSON_PARAM,
 } from "../components/FriendsPane/friendLinks";
+import { safeLocalStorage } from "../app/localStorage";
 
 /**
  * Creates and wires the full Seed Bible application state graph.
@@ -1140,14 +1229,14 @@ export function createSeedBibleState(
   ) {
     const basePath = options.config?.basePath ?? "";
     const url = new URL(window.location.href);
-    const todayPage = getTodayPageRedirect(
-      url,
-      basePath,
+    const language =
       getUrlLanguage(url, basePath) ??
-        getInitialLanguage(options.config?.acceptedLanguages ?? [])
-    );
-    if (todayPage) {
-      window.history.replaceState(window.history.state, "", todayPage);
+      getInitialLanguage(options.config?.acceptedLanguages ?? []);
+    const redirect =
+      getShowcaseRedirect(url, basePath, language) ??
+      getTodayPageRedirect(url, basePath, language);
+    if (redirect) {
+      window.history.replaceState(window.history.state, "", redirect);
     }
   }
 
@@ -1206,7 +1295,27 @@ export function createSeedBibleState(
       bookmarks.isPanelOpen.value = false;
     }
   });
-  const friends = createFriendsManager(os, login);
+  // Before friends, which tells it about each request sent. A push arriving
+  // while the app is open re-reads the notifications, and tapping one opens
+  // the list in this window (both created further down).
+  const pushNotifications = createPushNotificationsManager({
+    os,
+    login,
+    publicOrigin: options.config?.publicOrigin,
+    onPushReceived: () => void notifications.refresh(),
+    onOpenRequested: () => {
+      // A showcase page takes the whole app's place and draws no modals.
+      if (showcase.peek() !== null) {
+        return false;
+      }
+      notifications.openFeed();
+      return true;
+    },
+  });
+  const friends = createFriendsManager(os, login, {
+    onRequestSent: (requestId) =>
+      void pushNotifications.notifyFriendRequestSent(requestId),
+  });
   const admin = createAdminManager(os, login);
   const friendLinkPreview = createFriendLinkPreviewLoader({
     login,
@@ -1233,6 +1342,53 @@ export function createSeedBibleState(
     createCustomizationVariantSelectionsManager(os, login);
   const customizationExtensionPreferences =
     createCustomizationExtensionPreferencesManager(os, login);
+  const contentImportUrl = import.meta.env.VITE_CONTENT_IMPORT_URL;
+  // Set at build time; without it bulk import is off, publishing happens in
+  // the browser, and samples can't be claimed.
+  const contentImportService =
+    typeof contentImportUrl === "string" && contentImportUrl
+      ? createContentImportClient(contentImportUrl)
+      : null;
+  const sampleClaimOpen = signal(false);
+  const gettingStarted = createGettingStartedManager(
+    contentImportService,
+    os.sessionKey
+  );
+  // Only the showcase the app opened at is drawn in place: it's what decided
+  // the branding the app loaded (see `showcaseCustomizationLocator`).
+  const initialShowcasePath = parseShowcasePath(
+    navigation.initialUrl.pathname,
+    navigation.basePath
+  );
+  const initialShowcase =
+    initialShowcasePath && contentImportService
+      ? createShowcaseManager({
+          token: initialShowcasePath.token,
+          service: contentImportService,
+          getData: os.getData,
+          initialSeed: options.initialShowcaseSeed,
+        })
+      : null;
+  const showcaseToken = computed(
+    () =>
+      parseShowcasePath(
+        navigation.currentUrl.value.pathname,
+        navigation.basePath
+      )?.token ?? null
+  );
+  const showcase = computed(() =>
+    initialShowcase && showcaseToken.value === initialShowcase.token
+      ? initialShowcase
+      : null
+  );
+  // Another showcase, reached from a link inside the app, needs its own
+  // branding, which is only chosen while the app starts.
+  const disposeShowcaseReload = effect(() => {
+    const token = showcaseToken.value;
+    if (!import.meta.env.SSR && token && token !== initialShowcasePath?.token) {
+      window.location.reload();
+    }
+  });
   const customizations = createCustomizationsManager(
     os,
     login,
@@ -1242,7 +1398,8 @@ export function createSeedBibleState(
     customizationExtensionPreferences,
     options.initialCustomizationSeed,
     options.revalidateInitialCustomizationSeed,
-    options.config?.customDomain ?? null
+    options.config?.customDomain ?? null,
+    initialShowcase ? showcaseCustomizationLocator(initialShowcase) : null
   );
   const customDomains = createCustomDomainManager(
     os,
@@ -1270,6 +1427,7 @@ export function createSeedBibleState(
   const discover = createDiscoverManager({
     selectedTabId: () => tabs.selectedTabId.peek(),
     isCompactReader: () => isCompactReader.peek(),
+    closeDiscoverPopup: sidebar.closeSearchPanel,
     modals,
   });
   const search = createSearchManager();
@@ -1280,29 +1438,6 @@ export function createSeedBibleState(
   })) {
     discover.registerDiscoverProvider(provider);
   }
-  const contentImportUrl = import.meta.env.VITE_CONTENT_IMPORT_URL;
-  // Set at build time; without it bulk import is off, publishing happens in
-  // the browser, and samples can't be claimed.
-  const contentImportService =
-    typeof contentImportUrl === "string" && contentImportUrl
-      ? createContentImportClient(contentImportUrl)
-      : null;
-  const showcaseToken = showcaseTokenFrom(navigation.initialUrl);
-  const showcase =
-    showcaseToken && contentImportService
-      ? createShowcaseManager({
-          token: showcaseToken,
-          brandingId: () =>
-            navigation.initialUrl.searchParams
-              .get("customization")
-              ?.split(".")
-              .slice(1)
-              .join(".") ?? null,
-          service: contentImportService,
-          getData: os.getData,
-          initialSeed: options.initialShowcaseSeed,
-        })
-      : null;
   const customContent = createCustomContentManager({
     os,
     login,
@@ -1352,7 +1487,13 @@ export function createSeedBibleState(
   const tools = createBibleToolsManager(branding);
   const readingHistory = createReadingHistoryManager(os, login);
 
-  const renderedAsMobile = options.config?.renderedAsMobile ?? false;
+  // A showcase page's desktop frame is a computer's screen even on a phone,
+  // so only its (desktop-sized) width can make it mobile.
+  const isDesktopShowcase = computed(() =>
+    isDesktopShowcaseEmbedUrl(navigation.currentUrl.value)
+  );
+  const renderedAsMobile =
+    (options.config?.renderedAsMobile ?? false) && !isDesktopShowcase.peek();
 
   // Seeded from the SAME `renderedAsMobile` guess the server made — never the
   // real window here — so the client's first render/hydrate pass produces the
@@ -1378,7 +1519,7 @@ export function createSeedBibleState(
   const isMobile = computed(() =>
     isMobileViewport({
       width: viewportWidth.value,
-      coarsePointer: coarsePointer.value,
+      coarsePointer: coarsePointer.value && !isDesktopShowcase.value,
       screenShortSide: screenShortSide.value,
     })
   );
@@ -1397,6 +1538,61 @@ export function createSeedBibleState(
   const annotationRecordKey =
     navigation.currentUrl.value.searchParams.get("annotationRecordKey") ??
     undefined;
+  // A branding's notes live in its content library record, which its whole
+  // team can write to.
+  const annotationBrandings = computed<AnnotationBranding[]>(() =>
+    login.userId.value
+      ? customizations.customizations.value.flatMap((customization) =>
+          customization.contentRecordName
+            ? [
+                {
+                  recordName: customization.contentRecordName,
+                  name: customization.name,
+                },
+              ]
+            : []
+        )
+      : []
+  );
+  let annotationBrandingsLoadedFor: string | null = null;
+  const loadAnnotationBrandings = () => {
+    const userId = login.userId.peek();
+    if (
+      !userId ||
+      annotationBrandingsLoadedFor === userId ||
+      customizations.isLoading.peek()
+    ) {
+      return;
+    }
+    // Remembered only once the list has actually arrived, so a read that
+    // failed (offline for a moment, say) is tried again next time.
+    void customizations.load().then((loaded) => {
+      if (loaded && login.userId.peek() === userId) {
+        annotationBrandingsLoadedFor = userId;
+      }
+    });
+  };
+  const activeAnnotationBranding = computed<AnnotationBranding | null>(() => {
+    const active = customizations.activeCustomization.value;
+    return active?.contentRecordName
+      ? {
+          recordName: active.contentRecordName,
+          name: active.name,
+        }
+      : null;
+  });
+  // Whether someone may edit the notes of the branding they're viewing
+  // depends on the list of brandings they're on, which otherwise loads only
+  // when a new note starts.
+  const disposeBrandingListForNotes = effect(() => {
+    if (
+      !import.meta.env.SSR &&
+      activeAnnotationBranding.value &&
+      login.userId.value
+    ) {
+      untracked(loadAnnotationBrandings);
+    }
+  });
   const annotations = createAnnotationsManager(
     os,
     login,
@@ -1411,12 +1607,16 @@ export function createSeedBibleState(
       confirmDiscardUnsavedAnnotation: (onDiscard) =>
         openUnsavedAnnotationConfirm(modals, onDiscard),
       onAnnotationEditorClosed: () => closeUnsavedAnnotationConfirm(modals),
+      brandings: annotationBrandings,
+      loadBrandings: loadAnnotationBrandings,
+      activeBranding: activeAnnotationBranding,
     }
   );
   const yourContent = createYourContentManager({
     annotations,
     highlights,
     bibleData: data,
+    login,
   });
   const friendContent = createFriendContentManager({
     os,
@@ -1427,11 +1627,7 @@ export function createSeedBibleState(
   });
 
   if (!import.meta.env.SSR) {
-    scheduleWholeContentMarkersBackfill(
-      os,
-      login.userId,
-      () => window.localStorage
-    );
+    scheduleWholeContentMarkersBackfill(os, login.userId, safeLocalStorage);
   }
   const sessions = createSessionsManager(
     os,
@@ -1959,6 +2155,7 @@ export function createSeedBibleState(
     language: i18n.language,
     initialReadingPlanPageSeed: options.initialReadingPlanPageSeed,
     friendReads,
+    findLoadedCustomization: customizations.findLoadedCustomization,
   });
   const gallery = createUserGalleryManager(os, login);
   const publishedExtensions = createPublishedExtensionsManager({
@@ -1991,7 +2188,12 @@ export function createSeedBibleState(
   // plus the built-in themes' own defaults never need a dynamic <link> —
   // only a manually-typed custom font name does.
   const ALWAYS_LOADED_FONT_NAMES = new Set([
-    ...CUSTOMIZATION_FONT_PRESETS.map((preset) => preset.name),
+    // The family in the CSS value, not the preset's display name: "System UI"
+    // is `system-ui`, which Google Fonts doesn't have, and asking for it held
+    // up the first paint.
+    ...CUSTOMIZATION_FONT_PRESETS.map((preset) =>
+      firstFontFamily(preset.value)
+    ),
     "Plus Jakarta Sans", // default bookTitle/chapterHeading/verse font in the built-in themes
   ]);
   const FONT_FAMILY_KEYS: ThemeFontFamilyKey[] = CUSTOMIZATION_FONT_FIELDS.map(
@@ -2001,8 +2203,7 @@ export function createSeedBibleState(
     const vars = theme.value.variables;
     const names = new Set<string>();
     for (const key of FONT_FAMILY_KEYS) {
-      const value = vars[key];
-      const name = value?.split(",")[0]?.trim();
+      const name = firstFontFamily(vars[key]);
       if (name && !ALWAYS_LOADED_FONT_NAMES.has(name)) {
         names.add(name);
       }
@@ -2024,8 +2225,14 @@ export function createSeedBibleState(
   const isMinimalEmbed = computed(() =>
     isMinimalEmbedUrl(navigation.currentUrl.value)
   );
+  const isShowcaseEmbed = computed(() =>
+    isShowcaseEmbedUrl(navigation.currentUrl.value)
+  );
+  const isCompactEmbed = computed(() =>
+    isCompactEmbedUrl(navigation.currentUrl.value)
+  );
   const isCompactReader = computed(
-    () => isMobile.value || isMinimalEmbed.value
+    () => isMobile.value || isCompactEmbed.value
   );
   const isCompactPlaylistEditor = computed(
     () =>
@@ -2052,6 +2259,7 @@ export function createSeedBibleState(
     options.initialPlaylistPageSeed,
     {
       friendReads,
+      findLoadedCustomization: customizations.findLoadedCustomization,
       pickChapter: (onPick, bookId) => {
         const slot = tabsLayout.slots
           .peek()
@@ -2680,6 +2888,12 @@ export function createSeedBibleState(
         selector.hydrateStoredViewMode();
         tutorial.hydrateStoredFlags();
         onboarding.hydrateStoredFlags();
+        // Never started in an embed, which is a frame on someone else's site
+        // (or in a showcase page) and saves nothing of the visitor's.
+        if (!isMinimalEmbed.peek()) {
+          notifications.hydrateStoredState();
+          pushNotifications.hydrate();
+        }
         // Unblocks the persistence effect above, which now sees the restored tab
         // list rather than the URL-only seed.
         tabsRestored.value = true;
@@ -2854,6 +3068,34 @@ export function createSeedBibleState(
       : null;
   });
 
+  /** The showcase page's title and description, while it's showing. */
+  const showcasePageMeta = computed<ShowcaseMeta | null>(() => {
+    const page = showcase.value;
+    if (!page) {
+      return null;
+    }
+    void i18n.language.value;
+    const { t } = i18n;
+    const customization = customizations.activeCustomization.value;
+    const read = page.showcase.value;
+    return showcaseMeta(t, {
+      status: page.status.value,
+      showcase: read,
+      name: customization?.name ?? null,
+      brandingGone: isShowcaseBrandingGone(
+        read,
+        customization,
+        customizations.initialCustomizationLoadSettled.value
+      ),
+      siteName: getBrandedAppText(
+        t("seed-bible", { defaultValue: "Seed Bible" }),
+        t,
+        branding,
+        customization?.name
+      ),
+    });
+  });
+
   const title = computed(() => {
     const RTLE_CHAR = "\u202B";
     void i18n.language.value;
@@ -2869,6 +3111,11 @@ export function createSeedBibleState(
     );
 
     const getTitle = () => {
+      const showcasePage = showcasePageMeta.value;
+      if (showcasePage) {
+        return showcasePage.title;
+      }
+
       if (isAboutPage.value) {
         return `${t("about-title", { defaultValue: "About Seed Bible" })} | ${seedBibleTitle}`;
       }
@@ -2914,20 +3161,51 @@ export function createSeedBibleState(
     return `${isRtl ? RTLE_CHAR : ""}${getTitle()}`;
   });
 
-  /** "Meet the … Bible", on a showcase page whose branding has loaded. */
-  const showcaseSocialTitle = (): string | null => {
+  /** What the app says about itself, without naming it. */
+  const genericDescription = () =>
+    i18n.t("app-meta-description", { defaultValue: APP_META_DESCRIPTION });
+
+  /**
+   * `text` as a brand says it. A Custom Branding gets its own sentence from
+   * `forCustomization`, worded for whether its name already ends in "Bible".
+   * Languages without that sentence yet get `text` with the name swapped in,
+   * rather than English. Some of them translate "Seed Bible" inside `text`, in
+   * forms that can't be swapped out reliably; those get the description that
+   * names no app.
+   */
+  const brandDescription = (
+    text: string,
+    forCustomization: (
+      endsInBible: boolean,
+      options: { name: string; fallbackLng: false; defaultValue: string }
+    ) => string
+  ): string => {
     const name = customizations.activeCustomization.value?.name;
-    return showcase && name ? showcaseTitle(i18n.t, name) : null;
+    if (!name && !branding?.appName) {
+      return text;
+    }
+    const swapped = /Seed Bible/i.test(text)
+      ? getBrandedAppText(text, i18n.t, branding, name)
+      : genericDescription();
+    return name
+      ? forCustomization(namesABible(name), {
+          name: nameAfterThe(name),
+          fallbackLng: false,
+          defaultValue: swapped,
+        })
+      : swapped;
   };
 
   const description = computed(() => {
     void i18n.language.value;
     const { t } = i18n;
 
-    if (showcaseSocialTitle()) {
-      return t("showcase-meta-description", {
-        defaultValue: "A private preview prepared by AO Lab",
-      });
+    const showcasePage = showcasePageMeta.value;
+    if (showcasePage) {
+      return truncateForMeta(
+        showcasePage.description,
+        META_DESCRIPTION_MAX_GRAPHEMES
+      );
     }
 
     // Ahead of Today, which is where a friend link lands.
@@ -2945,10 +3223,16 @@ export function createSeedBibleState(
 
     if (isAboutPage.value || isTodayPage.value) {
       return truncateForMeta(
-        t("about-meta-description", {
-          defaultValue:
-            "Seed Bible is a free Bible app with dozens of translations, reading plans, notes, highlights, and study tools.",
-        }),
+        brandDescription(
+          t("about-meta-description", {
+            defaultValue:
+              "Seed Bible is a free Bible app with dozens of translations, reading plans, notes, highlights, and study tools.",
+          }),
+          (endsInBible, options) =>
+            endsInBible
+              ? t("about-meta-description-named-bible", options)
+              : t("about-meta-description-ministry", options)
+        ),
         META_DESCRIPTION_MAX_GRAPHEMES
       );
     }
@@ -2958,12 +3242,27 @@ export function createSeedBibleState(
       return truncateForMeta(
         page.description?.trim() ||
           (page.kind === "playlist"
-            ? t("playlist-page-meta-description", {
-                defaultValue: "A Bible reading playlist on Seed Bible.",
-              })
-            : t("reading-plan-page-meta-description", {
-                defaultValue: "A Bible reading plan on Seed Bible.",
-              })),
+            ? brandDescription(
+                t("playlist-page-meta-description", {
+                  defaultValue: "A Bible reading playlist on Seed Bible.",
+                }),
+                (endsInBible, options) =>
+                  endsInBible
+                    ? t("playlist-page-meta-description-named-bible", options)
+                    : t("playlist-page-meta-description-ministry", options)
+              )
+            : brandDescription(
+                t("reading-plan-page-meta-description", {
+                  defaultValue: "A Bible reading plan on Seed Bible.",
+                }),
+                (endsInBible, options) =>
+                  endsInBible
+                    ? t(
+                        "reading-plan-page-meta-description-named-bible",
+                        options
+                      )
+                    : t("reading-plan-page-meta-description-ministry", options)
+              )),
         META_DESCRIPTION_MAX_GRAPHEMES
       );
     }
@@ -2973,7 +3272,7 @@ export function createSeedBibleState(
       // Truncated like every other branch: this key is translatable, and a
       // translation is free to be longer than the English default.
       return truncateForMeta(
-        t("app-meta-description", { defaultValue: APP_META_DESCRIPTION }),
+        genericDescription(),
         META_DESCRIPTION_MAX_GRAPHEMES
       );
     }
@@ -2982,11 +3281,26 @@ export function createSeedBibleState(
     // or a reference so long it leaves no room for any.
     const referenceOnly = () =>
       truncateForMeta(
-        t("seed-bible-description", {
-          bookName: chapter.book.name,
-          chapterNumber: chapter.chapter.number,
-          defaultValue: "Read {{bookName}} {{chapterNumber}} in the Seed Bible",
-        }),
+        brandDescription(
+          t("seed-bible-description", {
+            bookName: chapter.book.name,
+            chapterNumber: chapter.chapter.number,
+            defaultValue:
+              "Read {{bookName}} {{chapterNumber}} in the Seed Bible",
+          }),
+          (endsInBible, options) =>
+            endsInBible
+              ? t("seed-bible-description-named-bible", {
+                  ...options,
+                  bookName: chapter.book.name,
+                  chapterNumber: chapter.chapter.number,
+                })
+              : t("seed-bible-description-ministry", {
+                  ...options,
+                  bookName: chapter.book.name,
+                  chapterNumber: chapter.chapter.number,
+                })
+        ),
         META_DESCRIPTION_MAX_GRAPHEMES
       );
 
@@ -3110,9 +3424,9 @@ export function createSeedBibleState(
       return t("about-title", { defaultValue: "About Seed Bible" });
     }
 
-    const showcaseTitle = showcaseSocialTitle();
-    if (showcaseTitle) {
-      return showcaseTitle;
+    const showcasePage = showcasePageMeta.value;
+    if (showcasePage) {
+      return showcasePage.socialTitle;
     }
 
     // Ahead of Today, which is where a friend link lands.
@@ -3190,6 +3504,14 @@ export function createSeedBibleState(
    * would point every canonical at a URL that redirects.
    */
   const canonicalUrl = computed(() => {
+    const showcasePage = showcase.value;
+    if (showcasePage) {
+      return `${navigation.basePath}${buildShowcasePath({
+        language: i18n.language.value,
+        token: showcasePage.token,
+      })}`;
+    }
+
     if (friendLinkPageUrl.value) {
       return friendLinkPageUrl.value;
     }
@@ -3566,6 +3888,51 @@ export function createSeedBibleState(
     toastTimer = setTimeout(() => {
       toastQueue.value = toastQueue.value.slice(1);
     }, remaining);
+  });
+
+  const notifications = createNotificationsManager({
+    os,
+    login,
+    friends,
+    toast,
+    // A showcase page takes the whole app's place and draws no toasts.
+    canShowToasts: computed(() => showcase.value === null),
+    i18n,
+  });
+  // A toast saying there's something new has nothing left to say once the
+  // list is open, even if it was opened from the bell rather than the toast.
+  effect(() => {
+    if (notifications.isFeedOpen.value) {
+      toastQueue.value = toastQueue
+        .peek()
+        .filter((queued) => queued.key !== NEW_NOTIFICATIONS_TOAST_KEY);
+    }
+  });
+  // Bound to `?notifications=open`, so a tapped push notification can open the
+  // list (its link is `/?notifications=open`, which lands on Today).
+  //
+  // Opened from the URL first, the way the other screens' flags are seeded:
+  // `syncSignalsToUrl` writes the current value to the URL before it reads the
+  // URL, so a list still closed at that point would wipe the param.
+  if (
+    !import.meta.env.SSR &&
+    navigation.currentUrl.peek().searchParams.get("notifications") === "open"
+  ) {
+    notifications.openFeed();
+  }
+  navigation.syncSignalsToUrl({
+    notifications: {
+      get value() {
+        return notifications.isFeedOpen.value ? "open" : null;
+      },
+      set value(newValue) {
+        if (newValue === "open") {
+          notifications.openFeed();
+        } else {
+          notifications.closeFeed();
+        }
+      },
+    },
   });
 
   // Wraps a session so that when it's disposed (via tabs.removeTab), its
@@ -4207,8 +4574,8 @@ export function createSeedBibleState(
     syncAnnotationConflictModal(modals, annotations.sync, toast);
   });
 
-  // Say something each time the server refuses a change to notes, highlights
-  // or bookmarks. Each saves on the device and closes its editor right away, so
+  // Say something each time the server refuses a change to notes, highlights,
+  // bookmarks or saves. Each saves on the device and closes its editor right away, so
   // without this a refusal would only ever appear in the console — the change
   // would look saved. Counted per refusal, so the same note refused twice is
   // reported twice. Server errors get the single "couldn't reach" message
@@ -4251,16 +4618,25 @@ export function createSeedBibleState(
     });
   });
 
-  // Say something once when the server keeps failing, so a highlight or
-  // bookmark doesn't look saved to the account when it isn't yet. One message
-  // for all three features, shown when the first of them stalls: an outage
+  toastOnRefusal(saves.sync.refusals, () => {
+    const { t } = i18n;
+    return t("save-sync-failed", {
+      defaultValue:
+        "Couldn't save to your account. Your saves are still on this device.",
+    });
+  });
+
+  // Say something once when the server keeps failing, so a highlight,
+  // bookmark or save doesn't look saved to the account when it isn't yet. One
+  // message for every feature, shown when the first of them stalls: an outage
   // hits them together, and the retry every 15 minutes would otherwise repeat
   // it for as long as the outage lasts.
   const anySyncStalled = computed(
     () =>
       annotations.sync.stalled.value ||
       highlights.sync.stalled.value ||
-      bookmarks.sync.stalled.value
+      bookmarks.sync.stalled.value ||
+      saves.sync.stalled.value
   );
   let reportedStall = anySyncStalled.peek();
   effect(() => {
@@ -4371,6 +4747,20 @@ export function createSeedBibleState(
         playlists.view.value = "discover";
       });
     });
+  };
+  const openTodayScreen = () => {
+    sidebar.closeSearchPanel();
+    sidebar.closeChatPanel();
+    sidebar.closeSettings();
+    sidebar.closeSidebar();
+    panes.closeAll();
+    today.open();
+  };
+  const closeTab = (tabId: string) => {
+    tabs.removeTab(tabId);
+    if (tabs.tabs.peek().length === 0) {
+      openTodayScreen();
+    }
   };
   const toggleDiscoverSearch = () => {
     if (isMobile.peek()) {
@@ -4700,7 +5090,7 @@ export function createSeedBibleState(
     () =>
       friendLinkPageUrl.value !== null ||
       isSamplePage.value ||
-      showcase !== null
+      showcase.value !== null
   );
 
   /**
@@ -4745,6 +5135,48 @@ export function createSeedBibleState(
         customizationLocator: library.customizationLocator,
       });
     });
+  };
+  // The note follows the passage in the reader, which the editor covers, so
+  // the editor closes once the draft opens. If no draft opens (no chapter, or
+  // the person keeps an unsaved note instead) the editor stays where it is.
+  const createLibraryAnnotation = () => {
+    const library = libraryReturn();
+    if (!library) {
+      return;
+    }
+    void annotations.createNewAnnotation({
+      recordName: library.recordName,
+      onDone: library.reopen,
+      onStarted: closeCustomizationEditor,
+    });
+  };
+  const editLibraryAnnotation = (note: Annotation) => {
+    const library = libraryReturn();
+    if (!library) {
+      return;
+    }
+    const verses = annotationVerseNumbers(note);
+    annotations.editAnnotation(note, {
+      recordName: library.recordName,
+      onDone: library.reopen,
+      onStarted: () => {
+        closeCustomizationEditor();
+        void handleOpenVerseReference({
+          book: note.bookId as BookId,
+          chapter: note.chapterNumber,
+          verse: verses[0],
+          endVerse: verses.length > 1 ? verses[verses.length - 1] : undefined,
+        });
+      },
+    });
+  };
+  const deleteLibraryAnnotation = async (note: Annotation) => {
+    const recordName = customContent.recordName.peek();
+    if (!recordName) {
+      return;
+    }
+    await annotations.deleteAnnotationAndRefresh(note, { recordName });
+    await customContent.refreshNotes();
   };
   const editLibraryPlaylist = (playlist: Playlist) => {
     const library = libraryReturn();
@@ -4833,6 +5265,8 @@ export function createSeedBibleState(
     discover,
     customContent,
     today,
+    notifications,
+    pushNotifications,
     getTodayScreenProps,
     readingExtensions,
     extensions,
@@ -4872,9 +5306,14 @@ export function createSeedBibleState(
     customizationEditorBack,
     openCustomizationEditor,
     contentImportService,
+    sampleClaimOpen,
+    gettingStarted,
     showcase,
     showCustomizationEditorSection,
     createLibraryPlaylist,
+    createLibraryAnnotation,
+    editLibraryAnnotation,
+    deleteLibraryAnnotation,
     editLibraryPlaylist,
     createLibraryReadingPlan,
     editLibraryReadingPlan,
@@ -4904,7 +5343,9 @@ export function createSeedBibleState(
       }
       i18n.dispose();
       disposeReadingTicker();
+      disposeShowcaseReload();
       disposeLayoutAttribute();
+      disposeBrandingListForNotes();
       disposeInlineVideoAutoPause();
     },
     app: {
@@ -4923,6 +5364,8 @@ export function createSeedBibleState(
       hydrated,
       isMobile,
       isMinimalEmbed,
+      isShowcaseEmbed,
+      isCompactEmbed,
       isCompactReader,
       isCompactPlaylistEditor,
       isMobileLandscape,
@@ -4954,6 +5397,8 @@ export function createSeedBibleState(
       closeDiscover: handleCloseDiscover,
       openDiscoverSearch,
       toggleDiscoverSearch,
+      openTodayScreen,
+      closeTab,
       noIndex,
       isSamplePage,
     },
@@ -5135,11 +5580,13 @@ export function createSeedBibleState(
         })
       );
     },
+    onOpenFeatured: (entry) => openTodayFeatured(state, today, entry),
   };
   const todayScreenProps: TodayScreenProps = {
     today,
     discover,
     login,
+    notifications,
     theme: themeManager.currentTheme,
     isMobile,
     bookmarks: bookmarks.bookmarks,
@@ -5151,6 +5598,11 @@ export function createSeedBibleState(
     onOpenBookSelector: openTodayBookSelector,
     onTakeTour: () => tutorial.acceptPrompt(),
     onClose: () => today.close(),
+    onClaimSample: contentImportService
+      ? () => {
+          sampleClaimOpen.value = true;
+        }
+      : undefined,
     church: todayChurchSources,
   };
   // A function declaration so the `state` object above can refer to it.
@@ -5173,6 +5625,35 @@ export function createSeedBibleState(
       });
     } else {
       panes.closePane(TODAY_PANE_ID); // no-op when already closed
+    }
+  });
+
+  // The notifications list, opened from Today's bell, is a modal over whatever
+  // is showing, mirrored from `notifications.isFeedOpen` (and so from
+  // `?notifications=open`). It waits for the first render (`tabsRestored`):
+  // the server never shows the list, so a client whose first render did would
+  // no longer match the server's HTML.
+  effect(() => {
+    const open =
+      tabsRestored.value &&
+      !isMinimalEmbed.value &&
+      notifications.isFeedOpen.value;
+    const shown = modals.modals
+      .peek()
+      .some((modal) => modal.id === NOTIFICATIONS_MODAL_ID);
+    if (open && !shown) {
+      modals.openModal({
+        id: NOTIFICATIONS_MODAL_ID,
+        title: { key: "notifications", defaultValue: "Notifications" },
+        content: () => <NotificationsFeed state={state} />,
+        mobileSheet: true,
+        useCasualOSApp: false,
+        // The X, the backdrop and Escape. Back reaches `closeFeed` by
+        // dropping the URL param.
+        onDismiss: () => notifications.closeFeed(),
+      });
+    } else if (!open && shown) {
+      modals.closeModal(NOTIFICATIONS_MODAL_ID);
     }
   });
 

@@ -165,11 +165,13 @@ export function ProfileAvatarButton(props: {
         defaultValue: "Change profile picture",
       })}
     >
-      <ProfileAvatar
-        pictureUrl={pictureUrl}
-        name={displayName}
-        userId={props.state.login.userId.value}
-      />
+      <span className="sb-self-avatar">
+        <ProfileAvatar
+          pictureUrl={pictureUrl}
+          name={displayName}
+          userId={props.state.login.userId.value}
+        />
+      </span>
       <span className="sb-profile-avatar-edit" aria-hidden="true">
         <MaterialIcon>{pictureUrl ? "edit" : "add"}</MaterialIcon>
       </span>
@@ -487,6 +489,16 @@ export function ProfilePane(props: ProfileScreenProps) {
               {t("log-in", { defaultValue: "Log in" })}
             </Button>
           </div>
+
+          <ProfileRow
+            icon="edit"
+            title={t("your-content", { defaultValue: "Your content" })}
+            subtitle={t("your-content-subtitle-signed-out", {
+              defaultValue:
+                "Highlights, notes and bookmarks saved on this device",
+            })}
+            onClick={props.onOpenYourContent}
+          />
         </div>
       </div>
     );
@@ -511,11 +523,13 @@ export function ProfilePane(props: ProfileScreenProps) {
           </div>
 
           {/* Changing the picture is part of editing, on the edit screen. */}
-          <ProfileAvatar
-            pictureUrl={state.login.profile.value?.pictureUrl ?? null}
-            name={displayName}
-            userId={userId}
-          />
+          <span className="sb-self-avatar">
+            <ProfileAvatar
+              pictureUrl={state.login.profile.value?.pictureUrl ?? null}
+              name={displayName}
+              userId={userId}
+            />
+          </span>
 
           {/* The name is the second way in to the edit screen. */}
           <button

@@ -1,0 +1,17 @@
+.sb-copy-field {
+  display: flex;
+  gap: 0.5rem;
+  align-items: stretch;
+}
+
+.sb-copy-field-input {
+  flex: 1;
+  min-width: 0;
+  padding: 0 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--sb-font-color), transparent 80%);
+  border-radius: var(--sb-radius-md);
+  background: color-mix(in srgb, var(--sb-font-color), transparent 96%);
+  color: var(--sb-font-color);
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: var(--sb-font-size-14);
+}

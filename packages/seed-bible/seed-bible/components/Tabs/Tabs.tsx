@@ -53,7 +53,8 @@ import {
   getUserAnimalVisual,
   getSessionUrl,
 } from "../../managers/SessionsManager";
-import { safeLocalStorage } from "../../app/ssrEnv";
+import { safeLocalStorage } from "../../app/localStorage";
+import { shareViaDevice } from "../../app/shareViaDevice";
 import { useI18n } from "../../i18n/I18nManager";
 import {
   handleGridKeyNav,
@@ -794,7 +795,7 @@ function SessionCloseConfirmModalContent(props: {
     } catch {
       // Best-effort — teardown below still ends the session locally.
     }
-    state.tabs.removeTab(tabId);
+    state.app.closeTab(tabId);
     onClose();
   };
 
@@ -806,7 +807,7 @@ function SessionCloseConfirmModalContent(props: {
     }
     // Leave without setting `endedAt`; the new co-host keeps the session
     // alive (see wrapSessionLifecycle's last-host rule).
-    state.tabs.removeTab(tabId);
+    state.app.closeTab(tabId);
     onClose();
   };
 
@@ -911,7 +912,7 @@ export function openSessionSettingsModal(
           const tab = state.tabs.tabs.value.find(
             (t) => t.sharedSession === session
           );
-          if (tab) state.tabs.removeTab(tab.id);
+          if (tab) state.app.closeTab(tab.id);
         }}
         onClose={() => {
           state.modals.closeModal(modalId);
@@ -939,7 +940,7 @@ export function openShareSessionModal(
         hideShareLink
         onClose={() => state.modals.closeModal(modalId)}
         onShareVia={() => {
-          void navigator.share?.({
+          void shareViaDevice({
             title: document.title,
             url: shareUrl.href,
           });
@@ -1006,7 +1007,7 @@ function requestCloseTab(state: SeedBibleState, tab: ReaderTab) {
       return;
     }
   }
-  state.tabs.removeTab(tab.id);
+  state.app.closeTab(tab.id);
 }
 
 export function TabsHeader(props: TabsHeaderProps) {
@@ -1299,6 +1300,22 @@ export function SaveStarIcon(props: {
       aria-hidden="true"
     />
   );
+}
+
+/**
+ * Runs a saves change nothing waits on, and tells the user when it couldn't be
+ * kept (offline in a browser with no device storage, say) instead of leaving
+ * it to fail unseen.
+ */
+export function runSaveChange(
+  state: SeedBibleState,
+  change: Promise<unknown>,
+  failureMessage: string
+): void {
+  change.catch((error: unknown) => {
+    console.warn("Failed to change saves:", error);
+    state.app.toast(failureMessage);
+  });
 }
 
 /**
@@ -1888,6 +1905,11 @@ function SaveCategoryPickerContent(props: {
     try {
       await saves.removeSave(saveId);
       onClose();
+    } catch (error) {
+      console.warn("Failed to remove save:", error);
+      state.app.toast(
+        t("delete-save-failed", { defaultValue: "Couldn't delete the save." })
+      );
     } finally {
       isSaving.value = false;
     }
@@ -2180,7 +2202,17 @@ function RemoveSaveMenuItem(props: {
     <ContextMenuItem
       className="sb-tab-menu-item"
       onClick={() => {
-        void state.saves.removeSaveFromCategory(save.id, folderName);
+        runSaveChange(
+          state,
+          state.saves.removeSaveFromCategory(save.id, folderName),
+          inOtherFolders
+            ? t("remove-from-folder-failed", {
+                defaultValue: "Couldn't remove it from the folder.",
+              })
+            : t("delete-save-failed", {
+                defaultValue: "Couldn't delete the save.",
+              })
+        );
       }}
     >
       <MaterialIcon className="sb-context-menu-item-icon" aria-hidden="true">
@@ -2353,7 +2385,11 @@ function SavesSection(props: SavesSectionProps) {
     renamingCategory.value = null;
     renameValue.value = "";
     if (!next || next === oldName) return;
-    void saves.renameCategory(oldName, next);
+    runSaveChange(
+      state,
+      saves.renameCategory(oldName, next),
+      t("save-failed", { defaultValue: "Couldn't save. Please try again." })
+    );
   };
 
   return (
@@ -2795,7 +2831,11 @@ export function Tabs(props: TabsProps) {
       while (existing.has(name)) {
         name = `${base} ${n++}`;
       }
-      void saves.createCategory(name);
+      runSaveChange(
+        state,
+        saves.createCategory(name),
+        t("save-failed", { defaultValue: "Couldn't save. Please try again." })
+      );
     };
 
     return (
@@ -3113,13 +3153,17 @@ export function SelfAvatarVisual(props: { state: SeedBibleState }) {
   const isMounted = login.isLocalConfigHydrated.value;
   const imageUrl = isMounted ? (profile?.pictureUrl ?? null) : null;
 
+  // `sb-self-avatar` marks the reader's own picture, wherever it shows, for
+  // decorations that belong on it alone (the Christmas theme's Santa hat).
   return (
-    <Avatar
-      imageUrl={imageUrl}
-      visual={visual}
-      title={getSelfDisplayNameAfterMount(state, t)}
-      genericFallback={!isInMultiUserIdentityContext(state, isMounted)}
-    />
+    <span className="sb-self-avatar">
+      <Avatar
+        imageUrl={imageUrl}
+        visual={visual}
+        title={getSelfDisplayNameAfterMount(state, t)}
+        genericFallback={!isInMultiUserIdentityContext(state, isMounted)}
+      />
+    </span>
   );
 }
 

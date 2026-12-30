@@ -1,11 +1,12 @@
 import { omit } from "es-toolkit";
-import { PlaylistSchema, type Playlist } from "../PlaylistManager";
+import { PlaylistSchema, type Playlist } from "../playlistSchema";
 import {
   ReadingPlanMetadataSchema,
   ReadingPlanSchema,
+  finishedReadingPlan,
   type ReadingPlan,
   type ReadingPlanMetadata,
-} from "../ReadingPlansManager";
+} from "../readingPlanSchema";
 import {
   ContentLibraryError,
   assertStored,
@@ -18,10 +19,12 @@ import {
   CONTENT_READING_PLAN_DRAFT_METADATA_MARKER,
   PUBLIC_PLAYLIST_MARKER,
   PUBLIC_READING_PLAN_MARKER,
+  FEATURED_FIELDS,
   PUBLIC_READING_PLAN_METADATA_MARKER,
   playlistMarker,
   readingPlanMarkers,
   type ContentPassage,
+  type FeaturedPlace,
 } from "./schema";
 
 /**
@@ -187,10 +190,10 @@ export async function setLibraryReadingPlanPublished(
   now = Date.now()
 ): Promise<ReadingPlanMetadata> {
   const stored = await readReadingPlan(store, recordName, address);
-  const sessions = published
-    ? stored.sessions.filter((session) => session.readings.length > 0)
-    : stored.sessions;
-  if (published && (!stored.title?.trim() || sessions.length === 0)) {
+  const next: ReadingPlan = published
+    ? finishedReadingPlan(stored, now)
+    : { ...stored, status: "draft", updatedAtMs: now };
+  if (published && (!next.title || next.sessions.length === 0)) {
     throw new ContentLibraryError(
       "reading_plan_incomplete",
       "Give the plan a title and at least one reading before publishing it."
@@ -199,13 +202,7 @@ export async function setLibraryReadingPlanPublished(
   return writeReadingPlan(
     store,
     recordName,
-    {
-      ...stored,
-      status: published ? "complete" : "draft",
-      ...(published ? { publishedAtMs: stored.publishedAtMs ?? now } : {}),
-      sessions,
-      updatedAtMs: now,
-    },
+    next,
     published ? "publish the reading plan" : "unpublish the reading plan"
   );
 }
@@ -232,7 +229,7 @@ async function readReadingPlan(
  * The plan first, then the metadata lists read, as the plan editor saves
  * them: a failure between the two leaves the list behind, never ahead.
  */
-async function writeReadingPlan(
+export async function writeReadingPlan(
   store: ContentRecordStore,
   recordName: string,
   plan: ReadingPlan,
@@ -310,6 +307,59 @@ export async function setLibraryReadingPlanPassages(
       updatedAtMs: now,
     },
     "save the passages"
+  );
+}
+
+/**
+ * `stored` with what's featured in `place` set to `featured`: the field is
+ * left out rather than false when it isn't.
+ */
+function withFeatured<T extends object>(
+  stored: T,
+  place: FeaturedPlace,
+  featured: boolean
+): T {
+  const field = FEATURED_FIELDS[place];
+  const { [field]: _old, ...rest } = stored as Record<string, unknown>;
+  return { ...rest, ...(featured ? { [field]: true } : {}) } as T;
+}
+
+/**
+ * Features a library's playlist in `place`, which shows it there once it's
+ * published, or stops featuring it there.
+ */
+export async function setLibraryPlaylistFeatured(
+  store: ContentRecordStore,
+  recordName: string,
+  id: string,
+  place: FeaturedPlace,
+  featured: boolean,
+  now = Date.now()
+): Promise<Playlist> {
+  const stored = await readPlaylist(store, recordName, id);
+  return writePlaylist(
+    store,
+    recordName,
+    { ...withFeatured(stored, place, featured), updatedAtMs: now },
+    featured ? "feature the playlist" : "stop featuring the playlist"
+  );
+}
+
+/** The same for a library's reading plan. */
+export async function setLibraryReadingPlanFeatured(
+  store: ContentRecordStore,
+  recordName: string,
+  address: string,
+  place: FeaturedPlace,
+  featured: boolean,
+  now = Date.now()
+): Promise<ReadingPlanMetadata> {
+  const stored = await readReadingPlan(store, recordName, address);
+  return writeReadingPlan(
+    store,
+    recordName,
+    { ...withFeatured(stored, place, featured), updatedAtMs: now },
+    featured ? "feature the reading plan" : "stop featuring the reading plan"
   );
 }
 

@@ -36,6 +36,9 @@ export function createTestD1(): D1Database & { sqlite: DatabaseSync } {
     "0010_showcase_playlist.sql",
     "0011_showcase_contact_user.sql",
     "0012_sample_removing.sql",
+    "0013_showcase_contact_signature.sql",
+    "0014_showcase_note_heading.sql",
+    "0015_showcase_reading_plan.sql",
   ]) {
     sqlite.exec(readFileSync(path.join(MIGRATIONS, file), "utf-8"));
   }
@@ -743,6 +746,8 @@ interface FakePlaylistItem {
   audioLanguage?: string;
   /** The video's `defaultLanguage`: the language of its title and description. */
   language?: string;
+  /** The video's `contentDetails.duration`, like `PT8M5S`. */
+  duration?: string;
 }
 
 /**
@@ -770,7 +775,7 @@ export function createFakeYouTube() {
     reason?: string;
     fromItem?: number;
     offline?: boolean;
-    /** Refuse only the `videos` endpoint, which gives the videos' languages. */
+    /** Refuse only the `videos` endpoint, which gives the videos' languages and lengths. */
     videos?: boolean;
   } = {};
   /** Item pages requested, by where each started. */
@@ -863,6 +868,8 @@ export function createFakeYouTube() {
         );
       }
       const ids = (url.searchParams.get("id") ?? "").split(",");
+      // As the real API does, only the parts asked for come back.
+      const parts = (url.searchParams.get("part") ?? "").split(",");
       videoLookups.push(ids);
       const videos = [...playlists.values()].flatMap((p) => p.items);
       return json({
@@ -880,6 +887,9 @@ export function createFakeYouTube() {
                       ? { defaultLanguage: video.language }
                       : {}),
                   },
+                  ...(video.duration && parts.includes("contentDetails")
+                    ? { contentDetails: { duration: video.duration } }
+                    : {}),
                 },
               ]
             : [];

@@ -4,6 +4,7 @@ import {
   applyHighlightOverrides,
   BOOKMARK_COLOR_IDS,
   bookmarkColorValue,
+  CHRISTMAS_THEME,
   createTheme as createThemeManager,
   DARK_THEME,
   DEFAULT_BOOKMARK_COLOR_ID,
@@ -745,4 +746,242 @@ describe("system theme", () => {
 
     expect(theme.basePresetTheme.value.id).toBe("light");
   });
+
+  it("falls back to system instead of light when a signed-in user's saved theme is no longer offered", () => {
+    const emitChange = stubColorScheme(true);
+    const login = makeFakeLogin({
+      name: "Test",
+      config: { themeId: "christmas" },
+    } as UserProfile);
+    const theme = createThemeManager(makeSettings(login), [
+      LIGHT_THEME,
+      DARK_THEME,
+    ]);
+    theme.hydrateSystemColorScheme();
+
+    expect(theme.selectedThemeId.value).toBe("system");
+    expect(theme.currentTheme.value).toBe(DARK_THEME);
+
+    emitChange(false);
+    expect(theme.currentTheme.value).toBe(LIGHT_THEME);
+  });
+
+  it("falls back to system instead of light when an anonymous visitor's saved theme is no longer offered", () => {
+    stubColorScheme(true);
+    const login = makeFakeLogin(null);
+    login.localConfig.value = { themeId: "christmas" };
+    const theme = createThemeManager(makeSettings(login), [
+      LIGHT_THEME,
+      DARK_THEME,
+    ]);
+    theme.hydrateSystemColorScheme();
+
+    expect(theme.selectedThemeId.value).toBe("system");
+    expect(theme.currentTheme.value).toBe(DARK_THEME);
+  });
+});
+
+describe("returning from a seasonal theme once it is removed", () => {
+  /** A later release of the app, which no longer offers the Christmas theme. */
+  function withoutChristmas(login: LoginManager) {
+    return createThemeManager(makeSettings(login), [LIGHT_THEME, DARK_THEME]);
+  }
+
+  it("returns a signed-in reader to the theme they had before Christmas", () => {
+    stubColorScheme(false);
+    const login = makeFakeLogin({ name: "Test", config: {} } as UserProfile);
+    const theme = createThemeManager(makeSettings(login));
+    theme.setTheme("dark");
+    theme.setTheme("christmas");
+    expect(theme.currentTheme.value).toBe(CHRISTMAS_THEME);
+
+    const later = withoutChristmas(login);
+    later.hydrateSystemColorScheme();
+
+    expect(later.selectedThemeId.value).toBe("dark");
+    expect(later.currentTheme.value).toBe(DARK_THEME);
+  });
+
+  it("returns an anonymous reader to their earlier theme after a page refresh", () => {
+    stubColorScheme(true);
+    const os = CasualOSManager();
+    const login1 = createLoginManager({ os });
+    const theme1 = createThemeManager(createSettings(os, login1, navWith()));
+    theme1.setTheme("light");
+    theme1.setTheme("christmas");
+
+    const login2 = createLoginManager({ os });
+    login2.hydrateLocalConfig();
+    const later = createThemeManager(createSettings(os, login2, navWith()), [
+      LIGHT_THEME,
+      DARK_THEME,
+    ]);
+    later.hydrateSystemColorScheme();
+
+    expect(later.currentTheme.value).toBe(LIGHT_THEME);
+  });
+
+  it("returns a reader who was on System to System, following the device", () => {
+    stubColorScheme(true);
+    const login = makeFakeLogin({ name: "Test", config: {} } as UserProfile);
+    createThemeManager(makeSettings(login)).setTheme("christmas");
+
+    const later = withoutChristmas(login);
+    later.hydrateSystemColorScheme();
+
+    expect(later.selectedThemeId.value).toBe("system");
+    expect(later.currentTheme.value).toBe(DARK_THEME);
+  });
+
+  it("keeps the reader's own pick when they switched away from Christmas themselves", () => {
+    stubColorScheme(false);
+    const login = makeFakeLogin({ name: "Test", config: {} } as UserProfile);
+    const theme = createThemeManager(makeSettings(login));
+    theme.setTheme("dark");
+    theme.setTheme("christmas");
+    theme.setTheme("system");
+
+    const later = withoutChristmas(login);
+    later.hydrateSystemColorScheme();
+
+    expect(later.selectedThemeId.value).toBe("system");
+    expect(later.currentTheme.value).toBe(LIGHT_THEME);
+    expect(
+      (login.profile.value as UserProfile | null)?.config?.themeIdBeforeSeasonal
+    ).toBe("");
+  });
+
+  it("remembers the newer theme when the reader leaves Christmas and later returns to it", () => {
+    stubColorScheme(false);
+    const login = makeFakeLogin({ name: "Test", config: {} } as UserProfile);
+    const theme = createThemeManager(makeSettings(login));
+    theme.setTheme("dark");
+    theme.setTheme("christmas");
+    theme.setTheme("light");
+    theme.setTheme("christmas");
+
+    expect(withoutChristmas(login).selectedThemeId.value).toBe("light");
+  });
+
+  it("saves the theme and the theme to return to in one account write", () => {
+    const login = makeFakeLogin({ name: "Test", config: {} } as UserProfile);
+    const theme = createThemeManager(makeSettings(login));
+    theme.setTheme("dark");
+    const updateProfile = vi.spyOn(login, "updateProfile");
+
+    theme.setTheme("christmas");
+
+    expect(updateProfile).toHaveBeenCalledTimes(1);
+    expect(updateProfile.mock.calls[0]![0].config).toMatchObject({
+      themeId: "christmas",
+      themeIdBeforeSeasonal: "dark",
+    });
+  });
+
+  it("forgets the remembered theme when settings are reset to defaults", () => {
+    stubColorScheme(false);
+    const login = makeFakeLogin({ name: "Test", config: {} } as UserProfile);
+    const settings = makeSettings(login);
+    const theme = createThemeManager(settings);
+    theme.setTheme("dark");
+    theme.setTheme("christmas");
+
+    settings.resetToDefaults();
+
+    expect(
+      (login.profile.value as UserProfile | null)?.config?.themeIdBeforeSeasonal
+    ).toBe("");
+    expect(withoutChristmas(login).selectedThemeId.value).toBe("system");
+  });
+
+  it("doesn't pair a signed-in account's Christmas with a theme remembered on this device", () => {
+    stubColorScheme(false);
+    const login = makeFakeLogin({
+      name: "Test",
+      config: { themeId: "christmas" },
+    } as UserProfile);
+    login.localConfig.value = {
+      themeId: "christmas",
+      themeIdBeforeSeasonal: "dark",
+    };
+
+    const later = withoutChristmas(login);
+    later.hydrateSystemColorScheme();
+
+    expect(later.selectedThemeId.value).toBe("system");
+    expect(later.currentTheme.value).toBe(LIGHT_THEME);
+  });
+
+  it("falls back to System when the remembered theme is no longer offered either", () => {
+    stubColorScheme(true);
+    const login = makeFakeLogin({
+      name: "Test",
+      config: { themeId: "christmas", themeIdBeforeSeasonal: "sepia" },
+    } as UserProfile);
+
+    const later = withoutChristmas(login);
+    later.hydrateSystemColorScheme();
+
+    expect(later.selectedThemeId.value).toBe("system");
+    expect(later.currentTheme.value).toBe(DARK_THEME);
+  });
+});
+
+describe("CHRISTMAS_THEME", () => {
+  const vars = CHRISTMAS_THEME.variables;
+
+  it("is offered alongside Light and Dark and can be selected", () => {
+    const theme = createThemeManager(makeSettings(makeFakeLogin(null)));
+
+    expect(theme.themes.value.map((t) => t.id)).toEqual([
+      "light",
+      "dark",
+      "christmas",
+    ]);
+
+    theme.setTheme("christmas");
+
+    expect(theme.currentTheme.value).toBe(CHRISTMAS_THEME);
+  });
+
+  it("has precomposed CSS, so the page can paint it before the app loads", () => {
+    const css = THEME_PRESET_STYLE_TEXT.christmas ?? "";
+    expect(parseThemeBackgroundColor(css)).toBe(vars.background);
+    expect(css).toContain(
+      `--sb-verse-words-of-jesus-color: ${vars.verseWordsOfJesusColor};`
+    );
+  });
+
+  it.each([
+    ["verse text on the reader", vars.verseFontColor, vars.readerBackground],
+    [
+      "words of Jesus on the reader",
+      vars.verseWordsOfJesusColor,
+      vars.readerBackground,
+    ],
+    ["links on the reader", vars.linkColor, vars.readerBackground],
+    ["interface text on the app background", vars.fontColor, vars.background],
+    ["menu text", vars.menuFontColor, vars.menuBackground],
+    ["toolbar text", vars.readerToolbarFontColor, vars.readerToolbarBackground],
+    ["primary buttons", vars.primaryFontColor, vars.primaryColor],
+    ["cards", vars.secondaryFontColor, vars.secondaryColor],
+    ["the selected tab", vars.primaryColor, vars.secondaryColor],
+    ["danger buttons", vars.dangerFontColor, vars.dangerColor],
+  ])("keeps %s readable", (_label, foreground, background) => {
+    expect(
+      getContrastRatio(foreground as string, background as string)
+    ).toBeGreaterThanOrEqual(MIN_READABLE_CONTRAST_RATIO);
+  });
+
+  it.each(Object.entries(CHRISTMAS_THEME.highlightColors))(
+    "keeps text and words of Jesus readable on the %s highlight",
+    (_colorId, { color, fontColor, wordsOfJesusFontColor }) => {
+      expect(getContrastRatio(fontColor, color)).toBeGreaterThanOrEqual(
+        MIN_READABLE_CONTRAST_RATIO
+      );
+      expect(
+        getContrastRatio(wordsOfJesusFontColor, color)
+      ).toBeGreaterThanOrEqual(MIN_READABLE_CONTRAST_RATIO);
+    }
+  );
 });
