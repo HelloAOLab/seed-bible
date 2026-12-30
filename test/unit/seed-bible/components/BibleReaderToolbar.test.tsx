@@ -3070,18 +3070,66 @@ describe("BibleReaderToolbar — mobile verse sheet drag", () => {
     expect(overflow()?.style.height).toBe(`${OVERFLOW_HEIGHT}px`);
   });
 
-  it("does not start the sheet drag when pressing down on a toolbar button", async () => {
+  it("opens from a swipe up on an action card, but not from a tap on one", async () => {
     await renderSheet();
-    const closeButton = container.querySelector<HTMLElement>(
-      ".sb-bottom-sheet-close"
-    );
-    if (!closeButton) throw new Error("The close button did not render.");
+    // The cards fill most of the collapsed sheet, so most swipes start here.
+    const card = saveTrigger()!;
 
-    await press(closeButton, 500);
-    await moveTo(closeButton, 460);
-
+    await press(card, 500);
+    await release(card, 500);
     expect(overflow()?.style.height).toBe("0px");
-    expect(sheet()?.className).not.toContain("sb-verse-sheet-dragging");
+
+    await press(card, 500);
+    await moveTo(card, 460);
+    expect(overflow()?.style.height).toBe("40px");
+    await moveTo(card, 420);
+    await release(card, 420);
+    expect(overflow()?.style.height).toBe(`${OVERFLOW_HEIGHT}px`);
+  });
+
+  it("closes from a drag down while the highlight colors are showing", async () => {
+    await renderSheet();
+    await act(async () => {
+      Array.from(sheet()!.querySelectorAll<HTMLButtonElement>("button"))
+        .find((button) => button.textContent?.includes("Highlight"))!
+        .click();
+    });
+    const swatches = container.querySelector<HTMLElement>(
+      ".sb-verse-toolbar-swatches"
+    )!;
+
+    await press(swatches, 500);
+    await moveTo(swatches, 600);
+    await release(swatches, 600);
+
+    expect(readingState.selectedVerses.value).toHaveLength(0);
+  });
+
+  it("is still open after a small drag on the highlight colors and Back", async () => {
+    const handle = await renderSheet();
+    await press(handle, 500);
+    await release(handle, 500);
+    expect(overflow()?.style.height).toBe(`${OVERFLOW_HEIGHT}px`);
+
+    await act(async () => {
+      Array.from(sheet()!.querySelectorAll<HTMLButtonElement>("button"))
+        .find((button) => button.textContent?.includes("Highlight"))!
+        .click();
+    });
+    const swatches = container.querySelector<HTMLElement>(
+      ".sb-verse-toolbar-swatches"
+    )!;
+    await press(swatches, 500);
+    await moveTo(swatches, 530);
+    await release(swatches, 530);
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>(".sb-bottom-sheet-close")!
+        .click();
+    });
+
+    expect(container.querySelector(".sb-verse-toolbar-swatches")).toBeNull();
+    expect(overflow()?.style.height).toBe(`${OVERFLOW_HEIGHT}px`);
   });
 
   it("keeps the closed drawer's actions out of the tab order", async () => {
@@ -3442,7 +3490,6 @@ describe("BibleReaderToolbar — mobile verse sheet drag", () => {
     expect(overflow()?.className).toContain(
       "sb-verse-toolbar-overflow-scrollable"
     );
-    expect(sheet()?.className).toContain("sb-verse-sheet-scrollable");
     // The handle stays outside the scrolling region.
     expect(overflow()!.contains(handle)).toBe(false);
   });
@@ -3485,12 +3532,29 @@ describe("BibleReaderToolbar — mobile verse sheet drag", () => {
 
     const openHeight = overflow()!.style.height;
     const notes = overflow()!;
+    // The stylesheet and layout that make it scroll aren't there in tests.
+    notes.style.overflowY = "auto";
+    Object.defineProperty(notes, "scrollHeight", { value: 2400 });
+    Object.defineProperty(notes, "clientHeight", { value: 400 });
 
     await press(notes, 400);
     await moveTo(notes, 250);
-
+    await release(notes, 250);
     expect(overflow()?.style.height).toBe(openHeight);
-    expect(sheet()?.className).not.toContain("sb-verse-sheet-dragging");
+
+    // Part way through the note, a swipe down scrolls back up it.
+    notes.scrollTop = 300;
+    await press(notes, 400);
+    await moveTo(notes, 500);
+    await release(notes, 500);
+    expect(overflow()?.style.height).toBe(openHeight);
+
+    // At the top there's nothing left to scroll, so it pulls the drawer shut.
+    notes.scrollTop = 0;
+    await press(notes, 400);
+    await moveTo(notes, 500);
+    await release(notes, 500);
+    expect(overflow()?.style.height).toBe("0px");
   });
 
   it("does not rebuild the overflow measure on every drag frame", async () => {

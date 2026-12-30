@@ -304,6 +304,26 @@ describe("tooltips on icon buttons", () => {
       expect(tooltipText()).toBeNull();
     });
 
+    it("keeps the label up after a normal lift, which also ends the capture", () => {
+      const { first } = renderButtons();
+      pointer(first, "pointerdown", { pointerType: "touch" });
+      wait(550);
+      pointer(first, "pointerup", { pointerType: "touch" });
+      pointer(first, "lostpointercapture", { pointerType: "touch" });
+
+      expect(tooltipText()).toBe("Bookmark");
+    });
+
+    it("shows nothing once something else takes the finger over", () => {
+      const { first } = renderButtons();
+      pointer(first, "pointerdown", { pointerType: "touch" });
+      wait(200);
+      pointer(first, "lostpointercapture", { pointerType: "touch" });
+      wait(1000);
+
+      expect(tooltipText()).toBeNull();
+    });
+
     it("treats a quick tap as a tap: no label, and the button works", () => {
       const { first, onClick } = renderButtons();
 
