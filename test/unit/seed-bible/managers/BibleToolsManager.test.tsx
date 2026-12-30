@@ -779,7 +779,9 @@ describe("createBibleToolsManager", () => {
           openModal: vi.fn().mockReturnValue("modal-1"),
           closeModal: vi.fn(),
         } as any,
-        app: {} as any,
+        app: {
+          passageShareTitle: signal("Psalms 2 NIV | Seed Bible"),
+        } as any,
         readingState: {
           chapterData: signal({
             book: { id: "PSA", name: "Psalms" },

@@ -15,7 +15,15 @@ import {
   PlaylistSchema,
   type Playlist,
 } from "@packages/seed-bible/seed-bible/managers/PlaylistManager";
-import { readingPlanDayPlaylist } from "@packages/seed-bible/seed-bible/managers/BibleToolsManager";
+import {
+  readingPlanDayPlaylist,
+  type BibleToolContext,
+  type QuickToolContext,
+} from "@packages/seed-bible/seed-bible/managers/BibleToolsManager";
+import { openShareSessionModal } from "@packages/seed-bible/seed-bible/components/Tabs/Tabs";
+import { openPlaylistShareModal } from "@packages/seed-bible/seed-bible/components/Discover/PlaylistRow";
+import { openReadingPlanShareModal } from "@packages/seed-bible/seed-bible/components/ReadingPlansPane/ReadingPlanOptionsMenu";
+import type { BibleReadingSession } from "@packages/seed-bible/seed-bible/managers/SessionsManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import type { ExtensionSet } from "@packages/seed-bible/seed-bible/managers/ExtensionManager";
 
@@ -317,6 +325,181 @@ describe("the page title", () => {
       state.openYourContent();
 
       expect(title(state)).toBe("Your content | Seed Bible");
+    });
+  });
+
+  describe("on a shared link", () => {
+    type ShareFrom = (state: SeedBibleState) => void;
+
+    /** The reader's own Share button. */
+    const readerShare: ShareFrom = (state) =>
+      state.tools
+        .getQuickTools({
+          ...state,
+          readingState: state.app.selectedTab.value!.readingState,
+          surface: "quick-toolbar",
+        } as unknown as QuickToolContext)
+        .find((tool) => tool.id === "share")!
+        .onSelect();
+
+    /** Share, with the chapter's first verse selected. */
+    const verseShare: ShareFrom = (state) => {
+      const { readingState } = state.app.selectedTab.value!;
+      const { book, chapter, translation } = readingState.chapterData.value!;
+      // Selecting a verse that's already selected would unselect it.
+      readingState.clearSelectedVerses();
+      readingState.selectVerse(
+        {
+          translationId: translation.id,
+          bookId: book.id,
+          chapterNumber: chapter.number,
+          verse: chapter.content.find((item) => item.type === "verse")!,
+        },
+        0,
+        0
+      );
+      state.tools
+        .getVerseToolbarTools({
+          ...state,
+          readingState,
+        } as unknown as BibleToolContext)
+        .find((tool) => tool.id === "share-verse")!
+        .onSelect();
+    };
+
+    const sessionShare: ShareFrom = (state) =>
+      openShareSessionModal(state, { id: "s-1" } as BibleReadingSession);
+
+    const playlistShare: ShareFrom = (state) =>
+      openPlaylistShareModal({
+        playlist: makePlaylist({ title: "Shared Playlist" }),
+        playlists: state.playlists,
+        modals: state.modals,
+        app: state.app,
+      });
+
+    const planShare: ShareFrom = (state) =>
+      openReadingPlanShareModal(
+        state.modals,
+        state.app,
+        { recordName: "owner", address: "plan_1", title: "Shared Plan" },
+        "https://seedbible.org/en/plan/owner.plan_1"
+      );
+
+    /** Opens the sheet, picks Share via…, and returns what the device gets. */
+    function shareVia(state: SeedBibleState, openSheet: ShareFrom): ShareData {
+      const share = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, "share", {
+        configurable: true,
+        value: share,
+      });
+      onTestFinished(() => {
+        Reflect.deleteProperty(navigator, "share");
+      });
+      openSheet(state);
+      const sheet = state.modals.modals.value.at(-1)!.content({
+        close: () => {},
+      } as never) as unknown as { props: { onShareVia: () => void } };
+      sheet.props.onShareVia();
+      return share.mock.calls[0]![0];
+    }
+
+    const CHAPTER = "Genesis 1 AAB | Seed Bible";
+    const STEP = "Welcome - Exodus Stories | Seed Bible";
+    const places: {
+      from: string;
+      openSheet: ShareFrom;
+      link: string;
+      reading: string;
+      playing: string;
+      /** Set where the link itself changes while a playlist plays. */
+      playingLink?: string;
+    }[] = [
+      {
+        from: "the reader",
+        openSheet: readerShare,
+        link: "/en/AAB/genesis/1",
+        reading: CHAPTER,
+        playing: STEP,
+        playingLink: "/en/playlist/owner.playlist_1/exodus-stories/1",
+      },
+      {
+        from: "selected verses",
+        openSheet: verseShare,
+        link: "/en/AAB/genesis/1?verse=1",
+        reading: CHAPTER,
+        playing: CHAPTER,
+      },
+      {
+        from: "a live session",
+        openSheet: sessionShare,
+        link: "sessionId=s-1",
+        reading: CHAPTER,
+        playing: STEP,
+      },
+      {
+        from: "a playlist",
+        openSheet: playlistShare,
+        link: "/playlist/owner.playlist_1",
+        reading: "Shared Playlist",
+        playing: "Shared Playlist",
+      },
+      {
+        from: "a reading plan",
+        openSheet: planShare,
+        link: "/plan/owner.plan_1",
+        reading: "Shared Plan",
+        playing: "Shared Plan",
+      },
+    ];
+
+    describe.each(places)("from $from", (place) => {
+      const { openSheet, link, reading, playing } = place;
+
+      it("names what the link opens, whatever covers the reader", async () => {
+        const state = await createState();
+        const expected = { title: reading, url: expect.stringContaining(link) };
+        expect(shareVia(state, openSheet)).toMatchObject(expected);
+
+        state.openProfile();
+        expect(title(state)).toBe("Profile | Seed Bible");
+        expect(shareVia(state, openSheet)).toMatchObject(expected);
+
+        state.panes.closeFullscreenPanes();
+        state.playlists.editPlaylist(makePlaylist({ title: "Secret draft" }));
+        expect(title(state)).toContain("Secret draft");
+        expect(shareVia(state, openSheet).title).toBe(reading);
+      });
+
+      it("names what the link opens while a playlist plays", async () => {
+        const state = await createStatePlaying(makePlaylist());
+
+        expect(shareVia(state, openSheet)).toMatchObject({
+          title: playing,
+          url: expect.stringContaining(place.playingLink ?? link),
+        });
+      });
+    });
+  });
+
+  describe("in analytics", () => {
+    it("doesn't name the playlist being edited", async () => {
+      const state = await createState();
+
+      state.playlists.editPlaylist(makePlaylist({ title: "My secret draft" }));
+
+      expect(title(state)).toContain("My secret draft");
+      expect(state.app.analyticsTitle.value).toBe(
+        "Playlist Editor | Seed Bible"
+      );
+    });
+
+    it("is the tab's title everywhere else", async () => {
+      const state = await createState();
+      expect(state.app.analyticsTitle.value).toBe("Genesis 1 AAB | Seed Bible");
+
+      state.openFriends();
+      expect(state.app.analyticsTitle.value).toBe("Friends | Seed Bible");
     });
   });
 });

@@ -1648,6 +1648,35 @@ describe("YourContentPane", () => {
       expect(toast).toHaveBeenCalledWith("Extension link copied to clipboard");
     });
 
+    it("hands the extension's name to the device's share sheet with the link", async () => {
+      const share = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, "share", {
+        configurable: true,
+        value: share,
+      });
+      onTestFinished(() => {
+        Reflect.deleteProperty(navigator, "share");
+      });
+      const { state, openModal } = createState({
+        publishedSets: [publishedSet("verse-art", "Verse Art")],
+      });
+      renderPane(state);
+      await settle();
+
+      choose("Share");
+      const sheet = renderOpenedModal(openModal);
+      await act(async () => {
+        Array.from(sheet.querySelectorAll<HTMLButtonElement>("button"))
+          .find((button) => button.textContent?.includes("Share via…"))!
+          .click();
+      });
+
+      expect(share).toHaveBeenCalledWith({
+        title: "Verse Art",
+        url: expect.stringContaining("autoinstall-verse-art=true"),
+      });
+    });
+
     it("asks before unpublishing, then erases the set and removes the row", async () => {
       const { state, openModal, eraseData, eraseFile } = createState({
         publishedSets: [publishedSet("verse-art", "Verse Art")],

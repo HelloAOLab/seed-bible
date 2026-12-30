@@ -6198,6 +6198,8 @@ describe("a friend's full profile", () => {
     await waitFor(() => state.friends.hasProfile(ADA));
 
     expect(state.app.title.value).toBe("Ada | Seed Bible");
+    // A person's name isn't for analytics to hold.
+    expect(state.app.analyticsTitle.value).toBe("Friend profile | Seed Bible");
   });
 
   it("goes back to Friends when it was opened from there", async () => {

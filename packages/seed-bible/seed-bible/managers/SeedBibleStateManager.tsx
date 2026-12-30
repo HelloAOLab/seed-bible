@@ -607,6 +607,25 @@ export interface AppState {
   /** The title of the page. */
   title: ReadonlySignal<string>;
 
+  /**
+   * `title` as analytics records it: the same, except that a friend's profile
+   * and the playlist editor go by what they are, in English, since their
+   * titles hold a person's name or that of a playlist not saved yet.
+   */
+  analyticsTitle: ReadonlySignal<string>;
+
+  /**
+   * What a shared link to the reader's passage is called, whatever is covering
+   * the reader or playing in it: "Genesis 1 BSB | Seed Bible".
+   */
+  passageShareTitle: ReadonlySignal<string>;
+
+  /**
+   * The same for a link to whatever the reader is showing: the playing
+   * playlist and its step, else the passage.
+   */
+  readerShareTitle: ReadonlySignal<string>;
+
   /** The description of the page. */
   description: ReadonlySignal<string>;
 
@@ -3157,71 +3176,100 @@ export function createSeedBibleState(
     return [readingState.title.value, abbreviation].filter(Boolean).join(" ");
   });
 
-  const title = computed(() => {
-    const RTLE_CHAR = "\u202B";
+  const siteName = computed(() => {
     void i18n.language.value;
-    const isRtl = i18n.isRtl.value;
-
     const { t } = i18n;
 
-    const seedBibleTitle = getBrandedAppText(
+    return getBrandedAppText(
       t("seed-bible", { defaultValue: "Seed Bible" }),
       t,
       branding,
       customizations.activeCustomization.value?.name
     );
-
-    const getTitle = () => {
-      const showcasePage = showcasePageMeta.value;
-      if (showcasePage) {
-        return showcasePage.title;
-      }
-
-      if (isAboutPage.value) {
-        return `${t("about-nav-label-branded", { defaultValue: "About" })} | ${seedBibleTitle}`;
-      }
-
-      // Server only: in the browser the friend link prompt is a one-off over
-      // the page, so the tab is titled after the page from the start. Ahead
-      // of Today because a friend link lands there (`/?addFriend=` redirects
-      // to the Today page).
-      const person = friendLinkPerson.value;
-      if (import.meta.env.SSR && person) {
-        return t("friend-link-title", {
-          name: person.name,
-          brand: seedBibleTitle,
-          defaultValue: "Add {{name}} as a friend on {{brand}}",
-        });
-      }
-
-      if (isTodayPage.value) {
-        return `${t("today", { defaultValue: "Today" })} | ${seedBibleTitle}`;
-      }
-
-      // Only on the shared page itself, not while the playlist plays at its
-      // own path (see `playbackTitle`).
-      if (sharedPageTitle.value && sharedPageStep.value == null) {
-        return `${sharedPageTitle.value} | ${seedBibleTitle}`;
-      }
-
-      if (sharedPageNotFoundTitle.value) {
-        return `${sharedPageNotFoundTitle.value} | ${seedBibleTitle}`;
-      }
-
-      if (sharedPageLoadFailedTitle.value) {
-        return `${sharedPageLoadFailedTitle.value} | ${seedBibleTitle}`;
-      }
-
-      const current =
-        fullscreenPageTitle.value ??
-        playlistEditorTitle.value ??
-        playbackTitle.value ??
-        readerTitle.value;
-      return current ? `${current} | ${seedBibleTitle}` : seedBibleTitle;
-    };
-
-    return `${isRtl ? RTLE_CHAR : ""}${getTitle()}`;
   });
+
+  /** `name` as a whole page title: "Genesis 1 BSB | Seed Bible". */
+  const asPageTitle = (name: string): string =>
+    name ? `${name} | ${siteName.value}` : siteName.value;
+
+  /** Keeps a mixed-direction title in order, in a right-to-left language. */
+  const withTextDirection = (pageTitle: string): string =>
+    `${i18n.isRtl.value ? "\u202B" : ""}${pageTitle}`;
+
+  /** The page's title, given what the page covering the reader is called. */
+  const getPageTitle = (coveringPage: () => string | null): string => {
+    void i18n.language.value;
+    const { t } = i18n;
+
+    const showcasePage = showcasePageMeta.value;
+    if (showcasePage) {
+      return showcasePage.title;
+    }
+
+    if (isAboutPage.value) {
+      return asPageTitle(t("about-page-title", { defaultValue: "About" }));
+    }
+
+    // Server only: in the browser the friend link prompt is a one-off over
+    // the page, so the tab is titled after the page from the start. Ahead
+    // of Today because a friend link lands there (`/?addFriend=` redirects
+    // to the Today page).
+    const person = friendLinkPerson.value;
+    if (import.meta.env.SSR && person) {
+      return t("friend-link-title", {
+        name: person.name,
+        brand: siteName.value,
+        defaultValue: "Add {{name}} as a friend on {{brand}}",
+      });
+    }
+
+    if (isTodayPage.value) {
+      return asPageTitle(t("today", { defaultValue: "Today" }));
+    }
+
+    // Only on the shared page itself, not while the playlist plays at its
+    // own path (see `playbackTitle`).
+    if (sharedPageTitle.value && sharedPageStep.value == null) {
+      return asPageTitle(sharedPageTitle.value);
+    }
+
+    if (sharedPageNotFoundTitle.value) {
+      return asPageTitle(sharedPageNotFoundTitle.value);
+    }
+
+    if (sharedPageLoadFailedTitle.value) {
+      return asPageTitle(sharedPageLoadFailedTitle.value);
+    }
+
+    const current = coveringPage() ?? playbackTitle.value ?? readerTitle.value;
+    return asPageTitle(current);
+  };
+
+  const title = computed(() =>
+    withTextDirection(
+      getPageTitle(() => fullscreenPageTitle.value ?? playlistEditorTitle.value)
+    )
+  );
+
+  const analyticsTitle = computed(() =>
+    withTextDirection(
+      getPageTitle(() => {
+        const page = fullscreenPageTitle.value;
+        if (page !== null) {
+          return friendProfileUserId.value ? "Friend profile" : page;
+        }
+        return playlistEditorTitle.value !== null ? "Playlist Editor" : null;
+      })
+    )
+  );
+
+  const passageShareTitle = computed(() =>
+    withTextDirection(asPageTitle(readerTitle.value))
+  );
+
+  const readerShareTitle = computed(() =>
+    withTextDirection(asPageTitle(playbackTitle.value ?? readerTitle.value))
+  );
 
   /** What the app says about itself, without naming it. */
   const genericDescription = () =>
@@ -3397,18 +3445,6 @@ export function createSeedBibleState(
 
     // Backstop for a template whose own literal text overruns the budget.
     return truncateForMeta(compose(fitted), META_DESCRIPTION_MAX_GRAPHEMES);
-  });
-
-  const siteName = computed(() => {
-    void i18n.language.value;
-    const { t } = i18n;
-
-    return getBrandedAppText(
-      t("seed-bible", { defaultValue: "Seed Bible" }),
-      t,
-      branding,
-      customizations.activeCustomization.value?.name
-    );
   });
 
   /** The logo each device scheme shows, before any app icon stands in for it. */
@@ -5378,6 +5414,9 @@ export function createSeedBibleState(
       openVerseReference: handleOpenVerseReference,
       openChat: handleOpenChat,
       title,
+      analyticsTitle,
+      passageShareTitle,
+      readerShareTitle,
       description,
       siteName,
       customizationFavicons,

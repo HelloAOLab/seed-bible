@@ -1701,7 +1701,10 @@ export function openShareModal(
         }}
         onShareVia={() => {
           void shareViaDevice({
-            title: document.title,
+            title:
+              options.embeddable === false
+                ? app.readerShareTitle.value
+                : app.passageShareTitle.value,
             ...(shareText ? { text: shareText } : {}),
             url: shareUrl.toString(),
           });
