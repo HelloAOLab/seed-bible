@@ -30,7 +30,7 @@ The server binds to loopback. Do not expose it through a tunnel.
 Stop the server and run `pnpm dev:registry:reset` to remove local submissions,
 artifacts and journal entries under `~/.seed-bible/dev-registry/data/` across
 checkouts. Restart to seed the built-ins. Clear site data separately for a
-clean reader install. Real roles, service signing and R2 bindings need staging.
+clean reader install. Real roles, service signing and private file access need staging.
 
 ## Submit a release
 
@@ -98,24 +98,25 @@ session to the same-origin management route. OAuth clients use the signed-in
 `{"command":{"action":"mine"}}`. Both adapters check the current studio role.
 The SSR deployment needs no registry credentials.
 
-- Create a private R2 bucket per environment. Disable public access and object
-  expiration. Back up the index and approved snapshots. Set the repository
-  variable `EXTENSION_REGISTRY_ALPHA_BUCKET` for develop or
-  `EXTENSION_REGISTRY_BUCKET` for main. CD adds the R2 and Cloudflare Images
-  bindings only for configured environments. Enable Images on the account.
-- Before first use, render the two bundled SVGs to PNG with the following command
-  from the repository root. Upload each PNG under `seed/<filename>.png` in the
-  private bucket. These assets initialize the catalog once.
-
-  ```sh
-  node -e 'const dir="packages/seed-bible/seed-bible/registry/artwork/"; for(const name of require("node:fs").readdirSync(dir).filter(n=>n.endsWith(".svg")))require("sharp")(dir+name).resize(720).png().toFile(name.replace(".svg",".png"))'
-  ```
-
-- Use a distinct CasualOS service identity for the private decision journal.
+- Use one dedicated private CasualOS record per environment. Only the registry
+  service account should have write access. Enable data and file operations,
+  confirm signed downloads work and verify anonymous direct file reads fail.
+  Check the record's storage, file size and data item limits before launch.
+- Set the repository variable `EXTENSION_REGISTRY_ALPHA_ENABLED=true` for
+  develop or `EXTENSION_REGISTRY_ENABLED=true` for main. CD runs
+  `node registry/configure.mjs alpha` or `production` from the MCP worker
+  directory. It renders the bundled artwork and adds the RegistryWriter Durable
+  Object and Cloudflare Images bindings to the deployment config. Enable Images
+  on the account. Keep the writer binding and migration on subsequent deploys.
+- RegistryWriter orders changes across worker instances. It stores no registry
+  data. Never run two writer deployments against the same service record.
+  The worker initializes the catalog on first use. Back up the private index,
+  audit events, file references and files together.
+- Use a distinct CasualOS service identity for the registry.
   Configure a separate Ed25519 key and service ID as described in the
   [service-account guide](../workers/content-import/README.md). Provision a user
   with `createServiceAccount` for that service. Give it a private personal record
-  with data writes enabled, no shared keys and no studio membership. Set
+  with data and file writes enabled, no shared keys and no studio membership. Set
   `REGISTRY_KEY_ID`, `REGISTRY_SIGNING_KEY` (base64 32-byte seed) and
   `REGISTRY_SERVICE_USER` (user ID) as MCP worker secrets. Set `REGISTRY_AUDIENCE`
   if different from the Records origin. The signing key obtains short-lived
@@ -133,15 +134,17 @@ The SSR deployment needs no registry credentials.
   The first read seeds bundled listings. Test signed-out discovery, concurrent
   review, private feedback, withdrawal, restore and unlisting before launch.
 
-All files first enter private, create-only storage. The worker rechecks hashes
+The worker stores release bytes in private CasualOS File Records and the
+file names, sizes and digests in private Data Records under `registry/v1/`.
+Signed download URLs stay inside the worker. The worker rechecks hashes
 before approval. A private CasualOS event records the actor, action, release and
-previous event address. Only events linked from the committed R2 index are
-effective. Failed conditional writes can leave unreferenced events or files.
+previous event address. Only events linked from the committed Data Record at `registry/v1/index.json` are
+effective. Failed writes can leave unreferenced events or files.
 The index atomically selects moderation state, listing visibility and the set
-of publicly readable paths. Requests never list the bucket or return the index.
+of publicly readable paths. Public requests never expose the private index.
 
 On timeout, refresh before retrying. A failed preparation leaves the last good
 catalog intact. If an archive object is missing or corrupt, restore the exact
 bytes from a verified backup. Do not overwrite a digest path with a new build.
-Monitor index size and conditional conflicts. This design targets a small curated
+Monitor index size and revision conflicts. This design targets a small curated
 catalog. Consider pagination and transactional storage before increasing volume.

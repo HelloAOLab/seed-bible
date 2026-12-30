@@ -2,6 +2,7 @@ import { Buffer } from "node:buffer";
 import { createPrivateKey, sign, randomUUID } from "node:crypto";
 import { sessionKeyUserId } from "../../content-import/src/sessionKeys";
 import { ADMIN_STUDIO_ID } from "../../../packages/seed-bible/seed-bible/managers/AdminManager";
+import { recordsStorage } from "./recordsStorage";
 import { RegistryError } from "./storage";
 
 const sessionErrors = new Set([
@@ -20,11 +21,13 @@ export function records(env: Record<string, string | undefined>) {
   async function request(body: string, headers: Record<string, string>) {
     const response = await fetch(endpoint + "/api/v3/callProcedure", {
       method: "POST",
-      redirect: "error",
+      redirect: "manual",
       signal: AbortSignal.timeout(15000),
       headers: { origin, "content-type": "application/json", ...headers },
       body,
     });
+    if (response.status >= 300 && response.status < 400)
+      throw Error("Records redirect refused");
     const result = await response.json().catch(() => null);
     if (
       !result ||
@@ -104,29 +107,33 @@ export function records(env: Record<string, string | undefined>) {
     session = { key: issued.sessionKey, expires: issued.expireTimeMs };
     return session.key;
   }
+  async function call(procedure: string, input: Record<string, unknown>) {
+    const key = await writer();
+    const result = await request(JSON.stringify({ procedure, input }), {
+      authorization: "Bearer " + key,
+    });
+    if (
+      result.success !== true &&
+      sessionErrors.has(result.errorCode) &&
+      session?.key === key
+    )
+      session = undefined;
+    return result;
+  }
+  const recordName = env.REGISTRY_SERVICE_USER;
+  async function save(address: string, data: unknown) {
+    const result = await call("recordData", {
+      recordKey: recordName,
+      address,
+      data,
+      markers: ["private"],
+    });
+    if (result.success !== true) throw Error("Private record write failed");
+  }
   async function journal(data: Record<string, unknown>) {
     const address = "registry/" + randomUUID();
-    const key = await writer();
-    try {
-      const result = await request(
-        JSON.stringify({
-          procedure: "recordData",
-          input: {
-            recordKey: env.REGISTRY_SERVICE_USER,
-            address,
-            data,
-            markers: ["private"],
-          },
-        }),
-        { authorization: "Bearer " + key }
-      );
-      if (result.success !== true) throw Error("Private event write failed");
-      return address;
-    } catch (error) {
-      // A concurrent request may already have acquired a new session.
-      if (session?.key === key) session = undefined;
-      throw error;
-    }
+    await save(address, data);
+    return address;
   }
-  return { identify, journal };
+  return { identify, journal, storage: recordsStorage(recordName, call, save) };
 }
