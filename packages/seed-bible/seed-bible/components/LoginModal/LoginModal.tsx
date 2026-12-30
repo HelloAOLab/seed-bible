@@ -384,7 +384,7 @@ export function LoginModal({
                 })}
                 hideLabel
                 type="email"
-                autoComplete="username"
+                autoComplete="email"
                 defaultValue={email.value}
                 disabled={isSubmitting.value}
                 placeholder={t("login-email-title", {

@@ -161,7 +161,7 @@ describe("LoginModal backdrop", () => {
     const { state, emailInput } = await renderOpenLogin();
     const box = emailInput as HTMLInputElement;
     expect(box.name).toBe("email");
-    expect(box.autocomplete).toBe("username");
+    expect(box.autocomplete).toBe("email");
     const request = vi
       .spyOn(state.login, "requestLoginByEmail")
       .mockResolvedValue({
