@@ -50,6 +50,25 @@ flowchart LR
   Public --> Reader[Integrity, consent and sandbox]
 ```
 
+### External websites
+
+Uploads and externally hosted releases pass through the same strict release
+schema. Requiring `embed:external` requires 1–20 exact HTTPS origins in
+`embedOrigins`. The private snapshot, release digest and hosted challenge bind
+the original declarations. An origin-only change requires a new review even
+if the JavaScript digest stays the same. Existing snapshots remain unchanged.
+Admin compares normalized origins with the live approval without loading sites.
+
+The reader checks the same manifest for direct and catalog installs. Readers
+approve origins at install and additions on update. Skipping the prompt is a
+separate preference per extension source and site, revocable in Permissions.
+Removing a site drops its preference. Declining an update preserves the prior pin.
+
+The host checks `sb.embeds.open` against the grant and shared pane quota.
+Only a current reader interaction can use a saved preference. An isolated
+wrapper limits website navigation to the selected origin. The website has
+no SDK channel. See the [website compatibility guide](../../../docs/developer-guide.md#website-compatibility).
+
 ### Installation and recovery
 
 The registry client owns network access and cache validation. The catalog merge

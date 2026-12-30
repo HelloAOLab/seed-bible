@@ -37,6 +37,20 @@ The registry SHALL distinguish built-ins and different sources that declare the 
 - **WHEN** downloaded bytes fail the approved release's integrity check
 - **THEN** the app refuses to run them, reports the failure and preserves any working installation
 
+### Requirement: External website consent
+
+The reader SHALL verify the immutable manifest before offering access. Website panes SHALL require `embed:external` and a matching approved HTTPS origin. Automatic loading SHALL require a per-site opt-in and recent reader interaction.
+
+#### Scenario: Decline a new site
+
+- **WHEN** an update adds an origin to `embedOrigins` and the reader declines
+- **THEN** the existing release keeps its previous grants and cannot open the added site
+
+#### Scenario: Revoke automatic loading
+
+- **WHEN** a reader turns off automatic loading for a website in Permissions
+- **THEN** the next pane for that site waits for confirmation without restarting the extension
+
 ### Requirement: Reliable refresh
 
 The store SHALL retain its last complete catalog on a failed refresh, identify stale results and offer retry. New hosted installs MUST confirm current listing status.

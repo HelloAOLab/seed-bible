@@ -42,6 +42,7 @@ export interface ExtensionSetManifest {
       permissions?: string[];
       optionalPermissions?: string[];
       network?: string[];
+      embedOrigins?: string[];
       /** The bundle's hash, so Seed Bible runs exactly the uploaded code. */
       integrity?: string;
       /** A link to the extension's icon. */

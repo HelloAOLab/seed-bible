@@ -2,13 +2,12 @@ import "./ExtensionConsentModal.css";
 import { useSignal } from "@preact/signals";
 import { useI18n } from "../../i18n/I18nManager";
 import type { ExtensionManager } from "../../managers/ExtensionManager";
-import type { SandboxPermission } from "../../extensions/protocol";
 import { PermissionCards, type ConsentLine } from "./ExtensionConsentModal";
 import { Switch } from "../Switch/Switch";
 
 export type PermissionsApi = Pick<
   ExtensionManager,
-  "sandboxPermissions" | "setOptionalPermission"
+  "sandboxPermissions" | "setOptionalPermission" | "setEmbedAutoLoad"
 >;
 
 /**
@@ -27,7 +26,7 @@ export function ExtensionPermissionsPanel({
 }) {
   const { t } = useI18n();
   const saving = useSignal(false);
-  const outcome = useSignal<"saved" | "failed" | null>(null);
+  const outcome = useSignal<"saved" | "failed" | "site" | null>(null);
   const summary = extensions.sandboxPermissions.value[extensionId];
   if (!summary) {
     return (
@@ -37,16 +36,13 @@ export function ExtensionPermissionsPanel({
     );
   }
 
-  const toggle = async (permission: SandboxPermission, enabled: boolean) => {
+  const toggle = async (
+    change: () => Promise<boolean>,
+    saved: "site" | "saved"
+  ) => {
     saving.value = true;
     try {
-      outcome.value = (await extensions.setOptionalPermission(
-        extensionId,
-        permission,
-        enabled
-      ))
-        ? "saved"
-        : "failed";
+      outcome.value = (await change()) ? saved : "failed";
     } catch (err) {
       console.error(`Could not change ${extensionId}'s permissions:`, err);
       outcome.value = "failed";
@@ -73,13 +69,28 @@ export function ExtensionPermissionsPanel({
         aria-label={line.label}
         checked={on}
         disabled={saving.value}
-        onToggled={(checked) => void toggle(permission, checked)}
+        onToggled={(checked) =>
+          void toggle(
+            () =>
+              extensions.setOptionalPermission(
+                extensionId,
+                permission,
+                checked
+              ),
+            "saved"
+          )
+        }
       />
     );
   };
 
-  const hasNeeded = summary.required.length > 0 || summary.network.length > 0;
-  const hasAny = hasNeeded || summary.optional.length > 0;
+  const hasNeeded =
+    summary.required.some(
+      (permission) =>
+        permission !== "embed:external" || !summary.embedOrigins?.length
+    ) || summary.network.length > 0;
+  const hasSites = !!summary.embedOrigins?.length;
+  const hasAny = hasSites || hasNeeded || summary.optional.length > 0;
 
   return (
     <div className="sb-extension-consent sb-extension-permissions">
@@ -91,22 +102,51 @@ export function ExtensionPermissionsPanel({
           className="material-symbols-outlined sb-extension-consent-notice-icon"
           aria-hidden="true"
         >
-          {outcome.value === "saved"
+          {outcome.value === "saved" || outcome.value === "site"
             ? "check_circle"
             : outcome.value === "failed"
               ? "error"
-              : "restart_alt"}
+              : hasSites
+                ? "info"
+                : "restart_alt"}
         </span>
-        {outcome.value === "saved"
-          ? t("extension-permissions-saved", { name })
-          : outcome.value === "failed"
-            ? t("extension-permissions-failed")
-            : t("extension-permissions-restart-note", { name })}
+        {outcome.value === "site"
+          ? t("extension-embed-saved")
+          : outcome.value === "saved"
+            ? t("extension-permissions-saved", { name })
+            : outcome.value === "failed"
+              ? t("extension-permissions-failed")
+              : hasSites
+                ? t("extension-embed-settings")
+                : t("extension-permissions-restart-note", { name })}
       </p>
+      {hasSites && summary.optional.length > 0 && (
+        <p className="sb-extension-consent-text">
+          {t("extension-embed-optional-restart", { name })}
+        </p>
+      )}
       {hasAny ? (
         <PermissionCards
           permissions={[...summary.required, ...summary.optional]}
           network={summary.network}
+          embedOrigins={summary.embedOrigins}
+          embedChoice={(origin) => (
+            <label className="sb-extension-embed-switch">
+              {t("extension-embed-remember")}
+              <Switch
+                aria-label={t("extension-embed-remember-site", { origin })}
+                checked={summary.autoLoadOrigins?.includes(origin) ?? false}
+                disabled={saving.value}
+                onToggled={(enabled) =>
+                  void toggle(
+                    () =>
+                      extensions.setEmbedAutoLoad(extensionId, origin, enabled),
+                    "site"
+                  )
+                }
+              />
+            </label>
+          )}
           control={control}
         />
       ) : (
@@ -114,9 +154,11 @@ export function ExtensionPermissionsPanel({
           {t("extension-consent-nothing")}
         </p>
       )}
-      {hasNeeded && (
+      {(hasNeeded || hasSites) && (
         <p className="sb-extension-consent-note">
-          {t("extension-permissions-needed-note", { name })}
+          {hasNeeded && t("extension-permissions-needed-note", { name })}
+          {hasNeeded && hasSites && " "}
+          {hasSites && t("extension-embed-uninstall", { name })}
         </p>
       )}
     </div>

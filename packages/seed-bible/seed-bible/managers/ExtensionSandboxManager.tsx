@@ -1,6 +1,9 @@
 import * as z from "zod/v4";
 import { effect, signal } from "@preact/signals";
 import { v4 as uuid } from "uuid";
+import { ExternalEmbedPane } from "../components/ExternalEmbedPane/ExternalEmbedPane";
+import { titleSchema, embedOptionsSchema } from "../extensions/embedSchema";
+import { normalizeEmbedUrl } from "../extensions/embedOrigins";
 import { MaterialIcon } from "../components/icons";
 import {
   PortalComponent,
@@ -302,13 +305,6 @@ const PORTAL_RESERVED_QUERY = new Set([
   "pattern",
   "patternAux",
 ]);
-const titleSchema = z.union([
-  z.string().min(1).max(120),
-  z.object({
-    key: z.string().min(1).max(200),
-    defaultValue: z.string().max(120),
-  }),
-]);
 const iconSchema = z.union([
   z.object({
     svg: z
@@ -361,7 +357,10 @@ const paramSchemas: Partial<Record<SandboxMethod, z.ZodType>> = {
     width: z.number().min(120).max(4000).optional(),
     height: z.number().min(80).max(4000).optional(),
   }),
-  "panes.close": z.object({ paneId: z.string().max(200) }),
+  // A host-generated ID includes the full source URL. Dispatch verifies
+  // ownership against openPanes rather than truncating valid long IDs.
+  "panes.close": z.object({ paneId: z.string() }),
+  "embeds.open": embedOptionsSchema,
   "portals.open": z.object({
     pattern: z
       .union([
@@ -470,6 +469,10 @@ export interface SandboxSessionOptions {
    */
   requestPermissions?: (permissions: SandboxPermission[]) => Promise<boolean>;
   network: string[];
+  /** Approved HTTPS website origins, independent of the frame's network access. */
+  embedOrigins?: string[];
+  /** The host checks the saved choice for each new pane. */
+  isEmbedAutoLoadAllowed?: (origin: string) => boolean;
   code: string;
   context: SandboxHostContext;
   connector?: SandboxFrameConnector;
@@ -500,6 +503,10 @@ const hasTransientUserActivation = () =>
     (navigator as { userActivation?: { isActive: boolean } }).userActivation
       ?.isActive
   );
+
+// A browser can keep transient activation after a tab becomes hidden.
+const canActivateEmbed = () =>
+  document.visibilityState === "visible" && hasTransientUserActivation();
 
 export interface SandboxSession {
   /** Settles when the extension's `main` has finished, or rejects with its error. */
@@ -544,6 +551,7 @@ export function startSandboxSession(
   const declined = new Set<SandboxPermission>();
   let permissionRequestOpen = false;
   let lastToolSelectAt = -Infinity;
+  let pendingEmbedSelection = false;
 
   const connections = new Set<SandboxFrameConnection>();
   let background: SandboxFrameConnection | null = null;
@@ -695,6 +703,7 @@ export function startSandboxSession(
       return;
     }
     lastToolSelectAt = Date.now();
+    pendingEmbedSelection = canActivateEmbed();
     post(background, {
       type: "event",
       name: "tool.select",
@@ -843,6 +852,62 @@ export function startSandboxSession(
     ));
   };
 
+  const openEmbed = (
+    params: SandboxMethods["embeds.open"]["params"],
+    caller: SandboxFrameConnection
+  ) => {
+    const url = normalizeEmbedUrl(params.url);
+    if (!url) {
+      throw new BrokerError(
+        "invalid_request",
+        "Expected an HTTPS website URL without credentials."
+      );
+    }
+    if (!options.embedOrigins?.includes(url.origin)) {
+      throw new BrokerError(
+        "permission_denied",
+        "This website origin was not approved for embedding."
+      );
+    }
+    // A tool selection can open one site. Calls from views require focus
+    // in the calling frame. Background startup must never contact a site.
+    const isBackground = caller === background;
+    const interactionAt = isBackground ? lastToolSelectAt : Date.now();
+    const interacted = isBackground
+      ? pendingEmbedSelection
+      : caller.hasFocus?.();
+    if (isBackground) pendingEmbedSelection = false;
+    // A pane may mount later or remount after a layout change. Never replay
+    // the initiating gesture, or use a preference revoked before first paint.
+    const allowed = () =>
+      !destroyed &&
+      Date.now() - interactionAt < TOOL_INTERACTION_WINDOW_MS &&
+      canActivateEmbed() &&
+      options.isEmbedAutoLoadAllowed?.(url.origin) === true;
+    let eligible = interacted && allowed();
+    const takeAutoLoad = () => {
+      if (!eligible) return false;
+      eligible = false;
+      return allowed();
+    };
+    const placement = params.placement ?? "floating";
+    return openHostPane(
+      {
+        title: params.title,
+        placement,
+        ...(placement === "floating" ? params.size : undefined),
+      },
+      (paneId, frameTitle) => (
+        <ExternalEmbedPane
+          key={paneId}
+          url={url}
+          title={frameTitle}
+          takeAutoLoad={takeAutoLoad}
+        />
+      )
+    );
+  };
+
   /**
    * A CasualOS portal, in a pane the host draws. Not inside one of the
    * extension's frames: a frame nested there would inherit the sandbox and
@@ -988,8 +1053,9 @@ export function startSandboxSession(
   const dispatch = (
     method: SandboxMethod,
     params: unknown,
-    isBackground: boolean
+    caller: SandboxFrameConnection
   ): unknown => {
+    const isBackground = caller === background;
     // A view whose code failed to load or render reports it this way;
     // without this, the pane would just stay blank.
     if (method === "ready" && !isBackground) {
@@ -1066,6 +1132,11 @@ export function startSandboxSession(
       }
       case "panes.open":
         return openPane(params as SandboxMethods["panes.open"]["params"]);
+      case "embeds.open":
+        return openEmbed(
+          params as SandboxMethods["embeds.open"]["params"],
+          caller
+        );
       case "portals.open":
         return openPortal(params as SandboxMethods["portals.open"]["params"]);
       case "portals.send": {
@@ -1092,7 +1163,7 @@ export function startSandboxSession(
         if (!openPanes.has(paneId)) {
           throw new BrokerError(
             "not_found",
-            `This extension has no open pane '${paneId}'.`
+            "This extension has no such open pane."
           );
         }
         context.panes.closePane(paneId, "programmatic");
@@ -1220,7 +1291,7 @@ export function startSandboxSession(
       }
     };
     try {
-      const value = dispatch(method, params.data, connection === background);
+      const value = dispatch(method, params.data, connection);
       // Calls that wait on the user or the app answer later.
       if (value instanceof Promise) {
         value.then(
@@ -1380,6 +1451,8 @@ function SandboxPaneTitle({ title }: { title: TranslatableTitle }) {
 function SandboxPaneBadge({ name }: { name: string }) {
   return (
     <span
+      className="sb-sandbox-pane-badge"
+      title={name}
       style={{
         fontSize: "var(--sb-font-size-12)",
         padding: "0.125rem 0.5rem",

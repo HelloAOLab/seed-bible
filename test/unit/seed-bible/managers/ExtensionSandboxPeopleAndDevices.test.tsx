@@ -532,6 +532,271 @@ describe("sandboxed extensions: people and devices", () => {
     });
   });
 
+  describe("external websites", () => {
+    const origin = "https://maps.example.org:8443";
+    const meta = { embedOrigins: [origin], network: ["tiles.example.org"] };
+
+    const i18n = {
+      i18n: { t: (key: string) => key },
+      language: signal("en"),
+    } as unknown as I18nManager;
+    async function loadsOnOpen(
+      sb: SandboxContext,
+      beforeMount?: () => Promise<unknown>
+    ) {
+      const handle = await sb.embeds.open({
+        url: origin + "/map",
+        title: "Map",
+      });
+      await beforeMount?.();
+      const pane = h.host.panes.panes.value.find(
+        (p) => p.id === handle.paneId
+      )!;
+      const mount = () => {
+        const root = document.createElement("div");
+        act(() =>
+          render(
+            <I18nProvider i18n={i18n}>{pane.component()}</I18nProvider>,
+            root
+          )
+        );
+        const loaded = !!root.querySelector("iframe");
+        render(null, root);
+        return loaded;
+      };
+      const loaded = mount();
+      if (loaded) expect(mount()).toBe(false);
+      await handle.close();
+      return loaded;
+    }
+
+    it("only lets the focused view use its own activation", async () => {
+      let background!: SandboxContext;
+      let view!: SandboxContext;
+      const extension = defineExtension({
+        main: (sb) => void (background = sb),
+        views: {
+          map: ({ sb }) => {
+            view = sb;
+            return <div />;
+          },
+        },
+      });
+      await manager.loadExtension(
+        await h.publish(extension, {
+          id: "ext.view",
+          permissions: ["embed:external"],
+          ...meta,
+        })
+      );
+      await vi.waitFor(() => expect(background).toBeDefined());
+      await manager.setEmbedAutoLoad(sourced("ext.view"), origin, true);
+      const pane = await background.panes.open({
+        view: "map",
+        title: "Explore",
+        placement: "side",
+      });
+      const root = document.createElement("div");
+      render(h.host.panes.panes.value[0]!.component(), root);
+      await vi.waitFor(() => expect(view).toBeDefined());
+      h.setUserActivation(true);
+      expect(await loadsOnOpen(view)).toBe(false);
+      h.focusedFrame = h.frames[1]!;
+      expect(await loadsOnOpen(background)).toBe(false);
+      expect(await loadsOnOpen(view)).toBe(true);
+      h.setUserActivation(false);
+      expect(await loadsOnOpen(view)).toBe(false);
+      render(null, root);
+      await pane.close();
+    });
+
+    it("uses a saved choice once per reader selection and respects revocation without a restart", async () => {
+      h.consent.mockImplementationOnce(async (request) => {
+        request.onAutoLoadChange?.([origin]);
+        return true;
+      });
+      const sb = await install("ext.maps", ["embed:external"], meta);
+      await sb.tools.registerToolbarTool({
+        id: "open",
+        title: "Map",
+        icon: { material: "map" },
+        onSelect: () => {},
+      });
+      const select = () =>
+        h.host.surfaces.toolbar.get(`sandbox:${sourced("ext.maps")}:open`)!
+          .onSelect!();
+      h.setUserActivation(true);
+      expect(await loadsOnOpen(sb)).toBe(false);
+      select();
+      expect(await loadsOnOpen(sb)).toBe(true);
+      expect(await loadsOnOpen(sb)).toBe(false);
+      select();
+      h.setUserActivation(false);
+      expect(await loadsOnOpen(sb)).toBe(false);
+      h.setUserActivation(true);
+      select();
+      const clock = vi.spyOn(Date, "now");
+      const later = Date.now() + 6000;
+      try {
+        expect(
+          await loadsOnOpen(sb, async () => {
+            clock.mockReturnValue(later);
+          })
+        ).toBe(false);
+      } finally {
+        clock.mockRestore();
+      }
+      const visibility = vi
+        .spyOn(document, "visibilityState", "get")
+        .mockReturnValue("hidden");
+      try {
+        select();
+        expect(await loadsOnOpen(sb)).toBe(false);
+      } finally {
+        visibility.mockRestore();
+      }
+      select();
+      expect(
+        await loadsOnOpen(sb, () =>
+          manager.setEmbedAutoLoad(sourced("ext.maps"), origin, false)
+        )
+      ).toBe(false);
+      select();
+      expect(await loadsOnOpen(sb)).toBe(false);
+    });
+
+    it("requires reader activation and confines the website to an isolated pane", async () => {
+      const sb = await install("ext.maps", ["embed:external"], meta);
+      const url = origin + "/map?chapter=1&v=2#place";
+      const pane = await sb.embeds.open({
+        title: 'Map"></iframe><script>unexpected()</script>',
+        url,
+        size: { width: 640, height: 480 },
+      });
+      const hostPane = h.host.panes.panes.value[0]!;
+      expect(hostPane).toMatchObject({
+        id: pane.paneId,
+        placement: "floating",
+        width: 640,
+        height: 480,
+      });
+      const container = document.createElement("div");
+      act(() =>
+        render(
+          <I18nProvider i18n={i18n}>{hostPane.component()}</I18nProvider>,
+          container
+        )
+      );
+      expect(container.textContent).toContain(origin);
+      expect(container.querySelector("iframe")).toBeNull();
+      const site = container.querySelector("bdi")!;
+      expect(
+        container.querySelector("button")!.getAttribute("aria-describedby")
+      ).toBe(site.id);
+      act(() => container.querySelector("button")!.click());
+      expect(container.textContent).toContain(origin);
+      const wrapper = container.querySelector("iframe")!;
+      expect(wrapper.getAttribute("sandbox")).toBe("allow-scripts");
+      expect(wrapper.getAttribute("referrerpolicy")).toBe("no-referrer");
+      expect(wrapper.getAttribute("allow")).toContain("camera 'none'");
+      const doc = new DOMParser().parseFromString(wrapper.srcdoc, "text/html");
+      expect(doc.querySelector("meta")!.content).toContain(
+        `frame-src ${origin};`
+      );
+      expect(doc.querySelector("script")).toBeNull();
+      const frame = doc.querySelector("iframe")!;
+      expect(frame.src).toBe(url);
+      expect(frame.getAttribute("sandbox")).toBe("allow-scripts");
+      expect(frame.getAttribute("referrerpolicy")).toBe("no-referrer");
+      expect(frame.hasAttribute("credentialless")).toBe(true);
+      // Only the original extension has a channel to the broker.
+      expect(h.frames).toHaveLength(1);
+      render(null, container);
+      await pane.close();
+      expect(h.host.panes.panes.value).toEqual([]);
+    });
+
+    it("rejects malformed URLs, undeclared origins and invalid sizes at the broker", async () => {
+      const raw = createRawFrame();
+      await manager.loadExtension(
+        await h.publish(raw, {
+          id: "ext.raw-map",
+          permissions: ["embed:external"],
+          ...meta,
+        })
+      );
+      for (const url of [
+        "http://maps.example.org:8443",
+        "//maps.example.org:8443",
+        "https://user:pw@maps.example.org:8443",
+        "javascript:void(0)",
+        "data:text/plain,test",
+        origin + "/" + "a".repeat(4096),
+      ]) {
+        expect(
+          await raw.call("embeds.open", { url, title: "Map" })
+        ).toMatchObject({ ok: false, error: { code: "invalid_request" } });
+      }
+      for (const url of [
+        "https://maps.example.org",
+        "https://maps.example.org.evil.com:8443",
+        "https://tiles.example.org",
+        "https://sub.maps.example.org:8443",
+      ]) {
+        expect(
+          await raw.call("embeds.open", { url, title: "Map" })
+        ).toMatchObject({ ok: false, error: { code: "permission_denied" } });
+      }
+      expect(
+        await raw.call("embeds.open", {
+          url: origin,
+          title: "Map",
+          size: { width: 1, height: 1 },
+        })
+      ).toMatchObject({ ok: false, error: { code: "invalid_request" } });
+      expect(h.host.panes.panes.value).toHaveLength(0);
+    });
+
+    it("allows only the owner to close an embed with a long sourced ID", async () => {
+      let owner!: SandboxContext;
+      await manager.loadExtension(
+        await h.publish(
+          defineExtension({
+            main: (sb) => {
+              owner = sb;
+            },
+          }),
+          { id: "ext.long", permissions: ["embed:external"], ...meta },
+          `https://files.example.com/${"directory/".repeat(20)}bundle.js`
+        )
+      );
+      const other = createRawFrame();
+      await manager.loadExtension(await h.publish(other, { id: "ext.other" }));
+      const pane = await owner.embeds.open({ url: origin, title: "Map" });
+      expect(pane.paneId.length).toBeGreaterThan(200);
+      expect(
+        await other.call("panes.close", { paneId: pane.paneId })
+      ).toMatchObject({ ok: false, error: { code: "not_found" } });
+      expect(h.host.panes.panes.value).toHaveLength(1);
+      await pane.close();
+      expect(h.host.panes.panes.value).toHaveLength(0);
+    });
+
+    it("shares pane limits with ordinary views and closes on unload", async () => {
+      const sb = await install("ext.maps", ["embed:external"], meta);
+      await sb.panes.open({
+        view: "test",
+        placement: "floating",
+        title: "Test",
+      });
+      const open = () => sb.embeds.open({ url: origin, title: "Map" });
+      for (let n = 0; n < 4; n++) await open();
+      expect(await codeOf(open())).toBe("limit_exceeded");
+      manager.unloadExtension(sourced("ext.maps"));
+      expect(h.host.panes.panes.value).toHaveLength(0);
+    });
+  });
+
   describe("CasualOS portals", () => {
     /** Renders the pane the host opened, and returns its iframe. */
     function showPane(paneId: string) {

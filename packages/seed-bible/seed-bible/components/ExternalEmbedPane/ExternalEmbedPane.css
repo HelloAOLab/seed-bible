@@ -1,0 +1,41 @@
+.sb-external-embed {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+  overflow-y: auto;
+  color: var(--sb-font-color);
+  background: var(--sb-reader-background);
+}
+
+.sb-external-embed-origin {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.625rem;
+  overflow-wrap: anywhere;
+  font-size: var(--sb-font-size-14);
+  border-bottom: 1px solid var(--sb-divider-color);
+}
+
+.sb-external-embed-prompt {
+  margin: auto;
+  padding: 1.25rem;
+  max-width: 36ch;
+  text-align: center;
+}
+
+.sb-external-embed-prompt p {
+  line-height: 1.5;
+  margin: 0 0 1rem;
+  text-wrap: pretty;
+}
+
+.sb-external-embed > iframe {
+  flex: 1;
+  width: 100%;
+  /* Long origins can wrap onto several lines in a narrow window. */
+  min-height: 6rem;
+  border: 0;
+}

@@ -22,6 +22,12 @@ Developers SHALL be able to propose an extension from Extensions using their exi
 
 Validation SHALL check the exact release without executing submitted code. Private feedback SHALL be available only to the publisher and authorized reviewers.
 
+#### Scenario: Website declaration changes without new code
+
+- **WHEN** a signed-in publisher changes only the exact HTTPS origins of a release requiring `embed:external`
+- **THEN** the server validates the declaration, binds any hosted challenge to the new manifest and keeps the new release private until approval
+- **AND** the previously approved release remains available under its original digest
+
 #### Scenario: Invalid release
 
 - **WHEN** a proposed release fails validation
