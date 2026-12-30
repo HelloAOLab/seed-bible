@@ -91,6 +91,8 @@ const config = (overrides: Partial<WidgetConfig> = {}): WidgetConfig => ({
   passage: null,
   heading: null,
   message: null,
+  image: null,
+  colors: null,
   layout: "widget",
   theme: null,
   lang: null,
@@ -715,6 +717,65 @@ describe("startWidget", () => {
 
     expect(host).not.toBeNull();
     expect(fetchAny).not.toHaveBeenCalled();
+  });
+
+  describe("a site's own picture and colors", () => {
+    const LOGO = "https://example.org/logo.png";
+    const WHITE_LOGO = "https://example.org/logo-white.png";
+    const COLORS = "#f7f7f6 #363c38 #ba0c2f #ffffff";
+    const css = (host: HTMLElement | null) =>
+      host!.shadowRoot!.querySelector("style")!.textContent!;
+
+    it("shows the picture in place of the Seed Bible icon", async () => {
+      const host = await start(
+        makeScript({ image: LOGO, darkImage: WHITE_LOGO, imageStyle: "round" })
+      );
+      const picture = host!.shadowRoot!.querySelector("picture")!;
+
+      expect(picture.querySelector("img")!.src).toBe(LOGO);
+      expect(picture.querySelector("img")!.classList).toContain("round");
+      expect(picture.querySelector("source")!.srcset).toBe(WHITE_LOGO);
+      expect(host!.shadowRoot!.querySelector(".app-icon")).toBeNull();
+    });
+
+    it("goes by the chosen theme over the visitor's", async () => {
+      const host = await start(
+        makeScript({ image: LOGO, darkImage: WHITE_LOGO, theme: "dark" })
+      );
+      const picture = host!.shadowRoot!.querySelector("picture")!;
+
+      expect(picture.querySelector("img")!.src).toBe(WHITE_LOGO);
+      expect(picture.querySelector("source")).toBeNull();
+    });
+
+    it("goes back to the Seed Bible icon when the picture can't be loaded", async () => {
+      const host = await start(makeScript({ image: LOGO }));
+      const root = host!.shadowRoot!;
+      root.querySelector("img")!.dispatchEvent(new Event("error"));
+
+      expect(root.querySelector("img")).toBeNull();
+      expect(root.querySelector(".app-icon.icon")).not.toBeNull();
+    });
+
+    it("uses the colors on every layout, also for dark visitors without their own", async () => {
+      for (const layout of ["widget", "inline", "icon-inline"]) {
+        const host = await start(makeScript({ colors: COLORS, layout }));
+
+        expect(css(host).match(/--badge-bg: #ba0c2f/g)).toHaveLength(3);
+      }
+    });
+
+    it("leaves out colors that aren't four plain ones, with a warning", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const host = await start(
+        makeScript({ colors: "#fff #000 red url(https://evil.example)" })
+      );
+
+      expect(css(host)).not.toContain("evil");
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining("isn't four colors")
+      );
+    });
   });
 
   it("shows the site's own words on a card that only links", async () => {

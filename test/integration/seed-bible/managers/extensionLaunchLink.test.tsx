@@ -77,6 +77,8 @@ describe("opening an extension from a website's link", () => {
       passage: null,
       heading: null,
       message: null,
+      image: null,
+      colors: null,
       layout: "widget",
       theme: null,
       lang: null,

@@ -68,6 +68,24 @@ interface WidgetPassage {
   verses: string | null;
 }
 
+/** How the card shows a picture: whole, or filling a square or a circle. */
+const IMAGE_STYLES = ["logo", "cover", "round"] as const;
+
+interface WidgetImage {
+  url: string;
+  /** Another for a dark card, such as a white logo, or null. */
+  darkUrl: string | null;
+  style: (typeof IMAGE_STYLES)[number];
+}
+
+/** Four `#rrggbb` colors. */
+interface WidgetPalette {
+  background: string;
+  text: string;
+  button: string;
+  buttonText: string;
+}
+
 export interface WidgetConfig {
   /** The extension to offer, or null to only link to Seed Bible. */
   extension: WidgetExtension | null;
@@ -85,6 +103,10 @@ export interface WidgetConfig {
   heading: string | null;
   /** The same, in place of the card's own description. */
   message: string | null;
+  /** A picture for the card in place of the Seed Bible icon, or null. */
+  image: WidgetImage | null;
+  /** The site's own colors, or null for Seed Bible's. */
+  colors: { light: WidgetPalette; dark: WidgetPalette } | null;
   layout: WidgetLayout;
   /** A fixed theme, or null to follow the visitor's system setting. */
   theme: "light" | "dark" | null;
@@ -238,7 +260,7 @@ function passageOfLink(link: string): WidgetPassage | null {
   );
 }
 
-function readLink(value: string | undefined): string | null {
+function readUrl(attribute: string, value: string | undefined): string | null {
   const text = value?.trim();
   if (!text) {
     return null;
@@ -252,9 +274,61 @@ function readLink(value: string | undefined): string | null {
     // Not a URL at all.
   }
   warnAbout(
-    `data-link '${text}' isn't a link starting with https://, so it's left out.`
+    `${attribute} '${text}' isn't a link starting with https://, so it's left out.`
   );
   return null;
+}
+
+function readImage(data: DOMStringMap): WidgetImage | null {
+  const url = readUrl("data-image", data.image);
+  if (!url) {
+    return null;
+  }
+  const style = IMAGE_STYLES.find((name) => name === data.imageStyle);
+  if (data.imageStyle && !style) {
+    warnAbout(
+      `data-image-style '${data.imageStyle}' isn't one of ${IMAGE_STYLES.join(", ")}, so it shows the whole image.`
+    );
+  }
+  return {
+    url,
+    darkUrl: readUrl("data-dark-image", data.darkImage),
+    style: style ?? "logo",
+  };
+}
+
+function readPalette(
+  attribute: string,
+  value: string | undefined
+): WidgetPalette | null {
+  const text = value?.trim();
+  if (!text) {
+    return null;
+  }
+  const colors = text.split(/[\s,]+/);
+  if (
+    colors.length !== 4 ||
+    !colors.every((color) => /^#[0-9a-f]{6}$/i.test(color))
+  ) {
+    warnAbout(
+      `${attribute} '${text}' isn't four colors like #ffffff #161616 #0b0b0b #ffffff, so it's left out.`
+    );
+    return null;
+  }
+  const [background, ink, button, buttonText] = colors as [
+    string,
+    string,
+    string,
+    string,
+  ];
+  return { background, text: ink, button, buttonText };
+}
+
+function readColors(data: DOMStringMap): WidgetConfig["colors"] {
+  const light = readPalette("data-colors", data.colors);
+  const dark = readPalette("data-dark-colors", data.darkColors);
+  const either = light ?? dark;
+  return either && { light: light ?? either, dark: dark ?? either };
 }
 
 /**
@@ -282,7 +356,7 @@ export function readWidgetConfig(
       'data-heading and data-message only show with data-layout="widget", so they\'re left out.'
     );
   }
-  const link = readLink(data.link);
+  const link = readUrl("data-link", data.link);
   if (link && data.passage) {
     warnAbout("data-link is used, so data-passage is left out.");
   }
@@ -292,6 +366,8 @@ export function readWidgetConfig(
     passage: link ? passageOfLink(link) : readPassage(data.passage),
     heading: readCustomText("data-heading", data.heading, MAX_HEADING_LENGTH),
     message: readCustomText("data-message", data.message, MAX_MESSAGE_LENGTH),
+    image: readImage(data),
+    colors: readColors(data),
     layout,
     theme: data.theme === "light" || data.theme === "dark" ? data.theme : null,
     lang: data.lang?.trim() || null,
@@ -551,6 +627,16 @@ const WIDGET_CSS = `
   border-radius: 9px;
   object-fit: cover;
 }
+.icon.logo {
+  border-radius: 0;
+  object-fit: contain;
+}
+.icon.round {
+  border-radius: 50%;
+}
+picture {
+  display: contents;
+}
 .initials,
 .app-icon {
   display: flex;
@@ -781,6 +867,40 @@ const WIDGET_CSS = `
 }
 `;
 
+/** `amount` (0-1) of the way from one `#rrggbb` color to another. */
+function mixColors(from: string, to: string, amount: number): string {
+  const channels = [1, 3, 5].map((start) => {
+    const [a, b] = [from, to].map((color) =>
+      parseInt(color.slice(start, start + 2), 16)
+    ) as [number, number];
+    return Math.round(a + (b - a) * amount)
+      .toString(16)
+      .padStart(2, "0");
+  });
+  return `#${channels.join("")}`;
+}
+
+/** The site's colors, over those in `WIDGET_CSS`. */
+function colorsCss({ light, dark }: NonNullable<WidgetConfig["colors"]>) {
+  const rules = ({ background, text, button, buttonText }: WidgetPalette) => `
+    --bg: ${background};
+    --fg: ${text};
+    --muted: ${mixColors(text, background, 0.25)};
+    --border: ${mixColors(text, background, 0.8)};
+    --badge-bg: ${button};
+    --badge-fg: ${buttonText};
+    --badge-border: ${button};
+    --badge-focus: ${buttonText};
+  `;
+  return `
+:host { ${rules(light)} }
+:host([data-theme="dark"]) { ${rules(dark)} }
+@media (prefers-color-scheme: dark) {
+  :host(:not([data-theme="light"])) { ${rules(dark)} }
+}
+`;
+}
+
 /**
  * Sets layout styles inline and `!important`. The page's own CSS applies to
  * the elements the widget adds to it (a shadow root only protects what's
@@ -987,7 +1107,7 @@ interface WidgetContent {
   title: string;
   description: string;
   /** What stands for the subject beside the text. */
-  icon: { url: string } | { initials: string } | "seed-bible";
+  icon: WidgetImage | { initials: string } | "seed-bible";
   /** Named under the site's own heading, so it's clear what is added. */
   source: string | null;
   dismiss: string;
@@ -1017,7 +1137,7 @@ function contentOf(
       action: withName(words.open),
       title: config.heading ?? title,
       description: config.message ?? words.description,
-      icon: "seed-bible",
+      icon: config.image ?? "seed-bible",
       source: null,
     };
   }
@@ -1028,7 +1148,9 @@ function contentOf(
     action: `${withName(words.add)}: ${info.title}`,
     title: config.heading ?? info.title,
     description: config.message ?? info.description,
-    icon: info.icon ? { url: info.icon } : { initials: initialsOf(info.title) },
+    icon: info.icon
+      ? { url: info.icon, darkUrl: null, style: "cover" }
+      : { initials: initialsOf(info.title) },
     source: config.heading !== null ? info.title : null,
   };
 }
@@ -1110,28 +1232,44 @@ function createCard(
   doc: Document,
   href: string,
   content: WidgetContent,
+  theme: WidgetConfig["theme"],
   onDismiss: () => void
 ): HTMLElement {
   const card = doc.createElement("aside");
   card.className = "card";
   card.setAttribute("aria-label", content.action);
 
+  const createAppIcon = () => {
+    const appIcon = doc.createElement("span");
+    appIcon.className = "app-icon icon";
+    appIcon.append(createSeedBibleMark(doc, content.animated));
+    return appIcon;
+  };
   let icon: HTMLElement;
   if (content.icon === "seed-bible") {
-    icon = doc.createElement("span");
-    icon.className = "app-icon";
-    icon.append(createSeedBibleMark(doc, content.animated));
+    icon = createAppIcon();
   } else if ("url" in content.icon) {
+    const { url, darkUrl, style } = content.icon;
+    const picture = doc.createElement("picture");
     const img = doc.createElement("img");
-    img.src = content.icon.url;
     img.alt = "";
+    img.className = `icon ${style}`;
     img.referrerPolicy = "no-referrer";
-    icon = img;
+    // The picture can be deleted or moved long after the site added the tag.
+    img.addEventListener("error", () => picture.replaceWith(createAppIcon()));
+    if (darkUrl && theme === null) {
+      const source = doc.createElement("source");
+      source.media = "(prefers-color-scheme: dark)";
+      source.srcset = darkUrl;
+      picture.append(source);
+    }
+    img.src = darkUrl && theme === "dark" ? darkUrl : url;
+    picture.append(img);
+    icon = picture;
   } else {
-    icon = textElement(doc, "span", "initials", content.icon.initials);
+    icon = textElement(doc, "span", "initials icon", content.icon.initials);
     icon.setAttribute("aria-hidden", "true");
   }
-  icon.classList.add("icon");
 
   // Whatever the site writes, the card still names what would be added.
   const byline = doc.createElement("p");
@@ -1205,7 +1343,13 @@ export function renderWidget(
   }
 
   const style = doc.createElement("style");
-  style.textContent = WIDGET_CSS + (config.animated ? ANIMATION_CSS : "");
+  style.textContent = [
+    WIDGET_CSS,
+    config.colors && colorsCss(config.colors),
+    config.animated && ANIMATION_CSS,
+  ]
+    .filter(Boolean)
+    .join("");
   const root = host.attachShadow({ mode: "open" });
 
   if (inline) {
@@ -1236,7 +1380,7 @@ export function renderWidget(
     icon.classList.add("corner-icon");
     root.append(style, icon);
   } else {
-    root.append(style, createCard(doc, href, content, dismiss));
+    root.append(style, createCard(doc, href, content, config.theme, dismiss));
   }
   pinStyles(host, {
     "pointer-events": "auto",

@@ -86,6 +86,8 @@ If your site has a Content Security Policy, allow `https://seedbible.org` in `sc
 | `data-link`          | No               | A link to open instead of a passage, such as a playlist's. See [Linking to a playlist, plan or person](#linking-to-a-playlist-plan-or-person). It must start with `https://`.                                                                |
 | `data-heading`       | No               | Your own heading for this page, in place of the card's usual title. See [Using your own words](#using-your-own-words). At most 60 characters; anything longer is shortened with a warning.                                                   |
 | `data-message`       | No               | Your own message for this page, in place of the card's usual description. At most 140 characters; anything longer is shortened with a warning.                                                                                               |
+| `data-image`         | No               | A picture for the card, in place of the Seed Bible icon. See [Using your own picture and colors](#using-your-own-picture-and-colors).                                                                                                        |
+| `data-colors`        | No               | Your own colors, in place of black and white.                                                                                                                                                                                                |
 | `data-layout`        | No               | `widget` (the default), `inline`, `icon-widget` or `icon-inline`: a card or just an icon, in the corner of the window or in your page. See [Choosing a layout](#choosing-a-layout).                                                          |
 | `data-theme`         | No               | `light` or `dark`. Without it, the card follows the visitor's system setting.                                                                                                                                                                |
 | `data-animate`       | No               | Add it to have the widget grow from the Seed Bible icon the first time it's seen. Without it, the widget is simply there. See [Animating it](#animating-it).                                                                                 |
@@ -207,6 +209,29 @@ By default the card says the same thing on every page. To say something that fit
 - **It's plain text.** HTML is shown as written.
 - **It isn't translated.** An extension's title and description follow the visitor's language, but your own words show exactly as you wrote them, so write them in your page's language.
 - **Dismissing still covers your whole site.** A visitor who closes the card on one page won't see it on another, even with different words.
+
+## Using your own picture and colors
+
+The card can show your logo and use your colors. The builder fills these in when you paste a link to your Custom Branding, a playlist with a cover, or a friend link:
+
+```html
+<script
+  src="https://seedbible.org/widget.js"
+  data-link="https://seedbible.org/?customization=…"
+  data-heading="Grace Church"
+  data-image="https://example.org/logo.png"
+  data-dark-image="https://example.org/logo-white.png"
+  data-colors="#f7f7f6 #363c38 #ba0c2f #ffffff"
+  data-dark-colors="#1b1b1b #f4f4f4 #e0526b #111111"
+  async
+></script>
+```
+
+- **`data-image`** is a link starting with `https://`. It's shown in a small square, so a square picture works best. If it can't be loaded, the card shows the Seed Bible icon.
+- **`data-image-style`** says how it fits: `logo` (the default) shows all of it, `cover` fills the square, and `round` fills a circle, for a photo of a person.
+- **`data-colors`** is four colors, each as `#` and six digits: the background, the text, the button and the button's text. They're also used by the badge and the icon. Choose colors that are easy to read together, because the widget uses them as they are.
+- **`data-dark-image`** and **`data-dark-colors`** are for visitors whose device is set to dark. Without them, everyone gets the same ones.
+- **With an extension**, the card shows the extension's own icon instead of `data-image`.
 
 ## Languages
 
