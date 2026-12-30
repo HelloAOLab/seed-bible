@@ -80,6 +80,23 @@ export const BibleVersePlaylistItem = z.object({
   ...PlaylistStepSettings,
 });
 
+export const LinkPlaylistItem = z.object({
+  type: z.literal("link"),
+  title: z.string().optional(),
+  url: z.url(),
+  /**
+   * When true, the play view embeds the URL in an iframe instead of showing
+   * an "Open" link. Video URL detection still takes precedence (see
+   * {@link resolveLinkMedia}).
+   */
+  embed: z.boolean().optional(),
+  /** The page's title, description, and image, fetched when it was saved. */
+  preview: LinkPreviewSchema.optional(),
+  /** Shows the video's transcript below it, where one is available. */
+  transcript: z.boolean().optional(),
+  ...PlaylistStepSettings,
+});
+
 export const PlaylistItem = z.discriminatedUnion("type", [
   BibleVersePlaylistItem,
   z.object({
@@ -100,22 +117,7 @@ export const PlaylistItem = z.discriminatedUnion("type", [
       .optional(),
     ...PlaylistStepSettings,
   }),
-  z.object({
-    type: z.literal("link"),
-    title: z.string().optional(),
-    url: z.url(),
-    /**
-     * When true, the play view embeds the URL in an iframe instead of showing
-     * an "Open" link. Video URL detection still takes precedence (see
-     * {@link resolveLinkMedia}).
-     */
-    embed: z.boolean().optional(),
-    /** The page's title, description, and image, fetched when it was saved. */
-    preview: LinkPreviewSchema.optional(),
-    /** Shows the video's transcript below it, where one is available. */
-    transcript: z.boolean().optional(),
-    ...PlaylistStepSettings,
-  }),
+  LinkPlaylistItem,
 ]);
 
 export const PlaylistSchema = z.object({

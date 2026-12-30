@@ -6991,6 +6991,39 @@ describe("createPlaylistManager", () => {
       });
     });
 
+    it.each([
+      ["with no link yet", ""],
+      ["whose link is half typed", "youtube.com/watch?v=abc"],
+    ])(
+      "keeps a video step %s through a reload, along with the other edits",
+      async (_label, url) => {
+        getDataMock.mockResolvedValue({
+          success: true,
+          data: makePlaylist({ items: STEPS }),
+        });
+        const manager = makeManager("user-1");
+        await flush();
+        manager.editPlaylist(makePlaylist({ items: STEPS }));
+        manager.updateEditingPlaylistMetadata({ title: "Not saved yet" });
+        manager.addEditorStep("video", 2);
+        const added = manager.editingPlaylist.value!.items[2]!;
+        if (added.type !== "link") throw new Error("Expected a link item");
+        manager.updateEditingPlaylistItem(2, { ...added, url });
+        const items = manager.editingPlaylist.value!.items;
+
+        const reloaded = reloadAt(window.location.pathname);
+
+        await vi.waitFor(() =>
+          expect(reloaded.editingPlaylist.value?.title).toBe("Not saved yet")
+        );
+        expect(items).toHaveLength(3);
+        expect(reloaded.editingPlaylist.value?.items).toEqual(items);
+        await expect(reloaded.saveEditingPlaylist()).rejects.toThrow(
+          "Step 3 is incomplete"
+        );
+      }
+    );
+
     it("keeps a playlist that was never saved through a reload", async () => {
       getDataMock.mockResolvedValue({
         success: false,
