@@ -1,17 +1,12 @@
-import {
-  r2Storage,
-  workerRuntime,
-  type Bucket,
-  type Images,
-} from "../registry/cloudflare";
-import { createRegistry } from "../registry/registry";
-import { records } from "../registry/records";
-import { prefix, registryService } from "../registry/service";
+import type { Images } from "../registry/cloudflare";
+import { registryClient, type RegistryNamespace } from "../registry/writer";
+export { RegistryWriter } from "../registry/writer";
+import { prefix } from "../registry/service";
 // Cloudflare Workers entrypoint.
 import { handleRequest } from "./handler";
 
 export interface Env {
-  REGISTRY_BUCKET?: Bucket;
+  REGISTRY_WRITER?: RegistryNamespace;
   REGISTRY_IMAGES?: Images;
   REGISTRY_SERVICE_USER?: string;
   REGISTRY_KEY_ID?: string;
@@ -48,29 +43,7 @@ export interface Env {
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    const origin = env.SEED_BIBLE_ORIGIN ?? "https://seedbible.org";
-    let registry;
-    if (env.REGISTRY_BUCKET && env.REGISTRY_IMAGES) {
-      const store = r2Storage(env.REGISTRY_BUCKET);
-      const auth = records({
-        RECORDS_ENDPOINT: env.SEED_BIBLE_RECORDS_ENDPOINT,
-        RECORDS_ORIGIN: origin,
-        REGISTRY_SERVICE_USER: env.REGISTRY_SERVICE_USER,
-        REGISTRY_KEY_ID: env.REGISTRY_KEY_ID,
-        REGISTRY_SIGNING_KEY: env.REGISTRY_SIGNING_KEY,
-        REGISTRY_AUDIENCE: env.REGISTRY_AUDIENCE,
-      });
-      registry = registryService(
-        origin,
-        createRegistry(
-          origin + prefix,
-          store,
-          auth.journal,
-          workerRuntime(store, env.REGISTRY_IMAGES)
-        ),
-        auth.identify
-      );
-    }
+    const registry = registryClient(env);
     if (new URL(request.url).pathname.startsWith(prefix))
       return registry
         ? registry.handle(request)

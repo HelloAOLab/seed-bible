@@ -415,7 +415,7 @@ export class RecordsClient {
 }
 
 /** Headers the upload instructions may name that a fetch must not set itself. */
-const UNSAFE_UPLOAD_HEADERS = new Set([
+export const UNSAFE_UPLOAD_HEADERS = new Set([
   "accept-encoding",
   "referer",
   "sec-fetch-dest",

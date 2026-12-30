@@ -2,10 +2,10 @@
 
 Publishers sign in to Seed Bible. CasualOS authenticates sessions and stores
 private audit records and existing verification decisions. The Seed Bible MCP worker
-owns validation and moderation. A conditional private R2 index avoids operating
-a separate service or database. Ordinary Records upserts lack revision checks.
-A managed CasualOS Database Record could replace that index if the deployment
-supports it and the review queue outgrows a single object.
+owns validation and moderation. A Durable Object serializes registry changes,
+including initial publication, across worker instances. Private CasualOS Data
+Records hold the index, file references and audit events. Private File Records
+hold release manifests, bundles and artwork. The writer holds no persistent data.
 
 ## Decisions
 
@@ -35,8 +35,8 @@ defines credentials, browser access and recovery.
 Only the authenticated publisher and studio administrators see the submission
 and feedback. A decision checks the current role, expected revision, submission
 key and digest. The reviewer cannot approve their own release. Prepare the
-private audit event and immutable objects before comparing and swapping the
-index. The index links committed events and public paths. Conflicts require a
+private audit event and immutable objects before saving the index through the single
+writer. The index links committed events and public paths. Conflicts require a
 fresh read. Approved files remain accessible after unlisting.
 
 ```mermaid
@@ -44,8 +44,9 @@ flowchart LR
   Publisher[Extensions] --> Host[Seed Bible MCP worker]
   Reviewer[Admin] --> Host
   Host --> Records[CasualOS sessions, roles and private events]
-  Host --> Storage[Private frozen files]
-  Host --> Index[Conditional registry index]
+  Host --> Writer[Registry writer]
+  Writer --> Storage[CasualOS File Records]
+  Writer --> Index[CasualOS Data Records]
   Index --> Public[Anonymous v1 catalog and approved files]
   Public --> Reader[Integrity, consent and sandbox]
 ```

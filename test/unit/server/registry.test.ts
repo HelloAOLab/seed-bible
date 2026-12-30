@@ -443,7 +443,7 @@ it("discards a failed journal session and refuses a missing expiry", async () =>
     REGISTRY_SIGNING_KEY: Buffer.alloc(32, 1).toString("base64"),
   });
   await expect(auth.journal({})).rejects.toThrow("writer unavailable");
-  await expect(auth.journal({})).rejects.toThrow("event write failed");
+  await expect(auth.journal({})).rejects.toThrow("record write failed");
   await auth.journal({});
   expect(request.mock.calls[4]![1].headers.authorization).toBe("Bearer fresh");
 });
