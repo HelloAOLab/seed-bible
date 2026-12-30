@@ -6,7 +6,7 @@ import {
   isSandboxedProject,
   readProjectSources,
 } from "../lib/sandboxedProject.js";
-import { SET_FILE, writeSitePackage } from "../lib/sitePackage.js";
+import { writeSitePackage } from "../lib/sitePackage.js";
 import { runBuild } from "./build.js";
 
 export interface PackageOptions {
@@ -56,9 +56,10 @@ Upload that folder to any static host. For example:
   Cloudflare Workers: npx wrangler deploy, with "assets": { "directory":
                       "./dist/site" } in wrangler.jsonc
 
-Then share the page it's hosted at (it has an Install button), or the
-${SET_FILE} link inside it, which users can paste into Seed Bible's
-Settings > Extensions > "Add extensions from a link".
+Share the hosted page. Its Install button opens Seed Bible for readers to
+review permissions. For store review, sign in to Seed Bible and open
+Extensions → My submissions. Select extension-set.json, the compiled
+JavaScript and referenced images together from dist/site.
 
 Bump "version" in extension.json for each release you upload.
 `);

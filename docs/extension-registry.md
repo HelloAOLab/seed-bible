@@ -12,6 +12,19 @@ The host must allow anonymous GET requests from reader origins through CORS.
 Requests omit credentials and referrer information. No GitHub API access, server
 process, database or registry key is required in the reader.
 
+## Publishing from the storefront
+
+Desktop Extensions and mobile Settings → Extensions show **My submissions**
+only when the configured directory is the current origin’s `/extension-registry/v1/`.
+Browsing stays anonymous. Opening the panel uses the existing Seed Bible sign-in
+and requests only that publisher’s submissions. Sign-out clears the private view.
+Administrators review releases and control category, placement, artwork and
+unlisting in **Admin → Extension submissions**. Featuring grants no verification.
+
+The last valid catalog controls discovery, even when it contains no listings.
+A cold failure or disabled registry leaves bundled picks available. Installed
+extensions remain manageable under **Installed** after unlisting.
+
 ## Anonymous registry files
 
 | Path under the base URL     | Contents                                                | Decoded limit |

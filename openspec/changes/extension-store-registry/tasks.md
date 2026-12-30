@@ -21,13 +21,15 @@
 
 ## 3. PR 3 - Desktop and mobile storefront
 
-- [ ] 3.1 Replace prototype selections with registry metadata and bundled defaults. Test featured ordering, hidden picks, missing artwork and the specified initials fallback.
-- [ ] 3.2 Connect search, categories, installation filters, counts and reset. Verify localized matching, empty results and retained selections after returning from details.
-- [ ] 3.3 Connect details, verification, media, consent and explicit direct-to-store switching. Test that browsing runs no extension code and direct links cannot replace a store install silently.
-- [ ] 3.4 Provide loading, cached, offline and retry states. Test cold and warm starts with the registry unavailable.
-- [ ] 3.5 Remove manual link entry from both interfaces and update CLI output, generated hosting pages and developer documentation. Verify no instructions reference the removed control and direct developer links still offer consent.
-- [ ] 3.6 Check keyboard navigation, screen-reader announcements, touch interaction, RTL and theme support. Capture desktop and mobile screenshots of discovery, filtered results and details.
-- [ ] 3.7 Document launch and rollback settings. Rehearse disabling discovery and writes while preserving management of existing store installations.
+- [x] 3.1 Share built-in metadata with the static catalog publisher. Honor the catalog’s featured order and copy. Test featured ordering, hidden picks, missing artwork and the specified initials fallback.
+- [x] 3.2 Connect search, categories, installation filters, counts and reset. Verify localized matching, empty results and retained selections after returning from details.
+- [x] 3.3 Connect details, verification, media, consent and explicit direct-to-store switching. Test that browsing runs no extension code and direct links cannot replace a store install silently.
+- [x] 3.4 Provide loading, cached, offline and retry states. Test cold and warm starts with the registry unavailable.
+- [x] 3.5 Remove manual link entry from both interfaces and update CLI output, generated hosting pages and developer documentation. Verify no instructions reference the removed control and direct developer links still offer consent.
+- [x] 3.6 Check keyboard navigation, screen-reader announcements, touch interaction, RTL and theme support. Capture desktop and mobile screenshots of discovery, filtered results and details.
+- [x] 3.7 Verify the reader with an unconfigured URL, empty or stale catalog, and unavailable release artifacts. Keep saved installations removable and document the fallback behavior.
+
+- [x] 3.8 Integrate My submissions in desktop and mobile discovery. Check same-origin gating, sign-in, private requests, back navigation, screenshots and authoritative empty catalogs.
 
 ## 4. Separate Bible Atlas integration
 
