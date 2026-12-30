@@ -1505,17 +1505,6 @@ describe("render() server-rendered meta tags", () => {
     expect(result.html).not.toContain('<link rel="canonical" href="/"');
   });
 
-  it("never titles the About page with a translation of the word that means something else", async () => {
-    const result = (await render({
-      path: "/de/about?useFreeBibleAPI=true",
-      config: { ...DEFAULT_APP_CONFIG, acceptedLanguages: [] },
-      html: TEMPLATE,
-    })) as { html: string };
-
-    // German translates the Settings label "About" as "Um", which is "around".
-    expect(result.html).toContain("<title>About | Saat-Bibel</title>");
-  });
-
   it("renders the Today screen itself on the Today page, with its own title and canonical URL", async () => {
     const result = (await render({
       path: "/en/today?useFreeBibleAPI=true",

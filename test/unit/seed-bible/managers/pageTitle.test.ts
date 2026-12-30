@@ -328,6 +328,18 @@ describe("the page title", () => {
     });
   });
 
+  it("never names the About page with a translation of the word that means something else", async () => {
+    const state = await createState("/en/about");
+    onTestFinished(async () => {
+      await state.i18n.changeLanguage("en");
+    });
+
+    await state.i18n.changeLanguage("de");
+
+    // German translates the Settings label "About" as "Um", which is "around".
+    expect(title(state)).toBe("About | Saat-Bibel");
+  });
+
   describe("on a shared link", () => {
     type ShareFrom = (state: SeedBibleState) => void;
 
