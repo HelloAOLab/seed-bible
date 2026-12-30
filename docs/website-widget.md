@@ -51,9 +51,9 @@ You don't have to run our script on your site. A badge is just an image inside a
 
 This is also the better choice for search engines, which may not see a link that a script adds. Set `lang` to your page's language: the link then redirects permanently to that chapter's own page, so search engines count it as a link to that page. Without `lang`, the page depends on each reader's language, and the redirect is only temporary.
 
-What plain HTML can't do is float in a corner of the window, be dismissed, or show your extension's own name and icon in the visitor's language.
+What plain HTML can't do is remember that a visitor closed the card, follow your page's language by itself, or show your extension's own name and icon in the visitor's language. It can float in a corner of the window, but a card closed there is back on the next page.
 
-The [builder](https://bible.helloao.org/docs/seed-bible/integrate/#add-a-badge-or-widget-to-your-website) also makes a card, an icon and a text link, in your page's language where we have it (see [Languages](#languages)). The [integration reference](./integration-reference.md) lists everything a link can set, like the translation.
+The [builder](https://bible.helloao.org/docs/seed-bible/integrate/#add-a-badge-or-widget-to-your-website) also makes a card, an icon and a text link, and a card or icon for the corner of the window, in your page's language where we have it (see [Languages](#languages)). The [integration reference](./integration-reference.md) lists everything a link can set, like the translation.
 
 ## Offering your extension
 
