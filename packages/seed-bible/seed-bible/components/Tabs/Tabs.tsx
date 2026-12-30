@@ -28,7 +28,7 @@ import {
   ContextMenuWithButton,
 } from "../../components/ContextMenu/ContextMenu";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
-import { MaterialIcon, SettingsIcon, StarIcon } from "../../components/icons";
+import { MaterialIcon, StarIcon } from "../../components/icons";
 import { CustomizableIcon } from "../CustomizableIcon/CustomizableIcon";
 import { SettingsPage } from "../../components/SettingsPage/SettingsPage";
 import { ShareModal } from "../ShareModal/shareModal";
@@ -3362,7 +3362,7 @@ export function Sidebar(props: SidebarProps) {
             onClick={sidebar.toggleSettings}
             data-tutorial="settings"
             className="sb-sidebar-icon-button"
-            icon={<SettingsIcon />}
+            icon="settings"
             label={t("settings", { defaultValue: "Settings" })}
             pressed={isSettingsOpen}
           />
