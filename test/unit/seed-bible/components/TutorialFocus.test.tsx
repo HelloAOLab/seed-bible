@@ -105,6 +105,36 @@ describe("Tutorial navigation across the book picker", () => {
     expect(document.activeElement).toBe(opener);
   });
 
+  it("ignores held Enter after Back becomes Next but allows a fresh press", () => {
+    start([picker, tabs]);
+    button("next").focus();
+    activate();
+    button("back").focus();
+
+    // jsdom does not perform the native button click after keydown.
+    function enter(repeat: boolean) {
+      const event = new KeyboardEvent("keydown", {
+        key: "Enter",
+        repeat,
+        bubbles: true,
+        cancelable: true,
+      });
+      if (document.activeElement!.dispatchEvent(event)) activate();
+    }
+
+    enter(false);
+    expect(document.activeElement).toBe(button("next"));
+    enter(true);
+    expect(button("next")?.textContent).toContain("Next");
+    document.activeElement!.dispatchEvent(
+      new KeyboardEvent("keyup", { key: "Enter", bubbles: true })
+    );
+    enter(false);
+    expect(button("next").textContent).toContain("Done");
+    enter(true);
+    expect(document.activeElement).toBe(button("next"));
+  });
+
   it("moves Back to Next when the first step shares the same dialog", () => {
     start([makeStep(), tabs]);
     button("next").focus();

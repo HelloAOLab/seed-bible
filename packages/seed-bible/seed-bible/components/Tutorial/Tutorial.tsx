@@ -322,7 +322,14 @@ export function TutorialPopoverContent({
         {t(step.bodyKey, { defaultValue: step.bodyDefault })}
       </p>
 
-      <div className="sb-tour-popover-actions">
+      <div
+        className="sb-tour-popover-actions"
+        onKeyDown={(event: KeyboardEvent) => {
+          // Holding Enter on Back must not activate Next when focus moves
+          // there on the first step, even if the picker replaced this card.
+          if (event.key === "Enter" && event.repeat) event.preventDefault();
+        }}
+      >
         {canGoBack && (
           <button
             type="button"
