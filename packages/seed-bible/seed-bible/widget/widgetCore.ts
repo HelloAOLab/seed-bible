@@ -17,7 +17,11 @@ import {
 } from "../managers/ExtensionLaunchState";
 import { isExtensionSetUrl } from "../managers/ExtensionSetUrl";
 import { POSTHOG_API_HOST, POSTHOG_API_KEY } from "../app/posthogConfig";
-import { createArrow, createSeedBibleMark } from "./seedBibleMark";
+import {
+  createArrow,
+  createSeedBibleMark,
+  MARK_ANIMATION_CSS,
+} from "./seedBibleMark";
 import {
   aroundName,
   pickWords,
@@ -81,6 +85,8 @@ export interface WidgetConfig {
    * match the page and leave Seed Bible in the visitor's own.
    */
   lang: string | null;
+  /** Whether it grows from the icon when it first comes into view. */
+  animated: boolean;
   /**
    * The Seed Bible the link opens: the build that served this script, from
    * the folder it's in, so a branch preview's (`/b/<branch>/<build>/`) opens
@@ -241,6 +247,7 @@ export function readWidgetConfig(
     layout,
     theme: data.theme === "light" || data.theme === "dark" ? data.theme : null,
     lang: data.lang?.trim() || null,
+    animated: data.animate !== undefined && data.animate !== "false",
     appUrl: new URL(".", script.src || pageUrl).href,
   };
 }
@@ -804,6 +811,119 @@ function textElement(
   return element;
 }
 
+/**
+ * With `data-animate`: the icon grows in a box just big enough for it, then
+ * the box widens to the finished badge while the mark slides to its place.
+ * The card starts the same way in its corner, and then rises from the badge.
+ * It only moves clips, positions and opacity, so the page around it never
+ * shifts. Paused until the widget is in view.
+ */
+const ANIMATION_CSS = `
+@media (prefers-reduced-motion: no-preference) {
+  ${MARK_ANIMATION_CSS}
+  :host([data-animate="waiting"]) * {
+    animation-play-state: paused !important;
+  }
+  .badge,
+  .icon-link {
+    animation: box-in 0.25s cubic-bezier(0.34, 1.56, 0.64, 1) backwards;
+  }
+  .badge {
+    animation:
+      box-in 0.25s cubic-bezier(0.34, 1.56, 0.64, 1) backwards,
+      badge-widen 0.55s cubic-bezier(0.65, 0, 0.2, 1) 1.05s backwards;
+  }
+  .badge .mark,
+  .add .mark {
+    position: relative;
+    animation: mark-slide 0.55s cubic-bezier(0.65, 0, 0.2, 1) 1.05s backwards;
+  }
+  .badge .mark {
+    --from: calc(50% - 22px);
+  }
+  .add .mark {
+    --from: calc(100% - 39px);
+  }
+  :host([dir="rtl"]) .add .mark {
+    --from: -7px;
+  }
+  .long {
+    animation: fade-in 0.35s ease-out 1.3s backwards;
+  }
+  .add .long {
+    animation-delay: 1.45s;
+  }
+  .arrow {
+    animation: fade-in 0.35s ease-out 1.45s backwards;
+  }
+  .card {
+    animation:
+      fade-in 0.15s ease-out backwards,
+      card-open 1s 1.05s backwards;
+  }
+  @media (max-width: ${SLIM_BAR_MAX_WIDTH}) {
+    .card {
+      --bar-from: inset(calc(50% - 18px) calc(100% - 49px) calc(50% - 18px) 13px round 8px);
+      animation-name: fade-in, bar-widen;
+      animation-duration: 0.15s, 0.55s;
+      animation-timing-function: ease-out, cubic-bezier(0.65, 0, 0.2, 1);
+    }
+    :host([dir="rtl"]) .card {
+      --bar-from: inset(calc(50% - 18px) 13px calc(50% - 18px) calc(100% - 49px) round 8px);
+    }
+  }
+}
+@keyframes fade-in {
+  from { opacity: 0; }
+}
+@keyframes box-in {
+  from { opacity: 0; transform: scale(0.6); }
+}
+@keyframes badge-widen {
+  from { clip-path: inset(0 calc(50% - 32px) round 10px); }
+  to { clip-path: inset(0 0 round 10px); }
+}
+@keyframes mark-slide {
+  from { inset-inline-start: var(--from); }
+  to { inset-inline-start: 0; }
+}
+@keyframes card-open {
+  0% {
+    clip-path: inset(calc(100% - 60px) 0 0 calc(100% - 64px) round 13px);
+    animation-timing-function: cubic-bezier(0.65, 0, 0.2, 1);
+  }
+  55% {
+    clip-path: inset(calc(100% - 60px) 0 0 0 round 13px);
+    animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  100% { clip-path: inset(-40px round 13px); }
+}
+@keyframes bar-widen {
+  from { clip-path: var(--bar-from); }
+  to { clip-path: inset(-40px round 13px); }
+}
+`;
+
+/** Starts the animation the first time the widget is in view. */
+function playWhenVisible(host: HTMLElement) {
+  const play = () => host.setAttribute("data-animate", "playing");
+  if (typeof IntersectionObserver === "undefined") {
+    play();
+    return;
+  }
+  host.setAttribute("data-animate", "waiting");
+  const observer = new IntersectionObserver(
+    (entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
+        observer.disconnect();
+        play();
+      }
+    },
+    { threshold: 0.5 }
+  );
+  observer.observe(host);
+}
+
 /** What the chosen layout says, whether or not there's an extension. */
 interface WidgetContent {
   lang: string;
@@ -822,6 +942,7 @@ interface WidgetContent {
   source: string | null;
   dismiss: string;
   newTab: string;
+  animated: boolean;
 }
 
 function contentOf(
@@ -830,7 +951,7 @@ function contentOf(
   { words, lang, dir }: ReturnType<typeof pickWords>
 ): WidgetContent {
   const { dismiss, newTab } = words;
-  const common = { lang, dir, dismiss, newTab };
+  const common = { lang, dir, dismiss, newTab, animated: config.animated };
   if (!info) {
     return {
       ...common,
@@ -870,7 +991,7 @@ function createMarkLink(
   add.target = "_blank";
   add.rel = "noopener noreferrer";
   add.setAttribute("aria-label", `${content.action} ${content.newTab}`);
-  add.append(createSeedBibleMark(doc));
+  add.append(createSeedBibleMark(doc, content.animated));
   return add;
 }
 
@@ -944,7 +1065,7 @@ function createCard(
   if (content.icon === "seed-bible") {
     icon = doc.createElement("span");
     icon.className = "app-icon";
-    icon.append(createSeedBibleMark(doc));
+    icon.append(createSeedBibleMark(doc, content.animated));
   } else if ("url" in content.icon) {
     const img = doc.createElement("img");
     img.src = content.icon.url;
@@ -961,7 +1082,7 @@ function createCard(
   const byline = doc.createElement("p");
   byline.className = content.source ? "source" : "brand";
   byline.append(
-    createSeedBibleMark(doc),
+    createSeedBibleMark(doc, content.animated),
     textElement(doc, "span", "byline", content.source ?? "Seed Bible")
   );
 
@@ -1034,7 +1155,7 @@ export function renderWidget(
   }
 
   const style = doc.createElement("style");
-  style.textContent = WIDGET_CSS;
+  style.textContent = WIDGET_CSS + (config.animated ? ANIMATION_CSS : "");
   const root = host.attachShadow({ mode: "open" });
 
   if (inline) {
@@ -1045,6 +1166,9 @@ export function renderWidget(
         : createAddLink(doc, "badge", href, content)
     );
     script.before(host);
+    if (config.animated) {
+      playWhenVisible(host);
+    }
     return host;
   }
 
@@ -1069,6 +1193,9 @@ export function renderWidget(
     "align-self": iconOnly ? "flex-end" : "stretch",
   });
   cornerStack(doc).append(host);
+  if (config.animated) {
+    playWhenVisible(host);
+  }
   return host;
 }
 

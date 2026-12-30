@@ -91,6 +91,7 @@ const config = (overrides: Partial<WidgetConfig> = {}): WidgetConfig => ({
   layout: "widget",
   theme: null,
   lang: null,
+  animated: false,
   appUrl: "https://seedbible.org/",
   ...overrides,
 });
@@ -866,6 +867,43 @@ describe("startWidget", () => {
       expect(await start(commentaryScript())).toBeNull();
     }
   );
+
+  it("plays its animation once it's in view, only when asked to", async () => {
+    let onSeen: (entries: { isIntersecting: boolean }[]) => void = () => {};
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(callback: typeof onSeen) {
+          onSeen = callback;
+        }
+        observe() {}
+        disconnect() {}
+      }
+    );
+    try {
+      const plain = await start(commentaryScript({ layout: "inline" }));
+      expect(plain!.dataset.animate).toBeUndefined();
+      const off = await start(commentaryScript({ animate: "false" }));
+      expect(off!.dataset.animate).toBeUndefined();
+
+      const host = await start(
+        commentaryScript({ layout: "inline", animate: "" })
+      );
+      onSeen([{ isIntersecting: false }]);
+      expect(host!.dataset.animate).toBe("waiting");
+      onSeen([{ isIntersecting: true }]);
+      expect(host!.dataset.animate).toBe("playing");
+      expect(
+        host!.shadowRoot!.querySelector(".mark")!.getAttribute("fill")
+      ).toBe("currentColor");
+      // The finished badge says the same as one that isn't animated.
+      expect(host!.shadowRoot!.querySelector("a")!.textContent).toBe(
+        plain!.shadowRoot!.querySelector("a")!.textContent
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 
   it("labels the dismiss button", async () => {
     const host = await start(commentaryScript());

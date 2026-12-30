@@ -87,6 +87,7 @@ If your site has a Content Security Policy, allow `https://seedbible.org` in `sc
 | `data-message`       | No               | Your own message for this page, in place of the card's usual description. At most 140 characters; anything longer is shortened with a warning.                                                                                               |
 | `data-layout`        | No               | `widget` (the default), `inline`, `icon-widget` or `icon-inline`: a card or just an icon, in the corner of the window or in your page. See [Choosing a layout](#choosing-a-layout).                                                          |
 | `data-theme`         | No               | `light` or `dark`. Without it, the card follows the visitor's system setting.                                                                                                                                                                |
+| `data-animate`       | No               | Add it to have the widget grow from the Seed Bible icon the first time it's seen. Without it, the widget is simply there. See [Animating it](#animating-it).                                                                                 |
 | `data-lang`          | No               | The language to use, like `es`. Without it, the widget matches your page. See [Languages](#languages).                                                                                                                                       |
 
 Use a different `data-state` on each page if your extension can open at different things. Several widgets can share a page: corner cards stack up from the bottom-right corner rather than covering each other, but one card per page is usually enough.
@@ -118,6 +119,25 @@ A page can use more than one:
   ></script>
 </p>
 ```
+
+### Animating it
+
+Add `data-animate` to draw a visitor's eye to the widget. The Seed Bible icon grows in a box just big enough for it, the way it does in the app, then the box widens, the icon slides over and the words appear. It takes about two seconds.
+
+```html
+<script
+  src="https://seedbible.org/widget.js"
+  data-passage="ROM.8"
+  data-layout="inline"
+  data-animate
+  async
+></script>
+```
+
+- **It plays once on each page,** when the widget comes into view, and ends as the same widget you'd have without it.
+- **The card** starts as the badge in its corner, then rises from it. On a phone, the slim bar widens from its icon. The icon layouts only grow the icon.
+- **Nothing on your page moves.** The finished widget's space is set aside from the start.
+- **Visitors who ask their device for less motion** see the finished widget right away.
 
 ## What visitors see
 
