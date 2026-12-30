@@ -1,13 +1,10 @@
 import { signal } from "@preact/signals";
+import { safeLocalStorage } from "@packages/seed-bible/seed-bible/app/localStorage";
 
 const MUTED_KEY = "find-the-verse:sound-muted";
 
 function readMuted(): boolean {
-  try {
-    return globalThis.localStorage?.getItem(MUTED_KEY) === "true";
-  } catch {
-    return false;
-  }
+  return safeLocalStorage.getItem(MUTED_KEY) === "true";
 }
 
 /** Remembered on this device. */
@@ -15,12 +12,8 @@ export const soundMuted = signal(readMuted());
 
 export function setSoundMuted(muted: boolean) {
   soundMuted.value = muted;
-  try {
-    if (muted) globalThis.localStorage?.setItem(MUTED_KEY, "true");
-    else globalThis.localStorage?.removeItem(MUTED_KEY);
-  } catch {
-    // Private mode or storage turned off: the choice lasts for this visit.
-  }
+  if (muted) safeLocalStorage.setItem(MUTED_KEY, "true");
+  else safeLocalStorage.removeItem(MUTED_KEY);
 }
 
 type AudioContextConstructor = new () => AudioContext;

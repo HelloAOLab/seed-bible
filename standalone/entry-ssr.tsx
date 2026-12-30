@@ -204,6 +204,25 @@ export function stripDefaultFaviconLinks(html: string): string {
   return html.replace(LINK_TAG_RE, (tag) => (isFaviconLinkTag(tag) ? "" : tag));
 }
 
+/**
+ * Makes the page wait for the app's own stylesheets before it's first drawn.
+ * The build loads them without blocking (`script/lib/inlineCriticalCss.ts`),
+ * since the CSS the reader's first paint needs is inlined; a page whose CSS
+ * isn't would be drawn unstyled, then jump into place. Google's font
+ * stylesheets stay as they are: a slow font shouldn't hold the page back.
+ */
+export function blockOnAppStylesheets(html: string): string {
+  return html.replace(LINK_TAG_RE, (tag) =>
+    /\brel="preload"/.test(tag) &&
+    /\bas="style"/.test(tag) &&
+    !tag.includes("//fonts.googleapis.com/")
+      ? tag
+          .replace(/\brel="preload"\s+as="style"/, 'rel="stylesheet"')
+          .replace(/\s+onload="[^"]*"/, "")
+      : tag
+  );
+}
+
 /** Query params that only ever described a reading position. */
 const READING_POSITION_PARAMS = [
   "book",
@@ -793,6 +812,15 @@ async function renderState(
     ),
     // So a showcase page arrives drawn whole: its note, frames and sections.
     timer.wait("ssr.wait.showcase", state.showcase.value?.initialLoadPromise),
+    // `Main` suspends on this otherwise, and a subtree that suspended is
+    // wrapped in marker comments that make hydration move its custom font's
+    // stylesheet, which drops the font until it loads again.
+    timer.wait(
+      "ssr.wait.customization",
+      state.customizations.initialCustomizationLoadSettled.value
+        ? undefined
+        : state.customizations.initialCustomizationLoadPromise
+    ),
   ]);
   // A reload mid-playlist names only its step, not the chapter; the reader
   // moves there once the playlist has loaded, so wait for that too before
@@ -977,9 +1005,12 @@ async function renderState(
   const withSocialImage = socialImage
     ? stripDefaultOgImageMeta(options.html)
     : options.html;
-  const baseHtml = customizationFavicons
+  const withFavicons = customizationFavicons
     ? stripDefaultFaviconLinks(withSocialImage)
     : withSocialImage;
+  const baseHtml = state.showcase.value
+    ? blockOnAppStylesheets(withFavicons)
+    : withFavicons;
 
   // A shared playlist or reading plan link whose record doesn't exist is a
   // 404 like an unknown book is. One whose load merely failed or timed out is

@@ -163,6 +163,24 @@ const CONTENT_TOOLS: { name: string; description: string }[] = [
     description:
       "Publishes a library’s playlist, so anyone with its link can open it.",
   },
+  {
+    name: "createReadingPlan",
+    description:
+      "Makes a reading plan: sessions of passages, notes and videos to read over days.",
+  },
+  {
+    name: "updateReadingPlan",
+    description: "Changes a reading plan’s details, paces and sessions.",
+  },
+  {
+    name: "publishReadingPlan",
+    description:
+      "Publishes a draft reading plan, so anyone with its link can open it.",
+  },
+  {
+    name: "deleteReadingPlan",
+    description: "Deletes a reading plan for good.",
+  },
 ];
 
 function accountSection(accountEndpointUrl: string): string {

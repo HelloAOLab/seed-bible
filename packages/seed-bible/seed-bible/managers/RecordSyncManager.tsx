@@ -174,6 +174,15 @@ export interface RecordSyncManager<T> {
   syncErrors: ReadonlySignal<Map<string, string>>;
 
   /**
+   * Goes up each time signed-out records are added to the account that just
+   * signed in, or discarded; a sign-in with nothing written signed out leaves
+   * it alone. Adoption waits on the "add to your account?"
+   * prompt, so it finishes well after `userId` changes; a screen listing
+   * everything the user has reloads on this to show the combined list.
+   */
+  adoptions: ReadonlySignal<number>;
+
+  /**
    * How many changes the server has refused this session, counting a second
    * refusal of the same record again. Goes up by one per refusal, so a screen
    * can tell the user each time. Server errors don't count: those changes stay
@@ -275,6 +284,7 @@ export function createRecordSyncManager<T>(
   const pendingRows = signal<StoredRecord<T>[]>([]);
   const conflicts = signal<RecordConflict<T>[]>([]);
   const syncErrors = signal<Map<string, string>>(new Map());
+  const adoptions = signal(0);
   const refusals = signal(0);
   const stalled = signal(false);
 
@@ -1136,11 +1146,15 @@ export function createRecordSyncManager<T>(
             owner,
             merge ? (account, local) => merge(null, local, account) : undefined
           );
+          // Still called with nothing to adopt, to clear leftover signed-out
+          // tombstones; but with no row moved, no list has anything to reread.
           if (adopted.length > 0) {
+            adoptions.value++;
             onAdopted?.(owner);
           }
         } else if (choice === "discard") {
           await store.discardLocalRows();
+          adoptions.value++;
         }
       } catch (error) {
         console.warn("Failed to adopt locally-saved records.", error);
@@ -1174,6 +1188,7 @@ export function createRecordSyncManager<T>(
     pendingCountForCollection,
     conflicts,
     syncErrors,
+    adoptions: computed(() => adoptions.value),
     refusals,
     stalled,
     sync,
