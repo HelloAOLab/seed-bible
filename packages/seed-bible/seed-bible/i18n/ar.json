@@ -1021,7 +1021,6 @@
   "playlist-scripture-note-remove": "قم بإزالة الملاحظة",
   "playlist-scripture-note-show": "ملاحظة العرض",
   "playlist-scripture-note-hide": "إخفاء الملاحظة",
-  "playlist-scripture-note-return": "العودة إلى قائمة التشغيل",
   "playlist-scripture-note-aria": "ملاحظة حول {{passage}}",
   "playlist-scripture-note-progress": "{{current}} من {{total}}",
   "unsaved-item-edit-confirm-message": "لقد قمت بتغيير عنصر ما ولكنك لم تحفظ هذه التغييرات بعد. ماذا تريد أن تفعل؟",

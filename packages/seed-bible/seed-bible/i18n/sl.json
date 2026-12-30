@@ -1021,7 +1021,6 @@
   "playlist-scripture-note-remove": "Odstrani opombo",
   "playlist-scripture-note-show": "Prikaži opombo",
   "playlist-scripture-note-hide": "Skrij opombo",
-  "playlist-scripture-note-return": "Nazaj na seznam predvajanja",
   "playlist-scripture-note-aria": "Opomba o {{passage}}",
   "playlist-scripture-note-progress": "{{current}} od {{total}}",
   "unsaved-item-edit-confirm-message": "Spremenili ste element, vendar sprememb še niste shranili. Kaj želite storiti?",

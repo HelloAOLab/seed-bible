@@ -764,6 +764,25 @@ export function withComparePassages(
   };
 }
 
+/** A reader's book and chapter, in the reading state it's read in. */
+interface ReaderPosition {
+  reading: ReaderTab["readingState"];
+  book: string | null;
+  chapter: number;
+}
+
+function samePosition(
+  a: ReaderPosition | null,
+  b: ReaderPosition | null
+): boolean {
+  return (
+    !!a &&
+    !!b &&
+    a.reading === b.reading &&
+    a.book === b.book &&
+    a.chapter === b.chapter
+  );
+}
 /**
  * The verses a passage covers within one chapter, first to last, or null when
  * it isn't in that chapter or is the whole chapter. `numberOfVerses` settles
@@ -895,6 +914,15 @@ export function createPlayingState(
    * highlight alone rather than putting back a passage that's been left.
    */
   let navigationCount = 0;
+  /** How many `visitReference` chapter opens are under way. */
+  let visiting = 0;
+  /**
+   * Whether the reader moved on its own (next, a swipe, a chapter picked)
+   * since the latest visit began, while `visiting`: every chapter change then
+   * but `visitMove`, the one a visit's chapter open is making.
+   */
+  let movedWhileVisiting = false;
+  let visitMove: { bookId: string; chapterNumber: number } | null = null;
 
   /** Pending removal of a noted passage's highlight after its note closed. */
   let noteClosedTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1164,12 +1192,32 @@ export function createPlayingState(
       detour.value = target;
     }
     disposeDecoration();
-    await tab.readingState.selectTranslationAndChapter(
-      tab.readingState.translationId.peek(),
-      ref.book,
-      ref.chapter,
-      ref.verse != null ? { scrollToVerse: ref.verse } : undefined
-    );
+    // A newer passage replaces wherever the reader went during an older visit.
+    movedWhileVisiting = false;
+    if (visiting === 0) {
+      visitMove = null;
+    }
+    visiting++;
+    try {
+      await tab.readingState.selectTranslationAndChapter(
+        tab.readingState.translationId.peek(),
+        ref.book,
+        ref.chapter,
+        {
+          ...(ref.verse != null ? { scrollToVerse: ref.verse } : {}),
+          onMove: (position) => {
+            visitMove = position;
+          },
+        }
+      );
+    } finally {
+      visiting--;
+    }
+    // The reader may have moved on (next, a swipe) while the chapter loaded,
+    // a move `disposeDetourFollow` held back.
+    if (visiting === 0 && movedWhileVisiting) {
+      followReader();
+    }
     // Gone elsewhere while the chapter was loading: to another passage or
     // step, or back from this one.
     if (navigation !== navigationCount || !awayFromStep.peek()) {
@@ -1183,6 +1231,66 @@ export function createPlayingState(
 
   /** Brings the reader back from a linked passage to the current step. */
   const returnToStep = (): Promise<void> => navigateToCurrentItem();
+
+  // Reading on from a linked passage (next chapter, a link from chat, another
+  // chapter picked) moves the detour along, so it names where the reader is:
+  // it's what a session syncs and what's shown again once a session's tab
+  // turns up. Only the reader's moves count; a detour being set, here or by a
+  // peer, isn't one until `visitReference` takes the reader there, and the
+  // tab watch's pending visit to it wins over a tab that just turned up on
+  // another chapter.
+  const followReader = (): void => {
+    const reading = findTab()?.readingState;
+    const book = reading?.bookId.peek();
+    const chapter = reading?.chapterNumber.peek();
+    const away = detour.peek();
+    if (!away || visiting > 0 || showWhenTabFound || !book || chapter == null) {
+      return;
+    }
+    const lastChapter = away.endChapter ?? away.chapter;
+    if (
+      away.book === book &&
+      chapter >= away.chapter &&
+      chapter <= lastChapter
+    ) {
+      return;
+    }
+    detour.value = { book: book as BookId, chapter };
+  };
+  // Reruns on more than the reader moving (`findTab` reads the tab list, and
+  // the tab turning up is no move either), so it acts only on a new book or
+  // chapter in the same reading state.
+  let lastSeen: ReaderPosition | null = null;
+  const disposeDetourFollow = effect(() => {
+    const reading = findTab()?.readingState;
+    const position: ReaderPosition | null = reading
+      ? {
+          reading,
+          book: reading.bookId.value,
+          chapter: reading.chapterNumber.value,
+        }
+      : null;
+    const moved =
+      !!position &&
+      lastSeen?.reading === position.reading &&
+      !samePosition(position, lastSeen);
+    lastSeen = position;
+    if (!moved) {
+      return;
+    }
+    if (visiting > 0) {
+      if (
+        visitMove?.bookId === position.book &&
+        visitMove.chapterNumber === position.chapter
+      ) {
+        visitMove = null;
+      } else {
+        movedWhileVisiting = true;
+      }
+      return;
+    }
+    untracked(followReader);
+  });
 
   /**
    * Advances to the next step. On the last item it calls `onFinish` when
@@ -1375,6 +1483,7 @@ export function createPlayingState(
   const dispose = (): void => {
     disposeRearm();
     disposeTabWatch();
+    disposeDetourFollow();
     disposeDecoration();
     for (const dispose of compareReadingStateDisposers) {
       dispose();
@@ -1892,7 +2001,8 @@ export function createPlaylistManager(
 
   /**
    * Opens a step from the list of steps. On a phone the list fills the
-   * screen, so it is put away to show the step.
+   * screen, so it is put away to show the step. The step already playing is
+   * opened again only to bring the reader back from a link it followed.
    */
   const openQueueItem = (index: number): void => {
     const state = playing.peek();
@@ -1902,7 +2012,7 @@ export function createPlaylistManager(
     if (isMobile.peek()) {
       view.value = null;
     }
-    if (index !== state.currentIndex.peek()) {
+    if (index !== state.currentIndex.peek() || state.awayFromStep.peek()) {
       void state.jumpTo(index);
     }
   };
@@ -4024,16 +4134,20 @@ export function createPlaylistManager(
       // item left next/previous permanently dead — nothing stops playback from
       // the reading plans pane (its player lives in the discover pane, which
       // isn't even open), so the reader simply looked broken with no way out.
+      // Away at a passage a link led to, the reader steps through chapters
+      // from there; the playlist picks up again on the way back.
       const hasNext = computed(
         () =>
-          playingState.hasNext.value ||
-          (playingState.canFinish.value &&
-            !playingState.finishPromptShown.value) ||
+          (!playingState.awayFromStep.value &&
+            (playingState.hasNext.value ||
+              (playingState.canFinish.value &&
+                !playingState.finishPromptShown.value))) ||
           !!readingState.chapterData.value?.nextChapterApiLink
       );
       const hasPrevious = computed(
         () =>
-          playingState.hasPrevious.value ||
+          (!playingState.awayFromStep.value &&
+            playingState.hasPrevious.value) ||
           !!readingState.chapterData.value?.previousChapterApiLink
       );
 
@@ -4113,7 +4227,10 @@ export function createPlaylistManager(
         // one exception is the first step past a saved playlist's last item,
         // which shows the finished page instead.
         navigateNext: () => {
-          if (playingState.queue.value.length === 0) {
+          if (
+            playingState.queue.value.length === 0 ||
+            playingState.awayFromStep.value
+          ) {
             return { type: "default" };
           }
           if (!playingState.hasNext.value) {
@@ -4132,6 +4249,7 @@ export function createPlaylistManager(
         navigatePrevious: () => {
           if (
             playingState.queue.value.length === 0 ||
+            playingState.awayFromStep.value ||
             !playingState.hasPrevious.value
           ) {
             return { type: "default" };
@@ -4147,8 +4265,8 @@ export function createPlaylistManager(
         // on Exodus 2 — the swipe looked broken.
         getAdjacentChapter: ({ direction }) => {
           const queue = playingState.queue.value;
-          if (queue.length === 0) {
-            return undefined; // nothing playing — the reader's own neighbour
+          if (queue.length === 0 || playingState.awayFromStep.value) {
+            return undefined; // the reader's own neighbour
           }
           const stepIndex =
             playingState.currentIndex.value + (direction === "next" ? 1 : -1);

@@ -1021,7 +1021,6 @@
   "playlist-scripture-note-remove": "Notu kaldır",
   "playlist-scripture-note-show": "Notu göster",
   "playlist-scripture-note-hide": "Notu gizle",
-  "playlist-scripture-note-return": "Oynatma listesine geri dön",
   "playlist-scripture-note-aria": "{{passage}} ile ilgili not",
   "playlist-scripture-note-progress": "{{current}} / {{total}}",
   "unsaved-item-edit-confirm-message": "Bir öğeyi değiştirdiniz ancak bu değişiklikleri henüz kaydetmediniz. Ne yapmak istersiniz?",

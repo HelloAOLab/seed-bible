@@ -1021,7 +1021,6 @@
   "playlist-scripture-note-remove": "নোটটি সরান",
   "playlist-scripture-note-show": "নোট দেখান",
   "playlist-scripture-note-hide": "নোট লুকান",
-  "playlist-scripture-note-return": "প্লেলিস্টে ফিরে যান",
   "playlist-scripture-note-aria": "{{passage}} এর উপর টীকা",
   "playlist-scripture-note-progress": "{{current}} {{total}} এর",
   "unsaved-item-edit-confirm-message": "আপনি একটি আইটেম পরিবর্তন করেছেন কিন্তু এখনও সেই পরিবর্তনগুলো সংরক্ষণ করেননি। আপনি কী করতে চান?",

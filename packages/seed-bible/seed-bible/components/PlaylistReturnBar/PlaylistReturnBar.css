@@ -1,0 +1,104 @@
+/* Takes the session group bar's surface and placement (SessionGroupBar.css);
+ * as one big button it drops the browser's button look. */
+.sb-playlist-return-bar {
+  margin: 0;
+  font-weight: inherit;
+  line-height: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+/* A button doesn't stretch between its left and right offsets the way a div
+ * does, so each layout sets the width those offsets give. */
+.sb-playlist-return-bar.sb-session-group-bar-mobile {
+  width: 100%;
+  /* The mobile bar has only a top border of its own. */
+  border-inline: none;
+  border-bottom: none;
+}
+
+.sb-playlist-return-bar.sb-session-group-bar-desktop {
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- hairlines either side */
+  width: calc(100% + 2px);
+}
+
+.sb-playlist-return-bar:focus-visible {
+  outline: 2px solid var(--sb-primary-color);
+  outline-offset: -2px;
+}
+
+.sb-playlist-return-bar-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.sb-playlist-return-bar-step {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sb-playlist-return-bar-icon,
+.sb-playlist-return-bar-chevron {
+  flex-shrink: 0;
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- icon size */
+  font-size: 1.25rem;
+}
+
+.sb-playlist-return-bar-icon {
+  color: var(--sb-primary-color);
+}
+
+/* With the session group bar it stacks underneath it, nearest the toolbar.
+ * The stack takes the place a lone bar would have, and the bars in it flow. */
+.sb-reader-top-bars {
+  position: absolute;
+  bottom: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.sb-reader-top-bars-mobile {
+  left: 0;
+  right: 0;
+}
+
+.sb-reader-top-bars-desktop {
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- lines up with the toolbar's border */
+  left: -1px;
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- lines up with the toolbar's border */
+  right: -1px;
+}
+
+.sb-reader-top-bars > .sb-session-group-bar,
+.sb-reader-top-bars > .sb-playlist-return-bar.sb-session-group-bar-mobile,
+.sb-reader-top-bars > .sb-playlist-return-bar.sb-session-group-bar-desktop {
+  position: static;
+  width: auto;
+}
+
+/* Only the top bar keeps the rounded top corners and its shadow. */
+.sb-reader-top-bars-desktop > .sb-session-group-bar + .sb-session-group-bar {
+  border-top: none;
+  border-radius: 0;
+}
+
+.sb-reader-top-bars > .sb-session-group-bar + .sb-session-group-bar {
+  box-shadow: none;
+}
+
+/* Atop the chapter, staying in reach as it scrolls, where there's no toolbar
+ * to ride on. */
+.sb-playlist-return-bar.sb-session-group-bar-inline {
+  position: sticky;
+  top: 0;
+  bottom: auto;
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- only above the chapter text it scrolls over */
+  z-index: 1;
+  width: 100%;
+  margin-bottom: 1rem;
+  border: none;
+  border-radius: var(--sb-radius-lg);
+}

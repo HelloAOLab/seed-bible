@@ -1021,7 +1021,6 @@
   "playlist-scripture-note-remove": "Удалить примечание",
   "playlist-scripture-note-show": "Показать примечание",
   "playlist-scripture-note-hide": "Скрыть заметку",
-  "playlist-scripture-note-return": "Вернуться к плейлисту",
   "playlist-scripture-note-aria": "Примечание к {{passage}}",
   "playlist-scripture-note-progress": "{{current}} из {{total}}",
   "unsaved-item-edit-confirm-message": "Вы изменили элемент, но еще не сохранили эти изменения. Что вы хотите сделать?",

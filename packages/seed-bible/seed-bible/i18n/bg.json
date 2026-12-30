@@ -1021,7 +1021,6 @@
   "playlist-scripture-note-remove": "Премахване на бележката",
   "playlist-scripture-note-show": "Покажи бележката",
   "playlist-scripture-note-hide": "Скриване на бележката",
-  "playlist-scripture-note-return": "Обратно към плейлиста",
   "playlist-scripture-note-aria": "Бележка върху {{passage}}",
   "playlist-scripture-note-progress": "{{current}} от {{total}}",
   "unsaved-item-edit-confirm-message": "Променили сте елемент, но все още не сте запазили тези промени. Какво искате да направите?",

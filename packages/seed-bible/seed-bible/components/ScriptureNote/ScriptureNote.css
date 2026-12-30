@@ -248,29 +248,3 @@ div.sb-scripture-note-sheet-header {
 .sb-scripture-note-sheet .sb-scripture-note-body {
   padding: 0 1rem 0.875rem;
 }
-
-/* Brings the reader back from a passage the note links to. */
-.sb-scripture-note-return {
-  flex: 0 0 auto;
-  align-self: flex-start;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.375rem;
-  padding: 0.375rem 0.75rem;
-  border: 1px solid var(--sb-primary-color);
-  border-radius: var(--sb-radius-full);
-  background: transparent;
-  color: var(--sb-primary-color);
-  font: inherit;
-  font-size: var(--sb-font-size-13);
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.sb-scripture-note-sheet-bar .sb-scripture-note-return {
-  align-self: center;
-}
-
-.sb-scripture-note-return .material-symbols-outlined {
-  font-size: 1.125rem;
-}

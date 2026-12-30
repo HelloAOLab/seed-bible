@@ -268,26 +268,6 @@ function placePopover(
   };
 }
 
-/**
- * Shown on a note while the reader is at a passage the note links to, to
- * bring it back to the step's own passage.
- */
-export function ReturnToStepButton(props: { playing: PlayingState }) {
-  const { t } = useI18n();
-  return (
-    <button
-      type="button"
-      className="sb-scripture-note-return"
-      onClick={() => void props.playing.returnToStep()}
-    >
-      <MaterialIcon>playlist_play</MaterialIcon>
-      {t("playlist-scripture-note-return", {
-        defaultValue: "Back to playlist",
-      })}
-    </button>
-  );
-}
-
 function sameJson(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
@@ -489,7 +469,6 @@ function ScriptureNotePopoverBody(props: {
             />
           </div>
         ) : null}
-        {away ? <ReturnToStepButton playing={playing} /> : null}
         <div className="sb-scripture-note-actions">
           {playing.hasPrevious.value ? (
             <button
@@ -628,11 +607,6 @@ function ScriptureNoteSheetBody(props: {
             <NoteHeading title={item.noteTitle} passage={label} as="span" />
           </div>
         )}
-        {/* Beside the header rather than in the body, so it's there even with
-            the sheet collapsed. */}
-        {playing.awayFromStep.value ? (
-          <ReturnToStepButton playing={playing} />
-        ) : null}
       </div>
       {hasBody && !collapsed ? (
         <div className="sb-scripture-note-body">

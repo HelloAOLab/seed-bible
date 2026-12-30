@@ -523,7 +523,6 @@ describe("ScriptureNotePopover", () => {
       popover()!.classList.contains("sb-scripture-note-popover--docked")
     );
     expect(popover()!.querySelector(".sb-tour-arrow")).toBeNull();
-    expect(button("Back to playlist")).toBeDefined();
   });
 
   it("disables next on the last step of a queue that can't finish", async () => {
@@ -593,11 +592,6 @@ describe("a scripture reference inside a note", () => {
     return { playing, selectTranslationAndChapter };
   }
 
-  const backButton = () =>
-    Array.from(container.querySelectorAll("button")).find(
-      (button) => button.textContent === "playlist_playBack to playlist"
-    );
-
   it("takes the reader there without leaving the playlist", async () => {
     const { playing, selectTranslationAndChapter } = await renderSheet();
     const link = container.querySelector<HTMLAnchorElement>(
@@ -611,48 +605,17 @@ describe("a scripture reference inside a note", () => {
 
     // The link isn't followed — that's what used to end playback.
     expect(click.defaultPrevented).toBe(true);
-    expect(selectTranslationAndChapter).toHaveBeenCalledWith("BSB", "ROM", 5, {
-      scrollToVerse: 8,
-    });
+    expect(selectTranslationAndChapter).toHaveBeenCalledWith(
+      "BSB",
+      "ROM",
+      5,
+      expect.objectContaining({
+        scrollToVerse: 8,
+      })
+    );
     expect(playing.currentIndex.value).toBe(0);
     expect(container.querySelector(".sb-scripture-note-body")).not.toBeNull();
-    expect(backButton()).toBeDefined();
-  });
-
-  it("returns to the step's passage from Back to playlist", async () => {
-    const { playing, selectTranslationAndChapter } = await renderSheet();
-    await act(async () => {
-      container
-        .querySelector<HTMLAnchorElement>("a.sb-verse-reference-link")!
-        .click();
-    });
-    selectTranslationAndChapter.mockClear();
-
-    await act(async () => backButton()!.click());
-
-    expect(selectTranslationAndChapter).toHaveBeenCalledWith("BSB", "JHN", 3, {
-      scrollToVerse: 16,
-    });
-    expect(playing.awayFromStep.value).toBe(false);
-    expect(backButton()).toBeUndefined();
-  });
-
-  it("keeps Back to playlist reachable with the note collapsed", async () => {
-    await renderSheet();
-    await act(async () => {
-      container
-        .querySelector<HTMLAnchorElement>("a.sb-verse-reference-link")!
-        .click();
-    });
-
-    act(() => {
-      container
-        .querySelector<HTMLButtonElement>(".sb-scripture-note-sheet-header")!
-        .click();
-    });
-
-    expect(container.querySelector(".sb-scripture-note-body")).toBeNull();
-    expect(backButton()).toBeDefined();
+    expect(playing.awayFromStep.value).toBe(true);
   });
 
   it("is no longer away once playback moves to another step", async () => {

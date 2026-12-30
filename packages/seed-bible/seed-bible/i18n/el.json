@@ -1021,7 +1021,6 @@
   "playlist-scripture-note-remove": "Κατάργηση σημείωσης",
   "playlist-scripture-note-show": "Εμφάνιση σημείωσης",
   "playlist-scripture-note-hide": "Απόκρυψη σημείωσης",
-  "playlist-scripture-note-return": "Επιστροφή στη λίστα αναπαραγωγής",
   "playlist-scripture-note-aria": "Σημείωση για το {{passage}}",
   "playlist-scripture-note-progress": "{{current}} από {{total}}",
   "unsaved-item-edit-confirm-message": "Έχετε αλλάξει ένα στοιχείο αλλά δεν έχετε αποθηκεύσει ακόμη αυτές τις αλλαγές. Τι θα θέλατε να κάνετε;",

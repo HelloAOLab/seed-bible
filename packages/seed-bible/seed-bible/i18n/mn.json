@@ -1021,7 +1021,6 @@
   "playlist-scripture-note-remove": "Тэмдэглэлийг устгах",
   "playlist-scripture-note-show": "Тэмдэглэлийг харуулах",
   "playlist-scripture-note-hide": "Тэмдэглэлийг нуух",
-  "playlist-scripture-note-return": "Тоглуулах жагсаалтад буцах",
   "playlist-scripture-note-aria": "{{passage}} дээрх тэмдэглэл",
   "playlist-scripture-note-progress": "{{current}} -с {{total}}",
   "unsaved-item-edit-confirm-message": "Та нэг зүйлийг өөрчилсөн боловч тэдгээр өөрчлөлтийг хараахан хадгалаагүй байна. Та юу хийхийг хүсэж байна вэ?",

@@ -1021,7 +1021,6 @@
   "playlist-scripture-note-remove": "Odebrat poznámku",
   "playlist-scripture-note-show": "Zobrazit poznámku",
   "playlist-scripture-note-hide": "Skrýt poznámku",
-  "playlist-scripture-note-return": "Zpět na playlist",
   "playlist-scripture-note-aria": "Poznámka k {{passage}}",
   "playlist-scripture-note-progress": "{{current}} z {{total}}",
   "unsaved-item-edit-confirm-message": "Změnili jste položku, ale tyto změny jste ještě neuložili. Co chcete udělat?",

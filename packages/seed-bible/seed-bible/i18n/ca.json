@@ -1021,7 +1021,6 @@
   "playlist-scripture-note-remove": "Elimina la nota",
   "playlist-scripture-note-show": "Mostra la nota",
   "playlist-scripture-note-hide": "Amaga la nota",
-  "playlist-scripture-note-return": "Torna a la llista de reproducció",
   "playlist-scripture-note-aria": "Nota sobre {{passage}}",
   "playlist-scripture-note-progress": "{{current}} de {{total}}",
   "unsaved-item-edit-confirm-message": "Has canviat un element però encara no has desat els canvis. Què vols fer?",

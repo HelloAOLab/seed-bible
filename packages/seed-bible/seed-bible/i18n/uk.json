@@ -1021,7 +1021,6 @@
   "playlist-scripture-note-remove": "Видалити нотатку",
   "playlist-scripture-note-show": "Показати нотатку",
   "playlist-scripture-note-hide": "Приховати нотатку",
-  "playlist-scripture-note-return": "Назад до списку відтворення",
   "playlist-scripture-note-aria": "Примітка щодо {{passage}}",
   "playlist-scripture-note-progress": "{{current}} з {{total}}",
   "unsaved-item-edit-confirm-message": "Ви змінили елемент, але ще не зберегли ці зміни. Що ви хочете зробити?",

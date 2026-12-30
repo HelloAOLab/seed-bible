@@ -1021,7 +1021,6 @@
   "playlist-scripture-note-remove": "移除备注",
   "playlist-scripture-note-show": "显示注释",
   "playlist-scripture-note-hide": "隐藏笔记",
-  "playlist-scripture-note-return": "返回播放列表",
   "playlist-scripture-note-aria": "关于{{passage}}注释",
   "playlist-scripture-note-progress": "{{current}}共{{total}}",
   "unsaved-item-edit-confirm-message": "您已更改某个项目，但尚未保存更改。您想怎么做？",

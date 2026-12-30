@@ -1021,7 +1021,6 @@
   "playlist-scripture-note-remove": "ลบข้อความ",
   "playlist-scripture-note-show": "แสดงหมายเหตุ",
   "playlist-scripture-note-hide": "ซ่อนหมายเหตุ",
-  "playlist-scripture-note-return": "กลับสู่เพลย์ลิสต์",
   "playlist-scripture-note-aria": "หมายเหตุเกี่ยวกับ {{passage}}",
   "playlist-scripture-note-progress": "{{current}} ของ {{total}}",
   "unsaved-item-edit-confirm-message": "คุณได้แก้ไขรายการหนึ่งแล้ว แต่ยังไม่ได้บันทึกการเปลี่ยนแปลงเหล่านั้น คุณต้องการทำอะไรต่อไป?",

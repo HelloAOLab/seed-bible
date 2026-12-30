@@ -1021,7 +1021,6 @@
   "playlist-scripture-note-remove": "Эскертүүнү алып салуу",
   "playlist-scripture-note-show": "Эскертмени көрсөтүү",
   "playlist-scripture-note-hide": "Эскертүүнү жашыруу",
-  "playlist-scripture-note-return": "Ойнотмо тизмеге кайтуу",
   "playlist-scripture-note-aria": "{{passage}} боюнча эскертүү",
   "playlist-scripture-note-progress": "{{current}} {{total}}",
   "unsaved-item-edit-confirm-message": "Сиз бир нерсени өзгөрттүңүз, бирок ал өзгөртүүлөрдү сактай элексиз. Эмне кылгыңыз келет?",

@@ -1021,7 +1021,6 @@
   "playlist-scripture-note-remove": "Ukloni bilješku",
   "playlist-scripture-note-show": "Prikaži bilješku",
   "playlist-scripture-note-hide": "Sakrij bilješku",
-  "playlist-scripture-note-return": "Natrag na popis za reprodukciju",
   "playlist-scripture-note-aria": "Napomena o {{passage}}",
   "playlist-scripture-note-progress": "{{current}} od {{total}}",
   "unsaved-item-edit-confirm-message": "Promijenili ste stavku, ali još niste spremili te promjene. Što želite učiniti?",

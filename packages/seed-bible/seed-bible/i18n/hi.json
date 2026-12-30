@@ -1021,7 +1021,6 @@
   "playlist-scripture-note-remove": "नोट हटाएँ",
   "playlist-scripture-note-show": "नोट दिखाएँ",
   "playlist-scripture-note-hide": "नोट छुपाएँ",
-  "playlist-scripture-note-return": "प्लेलिस्ट पर वापस जाएँ",
   "playlist-scripture-note-aria": "{{passage}} पर टिप्पणी",
   "playlist-scripture-note-progress": "{{total}} का {{current}}",
   "unsaved-item-edit-confirm-message": "आपने किसी आइटम में बदलाव किया है, लेकिन अभी तक उन बदलावों को सेव नहीं किया है। आप क्या करना चाहेंगे?",

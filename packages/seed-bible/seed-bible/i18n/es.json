@@ -1021,7 +1021,6 @@
   "playlist-scripture-note-remove": "Eliminar nota",
   "playlist-scripture-note-show": "Mostrar nota",
   "playlist-scripture-note-hide": "Ocultar nota",
-  "playlist-scripture-note-return": "Volver a la lista de reproducción",
   "playlist-scripture-note-aria": "Nota sobre {{passage}}",
   "playlist-scripture-note-progress": "{{current}} de {{total}}",
   "unsaved-item-edit-confirm-message": "Has modificado un elemento, pero aún no has guardado los cambios. ¿Qué deseas hacer?",

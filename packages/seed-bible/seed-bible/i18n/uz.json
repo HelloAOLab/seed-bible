@@ -1021,7 +1021,6 @@
   "playlist-scripture-note-remove": "Qaydni olib tashlash",
   "playlist-scripture-note-show": "Qaydni ko'rsatish",
   "playlist-scripture-note-hide": "Qaydni yashirish",
-  "playlist-scripture-note-return": "Pleylistga qaytish",
   "playlist-scripture-note-aria": "{{passage}} haqida eslatma",
   "playlist-scripture-note-progress": "{{current}} {{total}}",
   "unsaved-item-edit-confirm-message": "Siz elementni o'zgartirdingiz, lekin hali o'zgarishlarni saqlamadingiz. Nima qilishni xohlaysiz?",
