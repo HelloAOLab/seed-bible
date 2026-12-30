@@ -533,9 +533,12 @@
 }
 
 /* The editor's header replaces the reader's own on a phone, chapter title
-   included. */
+   included. On a tablet the reader inside is the desktop one, whose title
+   stays: it is what opens the book list. */
 .sb-pe-workspace--mobile .sb-bible-reader-mobile-header,
-.sb-pe-workspace--mobile .sb-bible-reader-content-title {
+.sb-pe-workspace--mobile
+  .sb-bible-reader-mobile
+  .sb-bible-reader-content-title {
   display: none;
 }
 
