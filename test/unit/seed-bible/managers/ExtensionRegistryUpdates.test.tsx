@@ -99,6 +99,31 @@ describe("sandboxed registry updates", () => {
 
   const increased = ["reading:position", "reading:selection"];
 
+  it("uses the proposed digest for consent but retains the installed digest until activation", async () => {
+    const { install, manager } = await setup();
+    const installed = () =>
+      manager.getExtensions().find((entry) => entry.id === id)
+        ?.registryReleaseId;
+    const original = installed();
+    expect(original).toMatch(/^[0-9a-f]{64}$/);
+    expect(h.consent).toHaveBeenCalledWith(
+      expect.objectContaining({ registryReleaseId: original })
+    );
+    h.consent.mockResolvedValueOnce(false);
+    expect(await install("2", vi.fn(), increased)).toBe(false);
+    expect(h.consent).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        registryReleaseId: expect.not.stringMatching(original!),
+      })
+    );
+    expect(installed()).toBe(original);
+    expect(await install("3", vi.fn(), increased)).toBe(true);
+    expect(installed()).not.toBe(original);
+    expect(h.consent).toHaveBeenLastCalledWith(
+      expect.objectContaining({ registryReleaseId: installed() })
+    );
+  });
+
   it("discards storage migrations when replacement startup fails", async () => {
     const { install } = await setup();
     let initialized = false;

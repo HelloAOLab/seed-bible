@@ -141,6 +141,15 @@ Screenshots appear in Seed Bible, not on the generated install page.
 `--app-url <url>` points the install button at another Seed Bible (the
 default is `https://seedbible.org/`).
 
+### Submit to the store
+
+Run `npm run package`, then sign in to Seed Bible and open **Extensions → My
+submissions**. Select `extension-set.json`, the compiled JavaScript and referenced
+images from `dist/site/` together. Inspect them for secrets first. Approved
+files are public. Your source repository can remain private. For a self-hosted
+manifest, request proof in the same form and publish the supplied text beside
+the manifest before submitting. Check the form for private feedback and updates.
+
 ### `publish`
 
 Builds the extension and uploads it to Seed Bible's own storage, so you
