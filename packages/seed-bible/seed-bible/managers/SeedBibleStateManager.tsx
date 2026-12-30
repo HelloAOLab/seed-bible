@@ -2943,9 +2943,13 @@ export function createSeedBibleState(
     return null;
   });
 
-  /** The kind of shared page the URL is on when its record was looked up and doesn't exist. */
+  /**
+   * The kind of shared page the URL is on when its record was looked up and
+   * doesn't exist. Null for a playlist that has played at this address: the
+   * reader already has it, so there is nothing to tell them.
+   */
   const sharedPageNotFoundKind = computed<SharedPageKind | null>(() =>
-    playlists.playlistPageNotFound.value
+    playlists.playlistPageNotFound.value && !playlists.playlistPagePlayed.value
       ? "playlist"
       : readingPlans.readingPlanPageNotFound.value
         ? "readingPlan"
@@ -2967,9 +2971,13 @@ export function createSeedBibleState(
         });
   });
 
-  /** The kind of shared page the URL is on when its record failed to load (not "not found"). */
+  /**
+   * The kind of shared page the URL is on when its record failed to load (not
+   * "not found"). Null for a playlist that has played at this address, as above.
+   */
   const sharedPageLoadFailedKind = computed<SharedPageKind | null>(() =>
-    playlists.playlistPageLoadFailed.value
+    playlists.playlistPageLoadFailed.value &&
+    !playlists.playlistPagePlayed.value
       ? "playlist"
       : readingPlans.readingPlanPageLoadFailed.value
         ? "readingPlan"

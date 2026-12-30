@@ -761,3 +761,124 @@ describe("pressing play on a playlist inside the app", () => {
     expect(pathname()).toBe(PAGE_PATH);
   });
 });
+
+/**
+ * Playing a saved playlist moves the URL to its playing path, which makes the
+ * page loader read the playlist again. The reader already has the playlist,
+ * so nothing that read finds may interrupt them.
+ */
+describe("a playlist whose record can't be read again", () => {
+  const PLAYLIST = PAGES[0]!.seed.initialPlaylistPageSeed!.item!;
+  const PLAYING_PATH = "/en/playlist/owner.playlist_shared/exodus-stories/1";
+  const pathname = () => new URL(window.location.href).pathname;
+  const sharedModal = (state: SeedBibleState) =>
+    state.modals.modals.value.find((m) => m.id === SHARED_PAGE_MODAL_ID);
+
+  const OUTCOMES: {
+    outcome: string;
+    /** What the records server answers; none at all when it's unreachable. */
+    response: unknown;
+    settled: (state: SeedBibleState) => boolean;
+    modalTitle: string;
+  }[] = [
+    {
+      outcome: "fails to load",
+      response: undefined,
+      settled: (state) => state.playlists.playlistPageLoadFailed.value,
+      modalTitle: "Couldn't load playlist",
+    },
+    {
+      outcome: "is not found",
+      response: { success: false, errorCode: "data_not_found" },
+      settled: (state) => state.playlists.playlistPageNotFound.value,
+      modalTitle: "Playlist not found",
+    },
+  ];
+
+  describe.each(OUTCOMES)(
+    "because it $outcome",
+    ({ response, settled, modalTitle }) => {
+      const mockedResponses = () => ({
+        ...responses(),
+        ...(response ? { [CALL_PROCEDURE_URL]: createResponse(response) } : {}),
+      });
+
+      async function playInApp() {
+        window.history.replaceState(null, "", "/");
+        const state = await createTestSeedBibleState({
+          responses: mockedResponses(),
+        });
+        const modalTitles: unknown[] = [];
+        state.modals.modals.subscribe(() => {
+          const modal = sharedModal(state);
+          if (modal) {
+            modalTitles.push(modal.title);
+          }
+        });
+        state.playlists.startPlaying(PLAYLIST);
+        await waitFor(() => settled(state), 2000);
+        await waitFor(
+          () =>
+            state.app.currentReadingState.value?.tab.readingState.chapterData
+              .value?.book.id === "EXO",
+          2000
+        );
+        return { state, modalTitles };
+      }
+
+      it("leaves the playlist playing, with no modal and the chapter's title", async () => {
+        const { state, modalTitles } = await playInApp();
+
+        expect(modalTitles).toEqual([]);
+        expect(state.app.title.value).not.toContain(modalTitle);
+        expect(state.app.title.value).toContain("Exodus");
+        expect(state.playlists.playing.value?.currentIndex.value).toBe(0);
+        expect(pathname()).toBe(PLAYING_PATH);
+      });
+
+      it("doesn't go home when another modal closes over it", async () => {
+        const { state } = await playInApp();
+
+        const id = state.modals.openModal({ title: "Other", content: null });
+        state.modals.closeModal(id);
+
+        expect(pathname()).toBe(PLAYING_PATH);
+        expect(state.playlists.playing.value).not.toBeNull();
+      });
+
+      it("shows no modal while playback stops or starts again", async () => {
+        const { state, modalTitles } = await playInApp();
+
+        state.playlists.stopPlaying();
+        expect(pathname()).toBe("/en/AAB/exodus/2");
+        state.playlists.startPlaying(PLAYLIST);
+        await waitFor(() => pathname() === PLAYING_PATH, 2000);
+
+        expect(modalTitles).toEqual([]);
+      });
+
+      it("still shows the modal for a link straight to a playing path", async () => {
+        window.history.replaceState(null, "", PLAYING_PATH);
+        const state = await createTestSeedBibleState({
+          responses: mockedResponses(),
+          todayOpen: "fromUrl",
+        });
+        await waitFor(() => settled(state), 2000);
+        await state.playlists.initialPlaybackPromise;
+
+        expect(state.playlists.playing.value).toBeNull();
+        expect(sharedModal(state)?.title).toBe(modalTitle);
+        expect(state.app.title.value).toContain(modalTitle);
+      });
+
+      it("still shows the modal for another playlist's playing path", async () => {
+        const { state } = await playInApp();
+
+        state.navigation.push("/en/playlist/owner.playlist_other/other/1");
+        await waitFor(() => sharedModal(state) !== undefined, 2000);
+
+        expect(sharedModal(state)?.title).toBe(modalTitle);
+      });
+    }
+  );
+});

@@ -4462,6 +4462,48 @@ export function createPlaylistManager(
       )?.step ?? null
   );
 
+  /** The playlist whose playing path the URL is on, or null when it's on none. */
+  const playingPathLocator = computed<string | null>(() => {
+    const path = parsePlaylistPagePath(
+      navigation.currentUrl.value.pathname,
+      navigation.basePath
+    );
+    return path?.step != null ? path.locator : null;
+  });
+
+  const isPlayingAtUrl = computed<boolean>(() => {
+    const firstPlaylist = playing.value?.playlists.value[0];
+    return (
+      !!firstPlaylist &&
+      getPlaylistLocator(firstPlaylist) === playingPathLocator.value
+    );
+  });
+
+  /** The playlist that has played at the playing path the URL is still on. */
+  const playedLocator = signal<string | null>(null);
+  effect(() => {
+    const locator = playingPathLocator.value;
+    if (isPlayingAtUrl.value) {
+      playedLocator.value = locator;
+    } else if (playedLocator.peek() !== locator) {
+      playedLocator.value = null;
+    }
+  });
+
+  /**
+   * True once the playlist whose playing path the URL is on has played there,
+   * until the URL leaves that path. It outlasts playback because stopping ends
+   * playback before the URL moves off, after a wait when paused narration is
+   * put back first. The page loader's failures don't matter to the reader
+   * meanwhile: it's only reading a playlist they already have again.
+   */
+  const playlistPagePlayed = computed<boolean>(
+    () =>
+      isPlayingAtUrl.value ||
+      (playingPathLocator.value !== null &&
+        playedLocator.value === playingPathLocator.value)
+  );
+
   // Inbound (URL -> state) half of the `playlist`/`playlistStep` sync. Reads
   // both params together so pasting a link with a nonzero step while
   // something else is playing resolves to the right playlist *and* step in
@@ -5083,6 +5125,7 @@ export function createPlaylistManager(
     getPlaylistShareUrl,
     playlistPage,
     playlistPageStep,
+    playlistPagePlayed,
     initialPlaybackPromise,
     resumePlaybackFromUrl,
     playingAuthorName,

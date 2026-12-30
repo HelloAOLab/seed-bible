@@ -34,6 +34,7 @@
 
 ### 🐛 Fixed
 
+- Keep a playlist playing without a "Couldn't load playlist" or "Playlist not found" message appearing over it when the connection drops, or the playlist is deleted, just after it starts.
 - In a narrow desktop window, a video with a long title playing above the passage no longer makes the page scroll sideways. ([#2483](https://github.com/HelloAOLab/seed-bible/pull/2483))
 - Fix the book selector and other menus staying unstyled until you restart the app, when the connection dropped while it was loading. ([#2527](https://github.com/HelloAOLab/seed-bible/pull/2527))
 - Open Seed Bible normally from a link with extra slashes at the start of its path, like `seedbible.org//`, instead of the site going down.
