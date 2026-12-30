@@ -1,3 +1,4 @@
+import "../PlaylistOverview/PlaylistOverview.inline.css";
 import "../PlaylistOverview/PlaylistOverview.css";
 import "./PlaylistFinishedPane.css";
 import { useI18n } from "../../i18n/I18nManager";

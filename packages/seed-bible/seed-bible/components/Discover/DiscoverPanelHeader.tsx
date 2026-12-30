@@ -1,5 +1,5 @@
 import "./DiscoverPane.css";
-import "./DiscoverPanelHeader.css";
+import "./DiscoverPanelHeader.inline.css";
 import type { ComponentChild, ComponentChildren } from "preact";
 import { CloseButton } from "../CloseButton/CloseButton";
 

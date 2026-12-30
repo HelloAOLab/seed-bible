@@ -404,7 +404,7 @@ export const PLAYLIST_EDITOR_COMPACT_BREAKPOINT = 768;
  * to dock a 320px sidebar beside the reader, so an *expanded* sidebar floats
  * over the reader instead of splitting the layout row. Kept in sync with the
  * matching `@media (max-width: 768px)` desktop-layout rule in
- * components/Tabs/Tabs.css by hand.
+ * components/Tabs/Tabs.inline.css by hand.
  */
 export const SIDEBAR_OVERLAY_MAX_WIDTH = 768;
 
@@ -2511,7 +2511,7 @@ export function createSeedBibleState(
 
   // The "compact desktop" band (just above the mobile breakpoint): an
   // expanded sidebar would overlay the reader rather than dock beside it
-  // (see components/Tabs/Tabs.css), so start collapsed to a rail when entering the band.
+  // (see components/Tabs/Tabs.inline.css), so start collapsed to a rail when entering the band.
   // Same once-per-transition pattern as the landscape collapse above, so the
   // user can still expand the floating sidebar afterwards. A phone turned
   // sideways is often this wide, but it has the mobile layout, not this one.

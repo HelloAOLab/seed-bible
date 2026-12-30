@@ -1,4 +1,4 @@
-import "./SearchBar.css";
+import "./SearchBar.inline.css";
 import type { ComponentChildren, Ref } from "preact";
 import { useRef } from "preact/hooks";
 import { MaterialIcon } from "../icons";

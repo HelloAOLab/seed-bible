@@ -27,7 +27,7 @@ describe("shared component stylesheets", () => {
       return file ? stylesheetImports(file) : [];
     });
 
-    expect(used).toContain("components/Button/Button.css");
+    expect(used).toContain("components/TextField/TextField.css");
     expect(used.filter((path) => !listed.includes(path))).toEqual([]);
   });
 

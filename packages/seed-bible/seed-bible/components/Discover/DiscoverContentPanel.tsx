@@ -1,4 +1,5 @@
 import { TooltipTrigger } from "../TooltipTrigger/TooltipTrigger";
+import "./DiscoverContentPanel.inline.css";
 import "./DiscoverContentPanel.css";
 import type { ComponentChildren } from "preact";
 import { useSignal, useSignalEffect } from "@preact/signals";

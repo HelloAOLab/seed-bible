@@ -1177,7 +1177,7 @@
      panel's wrapper) match the height of the scripture column instead of
      shrink-wrapping to the sticky panel's own content height. Without that
      extra room in its containing block, `position: sticky` on
-     `.sb-discover-content-panel` (see DiscoverContentPanel.css) has nowhere
+     `.sb-discover-content-panel` (see DiscoverContentPanel.inline.css) has nowhere
      to lag behind the scroll, so the panel just scrolls off with the page
      instead of sticking. The panel's own `max-height`/`overflow: hidden`
      already cap how tall it visually renders, so stretching its wrapper

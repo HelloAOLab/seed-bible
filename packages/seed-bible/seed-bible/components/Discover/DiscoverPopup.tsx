@@ -1,4 +1,4 @@
-import "./DiscoverPopup.css";
+import "./DiscoverPopup.inline.css";
 import { useSignalEffect } from "@preact/signals";
 import { useRef } from "preact/hooks";
 import { useI18n } from "../../i18n/I18nManager";
