@@ -362,24 +362,20 @@ export function createTodayManager(options: {
     // The user's own record is swept by id rather than through the notes
     // manager, whose `annotationRecordKey` override would put another record's
     // notes under the user's name.
-    const listing =
-      memberId === login.userId.peek()
-        ? os.listAllData(memberId)
-        : friendReads.run(
-            (progress) =>
-              os.listAllDataByMarker(
-                memberId,
-                ALL_ANNOTATIONS_MARKER,
-                progress
-              ),
-            // A read still queued once no COMMUNITY card is on screen, or for
-            // someone no longer a friend, would only hold up the reader's own
-            // friend reads. A card, not the Today page: the Today layout
-            // editor's preview shows one with Today closed.
-            () =>
-              communityFeed.isShowing() &&
-              communityMembers.peek().includes(memberId)
-          );
+    const isOwn = memberId === login.userId.peek();
+    const listing = isOwn
+      ? os.listAllData(memberId)
+      : friendReads.run(
+          (progress) =>
+            os.listAllDataByMarker(memberId, ALL_ANNOTATIONS_MARKER, progress),
+          // A read still queued once no COMMUNITY card is on screen, or for
+          // someone no longer a friend, would only hold up the reader's own
+          // friend reads. A card, not the Today page: the Today layout
+          // editor's preview shows one with Today closed.
+          () =>
+            communityFeed.isShowing() &&
+            communityMembers.peek().includes(memberId)
+        );
     const notes = listing.then((result) => {
       const read = annotationsOf(result.items);
       lastReadNotes.set(memberId, read);
@@ -387,8 +383,13 @@ export function createTodayManager(options: {
     });
     const entry = { notes, fetchedAtMs: Date.now() };
     notesCache.set(memberId, entry);
-    // A failure isn't kept, so the next window asks again.
-    notes.catch(() => {
+    // The user's own failed read isn't kept, so the next window asks again. A
+    // friend's is, for as long as a read that worked: the feed fetches older
+    // years one after another, and a friend whose read hangs until it times
+    // out would hold up every one of them. A skipped read never went out, so
+    // it isn't kept either.
+    notes.catch((error: unknown) => {
+      if (!isOwn && !(error instanceof SkippedFriendRead)) return;
       if (notesCache.get(memberId) === entry) {
         notesCache.delete(memberId);
       }
@@ -396,9 +397,28 @@ export function createTodayManager(options: {
     return notes;
   };
 
+  // The years of each friend's reading history that couldn't be reached, kept
+  // as long as their notes are. The feed fetches older years one after
+  // another, so each would otherwise wait on that friend all over again. The
+  // user's own history is always asked for in full.
+  const unreachableHistory = new Map<
+    string,
+    { years: Set<number>; sinceMs: number }
+  >();
+  const unreachableYearsOf = (memberId: string): Set<number> | undefined => {
+    if (memberId === login.userId.peek()) return undefined;
+    const known = unreachableHistory.get(memberId);
+    if (known && Date.now() - known.sinceMs < NOTES_CACHE_MS) {
+      return known.years;
+    }
+    const years = new Set<number>();
+    unreachableHistory.set(memberId, { years, sinceMs: Date.now() });
+    return years;
+  };
+
   const getCommunityFeed = async (
     span: Timespan,
-    { crossedPaths, onProgress }: CommunityFeedOptions
+    { crossedPaths, notesOnly, onProgress }: CommunityFeedOptions
   ): Promise<CommunityFeedItem[]> => {
     const members = communityMembers.peek();
 
@@ -417,8 +437,10 @@ export function createTodayManager(options: {
       if (!failed && onProgress && count > 0) onProgress(build());
     };
     const reads = Promise.all([
-      ...members.map((memberId) =>
-        fetchReadingHistoryEvents(memberId, span.from, span.to)
+      ...(notesOnly ? [] : members).map((memberId) =>
+        getReadingHistoryEvents(os, memberId, span.from, span.to, {
+          unreachableYears: unreachableYearsOf(memberId),
+        })
           .then((events) => {
             const list = Array.from(events);
             eventsByReader.set(memberId, list);
@@ -623,6 +645,7 @@ export function createTodayManager(options: {
     // eslint-disable-next-line @typescript-eslint/no-unused-expressions
     isOpen.value;
     notesCache.clear();
+    unreachableHistory.clear();
   });
   // Someone no longer in the feed, or another account's friends, aren't
   // kept for it.

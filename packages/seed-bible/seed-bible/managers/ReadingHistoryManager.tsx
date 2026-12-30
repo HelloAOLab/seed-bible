@@ -191,6 +191,14 @@ function canWriteToDocument(doc: SharedDocument): boolean {
 const DOCUMENT_TIMEOUT_MS = 10_000;
 
 /**
+ * How long to wait for a year's document when another year of the same record
+ * has just gone unanswered. Short, so years read one after another don't each
+ * cost the full wait, but not skipped: a year the person never read in can go
+ * unanswered while the years around it are there.
+ */
+const DOCUMENT_TIMEOUT_AFTER_FAILURE_MS = 2_000;
+
+/**
  * Gets the reading history document for the given record name and year.
  * @param recordName The name of the record that the reading history is stored in.
  * @param year The year to get the reading history for.
@@ -203,7 +211,8 @@ function getReadingHistoryDocument(
   recordName: string,
   year: number,
   marker: string = "publicRead",
-  name: string = DEFAULT_READING_HISTORY_DOCUMENT
+  name: string = DEFAULT_READING_HISTORY_DOCUMENT,
+  timeoutMs: number = DOCUMENT_TIMEOUT_MS
 ): Promise<SharedDocument> {
   const key = `${recordName}-${name}-${year}`;
   const cached = readingHistoryDocs[key];
@@ -219,7 +228,7 @@ function getReadingHistoryDocument(
   const docPromise: Promise<SharedDocument> = os
     .getSharedDocument(recordName, name, `${year}`, {
       markers,
-      timeoutMs: DOCUMENT_TIMEOUT_MS,
+      timeoutMs,
     })
     .then((doc) => {
       trackDocumentSync(doc);
@@ -833,6 +842,7 @@ export async function getReadingHistorySummary(
  * @param recordName The name of the record that the reading history is stored in.
  * @param startTime The start time in unix seconds to filter the reading history events.
  * @param endTime The end time in unix seconds to filter the reading history events.
+ * @param options.unreachableYears Years of this record already found to be unreachable. They aren't asked for, a year that fails is added, and while there are any the other years get a shorter wait. Left out, every year is asked for in full.
  * @returns A promise that resolves to an iterable of reading events.
  */
 export async function getReadingHistoryEvents(
@@ -840,20 +850,32 @@ export async function getReadingHistoryEvents(
   recordName: string,
   startTime: number,
   endTime: number,
-  options: { store?: OfflineReadingHistoryStore | null } = {}
+  options: {
+    store?: OfflineReadingHistoryStore | null;
+    unreachableYears?: Set<number>;
+  } = {}
 ): Promise<Iterable<ReadingEvent>> {
   const store = resolveStore(options.store);
+  const { unreachableYears } = options;
+  const timeoutMs = unreachableYears?.size
+    ? DOCUMENT_TIMEOUT_AFTER_FAILURE_MS
+    : DOCUMENT_TIMEOUT_MS;
   const startYear = new Date(startTime * 1000).getUTCFullYear();
   const endYear = new Date(endTime * 1000).getUTCFullYear();
   const allEventPromises: Promise<Iterable<ReadingEvent>>[] = [];
   for (let y = startYear; y <= endYear; y++) {
+    if (unreachableYears?.has(y)) continue;
     const events = getYearlyReadingHistoryEvents(
       os,
       recordName,
       y,
       startTime,
-      endTime
+      endTime,
+      undefined,
+      undefined,
+      timeoutMs
     ).catch((error: unknown) => {
+      unreachableYears?.add(y);
       console.warn(
         `Could not read the ${y} reading history document for ${recordName}. Falling back to what this device has.`,
         error
@@ -935,14 +957,16 @@ async function getYearlyReadingHistoryEvents(
   startTime: number,
   endTime: number,
   marker?: string,
-  name?: string
+  name?: string,
+  timeoutMs?: number
 ): Promise<Iterable<ReadingEvent>> {
   const doc = await getReadingHistoryDocument(
     os,
     recordName,
     year,
     marker,
-    name
+    name,
+    timeoutMs
   );
   const events = filter(
     getReadingEvents(doc),

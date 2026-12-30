@@ -29,6 +29,10 @@ import {
   type Timespan,
 } from "../../managers/TodayReadingHistory";
 import { FEED_PAGE_SIZE } from "../../managers/TodayCommunityFeedPager";
+import {
+  kindFilter,
+  missingRows,
+} from "../../managers/TodayCommunityFeedSession";
 import type {
   CommunityFeedItem,
   CommunityFeedKind,
@@ -133,7 +137,8 @@ export const SocialSection = (props: {
     showRecent,
     showHistory,
   } = props.today.communityFeed;
-  const seeMoreBusy = useSignal(false);
+  // The kind "See more" is fetching for, while it is.
+  const seeMoreKind = useSignal<CommunityFeedKind | null>(null);
 
   // While it's mounted, friends' notes it asked for are still wanted.
   useEffect(() => props.today.communityFeed.beginShowing(), []);
@@ -185,14 +190,22 @@ export const SocialSection = (props: {
 
   const seeMore = async () => {
     const current = pager.peek();
-    if (!current || seeMoreBusy.peek()) return;
+    if (!current || seeMoreKind.peek()) return;
     const kindAtClick = kind.peek();
+    const accept = kindFilter(kindAtClick);
     const target = olderShown.peek() + FEED_PAGE_SIZE;
-    seeMoreBusy.value = true;
+    seeMoreKind.value = kindAtClick;
     try {
-      await current.loadOlder(target, kindFilter(kindAtClick));
+      // One row more than will show, so the link stays only if there's more.
+      // Every note is already there.
+      if (kindAtClick !== "notes") {
+        await current.loadOlder(
+          missingRows(current.recent.peek(), accept) + target + 1,
+          accept
+        );
+      }
     } finally {
-      seeMoreBusy.value = false;
+      seeMoreKind.value = null;
     }
     if (pager.peek() === current && kind.peek() === kindAtClick) {
       olderShown.value = target;
@@ -212,23 +225,48 @@ export const SocialSection = (props: {
   let items: CommunityFeedItem[] = [];
   let ready = false;
   let showSeeMore = false;
+  const seeMoreBusy = seeMoreKind.value !== null;
   if (historyOpen.value) {
     items = history.value.items.filter(accept);
     ready = history.value.status === "ready";
   } else if (pager.value) {
     const current = pager.value;
-    const older = current.older.value.filter(accept);
+    // Notes are all there from the start; the rest comes a year at a time.
+    const notesView = kind.value === "notes";
+    const older = notesView
+      ? current.olderNotes.value
+      : current.older.value.filter(accept);
+    const loadingOlder = notesView
+      ? current.loadingOlderNotes.value
+      : current.loadingOlder.value;
+    const mayHaveOlder = !notesView && current.mayHaveOlder.value;
+    const recentReady = !current.loadingRecent.value;
+    // Only once the recent rows are all in: until then the gap isn't known,
+    // and older rows would show only to be pushed out again.
+    const missing = current.recentLoaded.value
+      ? missingRows(current.recent.value, accept)
+      : 0;
+    const olderVisible = missing + olderShown.value;
     items = [
       ...current.recent.value.filter(accept),
-      ...older.slice(0, olderShown.value),
+      ...older.slice(0, olderVisible),
     ];
-    ready = !current.loadingRecent.value;
-    // Hidden while the pager looks ahead on its own, so the link doesn't
-    // flash up only to vanish when there turns out to be nothing older.
+    // Not while "See more" is fetching these rows: the reader asked for them,
+    // so its button stays up, busy. After a switch to another kind, that kind
+    // is still being topped up.
+    const toppingUp =
+      seeMoreKind.value !== kind.value &&
+      older.length < missing &&
+      (notesView || mayHaveOlder) &&
+      loadingOlder;
+    ready = recentReady && !toppingUp;
+    // With no older row in hand, hidden while the pager looks ahead on its
+    // own, so the link doesn't flash up only to vanish when there turns out to
+    // be nothing older.
     showSeeMore =
       ready &&
-      (older.length > olderShown.value || current.mayHaveOlder.value) &&
-      (seeMoreBusy.value || !current.loadingOlder.value);
+      (older.length > olderVisible ||
+        (mayHaveOlder && (seeMoreBusy || !loadingOlder)));
   }
 
   return (
@@ -255,7 +293,7 @@ export const SocialSection = (props: {
           ready={ready}
           seeMore={
             showSeeMore
-              ? { busy: seeMoreBusy.value, onClick: () => void seeMore() }
+              ? { busy: seeMoreBusy, onClick: () => void seeMore() }
               : undefined
           }
           onOpenPassage={props.onOpenPassage}
@@ -265,15 +303,6 @@ export const SocialSection = (props: {
     </SocialSectionProvider>
   );
 };
-
-/** Whether a row belongs under the selected kind pill. */
-function kindFilter(
-  kind: CommunityFeedKind
-): (item: CommunityFeedItem) => boolean {
-  if (kind === "notes") return (item) => item.type === "note";
-  if (kind === "reading") return (item) => item.type !== "note";
-  return () => true;
-}
 
 function FeedCard(props: {
   today: TodayManager;
