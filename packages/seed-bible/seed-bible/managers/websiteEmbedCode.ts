@@ -9,6 +9,7 @@ import escapeHtml from "escape-html";
 import { getContrastRatio } from "./colorContrast";
 import { InterpolateHexColors } from "./Colors";
 import type { WebsiteBranding, WebsitePalette } from "./websiteBranding";
+import { WIDGET_BRANDING_PARAM } from "../widget/liveBranding";
 import { DARK_WEBSITE_PALETTE, LIGHT_WEBSITE_PALETTE } from "./websiteBranding";
 import { aroundName, SEED_BIBLE_NAME, withName } from "../widget/widgetWords";
 
@@ -545,11 +546,15 @@ export function buildWebsiteScript(options: ScriptEmbedOptions): string {
   const colors = paletteText(branding?.colors?.light);
   const darkColors = paletteText(branding?.colors?.dark);
   const attributes: [string, string | false | null | undefined][] = [
-    ["src", WIDGET_SCRIPT_URL],
+    [
+      "src",
+      options.brandingLocator
+        ? `${WIDGET_SCRIPT_URL}?${new URLSearchParams({ [WIDGET_BRANDING_PARAM]: options.brandingLocator })}`
+        : WIDGET_SCRIPT_URL,
+    ],
     ["data-link", options.link],
     ["data-heading", isCard && options.heading],
     ["data-message", isCard && options.message],
-    ["data-branding", options.brandingLocator],
     ["data-name", branding?.name],
     ["data-logo", branding?.logo?.url],
     ["data-dark-logo", branding?.logo?.darkUrl],

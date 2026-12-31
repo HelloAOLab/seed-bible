@@ -149,8 +149,8 @@ describe("WebsiteEmbed", () => {
     await open({ url: PLAYLIST_URL, target: PLAYLIST });
 
     expect(chosen("script")).toBe(true);
-    expect(page().querySelector("script")!.dataset.branding).toBe(
-      "grace.customization_1"
+    expect(page().querySelector("script")!.src).toContain(
+      "/widget.js?customization=grace.customization_1"
     );
   });
 
@@ -274,10 +274,10 @@ describe("WebsiteEmbed", () => {
     );
 
     await pick("script");
-    const { dataset } = page().querySelector("script")!;
+    const { dataset, src } = page().querySelector("script")!;
+    // Brings its current look, over the one in the code.
+    expect(src).toContain("/widget.js?customization=grace.customization_1");
     expect(dataset).toMatchObject({
-      // The widget looks up its current look, over the rest of these.
-      branding: "grace.customization_1",
       name: "Grace Church Bible",
       logo: "https://files.example/logo.png",
       colors: "#f6f8f6 #22302a #1f5c46 #ffffff",
