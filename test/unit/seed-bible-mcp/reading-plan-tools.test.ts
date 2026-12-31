@@ -642,9 +642,19 @@ describe("a reading plan in a branding's content library", () => {
 
   it("is listed with the library's, not the user's own, and can be deleted", async () => {
     const branding = await brandingWithLibrary();
-    const first = await threeSessions({ brandingId: branding.id });
-    await call("publishReadingPlan", { readingPlan: first.readingPlan });
-    const second = await threeSessions({ brandingId: branding.id });
+    // The list is newest first by millisecond, and two calls can land in the
+    // same one; the clock moves between saves so the order is always decided.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    let first, second;
+    try {
+      first = await threeSessions({ brandingId: branding.id });
+      vi.setSystemTime(Date.now() + 1000);
+      await call("publishReadingPlan", { readingPlan: first.readingPlan });
+      vi.setSystemTime(Date.now() + 1000);
+      second = await threeSessions({ brandingId: branding.id });
+    } finally {
+      vi.useRealTimers();
+    }
     const list = async () =>
       (
         await call("listReadingPlans", { brandingId: branding.id })
