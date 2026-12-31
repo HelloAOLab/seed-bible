@@ -11,6 +11,8 @@
  *      - GET /b/<name>/<buildId>          → that branch's pinned build
  *      - GET /?pattern=<name>...          → 302 to ao.bot (legacy deep links)
  *      - GET /healthz                     → liveness probe
+ *      - GET /widget.js?customization=    → the website widget with that Custom
+ *        Branding's current look in it (see `widgetBranding.ts`)
  *      - POST /__invalidate?branch=       → drop the cached pointer for a branch
  *      - /api/notifications/*             → the push relay (`notifications.ts`)
  *      - POST /api/customization-analytics → a Custom Branding's visitor numbers
@@ -91,6 +93,11 @@ import {
   type SiteResolution,
 } from "./customDomains";
 import { loadedEnvFiles } from "./envFiles";
+import {
+  requestedWidgetBranding,
+  serveBrandedWidget,
+  WidgetBrandings,
+} from "./widgetBranding";
 import { isDeploymentName, parseRequestUrl } from "./requestUrl";
 import {
   CUSTOMIZATION_ANALYTICS_PATH,
@@ -155,6 +162,11 @@ const customizationAnalytics = createCustomizationAnalyticsService(
 );
 /** Where `POST /api/branding-icons` may download logos from. */
 const LOGO_HOSTS = logoHostsFromEnv(process.env);
+
+const widgetBrandings = new WidgetBrandings(
+  process.env.RECORDS_ENDPOINT?.trim().replace(/\/+$/, "") ||
+    "https://auth.seedbible.org"
+);
 
 const customDomainsConfig = customDomainsConfigFromEnv(process.env, {
   allowOverrides: !IS_PRODUCTION,
@@ -1130,6 +1142,18 @@ async function dispatch(
         site.domain,
         assetPath
       );
+      return;
+    }
+    const widgetBranding = requestedWidgetBranding(parsedUrl);
+    if (
+      widgetBranding !== null &&
+      (await serveBrandedWidget(req, res, {
+        brandings: widgetBrandings,
+        locator: widgetBranding,
+        scriptUrl: `${ASSET_HOST}${assetPath}`,
+        acceptsGzip: acceptsGzip(req.headers),
+      }))
+    ) {
       return;
     }
     await proxyAsset(req, res, `${assetPath}${parsedUrl.search}`);

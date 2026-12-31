@@ -8,6 +8,8 @@ This page is for ministries, websites and AI assistants that want to send people
 - [Part 4: Connecting your AI to the Seed Bible MCP server](#part-4-connecting-your-ai-to-the-seed-bible-mcp-server)
 - [Branding](#branding)
 
+Want a ready-made card, badge or icon instead of writing a link yourself? The [website widget](./website-widget.md) adds one with a single `<script>` tag or plain HTML, and can offer your Seed Bible extension if you have one. The [builder](https://bible.helloao.org/docs/seed-bible/integrate/#add-a-badge-or-widget-to-your-website) writes the code for you.
+
 ## Part 1: Links and URL parameters
 
 A Seed Bible link is `https://seedbible.org/?` followed by parameters joined with `&`. Parameters can come in any order, and any you leave out get a sensible default.

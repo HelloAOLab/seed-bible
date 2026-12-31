@@ -20,6 +20,7 @@ import {
 import { htmlMetaAssetsPlugin } from "./script/lib/vite-plugin-html-meta-assets";
 import { inlineCriticalCssPlugin } from "./script/lib/vite-plugin-inline-critical-css";
 import { nativeShellPlugin } from "./script/lib/vite-plugin-native-shell";
+import { widgetPlugin } from "./script/lib/vite-plugin-widget";
 import { registerSwErrorsPlugin } from "./script/lib/vite-plugin-register-sw-errors";
 import {
   alphaBuildPlugin,
@@ -232,6 +233,8 @@ export default defineConfig(({ isSsrBuild, mode }) => ({
     htmlMetaAssetsPlugin(),
     ...inlineCriticalCssPlugin(),
     ...(mode === NATIVE_MODE ? nativeShellPlugin() : []),
+    // The website widget is served from seedbible.org, not the apps.
+    ...(!isSsrBuild && mode !== NATIVE_MODE ? [widgetPlugin()] : []),
     // Only root builds ship a service worker (see `isRootBuild` above).
     ...(isAlphaBuild && mode !== NATIVE_MODE ? [alphaBuildPlugin()] : []),
     ...((isRootBuild || isAlphaBuild) && mode !== NATIVE_MODE

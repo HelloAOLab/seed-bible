@@ -322,6 +322,8 @@ Three kinds of link can name extensions to install. For sandboxed extensions, al
 - **A shared `?customization=` link** that names extensions to install shows the consent dialog for each sandboxed one. If the user cancels, the dialog appears again the next time the customization is applied.
 - **`?extensionSet=<url>`** lists a hosted set's extensions for that visit, the same as adding the link in Settings. Combined with `autoinstall-<id>=true`, it opens that extension's consent dialog. With the set named in the link, `<id>` can be the ID the extension declares; without it, a sandboxed extension is offered only for its full ID, including where it's hosted (§3.4).
 
+A link can also carry **launch state** for an extension, as `launch-<id>=<string>` (the [website widget](./website-widget.md) writes these links). It's matched to an extension the same way as `autoinstall-<id>`, and handed to it as `sb.app.launchState` the first time it starts after the link, then removed from the address. Seed Bible never reads it, since any website can write anything in it: it's capped at 2,000 characters, and passed on as a plain string to the one extension it names, which must treat it as untrusted input. It's dropped if the user declines the install.
+
 Sets load only over `https:` (or from `localhost`, for development) and without cookies. After the user installs an extension from a set, Seed Bible remembers the set's URL, on the device and in the profile, so the extension loads again on later visits and other devices. Uninstalling forgets it.
 
 `autoinstall: true` in a manifest is ignored for sandboxed extensions.

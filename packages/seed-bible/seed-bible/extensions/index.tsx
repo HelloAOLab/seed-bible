@@ -373,6 +373,14 @@ export interface SandboxContext {
     /** Whether the app is in its phone layout. */
     isMobile: ReadonlySignal<boolean>;
     /**
+     * What the link that opened Seed Bible passed this extension, with
+     * `launch-<id>=` (see the "Add to Seed Bible" widget's `data-state`), or
+     * null. Any website can write such a link, so treat it as untrusted
+     * input. Set in the background frame (`main`) only, and only the first
+     * time the extension starts after that link: a reload doesn't repeat it.
+     */
+    launchState: string | null;
+    /**
      * Shows a short message (1–300 characters), prefixed with this
      * extension's name.
      */
@@ -1353,6 +1361,10 @@ export function createSandboxClient(port: MessagePort, init: SandboxInit) {
     },
     app: {
       isMobile,
+      launchState:
+        init.mode.kind === "background" && typeof init.launchState === "string"
+          ? init.launchState
+          : null,
       toast: (message) => call("app.toast", { message }).then(() => {}),
     },
     reading: {
