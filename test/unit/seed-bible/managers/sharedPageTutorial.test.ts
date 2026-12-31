@@ -768,6 +768,164 @@ describe("pressing play on a playlist inside the app", () => {
  * the playlist's page). The reader already has the playlist, so nothing that
  * read finds may interrupt them.
  */
+describe("the address when something starts while something else has it", () => {
+  const MATTHEW_1 = {
+    type: "bible-verse" as const,
+    translationId: "AAB",
+    ref: { bookId: "MAT", chapter: 1 },
+  };
+  /** Readings with no address of their own, as a reading plan's are. */
+  const PLAN = {
+    id: "plan_1",
+    title: "Plan",
+    description: null,
+    items: [EXODUS_2, MATTHEW_1],
+  };
+  const PLAYLIST = PAGES[0]!.seed.initialPlaylistPageSeed!.item!;
+  const PLAYLIST_PATH = "/en/playlist/owner.playlist_shared/exodus-stories/1";
+  const OTHER_PLAYLIST = PlaylistSchema.parse({
+    ...PLAYLIST,
+    id: "playlist_other",
+    title: "Other",
+    items: [MATTHEW_1],
+  });
+  const OTHER_PATH = "/en/playlist/owner.playlist_other/other/1";
+
+  /** What the reader is on, and what the player says they're on. */
+  const place = (state: SeedBibleState) => {
+    const playing = state.playlists.playing.value;
+    return {
+      pathname: new URL(window.location.href).pathname,
+      book: state.app.currentReadingState.value?.tab.readingState.bookId.value,
+      playing: playing?.playlists.value[0]?.id,
+      step: playing?.currentIndex.value,
+    };
+  };
+  const reaches = async (
+    state: SeedBibleState,
+    expected: ReturnType<typeof place>
+  ) => {
+    await vi.waitFor(() => expect(place(state)).toEqual(expected));
+    await vi.waitFor(() =>
+      expect(state.playlists.openingPlayback.value).toBe(false)
+    );
+  };
+
+  /** Makes the next move its own Back entry, not part of the last one's skim. */
+  let clockOffset = 0;
+  const pause = () => {
+    clockOffset += 60_000;
+  };
+
+  beforeEach(() => {
+    const now = performance.now.bind(performance);
+    vi.spyOn(performance, "now").mockImplementation(() => now() + clockOffset);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  async function openChapter() {
+    window.history.pushState(null, "", "/en/AAB/genesis/1");
+    const state = await createTestSeedBibleState({
+      responses: responses(),
+      todayOpen: "fromUrl",
+    });
+    const modalTitles: unknown[] = [];
+    state.modals.modals.subscribe((modals) => {
+      modalTitles.push(...modals.map((modal) => modal.title));
+    });
+    return { state, modalTitles };
+  }
+
+  const planAt = (step: number) => ({
+    pathname: step === 0 ? "/en/AAB/exodus/2" : "/en/AAB/matthew/1",
+    book: step === 0 ? "EXO" : "MAT",
+    playing: "plan_1",
+    step,
+  });
+  const PLAYLIST_PLACE = {
+    pathname: PLAYLIST_PATH,
+    book: "EXO",
+    playing: "playlist_shared",
+    step: 0,
+  };
+
+  it("Back returns to the last reading after a plan's readings start again at the next one", async () => {
+    const { state } = await openChapter();
+    state.playlists.startPlaying(PLAN);
+    await reaches(state, planAt(0));
+
+    pause();
+    state.playlists.startPlaying(PLAN, 1);
+    await reaches(state, planAt(1));
+    window.history.back();
+
+    await reaches(state, planAt(0));
+  });
+
+  it("Back returns to the playlist that was playing before another one started", async () => {
+    const { state } = await openChapter();
+    state.playlists.startPlaying(PLAYLIST);
+    await reaches(state, PLAYLIST_PLACE);
+    vi.spyOn(state.os, "getData").mockResolvedValue({
+      success: true,
+      data: PLAYLIST,
+    } as Awaited<ReturnType<typeof state.os.getData>>);
+
+    pause();
+    state.playlists.startPlaying(OTHER_PLAYLIST);
+    await reaches(state, {
+      pathname: OTHER_PATH,
+      book: "MAT",
+      playing: "playlist_other",
+      step: 0,
+    });
+    window.history.back();
+
+    await reaches(state, PLAYLIST_PLACE);
+  });
+
+  it("a plan started over a playing playlist takes the address, and Back returns to the playlist", async () => {
+    const { state } = await openChapter();
+    state.playlists.startPlaying(PLAYLIST);
+    await reaches(state, PLAYLIST_PLACE);
+    vi.spyOn(state.os, "getData").mockResolvedValue({
+      success: true,
+      data: PLAYLIST,
+    } as Awaited<ReturnType<typeof state.os.getData>>);
+
+    pause();
+    state.playlists.startPlaying(PLAN, 1);
+    await reaches(state, planAt(1));
+    window.history.back();
+
+    await reaches(state, PLAYLIST_PLACE);
+  });
+
+  it("a plan started while a playlist's link loads isn't covered when the link fails", async () => {
+    const { state, modalTitles } = await openChapter();
+    let failRead: () => void = () => {};
+    vi.spyOn(state.os, "getData").mockImplementation(
+      () =>
+        new Promise((_, reject) => {
+          failRead = () => reject(new Error("offline"));
+        })
+    );
+    state.navigation.push(PLAYLIST_PATH);
+
+    pause();
+    state.playlists.startPlaying(PLAN);
+    await reaches(state, planAt(0));
+    failRead();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(modalTitles).toEqual([]);
+    expect(place(state)).toEqual(planAt(0));
+  });
+});
+
 describe("a playlist whose record can't be read again", () => {
   const PLAYLIST = PAGES[0]!.seed.initialPlaylistPageSeed!.item!;
   const PLAYING_PATH = "/en/playlist/owner.playlist_shared/exodus-stories/1";

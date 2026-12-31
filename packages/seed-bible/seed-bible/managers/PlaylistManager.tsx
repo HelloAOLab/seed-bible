@@ -3535,28 +3535,33 @@ export function createPlaylistManager(
         ? null
         : "play_playlist";
 
-    const wasPlaying = playing.peek()?.playlists.peek()[0];
     targetTab?.readingState.enableExtension(PLAYLIST_READING_EXTENSION_ID, {
       playlists,
       queue,
       step,
     } satisfies PlaylistReadingData);
-    // Starting what's already playing moves nothing, so nothing else takes the
-    // URL back from a link the reader opened meanwhile.
-    if (
-      wasPlaying &&
-      playlists[0] &&
-      getPlaylistLocator(wasPlaying) === getPlaylistLocator(playlists[0])
-    ) {
-      targetTab?.readingState.requestUrlUpdate();
-    }
     if (targetTab && paused.length > 0) {
       rememberPaused.get(targetTab.readingState)?.(paused);
     }
     const generation = beginOpeningPlayback();
     const opened = playing.peek();
+    const linked = playingPathLocator.peek();
     void (opened?.whenSettled() ?? Promise.resolve()).finally(() => {
       finishOpeningPlayback(generation);
+      // Moving the reader usually writes the URL, but not for a queue with no
+      // path of its own, or when the reader was already there. That can leave
+      // another playlist's playing path in place, whose failed load would then
+      // cover this one. Checked only once the reader has moved, so Back gets
+      // one entry, with the right chapter.
+      if (
+        linked &&
+        opened &&
+        playing.peek() === opened &&
+        playingPathLocator.peek() === linked &&
+        !isPlayingAtUrl.peek()
+      ) {
+        tabs.leaveStaticPage({ push: true });
+      }
     });
 
     const trackHistory = options?.history !== false;
