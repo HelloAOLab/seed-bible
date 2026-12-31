@@ -3,11 +3,15 @@ interface CapturedEvent {
   properties?: Record<string, unknown>;
 }
 
-let pageViewTitle: string | null = null;
+let readPageViewTitle: (() => string) | null = null;
 
-/** Sets what page views are titled from now on (see `AppState.analyticsTitle`). */
-export function setPageViewTitle(title: string): void {
-  pageViewTitle = title;
+/**
+ * Sets where page views get their title (see `AppState.analyticsTitle`). It's
+ * looked up for each one because PostHog records a page view as soon as the
+ * address changes, before the page's own title has caught up.
+ */
+export function setPageViewTitleSource(read: () => string): void {
+  readPageViewTitle = read;
 }
 
 /**
@@ -18,11 +22,11 @@ export function setPageViewTitle(title: string): void {
 export function replacePageViewTitle<T extends CapturedEvent>(
   captured: T | null
 ): T | null {
-  if (captured?.event !== "$pageview" || pageViewTitle === null) {
+  if (captured?.event !== "$pageview" || readPageViewTitle === null) {
     return captured;
   }
   return {
     ...captured,
-    properties: { ...captured.properties, title: pageViewTitle },
+    properties: { ...captured.properties, title: readPageViewTitle() },
   };
 }

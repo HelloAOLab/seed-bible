@@ -51,6 +51,7 @@ import {
 import { PlaylistPagePane } from "../components/PlaylistPagePane/PlaylistPagePane";
 import { openSaveModalForPlaylist } from "../components/Tabs/Tabs";
 import { playlistItemLabel } from "../components/playlistItemLabel";
+import { sessionGroupPassage } from "../components/SessionParticipants/participantLocations";
 import { playlistStepPageTitle } from "../components/PlaylistStepPage/PlaylistStepPage";
 import { PlaylistFinishedPane } from "../components/PlaylistFinishedPane/PlaylistFinishedPane";
 import {
@@ -630,8 +631,8 @@ export interface AppState {
   stepShareTitle: ReadonlySignal<string>;
 
   /**
-   * What a shared link to a live session is called: what the session is
-   * reading, which may not be the tab on screen.
+   * What a shared link to a live session is called: what the session's group
+   * is reading, which may not be what's on screen.
    */
   getSessionShareTitle: (session: BibleReadingSession) => string;
 
@@ -3259,6 +3260,18 @@ export function createSeedBibleState(
     );
   });
 
+  /** `passage` followed by a reader's translation, once that's known. */
+  const withAbbreviation = (
+    passage: string,
+    readingState: BibleReadingState
+  ): string => {
+    // Not `shortSubTitle`, which playback replaces with what's playing.
+    const abbreviation =
+      readingState.translation.value?.shortName ??
+      readingState.chapterData.value?.translation.shortName;
+    return [passage, abbreviation].filter(Boolean).join(" ");
+  };
+
   /** "Genesis 1 BSB" for a reader, with whatever part is known so far. */
   const getReaderTitle = (
     readingState: BibleReadingState | undefined
@@ -3266,11 +3279,7 @@ export function createSeedBibleState(
     if (!readingState) {
       return "";
     }
-    // Not `shortSubTitle`, which playback replaces with what's playing.
-    const abbreviation =
-      readingState.translation.value?.shortName ??
-      readingState.chapterData.value?.translation.shortName;
-    return [readingState.title.value, abbreviation].filter(Boolean).join(" ");
+    return withAbbreviation(readingState.title.value, readingState);
   };
 
   const readerTitle = computed(() =>
@@ -3378,6 +3387,15 @@ export function createSeedBibleState(
   });
 
   const getSessionShareTitle = (session: BibleReadingSession): string => {
+    // The link opens where the group is, which a guest can wander off from.
+    const groupPassage = session.isAwayFromGroup.value
+      ? sessionGroupPassage(session)
+      : null;
+    if (groupPassage) {
+      return withTextDirection(
+        asPageTitle(withAbbreviation(groupPassage, session.readingState))
+      );
+    }
     const onScreen =
       selectedTab.value?.readingState === session.readingState
         ? playbackTitle.value

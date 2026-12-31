@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { signal } from "@preact/signals";
 import {
   createTestSeedBibleState,
   waitFor,
@@ -379,11 +380,23 @@ describe("the page title", () => {
         .onSelect();
     };
 
-    const sessionShare: ShareFrom = (state) =>
-      openShareSessionModal(state, {
+    /** A live session read in `readingState`, by default along with the group. */
+    const makeSession = (
+      readingState: BibleReadingSession["readingState"],
+      overrides: Partial<BibleReadingSession> = {}
+    ) =>
+      ({
         id: "s-1",
-        readingState: state.app.selectedTab.value!.readingState,
-      } as BibleReadingSession);
+        readingState,
+        isAwayFromGroup: signal(false),
+        ...overrides,
+      }) as BibleReadingSession;
+
+    const sessionShare: ShareFrom = (state) =>
+      openShareSessionModal(
+        state,
+        makeSession(state.app.selectedTab.value!.readingState)
+      );
 
     const playlistShare: ShareFrom = (state) =>
       openPlaylistShareModal({
@@ -402,7 +415,11 @@ describe("the page title", () => {
       );
 
     /** Opens the sheet, picks Share via…, and returns what the device gets. */
-    function shareVia(state: SeedBibleState, openSheet: ShareFrom): ShareData {
+    async function shareVia(
+      state: SeedBibleState,
+      openSheet: ShareFrom,
+      whileOpen?: () => Promise<unknown>
+    ): Promise<ShareData> {
       const share = vi.fn().mockResolvedValue(undefined);
       Object.defineProperty(navigator, "share", {
         configurable: true,
@@ -415,6 +432,7 @@ describe("the page title", () => {
       const sheet = state.modals.modals.value.at(-1)!.content({
         close: () => {},
       } as never) as unknown as { props: { onShareVia: () => void } };
+      await whileOpen?.();
       sheet.props.onShareVia();
       return share.mock.calls[0]![0];
     }
@@ -477,7 +495,7 @@ describe("the page title", () => {
       });
 
       expect(title(state)).toBe("Exodus 2 - Exodus Stories | Seed Bible");
-      expect(shareVia(state, readerShare)).toMatchObject({
+      expect(await shareVia(state, readerShare)).toMatchObject({
         title: STEP,
         url: expect.stringContaining("/exodus-stories/1"),
       });
@@ -497,7 +515,7 @@ describe("the page title", () => {
       await readingState.selectTranslationAndChapter("AAB", "GEN", 1);
 
       expect(title(state)).toBe("Genesis 1 - Exodus Stories | Seed Bible");
-      expect(shareVia(state, readerShare)).toMatchObject({
+      expect(await shareVia(state, readerShare)).toMatchObject({
         title: "Exodus 2:1-2 - Exodus Stories | Seed Bible",
         url: expect.stringContaining("/exodus-stories/1"),
       });
@@ -517,14 +535,62 @@ describe("the page title", () => {
       );
       expect(title(state)).toBe("Exodus 2 AAB | Seed Bible");
 
-      const shared = shareVia(state, () =>
-        openShareSessionModal(state, {
-          id: "s-1",
-          readingState,
-        } as BibleReadingSession)
+      const shared = await shareVia(state, () =>
+        openShareSessionModal(state, makeSession(readingState))
       );
 
       expect(shared.title).toBe(CHAPTER);
+    });
+
+    it("names where a live session's group is when shared by a guest who has wandered off", async () => {
+      const state = await createState("/en/AAB/exodus/2");
+      const session = makeSession(state.app.selectedTab.value!.readingState, {
+        isAwayFromGroup: signal(true),
+        groupPosition: signal({
+          translationId: "AAB",
+          bookId: "GEN",
+          chapterNumber: 1,
+        }) as unknown as BibleReadingSession["groupPosition"],
+      });
+
+      const shared = await shareVia(state, () =>
+        openShareSessionModal(state, session)
+      );
+
+      expect(title(state)).toBe("Exodus 2 AAB | Seed Bible");
+      expect(shared.title).toBe(CHAPTER);
+    });
+
+    it("keeps the title and the link together when the reader moves while the sheet is open", async () => {
+      const state = await createState();
+
+      const chapter = await shareVia(state, readerShare, () =>
+        state.app.selectedTab.value!.readingState.selectTranslationAndChapter(
+          "AAB",
+          "EXO",
+          2
+        )
+      );
+
+      expect(title(state)).toBe("Exodus 2 AAB | Seed Bible");
+      expect(chapter).toMatchObject({
+        title: CHAPTER,
+        url: expect.stringContaining("/en/AAB/genesis/1"),
+      });
+    });
+
+    it("does the same when the playlist moves on while the sheet is open", async () => {
+      const state = await createStatePlaying(makePlaylist());
+
+      const step = await shareVia(state, readerShare, () =>
+        state.playlists.playing.value!.next()
+      );
+
+      expect(title(state)).toBe("Exodus 2 - Exodus Stories | Seed Bible");
+      expect(step).toMatchObject({
+        title: STEP,
+        url: expect.stringContaining("/exodus-stories/1"),
+      });
     });
 
     describe.each(places)("from $from", (place) => {
@@ -533,22 +599,22 @@ describe("the page title", () => {
       it("names what the link opens, whatever covers the reader", async () => {
         const state = await createState();
         const expected = { title: reading, url: expect.stringContaining(link) };
-        expect(shareVia(state, openSheet)).toMatchObject(expected);
+        expect(await shareVia(state, openSheet)).toMatchObject(expected);
 
         state.openProfile();
         expect(title(state)).toBe("Profile | Seed Bible");
-        expect(shareVia(state, openSheet)).toMatchObject(expected);
+        expect(await shareVia(state, openSheet)).toMatchObject(expected);
 
         state.panes.closeFullscreenPanes();
         state.playlists.editPlaylist(makePlaylist({ title: "Secret draft" }));
         expect(title(state)).toContain("Secret draft");
-        expect(shareVia(state, openSheet).title).toBe(reading);
+        expect((await shareVia(state, openSheet)).title).toBe(reading);
       });
 
       it("names what the link opens while a playlist plays", async () => {
         const state = await createStatePlaying(makePlaylist());
 
-        expect(shareVia(state, openSheet)).toMatchObject({
+        expect(await shareVia(state, openSheet)).toMatchObject({
           title: playing,
           url: expect.stringContaining(place.playingLink ?? link),
         });

@@ -2078,7 +2078,9 @@ describe("createBibleToolsManager", () => {
               actualView: signal(null),
             } as any,
             modals: { openModal, closeModal: vi.fn() } as any,
-            app: {} as any,
+            app: {
+              passageShareTitle: signal("Genesis 1 NIV | Seed Bible"),
+            } as any,
           })
         )
         .find((entry) => entry.id === "share");

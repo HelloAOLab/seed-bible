@@ -1667,6 +1667,12 @@ export function openShareModal(
   const app = context.app;
   if (!modals || !app) return;
 
+  // Read now, like the link, as the reader can move on while the sheet is open.
+  const title =
+    options.embeddable === false
+      ? app.stepShareTitle.peek()
+      : app.passageShareTitle.peek();
+
   const modalId = modals.openModal({
     title: { key: "share-sheet-title", defaultValue: "Share" },
     mobileSheet: true,
@@ -1701,10 +1707,7 @@ export function openShareModal(
         }}
         onShareVia={() => {
           void shareViaDevice({
-            title:
-              options.embeddable === false
-                ? app.stepShareTitle.value
-                : app.passageShareTitle.value,
+            title,
             ...(shareText ? { text: shareText } : {}),
             url: shareUrl.toString(),
           });
