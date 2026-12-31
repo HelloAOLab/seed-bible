@@ -19,7 +19,6 @@ import {
   type ViewingAreaIndicators,
 } from "../../managers/SettingsManager";
 import { VIEWING_AREA_HOSTS_ONLY_MIN_USERS } from "../../managers/SessionsManager";
-import { CUSTOMIZATION_FONT_PRESETS } from "../../managers/CustomizationsManager";
 import { UnusedSensitiveSettingsList } from "../ExtensionSettingsForm/SensitiveSettingsForm";
 import {
   linkedExtensionsSupported,
@@ -51,6 +50,7 @@ import { IconButton } from "../IconButton/IconButton";
 import { SettingRow } from "../SettingRow/SettingRow";
 import { Switch } from "../Switch/Switch";
 import { SelectField } from "../Select/Select";
+import { ReaderFontField } from "../ReaderFontField/ReaderFontField";
 import { ThemeGallery } from "../ThemeGallery/ThemeGallery";
 
 function FlagImg({ cc }: { cc: string }) {
@@ -347,31 +347,11 @@ function DisplayAndThemeSettingsView(props: { state: SeedBibleState }) {
           </>
         )}
 
-        <SelectField
+        <ReaderFontField
           id="sb-font-select"
           className="sb-settings-select-field"
-          label={t("scripture-font", { defaultValue: "Scripture Font" })}
-          value={current.fontOverride ?? "default"}
-          onValueChange={(value) => {
-            if (value === "default") {
-              settings.setFontOverride(undefined);
-            } else {
-              settings.setFontOverride(value);
-            }
-          }}
-        >
-          {[
-            {
-              value: "default",
-              name: t("default", { defaultValue: "Default" }),
-            },
-            ...CUSTOMIZATION_FONT_PRESETS,
-          ].map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.name}
-            </option>
-          ))}
-        </SelectField>
+          settings={settings}
+        />
 
         <h3 className="sb-settings-subheading">
           {t("scripture-elements", { defaultValue: "Scripture elements" })}

@@ -31,14 +31,10 @@
   --sb-icon-button-icon-size: 1.375rem;
 }
 
-.sb-icon-button.sb-quick-toolbar-button {
-  /* stylelint-disable-next-line seed-bible/use-design-tokens -- icon size, not a text size */
-  --sb-icon-button-icon-size: 1.5rem;
-}
-
+.sb-icon-button.sb-quick-toolbar-button,
 .sb-icon-button.sb-bible-reader-mobile-header-settings {
   /* stylelint-disable-next-line seed-bible/use-design-tokens -- icon size, not a text size */
-  --sb-icon-button-icon-size: 1rem;
+  --sb-icon-button-icon-size: 1.5rem;
 }
 
 .sb-verse-number-flare {
@@ -197,7 +193,10 @@
   display: inline-block;
   cursor: pointer;
   border: none;
-  font-family: var(--text-bookTitle-font);
+  font-family: var(
+    --sb-scripture-font-override,
+    var(--sb-book-title-font-family)
+  );
   font-weight: 500;
   color: color-mix(in srgb, var(--sb-font-color), transparent 50%);
   background: color-mix(in srgb, var(--sb-font-color), transparent 90%);

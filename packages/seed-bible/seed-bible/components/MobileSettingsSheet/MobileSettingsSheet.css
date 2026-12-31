@@ -21,6 +21,10 @@
   margin-bottom: 1rem;
 }
 
+.sb-mobile-settings-sheet-font {
+  margin-bottom: 1.25rem;
+}
+
 .sb-mobile-settings-sheet-scripture-button {
   flex: 1;
   height: 3rem;
@@ -60,10 +64,6 @@
   font-family: inherit;
   padding: 0.25rem 0;
   width: 100%;
-}
-
-.sb-mobile-settings-icon svg path {
-  stroke: var(--sb-primary-color);
 }
 
 .sb-mobile-settings-sheet-all-settings-chevron {

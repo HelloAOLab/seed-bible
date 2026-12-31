@@ -24,6 +24,7 @@ function createSheetState(isMinimalEmbed: boolean): SeedBibleState {
   const settings = {
     settings: current,
     setFontSize: vi.fn(),
+    setFontOverride: vi.fn(),
     setVerseLineHeight: vi.fn(),
     setKeepScreenAwake: vi.fn(),
     setThemeId: (themeId: string) => {
@@ -171,6 +172,34 @@ describe("MobileSettingsSheet — sheet", () => {
     expect(state.settings.settings.value.themeId).toBe("dark");
     expect(selected()).toBe("Dark");
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("lets the reader pick one font, and go back to the default", () => {
+    const state = createSheetState(false);
+    const { settings } = state.settings;
+    vi.mocked(state.settings.setFontOverride).mockImplementation((font) => {
+      settings.value = { ...settings.value, fontOverride: font };
+    });
+    renderSheet(state);
+    const select = () =>
+      [...sheet()!.querySelectorAll("select")].find(
+        (el) => el.labels?.[0]?.textContent === "Font"
+      )!;
+    const choose = (value: string) =>
+      act(() => {
+        const el = select();
+        el.value = value;
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+    expect(select().value).toBe("default");
+
+    choose("Lexend, sans-serif");
+    expect(settings.value.fontOverride).toBe("Lexend, sans-serif");
+    expect(select().value).toBe("Lexend, sans-serif");
+
+    choose("default");
+    expect(settings.value.fontOverride).toBeUndefined();
+    expect(select().value).toBe("default");
   });
 
   it("closes from the ✕ button", () => {
