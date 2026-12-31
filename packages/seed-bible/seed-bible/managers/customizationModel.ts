@@ -1587,7 +1587,10 @@ export const CUSTOMIZATION_FONT_PRESETS: CustomizationFontPreset[] = [
 
 /**
  * The presets for one font field, with a "Default" entry (that field's
- * value in the Seed Bible Light theme) prepended. "Default" is
+ * value in the Seed Bible Light theme) prepended. That value isn't always what
+ * "Default" shows: choosing it clears the field, and a cleared heading font
+ * follows the theme's verse font when there is one (see
+ * `buildBibleThemeFromCustomizationTheme`). "Default" is
  * field-specific — unlike the named presets, which apply the exact same
  * value regardless of which of the 5 fields is being edited — so it can't
  * live in `CUSTOMIZATION_FONT_PRESETS` itself.

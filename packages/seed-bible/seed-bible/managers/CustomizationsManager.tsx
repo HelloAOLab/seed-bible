@@ -314,6 +314,17 @@ const HEADING_FONT_KEYS: readonly ThemeFontFamilyKey[] = [
 ];
 
 /**
+ * Whether a font field left on "Default" takes the theme's verse font rather
+ * than the base theme's own font for that field.
+ */
+export function defaultFontFollowsVerse(
+  key: ThemeFontFamilyKey,
+  themes: CustomizationThemeVariant["themes"]
+): boolean {
+  return !!themes.verseFontFamily && HEADING_FONT_KEYS.includes(key);
+}
+
+/**
  * The verse font a theme sets, for each of its headings to start from. Empty
  * when it sets none, so the base theme keeps its own pairing of fonts.
  */
