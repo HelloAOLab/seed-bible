@@ -90,6 +90,8 @@ The app deploys as a **web app, not a pattern**: `pnpm build` makes client + SSR
 
 **Translations**: When adding or updating any translation key, **only update en.json** in `packages/seed-bible/seed-bible/i18n/`, don't update other translation files, leave those for the professionals.
 
+**Changelog**: Don't edit `CHANGELOG.md` unless asked. It's updated separately with the `changelog-update` skill.
+
 **TypeScript**: Strict mode is on (`strict`, `noImplicitAny`, `strictNullChecks`). No `any` unless unavoidable.
 
 **Comments**: Only add comments when the _why_ or _how_ isn't obvious from the code itself (a non-obvious constraint, a workaround, a subtle invariant). Don't restate what the code already shows, and don't narrate the change or task that produced it (that belongs in the commit message or PR description, not the file).
