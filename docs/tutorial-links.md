@@ -26,4 +26,4 @@ A step number past the end of a tutorial opens its last step. An unknown ID is i
 
 The `introduction` tour shows a different set of steps on phones, because some desktop controls are not on the mobile screen. The same link works on both; the step number counts within whichever set is showing.
 
-The in-app tips `mobile-settings` and `offline-download` cannot be linked. They point at a panel that only exists after the person opens it, so launched from a link they would point at nothing.
+The in-app tips `mobile-settings`, `offline-download` and `dock-sidebar` cannot be linked. They point at something that only shows after the person opens it, so launched from a link they would point at nothing.

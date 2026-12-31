@@ -239,6 +239,20 @@ export const CONTEXTUAL_TUTORIALS: Record<string, TutorialStep[]> = {
       placement: "right",
     },
   ],
+  "dock-sidebar": [
+    {
+      id: "dock-sidebar",
+      // Fired once the reader has opened the collapsed sidebar by hovering a
+      // few times; the sidebar stays open while the tip is up.
+      target: ".sb-sidebar-collapse-button",
+      titleKey: "tutorial.dockSidebarTitle",
+      titleDefault: "Want this to stay open?",
+      bodyKey: "tutorial.dockSidebarBody",
+      bodyDefault:
+        "Click this pin to keep the sidebar open beside the text. Otherwise it closes when you move the mouse away.",
+      placement: "right",
+    },
+  ],
   "add-tab": [
     {
       id: "add-tab",
@@ -291,9 +305,9 @@ export const INTRODUCTION_TUTORIAL_ID = "introduction";
 
 /**
  * Tutorials that can be launched from a `?tutorial=<id>` link. Keep
- * docs/tutorial-links.md in sync. `mobile-settings` and `offline-download`
- * are left out: they spotlight a sheet/list that only exists after the user
- * opens it, so launched cold they would point at nothing.
+ * docs/tutorial-links.md in sync. `mobile-settings`, `offline-download` and
+ * `dock-sidebar` are left out: they spotlight something that only shows after
+ * the user opens it, so launched cold they would point at nothing.
  */
 export const LINKABLE_TUTORIAL_IDS: readonly string[] = [
   INTRODUCTION_TUTORIAL_ID,
@@ -730,6 +744,12 @@ export function createTutorialManager(
     }
   });
 
+  effect(() => {
+    if (!running.value) {
+      sidebar.restoreAfterTour();
+    }
+  });
+
   const markOnboardingSeen = () => {
     writeFlag(TUTORIAL_SEEN_KEY);
     seenLocally.value = true;
@@ -790,10 +810,9 @@ export function createTutorialManager(
     sidebar.closeSidebar();
     panes.closeAll();
     // The desktop tour spotlights the tabs header, which the collapsed rail
-    // doesn't render. Open it so those steps have a target. Remembered, so
-    // the sidebar stays open after the tour instead of snapping shut.
-    if (!isMobile.value && sidebar.isSidebarCollapsed.value) {
-      sidebar.setSidebarCollapsed(false);
+    // doesn't render.
+    if (!isMobile.value) {
+      sidebar.expandForTour();
     }
 
     // Pick the step set for the current viewport before showing the tour.
@@ -873,6 +892,11 @@ export function createTutorialManager(
     const steps = CONTEXTUAL_TUTORIALS[id];
     if (!steps || steps.length === 0) {
       return false;
+    }
+    // Started from a link rather than from the sidebar, which may be a rail
+    // without the button this tour's menu opens from.
+    if (id === "pane-layout") {
+      sidebar.expandForTour();
     }
     batch(() => {
       mode.value = "contextual";

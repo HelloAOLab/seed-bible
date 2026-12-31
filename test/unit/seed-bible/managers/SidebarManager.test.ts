@@ -121,6 +121,26 @@ describe("createSidebar", () => {
     );
   });
 
+  it("peeks only while collapsed, and docking or collapsing ends the peek", () => {
+    const sidebar = createSidebar({
+      navigation,
+      chatsManager: createChatsManagerMock(),
+    });
+
+    sidebar.setSidebarPeeking(true);
+    expect(sidebar.isSidebarPeeking.value).toBe(false);
+
+    sidebar.toggleSidebarCollapsed();
+    sidebar.setSidebarPeeking(true);
+    expect(sidebar.isSidebarPeeking.value).toBe(true);
+    expect(sidebar.isSidebarCollapsed.value).toBe(true);
+
+    sidebar.toggleSidebarCollapsed();
+    expect(sidebar.isSidebarPeeking.value).toBe(false);
+    sidebar.toggleSidebarCollapsed();
+    expect(sidebar.isSidebarPeeking.value).toBe(false);
+  });
+
   it("hydrateStoredCollapsed() restores a saved choice and reports when nothing is saved", () => {
     window.localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, "true");
     const collapsed = createSidebar({

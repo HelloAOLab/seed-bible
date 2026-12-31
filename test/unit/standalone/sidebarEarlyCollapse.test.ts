@@ -111,28 +111,17 @@ describe("index.html early sidebar script", () => {
     expect(runEarlySidebar("mobile")).toBe(false);
   });
 
-  it("leaves the sidebar expanded for a shared playlist page", () => {
-    window.history.replaceState(null, "", "/en/playlist/abc123/my-list");
-
-    expect(runEarlySidebar()).toBe(false);
-  });
-
-  it("leaves the sidebar expanded for an account whose cached profile finished the tour", () => {
-    const userId = "user-1";
-    localStorage.setItem("sessionKey", `vSK1.${btoa(userId)}.secret`);
-    localStorage.setItem(
-      `sb-profile-cache-${userId}`,
-      JSON.stringify({ name: "Ann", config: { tutorialSeen: true } })
-    );
-
-    expect(runEarlySidebar()).toBe(false);
-  });
-
-  it("leaves the sidebar expanded when the cached profile is corrupt", () => {
-    localStorage.setItem("sessionKey", `vSK1.${btoa("user-1")}.secret`);
-    localStorage.setItem("sb-profile-cache-user-1", "{not json");
-
-    expect(runEarlySidebar()).toBe(false);
+  it("collapses the sidebar when storage can't be read", () => {
+    const read = vi
+      .spyOn(Storage.prototype, "getItem")
+      .mockImplementation(() => {
+        throw new DOMException("Denied", "SecurityError");
+      });
+    try {
+      expect(runEarlySidebar()).toBe(true);
+    } finally {
+      read.mockRestore();
+    }
   });
 
   it("hands over to the app once it applies the saved state", async () => {

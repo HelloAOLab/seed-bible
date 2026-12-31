@@ -1,4 +1,4 @@
-import { computed, signal } from "@preact/signals";
+import { batch, computed, signal } from "@preact/signals";
 import type { NavigationManager } from "./NavigationManager";
 import type { ChatsManager } from "./ChatsManager";
 import { safeLocalStorage } from "../app/localStorage";
@@ -18,9 +18,10 @@ export type RequestedSettingsView =
   | "developer";
 
 /**
- * Remembers whether the desktop sidebar rail is collapsed. Absent until the
- * user (or the new-user default) chooses — the signal itself stays expanded
- * until `hydrateStoredCollapsed` runs, so SSR and the first client render match.
+ * Remembers whether the desktop sidebar is collapsed to its rail or docked
+ * open. Absent until the user chooses, which means collapsed; the signal itself
+ * stays expanded until `hydrateStoredCollapsed` runs, so SSR and the first
+ * client render match.
  */
 export const SIDEBAR_COLLAPSED_STORAGE_KEY = "sb-sidebar-collapsed";
 
@@ -56,6 +57,11 @@ function writeStoredSidebarCollapsed(collapsed: boolean) {
   );
 }
 
+/** How many times hovering has opened the collapsed sidebar on this device. */
+const SIDEBAR_HOVER_OPENS_STORAGE_KEY = "sb-sidebar-hover-opens";
+/** Hover opens before the tip about keeping it open, so it reaches people who use the sidebar. */
+const HOVER_OPENS_BEFORE_DOCK_TIP = 3;
+
 /** Whether the desktop chat panel is shown at its larger size; per device. */
 export const CHAT_PANEL_EXPANDED_STORAGE_KEY = "sb-chat-panel-expanded";
 
@@ -90,11 +96,14 @@ export function createSidebar(options: CreateSidebarOptions) {
     "settingsView"
   ) as RequestedSettingsView | null;
   const isSidebarCollapsed = signal(false);
+  // The collapsed sidebar is showing its full contents over the reader because
+  // the mouse is on it. Not stored, and it never moves the reader.
+  const isSidebarPeeking = signal(false);
   const isMobileOpen = signal(false);
 
   // When the user last asked for the sidebar to expand or collapse. The
   // sidebar animates only those changes: the ones made for them (a saved
-  // choice or the new-visitor default applied on load, a viewport band) snap,
+  // choice or the collapsed default applied on load, a viewport band) snap,
   // or the page would open with the sidebar visibly closing.
   let lastUserResizeAt = 0;
   const rememberUserResize = () => {
@@ -214,7 +223,11 @@ export function createSidebar(options: CreateSidebarOptions) {
   const setSidebarCollapsed = (collapsed: boolean) => {
     rememberUserResize();
     clearEarlySidebarCollapsed();
-    isSidebarCollapsed.value = collapsed;
+    expandedForTour = false;
+    batch(() => {
+      isSidebarCollapsed.value = collapsed;
+      isSidebarPeeking.value = false;
+    });
     writeStoredSidebarCollapsed(collapsed);
   };
 
@@ -222,9 +235,65 @@ export function createSidebar(options: CreateSidebarOptions) {
     setSidebarCollapsed(!isSidebarCollapsed.value);
   };
 
+  /** Shows or hides the collapsed sidebar's contents over the reader. */
+  const setSidebarPeeking = (peeking: boolean) => {
+    const next = peeking && isSidebarCollapsed.peek();
+    if (next === isSidebarPeeking.peek()) {
+      return;
+    }
+    rememberUserResize();
+    isSidebarPeeking.value = next;
+  };
+
+  /**
+   * Counts the sidebar opening on hover. Returns true once that has happened
+   * often enough to point out the button that keeps it open; never for someone
+   * with a saved choice, who has already used that button.
+   */
+  const recordHoverOpen = (): boolean => {
+    if (readStoredSidebarCollapsed() !== null) {
+      return false;
+    }
+    const before =
+      Number(safeLocalStorage.getItem(SIDEBAR_HOVER_OPENS_STORAGE_KEY)) || 0;
+    if (before < HOVER_OPENS_BEFORE_DOCK_TIP) {
+      safeLocalStorage.setItem(
+        SIDEBAR_HOVER_OPENS_STORAGE_KEY,
+        String(before + 1)
+      );
+    }
+    return before + 1 >= HOVER_OPENS_BEFORE_DOCK_TIP;
+  };
+
+  // The tour points at parts of the sidebar that the rail doesn't have, so it
+  // docks the sidebar while it runs. That isn't the user's choice, so it isn't
+  // stored, and it's undone afterwards unless they dock or collapse it
+  // themselves meanwhile.
+  let expandedForTour = false;
+  const expandForTour = () => {
+    if (!isSidebarCollapsed.peek()) {
+      return;
+    }
+    rememberUserResize();
+    clearEarlySidebarCollapsed();
+    expandedForTour = true;
+    batch(() => {
+      isSidebarCollapsed.value = false;
+      isSidebarPeeking.value = false;
+    });
+  };
+  const restoreAfterTour = () => {
+    if (!expandedForTour) {
+      return;
+    }
+    expandedForTour = false;
+    rememberUserResize();
+    isSidebarCollapsed.value = true;
+  };
+
   /**
    * Applies a saved rail preference. Returns false when nothing is stored so
-   * the caller can fall back to the new-user default; the signal stays at its
+   * the caller can fall back to the default; the signal stays at its
    * SSR seed (expanded) in that case.
    */
   const hydrateStoredCollapsed = (): boolean => {
@@ -282,6 +351,7 @@ export function createSidebar(options: CreateSidebarOptions) {
   return {
     isSettingsOpen,
     isSidebarCollapsed,
+    isSidebarPeeking,
     isMobileOpen,
     tabsOpenedFromToolbar,
     requestedSettingsView,
@@ -291,6 +361,10 @@ export function createSidebar(options: CreateSidebarOptions) {
     closeSettings,
     toggleSidebarCollapsed,
     setSidebarCollapsed,
+    setSidebarPeeking,
+    recordHoverOpen,
+    expandForTour,
+    restoreAfterTour,
     isUserResize,
     hydrateStoredCollapsed,
     openSidebar,

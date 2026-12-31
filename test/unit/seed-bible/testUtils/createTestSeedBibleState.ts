@@ -77,12 +77,12 @@ export interface CreateTestSeedBibleStateOptions {
   /**
    * Desktop sidebar rail preference seeded before hydration.
    *
-   * The app collapses the rail for a new visitor who has no saved choice.
-   * This helper models a returning visit (expanded) unless a test asks
-   * otherwise, so suites that aren't about that default keep the expanded
-   * rail they were written against.
+   * The app collapses the sidebar for anyone who has no saved choice. This
+   * helper models a visitor who docked it open unless a test asks otherwise,
+   * so suites that aren't about that default keep the expanded sidebar they
+   * were written against.
    *
-   * `"unset"` removes any saved choice and lets the new-visitor default run.
+   * `"unset"` removes any saved choice and lets the collapsed default run.
    */
   sidebarCollapsed?: boolean | "unset";
   /** A playlist-page load to seed, as the server would embed it. */
