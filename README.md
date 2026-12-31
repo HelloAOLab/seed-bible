@@ -29,9 +29,10 @@ Follow the given steps to get started developing the Seed Bible:
    - [Node.js](https://nodejs.org)
      - Install [nvm](https://github.com/nvm-sh/nvm) if you are on MacOS/Linux/WSL.
      - Install [nvm-windows](https://github.com/coreybutler/nvm-windows) if you are on Windows.
-     - Next, install the latest Node version:
-       - `nvm install latest`
-       - `nvm use latest`
+     - Next, install Node 24:
+       - `nvm install 24`
+       - `nvm use 24`
+     - `pnpm` commands always run on the exact Node version pinned in the lockfile, which `pnpm install` downloads. Commands you run with `node` or `npx` directly use the version you installed here.
    - The [`casualos` CLI](https://www.npmjs.com/package/casualos)
      - `npm install -g casualos`
    - [PNPM](https://pnpm.io/)
