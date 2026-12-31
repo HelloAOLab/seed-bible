@@ -21,7 +21,6 @@ export type PeIconName =
   | "pencil"
   | "play"
   | "scripture"
-  | "settings"
   | "trash"
   | "video";
 

@@ -75,7 +75,6 @@ import { Avatar, getUserDisplayName } from "../Avatar/Avatar";
 import { useI18n } from "../../i18n/I18nManager";
 import { MobileSettingsSheet } from "../../components/MobileSettingsSheet/MobileSettingsSheet";
 import { MobileSessionParticipants } from "../../components/SessionParticipants/SessionParticipants";
-import { InfoSettingsIcon } from "../../components/icons";
 import { QuickToolbar } from "../../components/QuickToolbar/QuickToolbar";
 import { Skeleton, SkeletonContainer } from "../Skeleton/Skeleton";
 import { Spinner } from "../Spinner/Spinner";
@@ -4927,7 +4926,7 @@ export function BibleReader(props: BibleReaderProps) {
                   />
                   <IconButton
                     className="sb-bible-reader-mobile-header-settings"
-                    icon={<InfoSettingsIcon />}
+                    icon="settings"
                     label={t("settings", { defaultValue: "Settings" })}
                     onClick={() => mobileChrome?.onOpenMobileSettings()}
                   />
@@ -4982,7 +4981,7 @@ export function BibleReader(props: BibleReaderProps) {
                   ) : null}
                   <IconButton
                     className="sb-bible-reader-mobile-header-settings"
-                    icon={<InfoSettingsIcon />}
+                    icon="settings"
                     label={t("settings", { defaultValue: "Settings" })}
                     onClick={() => mobileChrome?.onOpenMobileSettings()}
                   />
