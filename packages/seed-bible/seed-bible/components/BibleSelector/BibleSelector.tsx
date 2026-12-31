@@ -17,6 +17,11 @@ import {
   SbTabsIcon,
 } from "../../components/icons";
 import type { Translation } from "../../managers/FreeUseBibleAPI";
+import {
+  translationCode,
+  translationFullLabel,
+  translationShortLabel,
+} from "../../managers/translationGrouping";
 import { TranslationList } from "../TranslationList/TranslationList";
 import { TranslationViewModeMenu } from "../TranslationList/TranslationViewModeMenu";
 import { computed, signal, useSignalEffect } from "@preact/signals";
@@ -584,7 +589,7 @@ const SearchBar = (props: {
                   aria-expanded={selectingTranslation.value}
                   aria-label={t("change-translation", {
                     defaultValue: "Change translation ({{name}})",
-                    name: selectedTranslation?.value?.shortName ?? "",
+                    name: selectedTranslation.value?.name ?? "",
                   })}
                   style={
                     tourStepId === "selector-translation"
@@ -597,7 +602,8 @@ const SearchBar = (props: {
                   }}
                 >
                   <span class="sidebar-selected-title flex-align-center">
-                    {selectedTranslation?.value?.shortName}
+                    {selectedTranslation.value &&
+                      translationCode(selectedTranslation.value)}
                   </span>
                   <span
                     style={{
@@ -786,7 +792,9 @@ const TranslationListStatus = (props: {
     const translation = availableTranslations.value.find(
       (candidate) => candidate.id === load.translationId
     );
-    const name = translation?.shortName ?? load.translationId;
+    const name = translation
+      ? translationShortLabel(translation)
+      : load.translationId;
     if (load.status === "loading") {
       return (
         <LoadingStatus className="sb-selector-status sb-selector-status--loading">
@@ -2017,7 +2025,7 @@ const ConfirmOfflineDelete = (props: {
       await offline.deleteTranslation(translation.id);
       app.toast(
         t("translation-removed-from-device", {
-          name: translation.shortName,
+          name: translationShortLabel(translation),
           defaultValue: "{{name}} was removed from this device",
         })
       );
@@ -2049,7 +2057,7 @@ const ConfirmOfflineDelete = (props: {
       </p>
       <p id="sb-offline-delete-message" className="sb-offline-delete-message">
         {t("remove-offline-translation-message", {
-          name: `${translation.name} (${translation.shortName})`,
+          name: translationFullLabel(translation),
           defaultValue:
             'Remove "{{name}}" from this device? You\'ll need a connection to read it again.',
         })}

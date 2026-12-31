@@ -11,6 +11,7 @@ import type {
   TranslationLanguageGroup,
   TranslationViewMode,
 } from "../../managers/translationGrouping";
+import { translationFullLabel } from "../../managers/translationGrouping";
 
 export interface TranslationListProps {
   /** Language groups to show, already searched/filtered/limited. */
@@ -427,7 +428,9 @@ function TranslationLanguageSection(props: {
                     type="button"
                     className="translation-description sb-translation-pick"
                     aria-pressed={isSelected}
-                  >{`${value.name} (${value.shortName})`}</button>
+                  >
+                    {translationFullLabel(value)}
+                  </button>
                   {value?.licenseNotice && onShowInfo && (
                     <button
                       type="button"

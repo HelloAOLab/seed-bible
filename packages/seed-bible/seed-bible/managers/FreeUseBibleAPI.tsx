@@ -48,9 +48,11 @@ export interface Translation {
   licenseNotice?: string | null;
 
   /**
-   * The short name for the translation.
+   * The short name for the translation, like "BSB".
+   * Left out when the translation has none; show it with `translationCode`,
+   * `translationShortLabel` or `translationFullLabel`, which cover that.
    */
-  shortName: string;
+  shortName?: string;
 
   /**
    * The ISO 639  3-letter language tag that the translation is primarily in.

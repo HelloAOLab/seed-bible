@@ -3161,7 +3161,8 @@ describe("createSeedBibleState", () => {
     textDirection: "ltr" | "rtl" = "ltr",
     extra: {
       content?: unknown[];
-      shortName?: string;
+      /** Null leaves it out, as the API does for a translation without one. */
+      shortName?: string | null;
     } = {}
   ) {
     const tab =
@@ -3181,7 +3182,9 @@ describe("createSeedBibleState", () => {
         translation: {
           id: "test-translation",
           name: translationName,
-          shortName: extra.shortName ?? translationName,
+          ...(extra.shortName === null
+            ? {}
+            : { shortName: extra.shortName ?? translationName }),
           textDirection,
         },
         book: { id: bookId, name: bookName, abbreviation: bookId },
@@ -3204,6 +3207,24 @@ describe("createSeedBibleState", () => {
       setSelectedTabChapter(state, "genesis", "Genesis", 7, "ESV");
 
       expect(state.app.title.value).toBe("Genesis 7 ESV | Seed Bible");
+    });
+
+    it("uses the full name of a translation that has no short name", async () => {
+      const state = await createState();
+
+      setSelectedTabChapter(
+        state,
+        "genesis",
+        "Genesis",
+        1,
+        "De Heilige Schrift 1917",
+        "ltr",
+        { shortName: null }
+      );
+
+      expect(state.app.title.value).toBe(
+        "Genesis 1 De Heilige Schrift 1917 | Seed Bible"
+      );
     });
 
     it("updates pageTitle when the chapter changes", async () => {
@@ -3653,6 +3674,24 @@ describe("createSeedBibleState", () => {
 
       expect(state.app.description.value).toBe(
         "Genesis 1 (BSB): In the beginning God created the heavens and the earth. Now the earth was formless and void, and darkness was over the surface of the…"
+      );
+    });
+
+    it("uses the full name of a translation that has no short name", async () => {
+      const state = await createState();
+
+      setSelectedTabChapter(
+        state,
+        "genesis",
+        "Genesis",
+        1,
+        "De Heilige Schrift 1917",
+        "ltr",
+        { content: GENESIS_1, shortName: null }
+      );
+
+      expect(state.app.description.value).toMatch(
+        /^Genesis 1 \(De Heilige Schrift 1917\): In the beginning/
       );
     });
 

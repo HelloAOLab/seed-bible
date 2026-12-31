@@ -24,7 +24,7 @@ function TranslationLabel(props: {
   return (
     <>
       <span className="sb-compare-block-abbreviation" dir="auto">
-        {translation?.shortName ?? id}
+        {translation?.shortName || id}
       </span>
       <span className="sb-discover-item-title" dir="auto">
         {translation?.name ?? translation?.englishName ?? ""}

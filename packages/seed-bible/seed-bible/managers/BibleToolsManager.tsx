@@ -22,6 +22,7 @@ import {
   DEFAULT_UI_LANGUAGE,
 } from "../managers/ReadingUrlPath";
 import { extractContentText } from "../managers/ChapterText";
+import { translationShortLabel } from "./translationGrouping";
 import type { NavigationManager } from "../managers/NavigationManager";
 import type { BibleDataManager, BookId } from "../managers/BibleDataManager";
 import { readInjectedConfig, type BrandingConfig } from "../app/appConfig";
@@ -1771,7 +1772,7 @@ export function formatSelectedVerses(readingState: BibleReadingState) {
   const bookName =
     readingState.chapterData.value?.book.name ?? verses[0]!.bookId;
 
-  const translation = readingState.translation?.value?.shortName ?? "";
+  const translation = readingState.translation?.value;
 
   const groups = groupConsecutiveVerses(verses);
 
@@ -1786,7 +1787,7 @@ export function formatSelectedVerses(readingState: BibleReadingState) {
       const reference = [
         bookName,
         `${group[0]!.chapterNumber}:${range}`,
-        translation,
+        translation ? translationShortLabel(translation) : "",
       ]
         .filter(Boolean)
         .join(" ");

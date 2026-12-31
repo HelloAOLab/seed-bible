@@ -2424,6 +2424,42 @@ describe("BibleSelector translation selector", () => {
     expect(labels.some((l) => l?.includes("spanish"))).toBe(true);
   });
 
+  it("shows the id of a translation with no short name, and announces its full name", async () => {
+    const { shortName: _shortName, ...unabbreviated } = makeTranslation(
+      "AAB",
+      "English"
+    );
+    const { selectorState, bibleDataManager, state } =
+      await createSelectorFixture({
+        responses: {
+          [makeUrl("/api/AAB/books.json")]: createResponse({
+            ...aabBooks,
+            translation: unabbreviated,
+          }),
+        },
+      });
+    act(() => {
+      render(
+        <BibleSelector
+          isOpen={true}
+          onClose={vi.fn()}
+          selectorState={selectorState}
+          bibleDataManager={bibleDataManager}
+          app={state.app}
+        />,
+        container
+      );
+    });
+
+    const chip = container.querySelector(".sidebar-translation-selector");
+    expect(chip?.querySelector(".sidebar-selected-title")?.textContent).toBe(
+      "AAB"
+    );
+    expect(chip?.getAttribute("aria-label")).toBe(
+      "Change translation (AAB Bible)"
+    );
+  });
+
   it("keeps Tab inside the translation list and returns focus to the chip on Escape", async () => {
     const { selectorState, bibleDataManager, state } =
       await createSelectorFixture();

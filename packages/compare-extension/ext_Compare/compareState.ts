@@ -222,7 +222,7 @@ export function defaultSelectionForLanguage(
           (translation) =>
             translation.id !== current.id &&
             translation.language === current.language &&
-            translation.shortName.toUpperCase() === shortName
+            translation.shortName?.toUpperCase() === shortName
         )
       )
       .filter(

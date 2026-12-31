@@ -7956,6 +7956,34 @@ describe("BibleReader", () => {
     );
   });
 
+  it("shows the id of a translation with no short name, and announces its full name", () => {
+    const { slot, selectorState, readingState } = createFixture();
+    const chapter = readingState.chapterData.value!;
+    const { shortName: _shortName, ...unabbreviated } = chapter.translation;
+    readingState.chapterData.value = {
+      ...chapter,
+      translation: {
+        ...unabbreviated,
+        id: "nld_",
+        name: "De Heilige Schrift 1917",
+      },
+    };
+
+    renderMobileReader(
+      { slot, selectorState, readingState },
+      createMobileState(),
+      container
+    );
+
+    const button = container.querySelector(
+      "button.sb-bible-reader-mobile-header-translation"
+    );
+    expect(button?.textContent).toBe("nld_");
+    expect(button?.getAttribute("aria-label")).toBe(
+      "Change translation (De Heilige Schrift 1917)"
+    );
+  });
+
   it("opens the translation picker from the mobile header's translation button", async () => {
     const { slot, selectorState, readingState, setOpen } = createFixture();
     const state = createMobileState(selectorState);

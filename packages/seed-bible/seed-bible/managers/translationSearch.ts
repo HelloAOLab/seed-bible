@@ -6,6 +6,7 @@ import {
   type BibleReadingState,
 } from "./BibleReadingManager";
 import type { Translation, TranslationBooks } from "./FreeUseBibleAPI";
+import { translationCode, translationShortLabel } from "./translationGrouping";
 import { z } from "zod";
 
 /** How many translations a search returns unless the agent asks for more. */
@@ -84,7 +85,7 @@ function scoreTranslation(translation: Translation, query: string): number {
   }
 
   const id = translation.id.toLowerCase();
-  const shortName = translation.shortName.toLowerCase();
+  const shortName = translation.shortName?.toLowerCase() ?? "";
   const name = translation.name.toLowerCase();
   const englishName = translation.englishName.toLowerCase();
   const language = translation.language.toLowerCase();
@@ -143,7 +144,7 @@ function toSearchHit(translation: Translation): TranslationSearchHit {
     id: translation.id,
     name: translation.name,
     englishName: translation.englishName,
-    shortName: translation.shortName,
+    shortName: translationCode(translation),
     language: translation.language,
     languageName: translation.languageName ?? null,
     languageEnglishName: translation.languageEnglishName ?? null,
@@ -196,8 +197,8 @@ export function searchTranslationCatalog(
       if (aComplete !== bComplete) {
         return aComplete - bComplete;
       }
-      const byShort = a.translation.shortName.localeCompare(
-        b.translation.shortName
+      const byShort = translationShortLabel(a.translation).localeCompare(
+        translationShortLabel(b.translation)
       );
       if (byShort !== 0) {
         return byShort;
@@ -234,7 +235,7 @@ function findUniqueByShortName(
     return undefined;
   }
   const matches = catalog.filter(
-    (translation) => translation.shortName.toLowerCase() === q
+    (translation) => translation.shortName?.toLowerCase() === q
   );
   return matches.length === 1 ? matches[0] : undefined;
 }
@@ -280,7 +281,10 @@ export function resolveSuggestedTranslations(
 /** Banner name: "Louis Segond (LSG)". The short name alone when it is the name. */
 export function translationSuggestionLabel(translation: Translation): string {
   const title = translation.englishName || translation.name || translation.id;
-  const shortName = translation.shortName || translation.id;
+  const { shortName } = translation;
+  if (!shortName) {
+    return title;
+  }
   if (title.toLowerCase() === shortName.toLowerCase()) {
     return shortName;
   }
@@ -321,7 +325,7 @@ export function suggestionUnavailableLabel(
     translation.name,
     translation.englishName,
   ];
-  if (known.some((value) => value.trim().toLowerCase() === q)) {
+  if (known.some((value) => value?.trim().toLowerCase() === q)) {
     return null;
   }
   return raw;
@@ -337,7 +341,9 @@ function summarizeTranslations(translations: readonly Translation[]): {
     if (aComplete !== bComplete) {
       return aComplete - bComplete;
     }
-    const byShort = a.shortName.localeCompare(b.shortName);
+    const byShort = translationShortLabel(a).localeCompare(
+      translationShortLabel(b)
+    );
     if (byShort !== 0) {
       return byShort;
     }
@@ -346,7 +352,10 @@ function summarizeTranslations(translations: readonly Translation[]): {
   const shown = sorted.slice(0, MAX_PROMPT_LISTED);
   const extra = sorted.length - shown.length;
   const list = shown
-    .map((translation) => `${translation.shortName} (${translation.id})`)
+    .map(
+      (translation) =>
+        `${translationShortLabel(translation)} (${translation.id})`
+    )
     .join(", ");
   if (extra > 0) {
     return { list: `${list}, and ${extra} more`, truncated: true };
@@ -556,7 +565,7 @@ export function createTranslationAgentTools(deps: {
       const suggestion: ShownTranslationSuggestion = {
         id: translation.id,
         label: translationSuggestionLabel(translation),
-        shortName: translation.shortName || translation.id,
+        shortName: translationShortLabel(translation),
         unavailable: suggestionUnavailableLabel(translation, args.unavailable),
       };
       try {

@@ -21,7 +21,7 @@ export function findTranslation<T extends TranslationInfo>(
     return byId;
   }
   const byShortName = translations.filter(
-    (t) => t.shortName.trim().toLowerCase() === wanted
+    (t) => t.shortName?.trim().toLowerCase() === wanted
   );
   return byShortName.length === 1 ? byShortName[0]! : null;
 }

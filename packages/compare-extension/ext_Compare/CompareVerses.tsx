@@ -64,7 +64,7 @@ function TranslationBlockHeader(props: {
   const content = (
     <>
       <span className="sb-compare-block-abbreviation" dir="auto">
-        {translation?.shortName ?? translationId}
+        {translation?.shortName || translationId}
       </span>
       <span className="sb-compare-block-name" dir="auto">
         {name}

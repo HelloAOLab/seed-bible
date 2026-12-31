@@ -7,6 +7,10 @@ import {
   type ChapterVerse,
 } from "../../managers/FreeUseBibleAPI";
 import {
+  translationCode,
+  translationShortLabel,
+} from "../../managers/translationGrouping";
+import {
   Fragment,
   type ComponentChild,
   type ComponentChildren,
@@ -3905,8 +3909,9 @@ export function BibleReader(props: BibleReaderProps) {
 
   // The translation chip, in both the desktop and the mobile header: the short
   // name to read, the full name to announce.
-  const translationLabel =
-    translation.value?.shortName ?? translationId.value ?? "";
+  const translationLabel = translation.value
+    ? translationCode(translation.value)
+    : (translationId.value ?? "");
   const changeTranslationLabel = t("change-translation", {
     defaultValue: "Change translation ({{name}})",
     name: translation.value?.name ?? translationLabel,
@@ -4573,7 +4578,7 @@ export function BibleReader(props: BibleReaderProps) {
             {failedTranslationNotSaved && !offline.isOnline.value && (
               <p className="sb-reader-error-hint">
                 {t("chapter-unavailable-download-offline-hint", {
-                  abbreviation: failedTranslation.shortName,
+                  abbreviation: translationShortLabel(failedTranslation),
                   defaultValue:
                     "Once you're back online, download {{abbreviation}} so this doesn't happen again.",
                 })}

@@ -1050,6 +1050,16 @@ describe("createBibleToolsManager", () => {
         .find((tool) => tool.id === "ask-ai");
     }
 
+    it("credits quoted verses to a translation with no short name by its full name", () => {
+      const context = createAskAiContext(createMockChats(), {
+        translation: signal({ id: "nld_", name: "De Heilige Schrift 1917" }),
+      });
+
+      expect(formatSelectedVerses(context.readingState)).toMatch(
+        / \(Psalms 2:2 De Heilige Schrift 1917\)$/
+      );
+    });
+
     it("is listed among verse toolbar tools", () => {
       const manager = createBibleToolsManager(testBranding);
       const listed = manager.listVerseToolbarTools();

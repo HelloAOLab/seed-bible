@@ -2,6 +2,7 @@ import type { ComponentChildren } from "preact";
 import type { ImportAudience } from "../../managers/customContent/importApi";
 import type { ContentItemFilter } from "../../managers/customContent/schema";
 import type { Translation } from "../../managers/FreeUseBibleAPI";
+import { translationShortLabel } from "../../managers/translationGrouping";
 import { useI18n } from "../../i18n/I18nManager";
 import { ContextMenuWithButton } from "../ContextMenu/ContextMenu";
 import { SelectField } from "../Select/Select";
@@ -12,7 +13,8 @@ export function translationName(
   id: string,
   translations: readonly Translation[]
 ): string {
-  return translations.find((tr) => tr.id === id)?.shortName ?? id;
+  const translation = translations.find((tr) => tr.id === id);
+  return translation ? translationShortLabel(translation) : id;
 }
 
 /** Whether an audience can be saved: the `translation` filter needs its translation. */

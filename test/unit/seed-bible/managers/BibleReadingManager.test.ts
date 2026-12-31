@@ -4969,6 +4969,32 @@ describe("createBibleReadingState", () => {
       expect(state.shortSubTitle.value).toBe("AAB");
     });
 
+    it("shortSubTitle is the id of a translation that has no short name", async () => {
+      const { shortName: _shortName, ...unabbreviated } = {
+        ...aabBooks.translation,
+        id: "nld_",
+        name: "De Heilige Schrift 1917",
+      };
+      const books = { ...aabBooks, translation: unabbreviated };
+      setWebResponses({
+        ...createReadingManagerResponseMap(),
+        [makeExampleUrl("/api/available_translations.json")]: createResponse({
+          translations: [aabBooks.translation, unabbreviated],
+        }),
+        [makeExampleUrl("/api/nld_/books.json")]: createResponse(books),
+        [makeExampleUrl("/api/nld_/GEN/1.json")]: createResponse(
+          makeChapter(books, "GEN", 1)
+        ),
+      });
+      const state = createBibleReadingState(createDataManager());
+      await waitForInitialLoad(state);
+
+      await state.selectTranslation("nld_");
+
+      expect(state.shortSubTitle.value).toBe("nld_");
+      expect(state.subTitle.value).toBe("De Heilige Schrift 1917");
+    });
+
     it("names the book from the catalog, not the chapter still on screen", async () => {
       // Titles are resolved from the books catalog, which tracks `bookId`
       // synchronously, rather than from `chapterData`, which still describes

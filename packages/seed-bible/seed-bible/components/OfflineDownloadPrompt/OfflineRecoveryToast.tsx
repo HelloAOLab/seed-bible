@@ -1,6 +1,7 @@
 import "./OfflineRecoveryToast.css";
 import { useEffect } from "preact/hooks";
 import { useI18n } from "../../i18n/I18nManager";
+import { translationShortLabel } from "../../managers/translationGrouping";
 import type { OfflineTranslationsManager } from "../../managers/OfflineTranslationsManager";
 import { downloadTranslationWithToast } from "./downloadTranslationWithToast";
 import { Button } from "../Button/Button";
@@ -57,7 +58,7 @@ export function OfflineRecoveryToast({
     >
       <h3 className="sb-offline-recovery-title" id="sb-offline-recovery-title">
         {t("offlineRecovery.title", {
-          abbreviation: translation.shortName,
+          abbreviation: translationShortLabel(translation),
           defaultValue: "Save {{abbreviation}} for offline reading?",
         })}
       </h3>

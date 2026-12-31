@@ -169,6 +169,7 @@ import {
   getDefaultAPIEndpoint,
   type TranslationBook,
 } from "../managers/FreeUseBibleAPI";
+import { translationShortLabel } from "./translationGrouping";
 import { createPanes } from "../managers/PanesManager";
 import type { Pane, PanesManager } from "../managers/PanesManager";
 import { createTabsLayout } from "../managers/TabsLayoutManager";
@@ -3267,10 +3268,12 @@ export function createSeedBibleState(
     readingState: BibleReadingState
   ): string => {
     // Not `shortSubTitle`, which playback replaces with what's playing.
-    const abbreviation =
-      readingState.translation.value?.shortName ??
-      readingState.chapterData.value?.translation.shortName;
-    return [passage, abbreviation].filter(Boolean).join(" ");
+    const translation =
+      readingState.translation.value ??
+      readingState.chapterData.value?.translation;
+    return translation
+      ? `${passage} ${translationShortLabel(translation)}`.trim()
+      : passage;
   };
 
   /** "Genesis 1 BSB" for a reader, with whatever part is known so far. */
@@ -3560,7 +3563,7 @@ export function createSeedBibleState(
       t("chapter-meta-description", {
         bookName: chapter.book.name,
         chapterNumber: chapter.chapter.number,
-        translationName: chapter.translation.shortName,
+        translationName: translationShortLabel(chapter.translation),
         excerpt: scripture,
         defaultValue:
           "{{bookName}} {{chapterNumber}} ({{translationName}}): {{excerpt}}",

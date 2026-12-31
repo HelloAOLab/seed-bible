@@ -25,6 +25,7 @@ import {
   type TranslationBookChapter,
   type TranslationBooks,
 } from "../managers/FreeUseBibleAPI";
+import { translationCode } from "./translationGrouping";
 import {
   createOfflineTranslationsManager,
   type OfflineTranslationsManager,
@@ -984,9 +985,8 @@ export function translationShortName(
   translationBooks: ReadonlyMap<string, TranslationBooks>,
   translationId: string
 ): string {
-  return (
-    translationBooks.get(translationId)?.translation.shortName ?? translationId
-  );
+  const translation = translationBooks.get(translationId)?.translation;
+  return translation ? translationCode(translation) : translationId;
 }
 
 /**
