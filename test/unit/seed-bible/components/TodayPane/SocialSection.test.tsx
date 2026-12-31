@@ -83,7 +83,10 @@ vi.mock(
       ReadingHistoryTimeline: () => {
         const { selectDay } = useSocialSectionContext();
         return (
-          <div data-testid="timeline">
+          <div
+            data-testid="timeline"
+            className="reading-history-timeline-container"
+          >
             <button
               data-testid="pick-day"
               onClick={() => selectDay(SELECTED_DAY)}
@@ -884,6 +887,59 @@ describe("SocialSection", () => {
         expect.objectContaining({ crossedPaths: false })
       );
       expect(q(".sb-today-date-label")!.textContent).toBe("May 16, 2026");
+    });
+
+    describe("bringing the list into view", () => {
+      const rect = (top: number, bottom: number) =>
+        ({
+          top,
+          bottom,
+          left: 0,
+          right: 0,
+          width: 0,
+          height: bottom - top,
+        }) as DOMRect;
+
+      /** The page scrolls in `container`; the timeline is 100px down it and the rows start 300px down. */
+      function layOut() {
+        container.style.overflowY = "scroll";
+        container.scrollBy = vi.fn();
+        window.innerHeight = 600;
+        vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
+          function (this: Element) {
+            if (this === container) return rect(0, 600);
+            if (this.matches(".reading-history-timeline-container")) {
+              return rect(100, 250);
+            }
+            const index = rows().indexOf(this);
+            return index >= 0
+              ? rect(300 + index * 100, 400 + index * 100)
+              : rect(0, 0);
+          }
+        );
+      }
+
+      it("scrolls down to show the first four rows once a day is picked", async () => {
+        feedBySpan({ recent: [] });
+        getCommunityFeed.mockResolvedValue(
+          Array.from({ length: 6 }, (_, i) =>
+            readingItem({ id: `r:${i}`, time: NOW_SECONDS - i * HOUR })
+          )
+        );
+        setup();
+        await flush();
+        layOut();
+        await toggleHistory();
+        expect(container.scrollBy).not.toHaveBeenCalled();
+
+        await pickDay();
+
+        await vi.waitFor(() =>
+          expect(container.scrollBy).toHaveBeenCalledWith(
+            expect.objectContaining({ top: 100 })
+          )
+        );
+      });
     });
 
     it("widens back to the year when the day is cleared", async () => {

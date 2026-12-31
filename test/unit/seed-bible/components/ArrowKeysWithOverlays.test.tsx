@@ -161,6 +161,30 @@ describe("the arrow keys while something is open", () => {
       expect(loadNext).toHaveBeenCalledTimes(1);
     });
 
+    it("still turns the chapter on Right after a click on a reading plan's day tab", () => {
+      const pane = document.createElement("div");
+      pane.className = "sb-rp-focus-scope";
+      pane.setAttribute("data-sb-mouse-focus", "");
+      pane.innerHTML =
+        '<div class="sb-rpd-day-tabs" role="tablist"><button role="tab" data-target>Day 2</button></div>';
+      document.body.appendChild(pane);
+      added.push(pane);
+      press("ArrowRight", pane.querySelector("button")!);
+      expect(loadNext).toHaveBeenCalledTimes(1);
+    });
+
+    it("still leaves other tab lists their own arrow keys", () => {
+      const tabs = document.createElement("div");
+      tabs.setAttribute("role", "tablist");
+      tabs.innerHTML = '<button role="tab">One</button>';
+      document.body.appendChild(tabs);
+      added.push(tabs);
+      press("ArrowRight", tabs.querySelector("button")!);
+      press("ArrowUp", tabs.querySelector("button")!);
+      expect(loadNext).not.toHaveBeenCalled();
+      expect(openSearch).not.toHaveBeenCalled();
+    });
+
     it("still turns the chapter on Left/Right from the panel's header", () => {
       const target = focusIn("<button data-target>Create</button>");
       press("ArrowRight", target);

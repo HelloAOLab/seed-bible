@@ -142,6 +142,8 @@ describe("arrow keys in the Reading plans pane", () => {
   });
 
   it("leaves the arrows to the reader after a mouse click, even once the browser reports keyboard focus", () => {
+    // The setup's stand-in must go first, or the "real" one saved below is it.
+    vi.restoreAllMocks();
     const matches = Element.prototype.matches;
     const spy = vi
       .spyOn(Element.prototype, "matches")
@@ -159,5 +161,79 @@ describe("arrow keys in the Reading plans pane", () => {
     expect(press("a", "ArrowRight").defaultPrevented).toBe(false);
     expect(document.activeElement?.id).toBe("a");
     vi.restoreAllMocks();
+  });
+
+  describe("a note longer than the pane", () => {
+    const rect = (top: number, bottom: number) =>
+      ({
+        top,
+        bottom,
+        left: 0,
+        right: 100,
+        width: 100,
+        height: bottom - top,
+      }) as DOMRect;
+
+    /** `root` as the scrolling pane, `scrollTop` into 1000px of content. */
+    const scrollPane = (scrollTop: number) => {
+      root.style.overflowY = "auto";
+      Object.defineProperty(root, "scrollHeight", {
+        value: 1000,
+        configurable: true,
+      });
+      Object.defineProperty(root, "clientHeight", {
+        value: 400,
+        configurable: true,
+      });
+      root.scrollTop = scrollTop;
+      Object.defineProperty(root, "scrollTop", {
+        value: scrollTop,
+        configurable: true,
+      });
+      root.getBoundingClientRect = () => rect(0, 400);
+    };
+    const place = (id: string, top: number, bottom: number) => {
+      root.querySelector<HTMLElement>(`#${id}`)!.getBoundingClientRect = () =>
+        rect(top, bottom);
+    };
+
+    it("lets Down scroll while no other button is on screen below", () => {
+      scrollPane(0);
+      place("a", 100, 140);
+      place("b", 900, 940);
+      place("c", 950, 990);
+      place("e", 1000, 1040);
+      const event = press("a", "ArrowDown");
+      expect(event.defaultPrevented).toBe(false);
+      expect(document.activeElement?.id).toBe("a");
+    });
+
+    it("moves to the next button once it is on screen", () => {
+      scrollPane(0);
+      place("a", 100, 140);
+      place("b", 300, 340);
+      place("c", 320, 360);
+      place("e", 350, 390);
+      press("a", "ArrowDown");
+      expect(document.activeElement?.id).not.toBe("a");
+    });
+
+    it("moves on once the end of the pane has been reached", () => {
+      scrollPane(600);
+      place("a", 100, 140);
+      place("b", 900, 940);
+      place("c", 950, 990);
+      place("e", 1000, 1040);
+      expect(press("a", "ArrowDown").defaultPrevented).toBe(true);
+    });
+
+    it("lets Up scroll back while no other button is on screen above", () => {
+      scrollPane(500);
+      place("a", 300, 340);
+      place("b", -900, -860);
+      place("c", -800, -760);
+      place("e", -700, -660);
+      expect(press("a", "ArrowUp").defaultPrevented).toBe(false);
+    });
   });
 });

@@ -4,6 +4,7 @@ import "./ReadingPlansPane.css";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { useRestoreLostFocus } from "../useRestoreLostFocus";
+import { findScrollContainer } from "../BibleReader/readerViewport";
 import {
   handleGridKeyNav,
   hasShortcutModifier,
@@ -553,11 +554,36 @@ export function onPaneKeyDown(event: KeyboardEvent) {
   ) {
     return;
   }
+  // Long text under the focused button scrolls first, as the arrows always
+  // did, rather than being jumped over to the next button.
+  if (hasTextToScroll(target, event.key)) return;
   handleGridKeyNav(event, event.currentTarget as HTMLElement, {
     itemSelector: "button:not([disabled]), a[href]",
   });
   event.preventDefault();
   event.stopPropagation();
+}
+
+/** Whether Up/Down has more to scroll to before the next button comes into view. */
+export function hasTextToScroll(target: HTMLElement, key: string): boolean {
+  if (key !== "ArrowDown" && key !== "ArrowUp") return false;
+  const area = findScrollContainer(target);
+  if (!area) return false;
+  const down = key === "ArrowDown";
+  const left = down
+    ? area.scrollHeight - area.clientHeight - area.scrollTop
+    : area.scrollTop;
+  if (left <= 1) return false;
+  const view = area.getBoundingClientRect();
+  const from = target.getBoundingClientRect();
+  return !Array.from(
+    area.querySelectorAll("button:not([disabled]), a[href]")
+  ).some((el) => {
+    const box = el.getBoundingClientRect();
+    return down
+      ? box.top >= from.bottom && box.top < view.bottom
+      : box.bottom <= from.top && box.bottom > view.top;
+  });
 }
 
 /** Records, as focus arrives, whether it came from the keyboard or a click. */

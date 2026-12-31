@@ -930,8 +930,10 @@ export function TabSlotReader(props: TabSlotReaderProps) {
           ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) ||
           // Skip navigation when focus is inside a widget that uses arrow
           // keys itself (listbox, menu, slider, tablist, translation picker).
+          // A plan's day tabs have no arrow handling of their own, so they
+          // aren't exempt: after a click, Left/Right still turn the chapter.
           !!target.closest(
-            '[role="listbox"], [role="menu"], [role="slider"], [role="tablist"], .sb-translation-list'
+            '[role="listbox"], [role="menu"], [role="slider"], [role="tablist"]:not(.sb-rpd-day-tabs), .sb-translation-list'
           ))
       ) {
         return;

@@ -540,6 +540,63 @@ describe("DiscoverContentPanel", () => {
     expect(container.textContent).toContain("Exodus 5:3");
   });
 
+  describe("keyboard", () => {
+    const TWO_CARDS = [
+      {
+        providerId: "p1",
+        results: [
+          {
+            type: "cross-reference",
+            reference: { chapter: 1, bookData: { name: "Genesis" } },
+            crossReference: {
+              chapter: 5,
+              verse: 3,
+              bookData: { commonName: "Exodus", name: "Exodus" },
+            },
+          },
+          {
+            type: "cross-reference",
+            reference: { chapter: 1, bookData: { name: "Genesis" } },
+            crossReference: {
+              chapter: 7,
+              verse: 1,
+              bookData: { commonName: "Exodus", name: "Exodus" },
+            },
+          },
+        ],
+      },
+    ];
+
+    it("makes the cards one Tab stop that the arrow keys move along", () => {
+      const tab = createMockTab({ discoveredCrossReferences: TWO_CARDS });
+      act(() => {
+        render(
+          <DiscoverContentPanel
+            variant="compact"
+            tab={tab}
+            state={createMockState()}
+          />,
+          container
+        );
+      });
+      const cards = Array.from(
+        container.querySelectorAll<HTMLElement>(".sb-discover-item")
+      );
+      expect(cards).toHaveLength(2);
+      expect(cards.map((card) => card.tabIndex)).toEqual([0, -1]);
+
+      cards[0]!.focus();
+      const event = new KeyboardEvent("keydown", {
+        key: "ArrowDown",
+        bubbles: true,
+        cancelable: true,
+      });
+      cards[0]!.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(cards[1]);
+    });
+  });
+
   it("shows the shared-session hint above the content until Got it is pressed", () => {
     const tab = createMockTab({
       discoveredCrossReferences: RESULTS_FIXTURE,
