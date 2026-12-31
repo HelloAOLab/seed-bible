@@ -11,6 +11,7 @@ import type {
 import { uploadPhotoToGallery } from "../../managers/UserGalleryManager";
 import { HeroImageField } from "../HeroImageField/HeroImageField";
 import type { ScriptureChapterLoader } from "../PlaylistItemInlinePreview/PlaylistItemInlinePreview";
+import { SettingsIcon } from "../icons";
 import { PeIcon, StepSettings } from "./editorControls";
 import {
   ContextMenuItem,
@@ -119,7 +120,10 @@ function StepActions(props: {
           <ContextMenuItem
             onClick={() => (playlists.editorStepSettingsOpen.value = true)}
           >
-            <PeIcon name="settings" />
+            <SettingsIcon
+              className="sb-pe-step-menu-settings-icon"
+              aria-hidden="true"
+            />
             {t("playlist-editor-item-settings", {
               defaultValue: "Item settings",
             })}

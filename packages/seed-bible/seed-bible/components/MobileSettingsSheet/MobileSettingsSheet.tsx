@@ -146,9 +146,7 @@ export function MobileSettingsSheet(props: MobileSettingsSheetProps) {
             className="sb-mobile-settings-sheet-all-settings"
             onClick={onOpenAllSettings}
           >
-            <span className="material-symbols-outlined sb-mobile-settings-icon">
-              <SettingsIcon />
-            </span>
+            <SettingsIcon aria-hidden="true" />
             <span>
               {t("go-to-all-settings", {
                 defaultValue: "Go to all settings",

@@ -31,14 +31,10 @@
   --sb-icon-button-icon-size: 1.375rem;
 }
 
-.sb-icon-button.sb-quick-toolbar-button {
-  /* stylelint-disable-next-line seed-bible/use-design-tokens -- icon size, not a text size */
-  --sb-icon-button-icon-size: 1.5rem;
-}
-
+.sb-icon-button.sb-quick-toolbar-button,
 .sb-icon-button.sb-bible-reader-mobile-header-settings {
   /* stylelint-disable-next-line seed-bible/use-design-tokens -- icon size, not a text size */
-  --sb-icon-button-icon-size: 1rem;
+  --sb-icon-button-icon-size: 1.5rem;
 }
 
 .sb-verse-number-flare {
