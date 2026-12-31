@@ -2,9 +2,14 @@ import { Spinner } from "../Spinner/Spinner";
 import { EmptyState } from "../EmptyState/EmptyState";
 import "./ReadingPlansPane.css";
 import type { ComponentChildren } from "preact";
-import { useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { useRestoreLostFocus } from "../useRestoreLostFocus";
-import { handleGridKeyNav, hasShortcutModifier } from "../../app/keyboardNav";
+import {
+  handleGridKeyNav,
+  hasShortcutModifier,
+  MOUSE_FOCUS_ATTRIBUTE,
+  noteFocusOrigin,
+} from "../../app/keyboardNav";
 import { signal } from "@preact/signals";
 import { MaterialIcon } from "../icons";
 import { useI18n } from "../../i18n/I18nManager";
@@ -537,6 +542,10 @@ export function onPaneKeyDown(event: KeyboardEvent) {
   ) {
     return;
   }
+  // After a mouse click the arrows still belong to the reader.
+  if ((event.currentTarget as Element).hasAttribute(MOUSE_FOCUS_ATTRIBUTE)) {
+    return;
+  }
   const target = event.target as HTMLElement | null;
   if (
     !target?.matches("button, a[href]") ||
@@ -551,6 +560,11 @@ export function onPaneKeyDown(event: KeyboardEvent) {
   event.stopPropagation();
 }
 
+/** Records, as focus arrives, whether it came from the keyboard or a click. */
+export function onPaneFocusIn(event: FocusEvent) {
+  noteFocusOrigin(event.currentTarget as Element, event.target as Element);
+}
+
 /** Widgets inside the pane that use the arrow keys themselves. */
 const OWN_ARROWS_SELECTOR =
   'input, textarea, select, [contenteditable="true"], [role="menu"], [role="listbox"], [role="slider"], [role="dialog"], [role="radiogroup"]';
@@ -558,6 +572,13 @@ const OWN_ARROWS_SELECTOR =
 export function ReadingPlansPane(props: ReadingPlansPaneProps) {
   const scopeRef = useRef<HTMLDivElement>(null);
   useRestoreLostFocus(scopeRef, readingPlansView.value);
+  // Not an `onFocusIn` prop: without preact/compat that wouldn't be the
+  // bubbling `focusin` event.
+  useEffect(() => {
+    const scope = scopeRef.current;
+    scope?.addEventListener("focusin", onPaneFocusIn);
+    return () => scope?.removeEventListener("focusin", onPaneFocusIn);
+  }, []);
   return (
     <div ref={scopeRef} className="sb-rp-focus-scope" onKeyDown={onPaneKeyDown}>
       <ReadingPlansPaneView {...props} />

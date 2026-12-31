@@ -1,6 +1,9 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { onPaneKeyDown } from "@packages/seed-bible/seed-bible/components/ReadingPlansPane/ReadingPlansPane";
+import {
+  onPaneFocusIn,
+  onPaneKeyDown,
+} from "@packages/seed-bible/seed-bible/components/ReadingPlansPane/ReadingPlansPane";
 
 vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
   const { mockI18nManager } = await import("../testUtils/mockI18n");
@@ -17,11 +20,21 @@ describe("arrow keys in the Reading plans pane", () => {
   };
 
   beforeEach(() => {
+    // jsdom calls every scripted focus a click; a browser calls Tab keyboard.
+    const matches = Element.prototype.matches;
+    vi.spyOn(Element.prototype, "matches").mockImplementation(function (
+      this: Element,
+      selector: string
+    ) {
+      return selector === ":focus-visible"
+        ? true
+        : matches.call(this, selector);
+    });
     root = document.createElement("div");
     document.body.appendChild(root);
     act(() => {
       render(
-        <div onKeyDown={onPaneKeyDown}>
+        <div id="pane" onKeyDown={onPaneKeyDown}>
           <button id="a">A</button>
           <button id="b">B</button>
           <button id="c">C</button>
@@ -67,6 +80,9 @@ describe("arrow keys in the Reading plans pane", () => {
         width: 100,
         height: 40,
       }) as DOMRect;
+    root
+      .querySelector("#pane")!
+      .addEventListener("focusin", onPaneFocusIn as EventListener);
     // jsdom has no layout, so nothing counts as visible without this.
     for (const el of root.querySelectorAll<HTMLElement>("button")) {
       Object.defineProperty(el, "offsetParent", { get: () => root });
@@ -77,6 +93,7 @@ describe("arrow keys in the Reading plans pane", () => {
       render(null, root);
     });
     root.remove();
+    vi.restoreAllMocks();
   });
 
   const press = (id: string, key: string, init: KeyboardEventInit = {}) => {
@@ -122,5 +139,25 @@ describe("arrow keys in the Reading plans pane", () => {
       false
     );
     expect(document.activeElement?.id).toBe("a");
+  });
+
+  it("leaves the arrows to the reader after a mouse click, even once the browser reports keyboard focus", () => {
+    const matches = Element.prototype.matches;
+    const spy = vi
+      .spyOn(Element.prototype, "matches")
+      .mockImplementation(function (this: Element, selector: string) {
+        return selector === ":focus-visible"
+          ? false
+          : matches.call(this, selector);
+      });
+    root.querySelector<HTMLElement>("#a")!.focus();
+    spy.mockImplementation(function (this: Element, selector: string) {
+      return selector === ":focus-visible"
+        ? true
+        : matches.call(this, selector);
+    });
+    expect(press("a", "ArrowRight").defaultPrevented).toBe(false);
+    expect(document.activeElement?.id).toBe("a");
+    vi.restoreAllMocks();
   });
 });

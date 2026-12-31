@@ -1,5 +1,9 @@
 import { useCallback, useRef } from "preact/hooks";
-import { hasShortcutModifier, isKeyboardFocus } from "../../app/keyboardNav";
+import {
+  hasShortcutModifier,
+  MOUSE_FOCUS_ATTRIBUTE,
+  noteFocusOrigin,
+} from "../../app/keyboardNav";
 
 /** What counts as one card: a result card, or a verse-range group of notes. */
 export const DISCOVER_CARD_SELECTOR = ".sb-discover-item, .sb-annotation-group";
@@ -119,7 +123,7 @@ export function useDiscoverListNav() {
       makeCurrent(card);
       // A click focuses the card too, but isn't a card the user is working
       // in, so focus isn't handed on from it if it goes away.
-      if (!isKeyboardFocus(event.target as Element)) return;
+      if (!noteFocusOrigin(container, event.target as Element)) return;
       lastFocusedCard = card;
       lastFocusedIndex = cards().indexOf(card);
     };
@@ -164,6 +168,15 @@ export function useDiscoverListNav() {
         key === "Home" ||
         key === "End"
       ) {
+        // A card taller than the view scrolls first, the way the arrows
+        // always did, and the key moves on only once its end is showing.
+        const view = container.getBoundingClientRect();
+        const box = card.getBoundingClientRect();
+        const bottom = Math.min(view.bottom, window.innerHeight);
+        const top = Math.max(view.top, 0);
+        if (key === "ArrowDown" && box.bottom > bottom + 1) return;
+        if (key === "ArrowUp" && box.top < top - 1) return;
+
         // Claimed even at the first and last card, so the page's own arrow
         // shortcuts and scrolling never run from inside the list.
         event.preventDefault();
@@ -182,7 +195,7 @@ export function useDiscoverListNav() {
 
       if (key === "ArrowLeft" || key === "ArrowRight") {
         // After a mouse click these still turn the chapter.
-        if (!isKeyboardFocus(target)) return;
+        if (container.hasAttribute(MOUSE_FOCUS_ATTRIBUTE)) return;
         event.preventDefault();
         const isRtl = getComputedStyle(container).direction === "rtl";
         const forward = (key === "ArrowRight") !== isRtl;
@@ -230,6 +243,7 @@ export function useDiscoverListNav() {
 
     cleanupRef.current = () => {
       observer?.disconnect();
+      container.removeAttribute(MOUSE_FOCUS_ATTRIBUTE);
       container.removeEventListener("focusin", onFocusIn);
       container.removeEventListener("focusout", onFocusOut);
       container.removeEventListener("keydown", onKeyDown);

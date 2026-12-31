@@ -86,6 +86,10 @@ function handleLinearKeyNav(
  * Whether `el` has focus because of the keyboard, rather than a mouse click
  * (which also focuses cards and buttons, with no outline to show it). A browser
  * without `:focus-visible` counts as keyboard, which is the safe side.
+ *
+ * Only reliable at the moment focus arrives: Chrome answers "keyboard" as soon
+ * as any key goes down, so a later key press can't ask. See
+ * {@link noteFocusOrigin}.
  */
 export function isKeyboardFocus(el: Element): boolean {
   try {
@@ -93,6 +97,20 @@ export function isKeyboardFocus(el: Element): boolean {
   } catch {
     return true;
   }
+}
+
+/** Set on a widget's element while its focus came from a mouse click. */
+export const MOUSE_FOCUS_ATTRIBUTE = "data-sb-mouse-focus";
+
+/**
+ * Call from a `focusin` listener: remembers on `scope` whether `target` was
+ * focused by the keyboard, so a later arrow key can leave a clicked item's
+ * arrows to the reader (turning the chapter). Returns whether it was keyboard.
+ */
+export function noteFocusOrigin(scope: Element, target: Element): boolean {
+  const byKeyboard = isKeyboardFocus(target);
+  scope.toggleAttribute(MOUSE_FOCUS_ATTRIBUTE, !byKeyboard);
+  return byKeyboard;
 }
 
 /** Vertical list: ArrowUp/ArrowDown/Home/End. */

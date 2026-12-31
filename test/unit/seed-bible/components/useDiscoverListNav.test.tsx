@@ -218,11 +218,65 @@ describe("useDiscoverListNav", () => {
       expect(document.activeElement).toBe(card(1));
     });
 
+    it("keeps leaving Left and Right alone when the browser later reports keyboard focus", () => {
+      // Chrome starts saying "keyboard" as soon as any key goes down.
+      card(1).focus();
+      vi.restoreAllMocks();
+      mockFocusVisible(true);
+      expect(press(card(1), "ArrowRight").defaultPrevented).toBe(false);
+      expect(container.hasAttribute("data-sb-mouse-focus")).toBe(true);
+    });
+
+    it("goes back to using the arrows once focus arrives by keyboard", () => {
+      card(1).focus();
+      vi.restoreAllMocks();
+      mockFocusVisible(true);
+      card(2).focus();
+      expect(container.hasAttribute("data-sb-mouse-focus")).toBe(false);
+      expect(press(card(2), "ArrowLeft").defaultPrevented).toBe(true);
+    });
+
     it("does not hand focus to another card when the clicked one goes away", async () => {
       card(1).focus();
       card(1).remove();
       await flush();
       expect(document.activeElement).toBe(document.body);
+    });
+  });
+
+  describe("a card taller than the view", () => {
+    const rect = (top: number, bottom: number) =>
+      ({
+        top,
+        bottom,
+        left: 0,
+        right: 0,
+        width: 0,
+        height: bottom - top,
+      }) as DOMRect;
+
+    it("lets Down scroll until its end shows, then moves on", () => {
+      window.innerHeight = 600;
+      container.getBoundingClientRect = () => rect(0, 600);
+      card(0).getBoundingClientRect = () => rect(0, 900);
+      card(0).focus();
+      expect(press(card(0), "ArrowDown").defaultPrevented).toBe(false);
+      expect(document.activeElement).toBe(card(0));
+
+      card(0).getBoundingClientRect = () => rect(-300, 600);
+      expect(press(card(0), "ArrowDown").defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(card(1));
+    });
+
+    it("lets Up scroll back to its top first", () => {
+      window.innerHeight = 600;
+      container.getBoundingClientRect = () => rect(0, 600);
+      card(1).getBoundingClientRect = () => rect(-300, 500);
+      card(1).focus();
+      expect(press(card(1), "ArrowUp").defaultPrevented).toBe(false);
+      card(1).getBoundingClientRect = () => rect(0, 800);
+      expect(press(card(1), "ArrowUp").defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(card(0));
     });
   });
 });

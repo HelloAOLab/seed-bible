@@ -1,4 +1,4 @@
-import { isKeyboardFocus } from "../app/keyboardNav";
+import { MOUSE_FOCUS_ATTRIBUTE } from "../app/keyboardNav";
 import {
   BibleReader,
   CHAPTER_SKELETON_DELAY_MS,
@@ -939,7 +939,10 @@ export function TabSlotReader(props: TabSlotReaderProps) {
 
       // The Reading plans pane owns the arrow keys while focus is inside it
       // (they move between its buttons), so none of the reader's shortcuts run.
-      if (target?.closest(".sb-rp-focus-scope")) {
+      // (After a mouse click in it they still do.)
+      if (
+        target?.closest(`.sb-rp-focus-scope:not([${MOUSE_FOCUS_ATTRIBUTE}])`)
+      ) {
         return;
       }
 
@@ -1000,8 +1003,9 @@ export function TabSlotReader(props: TabSlotReaderProps) {
       // so they don't turn the chapter from inside it.
       // After a mouse click they still do: nothing shows focus is in the list.
       if (
-        target?.closest(".sb-discover-content-panel-scroll") &&
-        isKeyboardFocus(target)
+        target?.closest(
+          `.sb-discover-content-panel-scroll:not([${MOUSE_FOCUS_ATTRIBUTE}])`
+        )
       ) {
         return;
       }

@@ -144,18 +144,20 @@ describe("the arrow keys while something is open", () => {
 
     it("still turns the chapter on Right after a mouse click in the card list", () => {
       const target = focusIn(
-        '<div class="sb-discover-content-panel-scroll"><button data-target>Read more</button></div>'
+        '<div class="sb-discover-content-panel-scroll" data-sb-mouse-focus><button data-target>Read more</button></div>'
       );
-      const matches = Element.prototype.matches;
-      vi.spyOn(Element.prototype, "matches").mockImplementation(function (
-        this: Element,
-        selector: string
-      ) {
-        return selector === ":focus-visible"
-          ? false
-          : matches.call(this, selector);
-      });
       press("ArrowRight", target);
+      expect(loadNext).toHaveBeenCalledTimes(1);
+    });
+
+    it("still turns the chapter on Right after a mouse click in the Reading plans pane", () => {
+      const pane = document.createElement("div");
+      pane.className = "sb-rp-focus-scope";
+      pane.setAttribute("data-sb-mouse-focus", "");
+      pane.innerHTML = "<button data-target>Day 1</button>";
+      document.body.appendChild(pane);
+      added.push(pane);
+      press("ArrowRight", pane.querySelector("button")!);
       expect(loadNext).toHaveBeenCalledTimes(1);
     });
 
