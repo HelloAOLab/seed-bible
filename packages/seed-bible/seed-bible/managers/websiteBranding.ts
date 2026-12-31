@@ -1,12 +1,14 @@
 /**
- * How a Custom Branding looks on someone else's website. The website widget
- * (`widget/`) uses it there, so it imports nothing that would drag in the app.
+ * How a Custom Branding looks on someone else's website, in the badges and
+ * cards that "Add to a website" makes. The website widget (`widget/`) uses it
+ * there too, so it imports nothing that would drag in the app.
  */
 import { getContrastRatio, MIN_READABLE_CONTRAST_RATIO } from "./colorContrast";
 import {
   fillSchemeDefaults,
   getCustomizationLogoUrl,
 } from "./customizationThemes";
+import type { BrandingConfig } from "../app/appConfig";
 
 /** Four `#rrggbb` colors. */
 export interface WebsitePalette {
@@ -39,12 +41,15 @@ export const DARK_WEBSITE_PALETTE: WebsitePalette = {
 };
 
 /** A picture's address, if a page on `https:` can show it. */
-export function websiteImageUrl(value: string | null | undefined) {
+export function websiteImageUrl(
+  value: string | null | undefined,
+  base?: string
+) {
   if (!value) {
     return null;
   }
   try {
-    const url = new URL(value);
+    const url = new URL(value, base);
     return url.protocol === "https:" ? url.href : null;
   } catch {
     return null;
@@ -213,4 +218,21 @@ export function readWebsiteBranding(
     }),
     locator
   );
+}
+
+/**
+ * The same for a white-label deployment, which sets no colors here. Its logo
+ * can be a path on `siteUrl`, which another website couldn't show as it is.
+ */
+export function getDeploymentWebsiteBranding(
+  branding: BrandingConfig,
+  siteUrl: string
+): WebsiteBranding {
+  const url = websiteImageUrl(branding.logo, siteUrl);
+  return {
+    locator: null,
+    name: branding.appName,
+    logo: url ? { url, darkUrl: null } : null,
+    colors: null,
+  };
 }

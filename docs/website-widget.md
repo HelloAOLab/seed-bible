@@ -7,6 +7,8 @@ One `<script>` tag on your website adds a link to Seed Bible: a small, dismissib
 
 The [badge and widget builder](https://bible.helloao.org/docs/seed-bible/integrate/#add-a-badge-or-widget-to-your-website) writes the code for you, either as this script tag or as plain HTML.
 
+Seed Bible itself can write it too: open **Share** on a passage, playlist, reading plan or your own profile, and choose **Add to a website**.
+
 - [Linking to Seed Bible](#linking-to-seed-bible)
 - [Using plain HTML instead](#using-plain-html-instead)
 - [Offering your extension](#offering-your-extension)

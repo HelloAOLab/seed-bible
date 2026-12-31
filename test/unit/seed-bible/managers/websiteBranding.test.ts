@@ -1,7 +1,9 @@
 import {
   DARK_WEBSITE_PALETTE,
+  getDeploymentWebsiteBranding,
   getCustomizationWebsiteBranding,
 } from "@packages/seed-bible/seed-bible/managers/websiteBranding";
+import type { BrandingConfig } from "../../../../packages/seed-bible/seed-bible/app/appConfig";
 import type {
   CustomizationThemeVariant,
   SeedBibleCustomization,
@@ -104,5 +106,19 @@ describe("getCustomizationWebsiteBranding", () => {
 
     expect(logo).toBeNull();
     expect(colors).toBeNull();
+  });
+});
+
+describe("getDeploymentWebsiteBranding", () => {
+  it.each([
+    ["/img/logo.png", "https://bible.acme.example/img/logo.png"],
+    ["https://cdn.example/logo.png", "https://cdn.example/logo.png"],
+  ])("gives other websites the whole address of %s", (logo, url) => {
+    expect(
+      getDeploymentWebsiteBranding(
+        { appName: "Acme Bible", logo } as BrandingConfig,
+        "https://bible.acme.example"
+      )
+    ).toMatchObject({ name: "Acme Bible", logo: { url } });
   });
 });

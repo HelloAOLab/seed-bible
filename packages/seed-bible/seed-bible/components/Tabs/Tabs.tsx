@@ -967,11 +967,10 @@ function openShareSheetForCurrentTab(state: SeedBibleState) {
       toast: state.app.toast,
       sharedSession: tab.sharedSession,
       embedThemes: state.theme.themes,
-      customizationLocator: state.customizations.activeCustomizationLocator,
     },
     shareLink.url,
     undefined,
-    { embeddable: shareLink.embeddable, copyTitle: shareLink.copyTitle }
+    { passage: shareLink.passage, copyTitle: shareLink.copyTitle }
   );
 }
 

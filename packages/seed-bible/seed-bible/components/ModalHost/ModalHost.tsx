@@ -7,6 +7,8 @@ import { useI18n } from "../../i18n/I18nManager";
 import { translateTitle } from "../../app/utils";
 import { Dialog } from "../Dialog/Dialog";
 import { BottomSheet } from "../BottomSheet/BottomSheet";
+import { IconButton } from "../IconButton/IconButton";
+import { MaterialIcon } from "../icons";
 
 export function ModalHost(props: {
   manager: ModalManager;
@@ -66,11 +68,21 @@ function HostedModal(props: {
   const dismissible = modal.canDismiss();
   const footer = modal.footer ? modal.footer({ t }) : undefined;
 
+  const back = modal.onBack ? (
+    <IconButton
+      icon={<MaterialIcon className="rtl-mirror">arrow_back</MaterialIcon>}
+      label={t("back", { defaultValue: "Back" })}
+      size="lg"
+      onClick={modal.onBack}
+    />
+  ) : undefined;
+
   if (modal.mobileSheet && props.isMobile) {
     return (
       <BottomSheet
         label={title}
         title={title}
+        headerStart={back}
         dismissible={dismissible}
         onClose={dismiss}
         footer={
@@ -87,6 +99,7 @@ function HostedModal(props: {
   return (
     <Dialog
       title={title}
+      headerStart={back}
       dismissible={dismissible}
       onClose={dismiss}
       footer={footer}

@@ -55,6 +55,7 @@
 }
 
 .sb-dialog-title {
+  flex: 1;
   margin: 0;
   font-family: var(--sb-chapter-heading-font-family), sans-serif;
   font-size: 1.4em;

@@ -4962,9 +4962,6 @@ export function BibleReader(props: BibleReaderProps) {
                     modals={state.modals}
                     app={state.app}
                     embedThemes={state.theme?.themes}
-                    customizationLocator={
-                      state.customizations?.activeCustomizationLocator
-                    }
                     readingPlans={state.readingPlans}
                     className="sb-quick-toolbar-mobile-header"
                     toolFilter={(id) => id !== CURRENT_PLAYLIST_TOOL_ID}
@@ -5164,9 +5161,6 @@ export function BibleReader(props: BibleReaderProps) {
                     modals={state.modals}
                     app={state.app}
                     embedThemes={state.theme?.themes}
-                    customizationLocator={
-                      state.customizations?.activeCustomizationLocator
-                    }
                     className="sb-quick-toolbar-reader"
                   />
                 </div>

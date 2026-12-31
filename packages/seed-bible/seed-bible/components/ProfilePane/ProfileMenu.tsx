@@ -18,6 +18,11 @@ export function ProfileMenu(props: {
   userId: string;
   /** Their name, for the device share sheet. */
   name: string;
+  /**
+   * Offers the profile for websites, with this picture. Left out for someone
+   * else's, which is theirs to put on a website.
+   */
+  own?: { pictureUrl: string | null };
   /** Offers Remove friend, which this runs. Left out when they aren't one. */
   onRemoveFriend?: () => void;
 }) {
@@ -43,6 +48,14 @@ export function ProfileMenu(props: {
         defaultValue: "Couldn't copy the profile link",
       }),
       hideSession: true,
+      website: props.own && {
+        kind: "profile",
+        name,
+        // Their bio isn't offered: a website's copy would stay up after they
+        // edit or remove it here.
+        description: null,
+        imageUrl: props.own.pictureUrl,
+      },
     });
 
   const copyUserId = async () => {

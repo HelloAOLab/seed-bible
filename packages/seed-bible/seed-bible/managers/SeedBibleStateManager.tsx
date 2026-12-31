@@ -1,3 +1,8 @@
+import {
+  getCustomizationWebsiteBranding,
+  getDeploymentWebsiteBranding,
+  type WebsiteBranding,
+} from "./websiteBranding";
 import { createBibleSelectorState } from "../managers/BibleSelectorManager";
 import { startInlineVideoAutoPause } from "./inlineVideoAutoPause";
 import type { BibleSelectorState } from "../managers/BibleSelectorManager";
@@ -610,6 +615,13 @@ export interface AppState {
 
   /** The name of the site (used for Open Graph and other social media metadata). */
   siteName: ReadonlySignal<string>;
+
+  /**
+   * The name and look that links to this Seed Bible have on other websites:
+   * the active customization's, or else a white-label deployment's. Null for
+   * Seed Bible itself.
+   */
+  websiteBranding: ReadonlySignal<WebsiteBranding | null>;
 
   /**
    * This page's favicon links for the active customization (see
@@ -3346,6 +3358,22 @@ export function createSeedBibleState(
     );
   });
 
+  const websiteBranding = computed(() => {
+    const customization = customizations.activeCustomization.value;
+    if (customization) {
+      return getCustomizationWebsiteBranding(
+        customization,
+        customizations.activeCustomizationLocator.value
+      );
+    }
+    return branding
+      ? getDeploymentWebsiteBranding(
+          branding,
+          options.config?.publicOrigin ?? window.location.origin
+        )
+      : null;
+  });
+
   /** The logo each device scheme shows, before any app icon stands in for it. */
   const schemeLogoFavicons = computed(() =>
     getCustomizationFavicons(customizations.activeSchemeLogoUrls.value)
@@ -5370,6 +5398,7 @@ export function createSeedBibleState(
       title,
       description,
       siteName,
+      websiteBranding,
       customizationFavicons,
       customizationAppleTouchIcon,
       socialImage,

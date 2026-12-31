@@ -17,6 +17,8 @@ export interface ManagedModal {
   canDismiss: () => boolean;
   useCasualOSApp: boolean;
   mobileSheet: boolean;
+  /** Shows a back arrow before the title, for a modal with a second step. */
+  onBack: (() => void) | null;
 }
 
 export interface ModalContentProps {
@@ -68,6 +70,11 @@ export interface ModalRegistration {
 export interface ModalManager {
   modals: ReadonlySignal<ManagedModal[]>;
   openModal: (modal: ModalRegistration) => string;
+  /** Changes the header of an open modal, as when it moves to another step. */
+  updateModalHeader: (
+    id: string,
+    header: Pick<ManagedModal, "title" | "onBack">
+  ) => void;
   closeModal: (id: string) => void;
   /**
    * Closes the modal and runs its `onDismiss`, if it had one — unless its
@@ -108,10 +115,17 @@ export function createModalManager(): ModalManager {
         canDismiss: modal.canDismiss ?? (() => true),
         useCasualOSApp: modal.useCasualOSApp ?? true,
         mobileSheet: modal.mobileSheet ?? false,
+        onBack: null,
       },
     ];
 
     return id;
+  };
+
+  const updateModalHeader: ModalManager["updateModalHeader"] = (id, header) => {
+    modals.value = modals
+      .peek()
+      .map((m) => (m.id === id ? { ...m, ...header } : m));
   };
 
   const closeModal = (id: string) => {
@@ -132,6 +146,7 @@ export function createModalManager(): ModalManager {
   return {
     modals,
     openModal,
+    updateModalHeader,
     closeModal,
     dismissModal,
     closeAllModals,

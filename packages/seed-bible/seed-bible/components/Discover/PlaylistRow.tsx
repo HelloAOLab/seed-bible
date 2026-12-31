@@ -194,14 +194,21 @@ export function openPlaylistShareModal(options: {
   app: AppState;
 }) {
   const { playlist, playlists, modals, app } = options;
+  const title =
+    playlist.title ??
+    i18n.t("untitled-playlist", { defaultValue: "Untitled playlist" });
   openLinkShareModal({
     id: `share-playlist-${playlist.recordName}-${playlist.id}`,
     modals,
     app,
     url: playlists.getPlaylistShareUrl(playlist),
-    title:
-      playlist.title ??
-      i18n.t("untitled-playlist", { defaultValue: "Untitled playlist" }),
+    title,
+    website: {
+      kind: "playlist",
+      name: title,
+      description: playlist.description ?? null,
+      imageUrl: playlist.heroImageUrl ?? null,
+    },
     kind: "playlist",
     copyTitle: i18n.t("share-copy-playlist-link", {
       defaultValue: "Copy playlist link",

@@ -80,6 +80,7 @@ function createContext(
   return {
     readingState: {
       chapterData: signal(null),
+      translationBooks: signal(null),
       loading: signal(false),
       selectedVerses: signal([]),
       clearSelectedVerses: vi.fn(),
@@ -138,6 +139,7 @@ function createQuickToolContext(
     readingState: {
       bookId: signal("GEN"),
       chapterNumber: signal(1),
+      translationBooks: signal(null),
       discoveredCrossReferences: signal(
         overrides.discoveredCrossReferences ?? []
       ),
@@ -191,6 +193,7 @@ function createShareUrlReadingState(overrides?: Partial<BibleReadingState>) {
     translation: signal({ id: "NIV" }),
     bookId: signal("GEN"),
     chapterNumber: signal(1),
+    translationBooks: signal(null),
     selectedVerses: signal([]),
     ...overrides,
   };
@@ -358,15 +361,21 @@ describe("getReaderShareLink", () => {
       getUrlPathOverride: () => pathOverride,
     } as Partial<BibleReadingState>) as any;
 
-  it("shares the passage, which can be embedded, when the reader shows one", () => {
+  it("shares the passage, which a website can show, when the reader shows one", () => {
     const link = getReaderShareLink(readerShowing(null));
 
     expect(link.url.toString()).toBe("https://example.test/en/NIV/genesis/1");
-    expect(link.embeddable).toBe(true);
+    expect(link.passage).toMatchObject({
+      kind: "passage",
+      bookId: "GEN",
+      chapter: 1,
+      verses: null,
+      translationId: "NIV",
+    });
     expect(link.copyTitle).toBe("Copy chapter link");
   });
 
-  it("shares the playlist step the reader is on, which can't be embedded", () => {
+  it("shares the playlist step the reader is on, which isn't a passage", () => {
     const link = getReaderShareLink(
       readerShowing("/en/playlist/user-1.playlist-9/psalms/2")
     );
@@ -374,7 +383,7 @@ describe("getReaderShareLink", () => {
     expect(link.url.toString()).toBe(
       "https://example.test/en/playlist/user-1.playlist-9/psalms/2"
     );
-    expect(link.embeddable).toBe(false);
+    expect(link.passage).toBeNull();
     // Any extension can own the reader's address, so it isn't named further.
     expect(link.copyTitle).toBe("Copy link");
   });
@@ -788,6 +797,7 @@ describe("createBibleToolsManager", () => {
           translation: signal({ id: "NIV" }),
           bookId: signal("PSA"),
           chapterNumber: signal(2),
+          translationBooks: signal(null),
           selectedVerses: signal([
             {
               bookId: "PSA",
@@ -839,7 +849,7 @@ describe("createBibleToolsManager", () => {
       await sheet.onShareLink();
 
       expect(window.navigator.clipboard.writeText).toHaveBeenCalledWith(
-        `The kings of the earth take their stand and the rulers gather together, against the LORD and against His Anointed One: (Psalms 2:2)\n\n${sheet.shareUrl.href}`
+        `The kings of the earth take their stand and the rulers gather together, against the LORD and against His Anointed One: (Psalms 2:2)\n\n${sheet.website.url}`
       );
       expect(context.toast).toHaveBeenCalledWith("Copied");
       expect((context.modals as any).closeModal).toHaveBeenCalledWith(
@@ -970,7 +980,7 @@ describe("createBibleToolsManager", () => {
       await sheet.onShareLink();
 
       expect(window.navigator.clipboard.writeText).toHaveBeenCalledWith(
-        `In the beginning I am the light God created. Poetry A Poetry B (Genesis 1:1-2)\n\n${sheet.shareUrl.href}`
+        `In the beginning I am the light God created. Poetry A Poetry B (Genesis 1:1-2)\n\n${sheet.website.url}`
       );
     });
 
@@ -1033,6 +1043,7 @@ describe("createBibleToolsManager", () => {
           translation: signal({ id: "NIV", shortName: "NIV" }),
           bookId: signal("PSA"),
           chapterNumber: signal(2),
+          translationBooks: signal(null),
           selectedVerses: signal([selectedVerse]),
           clearSelectedVerses: vi.fn(),
           loadPreviousChapter: vi.fn(),
@@ -1978,6 +1989,7 @@ describe("createBibleToolsManager", () => {
           translation: signal({ id: "NIV" }),
           bookId: signal("GEN"),
           chapterNumber: signal(1),
+          translationBooks: signal(null),
           selectedVerses: signal([]),
           getUrlPathOverride: () => null,
           discoverContentPanelInline: signal(false),

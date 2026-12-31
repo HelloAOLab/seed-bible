@@ -1,0 +1,366 @@
+/* The dialog or sheet around this step lives outside it, so its size is
+ * selected from here. The body becomes a flex container so the footer stays
+ * put while the rest scrolls above it. */
+.sb-dialog:has(.sb-website-embed) {
+  --sb-dialog-width: min(50rem, 100%);
+  --sb-dialog-max-height: min(52rem, calc(100dvh - 2rem));
+  --sb-dialog-body-display: flex;
+}
+
+.sb-bottom-sheet:has(.sb-website-embed) {
+  --sb-bottom-sheet-body-display: flex;
+}
+
+.sb-website-embed {
+  --sb-website-embed-muted: color-mix(
+    in srgb,
+    var(--sb-font-color),
+    transparent 30%
+  );
+  --sb-website-embed-fill: color-mix(
+    in srgb,
+    var(--sb-font-color),
+    transparent 92%
+  );
+  --sb-website-embed-selected: color-mix(
+    in srgb,
+    var(--sb-primary-color),
+    transparent 91%
+  );
+
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  color: var(--sb-font-color);
+  font-family: var(--sb-font-family);
+  font-size: var(--sb-font-size-14);
+  line-height: 1.45;
+}
+
+.sb-website-embed-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.sb-website-embed-scroll > * {
+  flex-shrink: 0;
+}
+
+.sb-website-embed-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 17.5rem;
+  gap: 1.25rem;
+}
+
+.sb-website-embed-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+}
+
+.sb-website-embed-group {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.sb-website-embed-group > legend:not(.sb-visually-hidden) {
+  margin-bottom: 0.375rem;
+  padding: 0;
+  font-size: var(--sb-font-size-13);
+  font-weight: 600;
+}
+
+.sb-website-embed-group > legend:has(button) {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-bottom: 0.125rem;
+}
+
+/* Over the dialog or sheet this screen is in. Both classes, to win over the
+   popover's own layer whichever file loads last. */
+.sb-popover.sb-website-embed-info {
+  z-index: calc(var(--sb-layer-modal) + 2);
+}
+
+.sb-website-embed-info {
+  width: min(20rem, calc(100vw - 2rem));
+  padding: 0.875rem 1rem;
+  border: 1px solid var(--sb-divider-color);
+  border-radius: var(--sb-radius-lg);
+  background: var(--sb-reader-background);
+  color: var(--sb-font-color);
+  box-shadow: var(--sb-shadow-popover);
+  font-size: var(--sb-font-size-13);
+}
+
+.sb-website-embed-info ul {
+  margin: 0.25rem 0 0.75rem;
+  padding-inline-start: 1.125rem;
+}
+
+.sb-website-embed-info ul:last-child {
+  margin-bottom: 0;
+}
+
+.sb-website-embed-option {
+  position: relative;
+  cursor: pointer;
+}
+
+.sb-website-embed-option:has(:focus-visible) {
+  outline: 2px solid var(--sb-font-color);
+  outline-offset: 1px;
+}
+
+.sb-website-embed-hint {
+  margin: 0;
+  color: var(--sb-website-embed-muted);
+  font-size: var(--sb-font-size-13);
+}
+
+/* What to add */
+.sb-website-embed-kinds .sb-website-embed-options {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 0.625rem;
+}
+
+.sb-website-embed-kinds .sb-website-embed-option {
+  padding: 0.75rem 0.25rem 0.625rem;
+  border: 2px solid var(--sb-divider-color);
+  border-radius: var(--sb-radius-lg);
+  font-weight: 600;
+  text-align: center;
+}
+
+.sb-website-embed-kinds .sb-website-embed-option:has(:checked) {
+  border-color: var(--sb-primary-color);
+  background: var(--sb-website-embed-selected);
+}
+
+.sb-website-embed-kinds .sb-website-embed-option-label {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.sb-website-embed-picture {
+  width: 3.5rem;
+  max-width: 85%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+}
+
+.sb-website-embed-picture-knockout {
+  stroke: var(--sb-reader-background);
+}
+
+.sb-website-embed-picture-faint {
+  opacity: 0.35;
+}
+
+/* Two or three short choices */
+.sb-website-embed-segments .sb-website-embed-options {
+  display: flex;
+  gap: 0.1875rem;
+  padding: 0.1875rem;
+  border-radius: var(--sb-radius-lg);
+  background: var(--sb-website-embed-fill);
+}
+
+.sb-website-embed-segments .sb-website-embed-option {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.25rem;
+  padding: 0 0.375rem;
+  border-radius: var(--sb-radius-md);
+  font-size: var(--sb-font-size-13);
+  font-weight: 600;
+  text-align: center;
+}
+
+.sb-website-embed-segments .sb-website-embed-option:has(:checked) {
+  background: var(--sb-reader-background);
+  box-shadow: 0 0 0 1px var(--sb-divider-color);
+}
+
+/* Choices that need a word of explanation */
+.sb-website-embed-formats .sb-website-embed-options {
+  overflow: hidden;
+  border: 1px solid var(--sb-divider-color);
+  border-radius: var(--sb-radius-lg);
+}
+
+.sb-website-embed-formats .sb-website-embed-option {
+  display: flex;
+  gap: 0.625rem;
+  padding: 0.625rem 0.75rem;
+}
+
+.sb-website-embed-formats .sb-website-embed-option:has(:focus-visible) {
+  outline-offset: -2px;
+}
+
+.sb-website-embed-formats .sb-website-embed-option + .sb-website-embed-option {
+  border-top: 1px solid var(--sb-divider-color);
+}
+
+.sb-website-embed-formats .sb-website-embed-option:has(:checked) {
+  background: var(--sb-website-embed-selected);
+}
+
+.sb-website-embed-formats input {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  margin: 0.125rem 0 0;
+  accent-color: var(--sb-primary-color);
+}
+
+.sb-website-embed-formats .sb-website-embed-option-text {
+  display: flex;
+  flex-direction: column;
+}
+
+.sb-website-embed-formats .sb-website-embed-option-label {
+  font-weight: 600;
+}
+
+/* The sample page. Its colors are the made-up website's, not the app's. */
+.sb-website-embed-page {
+  --sb-website-embed-page-background: #fff;
+  --sb-website-embed-page-bar: #f0f0f0;
+  --sb-website-embed-page-bar-text: #5c5c5c;
+
+  display: flex;
+  flex-direction: column;
+  min-height: 24rem;
+  overflow: hidden;
+  border: 1px solid var(--sb-divider-color);
+  border-radius: var(--sb-radius-lg);
+  background: var(--sb-website-embed-page-background);
+}
+
+.sb-website-embed-page[data-theme="dark"] {
+  --sb-website-embed-page-background: #151515;
+  --sb-website-embed-page-bar: #262626;
+  --sb-website-embed-page-bar-text: #c4c4c4;
+}
+
+@media (prefers-color-scheme: dark) {
+  .sb-website-embed-page[data-theme="auto"] {
+    --sb-website-embed-page-background: #151515;
+    --sb-website-embed-page-bar: #262626;
+    --sb-website-embed-page-bar-text: #c4c4c4;
+  }
+}
+
+.sb-website-embed-page-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  flex: none;
+  padding: 0.3125rem 0.75rem;
+  background: var(--sb-website-embed-page-bar);
+  color: var(--sb-website-embed-page-bar-text);
+  font-size: var(--sb-font-size-12);
+}
+
+.sb-website-embed-page-bar .material-symbols-outlined {
+  font-size: 1rem;
+}
+
+.sb-website-embed-page iframe {
+  flex: 1;
+  width: 100%;
+  border: none;
+}
+
+.sb-website-embed-page-view {
+  position: relative;
+  flex: 1;
+}
+
+.sb-website-embed-page-view iframe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+}
+
+.sb-website-embed-page-view .sb-website-embed-zoomed-out {
+  width: calc(100% / 0.72);
+  height: calc(100% / 0.72);
+  transform: scale(0.72);
+  transform-origin: top left;
+}
+
+/* The code takes a quiet fill, so it reads as something to copy rather than
+   to edit, and the code typeface in place of the box's own. */
+.sb-text-input.sb-website-embed-code {
+  --sb-text-input-background: color-mix(
+    in srgb,
+    var(--sb-font-color),
+    transparent 94%
+  );
+
+  height: 5.5rem;
+  min-height: 5.5rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--sb-font-size-12);
+  line-height: 1.45;
+  resize: none;
+}
+
+.sb-website-embed-more {
+  align-self: flex-start;
+  color: inherit;
+  font-size: var(--sb-font-size-13);
+  font-weight: 600;
+}
+
+.sb-website-embed-footer {
+  display: flex;
+  flex-shrink: 0;
+  justify-content: flex-end;
+  gap: 0.625rem;
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--sb-divider-color);
+}
+
+@media (max-width: 45rem) {
+  .sb-website-embed-main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sb-website-embed-page {
+    min-height: 17rem;
+  }
+
+  .sb-website-embed-kinds .sb-website-embed-options {
+    gap: 0.375rem;
+  }
+
+  .sb-website-embed-kinds .sb-website-embed-option {
+    font-size: var(--sb-font-size-12);
+  }
+
+  .sb-website-embed-footer > * {
+    flex: 1;
+  }
+}
