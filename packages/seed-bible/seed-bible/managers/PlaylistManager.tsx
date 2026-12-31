@@ -3478,9 +3478,9 @@ export function createPlaylistManager(
   };
 
   /**
-   * Goes up whenever a playlist starts, or the reader leaves an address that
-   * asked for one, so a {@link startPlayingLocator} still loading knows that
-   * something newer has replaced it.
+   * Goes up whenever a playlist starts, or the reader leaves for an address
+   * with nothing to load, so a {@link startPlayingLocator} still loading knows
+   * that something newer has replaced it.
    */
   let latestStart = 0;
 
@@ -3535,11 +3535,21 @@ export function createPlaylistManager(
         ? null
         : "play_playlist";
 
+    const wasPlaying = playing.peek()?.playlists.peek()[0];
     targetTab?.readingState.enableExtension(PLAYLIST_READING_EXTENSION_ID, {
       playlists,
       queue,
       step,
     } satisfies PlaylistReadingData);
+    // Starting what's already playing moves nothing, so nothing else takes the
+    // URL back from a link the reader opened meanwhile.
+    if (
+      wasPlaying &&
+      playlists[0] &&
+      getPlaylistLocator(wasPlaying) === getPlaylistLocator(playlists[0])
+    ) {
+      targetTab?.readingState.requestUrlUpdate();
+    }
     if (targetTab && paused.length > 0) {
       rememberPaused.get(targetTab.readingState)?.(paused);
     }
@@ -3628,10 +3638,11 @@ export function createPlaylistManager(
   };
 
   /**
-   * Loads a playlist by locator and plays it at `stepIndex` (0-based). Reuses
-   * the playlist a playlist page already loaded for the same locator. Resolves
-   * once the reader has moved to that step, so the server can render it. Does
-   * nothing if the reader started something else or left while it was loading.
+   * Loads a playlist by locator and plays it at `stepIndex` (0-based). On a
+   * playing path that load is the page's own, so either the playlist plays or
+   * the page says why not. Resolves once the reader has moved to that step, so
+   * the server can render it. Does nothing if the reader started something else
+   * or left while it was loading.
    */
   const startPlayingLocator = async (
     locator: string,
@@ -3649,9 +3660,14 @@ export function createPlaylistManager(
       const playlist =
         loaded?.locator === locator
           ? loaded.item
-          : await loadPlaylist(recordName, id);
+          : playingPathLocator.peek() === locator
+            ? await playlistPageLoader.load(locator)
+            : await loadPlaylist(recordName, id);
       if (start !== latestStart) {
         return;
+      }
+      if (!playlist) {
+        throw new Error("The playlist's page couldn't load it.");
       }
       const state = startPlayingNow(playlist, stepIndex ?? 0, {
         sharedOpening: true,
@@ -4552,8 +4568,10 @@ export function createPlaylistManager(
       navigation.currentUrl.value,
       navigation.basePath
     );
-    if (!request) {
-      latestStart += 1;
+    // Moving on from the initial URL's playlist gives up that start, so coming
+    // back to it is a new request for it.
+    if (request?.locator !== initialPlaylistLocator.peek()) {
+      initialPlaylistLocator.value = null;
     }
     const priorPlaylistLocator = previousPlaylistLocator;
     previousPlaylistLocator = request?.locator ?? null;
@@ -4565,6 +4583,11 @@ export function createPlaylistManager(
         ? getPlaylistLocator(firstPlaylist)
         : null
       : initialPlaylistLocator.peek();
+
+    // Nothing to load for this address, so drop anything loading for the last.
+    if (!request || (playingState && request.locator === locator)) {
+      latestStart += 1;
+    }
 
     if ((request?.locator ?? null) === locator) {
       if (
@@ -4607,19 +4630,26 @@ export function createPlaylistManager(
 
   if (initialPlaybackRequest) {
     // A playing path's playlist is what the page loader is already fetching
-    // (or was seeded with); waiting for it saves loading it twice.
-    const ready =
+    // (or was seeded with). Waiting for the whole page, rather than sharing its
+    // read, means the server renders the player with the author's name.
+    const onPlayingPath =
       parsePlaylistPagePath(navigation.initialUrl.pathname, navigation.basePath)
-        ?.step != null
-        ? playlistPageLoader.initialLoadPromise
-        : Promise.resolve();
-    void ready
-      .then(() =>
-        startPlayingLocator(
+        ?.step != null;
+    const startBefore = latestStart;
+    void (
+      onPlayingPath ? playlistPageLoader.initialLoadPromise : Promise.resolve()
+    )
+      .then(() => {
+        // The page already says so when it couldn't be loaded.
+        const failed = onPlayingPath && !playlistPage.peek();
+        if (failed || startBefore !== latestStart) {
+          return;
+        }
+        return startPlayingLocator(
           initialPlaybackRequest.locator,
           initialPlaybackRequest.stepIndex
-        )
-      )
+        );
+      })
       .finally(() => {
         // The fallback locator only bridges this initial async load. Clear it
         // once settled so a later switch to a non-playing tab (whose URL has
@@ -4659,17 +4689,16 @@ export function createPlaylistManager(
   };
 
   /**
-   * Loads the page's playlist again after a failed load. On a playing path it
-   * then starts the playback the URL asked for, which failed along with it.
+   * Loads the page's playlist again after a failed load. On a playing path
+   * that same load also starts the playback the URL asked for, which failed
+   * along with it.
    */
   const retryPlaylistPage = async (): Promise<void> => {
-    const locator = playingPathLocator.peek();
-    await playlistPageLoader.retry();
-    if (locator && playlistPage.peek()?.locator === locator) {
-      // The URL's own attempt can still be loading; this start replaces it.
-      initialPlaylistLocator.value = null;
+    const retried = playlistPageLoader.retry();
+    if (playingPathLocator.peek()) {
       resumePlaybackFromUrl();
     }
+    await retried;
   };
 
   // Unsaved edits are kept in this browser (see `PlaylistDrafts`) as they're

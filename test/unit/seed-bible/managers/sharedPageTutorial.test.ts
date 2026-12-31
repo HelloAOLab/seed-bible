@@ -889,6 +889,18 @@ describe("a playlist whose record can't be read again", () => {
         expect(state.app.title.value).toContain("Exodus");
       });
 
+      it("shows no modal for another playlist's link once the reader presses play again on this one", async () => {
+        const { state, modalTitles } = await playInApp();
+
+        state.navigation.push("/en/playlist/owner.playlist_other/other/1");
+        state.playlists.startPlaying(PLAYLIST);
+        await waitFor(() => settled(state), 2000);
+
+        expect(modalTitles).toEqual([]);
+        expect(pathname()).toBe(PLAYING_PATH);
+        expect(state.playlists.playing.value?.currentIndex.value).toBe(0);
+      });
+
       it("shows the modal when playback is lost and can't be started again", async () => {
         const { state } = await playInApp();
 

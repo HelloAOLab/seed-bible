@@ -72,6 +72,13 @@ export interface SharedPageLoader<T> {
    * once the URL is on that page; the author's name is looked up meanwhile.
    */
   show: (locator: string, item: T) => void;
+  /**
+   * The record of the page the URL is on, for something else that needs it, so
+   * the two can't disagree about whether it loaded. Shares the page's read when
+   * one is in progress and reads it again for both otherwise. Doesn't wait for
+   * the author's name. Null when there's no such record or it can't be read.
+   */
+  load: (locator: string) => Promise<T | null>;
 }
 
 interface Schema<T> {
@@ -207,11 +214,14 @@ export function createSharedPageLoader<T>(options: {
     return !!locator && current?.locator === locator && !current.item;
   });
 
-  /** Resolves to null when the load failed for a reason other than "not found". */
-  const fetchPage = async (
+  /**
+   * `item` is null when there's no such record. Resolves to null when the read
+   * failed for any other reason.
+   */
+  const readItem = async (
     locator: string
-  ): Promise<SharedPageSeed<T> | null> => {
-    const missing = { locator, item: null, authorName: null };
+  ): Promise<{ item: T | null } | null> => {
+    const missing = { item: null };
     const parsed = parseRecordLocator(locator);
     if (!parsed) {
       return missing;
@@ -230,11 +240,26 @@ export function createSharedPageLoader<T>(options: {
         console.warn(`Invalid ${kind} record for locator:`, locator);
         return missing;
       }
-      const item = itemResult.data;
+      return { item: itemResult.data };
+    } catch (err) {
+      console.error(`Failed to load ${kind} page:`, err);
+      return null;
+    }
+  };
+
+  /** Resolves to null when the load failed for a reason other than "not found". */
+  const withAuthor = async (
+    locator: string,
+    read: { item: T | null } | null
+  ): Promise<SharedPageSeed<T> | null> => {
+    if (!read?.item) {
+      return read && { locator, item: null, authorName: null };
+    }
+    try {
       return {
         locator,
-        item,
-        authorName: await loadAuthorName(item),
+        item: read.item,
+        authorName: await loadAuthorName(read.item),
       };
     } catch (err) {
       console.error(`Failed to load ${kind} page:`, err);
@@ -264,19 +289,37 @@ export function createSharedPageLoader<T>(options: {
   const failedLocator = signal<string | null>(null);
   const retrying = signal(false);
 
-  const request = (locator: string): Promise<void> => {
+  /**
+   * The newest load, until it completes. An older one that finishes late is
+   * ignored, even for the same record: a newer one decides what's shown.
+   */
+  let loading: {
+    locator: string;
+    read: Promise<{ item: T | null } | null>;
+  } | null = null;
+
+  const request = async (locator: string): Promise<void> => {
     requestedLocator = locator;
-    return fetchPage(locator).then((loaded) => {
-      if (requestedLocator !== locator) {
-        return;
-      }
-      if (loaded) {
-        result.value = loaded;
-        failedLocator.value = null;
-      } else if (!import.meta.env.SSR) {
-        failedLocator.value = locator;
-      }
-    });
+    const current = { locator, read: readItem(locator) };
+    loading = current;
+    const loaded = await withAuthor(locator, await current.read);
+    if (loading !== current) {
+      return;
+    }
+    loading = null;
+    if (loaded) {
+      result.value = loaded;
+      failedLocator.value = null;
+    } else if (!import.meta.env.SSR) {
+      failedLocator.value = locator;
+    }
+  };
+
+  const load = async (locator: string): Promise<T | null> => {
+    if (loading?.locator !== locator) {
+      void request(locator);
+    }
+    return (await loading?.read)?.item ?? null;
   };
 
   const loadFailed = computed<boolean>(() => {
@@ -351,6 +394,7 @@ export function createSharedPageLoader<T>(options: {
 
   const show = (locator: string, item: T): void => {
     requestedLocator = locator;
+    loading = null;
     failedLocator.value = null;
     result.value = { locator, item, authorName: null };
     void loadAuthorName(item).then((authorName) => {
@@ -378,5 +422,6 @@ export function createSharedPageLoader<T>(options: {
     initialLoadPromise,
     getSeed,
     show,
+    load,
   };
 }
