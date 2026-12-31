@@ -1,3 +1,4 @@
+import { isKeyboardFocus } from "../app/keyboardNav";
 import {
   BibleReader,
   CHAPTER_SKELETON_DELAY_MS,
@@ -997,7 +998,13 @@ export function TabSlotReader(props: TabSlotReaderProps) {
 
       // The Discover list uses Left/Right to step through a card's controls,
       // so they don't turn the chapter from inside it.
-      if (target?.closest(".sb-discover-content-panel-scroll")) return;
+      // After a mouse click they still do: nothing shows focus is in the list.
+      if (
+        target?.closest(".sb-discover-content-panel-scroll") &&
+        isKeyboardFocus(target)
+      ) {
+        return;
+      }
 
       // Visual direction: the next chapter sits to the right in LTR and to the
       // left in RTL, matching the toolbar chevrons and swipe gesture. Read from

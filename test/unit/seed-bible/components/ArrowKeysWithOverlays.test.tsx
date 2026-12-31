@@ -142,6 +142,23 @@ describe("the arrow keys while something is open", () => {
       expect(loadPrevious).not.toHaveBeenCalled();
     });
 
+    it("still turns the chapter on Right after a mouse click in the card list", () => {
+      const target = focusIn(
+        '<div class="sb-discover-content-panel-scroll"><button data-target>Read more</button></div>'
+      );
+      const matches = Element.prototype.matches;
+      vi.spyOn(Element.prototype, "matches").mockImplementation(function (
+        this: Element,
+        selector: string
+      ) {
+        return selector === ":focus-visible"
+          ? false
+          : matches.call(this, selector);
+      });
+      press("ArrowRight", target);
+      expect(loadNext).toHaveBeenCalledTimes(1);
+    });
+
     it("still turns the chapter on Left/Right from the panel's header", () => {
       const target = focusIn("<button data-target>Create</button>");
       press("ArrowRight", target);

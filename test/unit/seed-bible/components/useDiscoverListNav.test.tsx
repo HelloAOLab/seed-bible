@@ -9,6 +9,17 @@ const LIST_HTML = `
     <li class="sb-discover-item"><span>Three</span><input id="reply" /></li>
   </ul>`;
 
+/** What the browser reports for `:focus-visible`: true for the keyboard. */
+function mockFocusVisible(value: boolean) {
+  const matches = Element.prototype.matches;
+  vi.spyOn(Element.prototype, "matches").mockImplementation(function (
+    this: Element,
+    selector: string
+  ) {
+    return selector === ":focus-visible" ? value : matches.call(this, selector);
+  });
+}
+
 function Host(props: { inDialog?: boolean }) {
   const ref = useDiscoverListNav();
   const list = (
@@ -37,6 +48,7 @@ describe("useDiscoverListNav", () => {
     container.querySelectorAll<HTMLElement>(".sb-discover-item")[n]!;
 
   beforeEach(() => {
+    mockFocusVisible(true);
     root = document.createElement("div");
     document.body.appendChild(root);
     act(() => {
@@ -50,6 +62,7 @@ describe("useDiscoverListNav", () => {
       render(null, root);
     });
     root.remove();
+    vi.restoreAllMocks();
   });
 
   it("leaves one Tab stop: the first card, with only its own controls tabbable", () => {
@@ -193,5 +206,23 @@ describe("useDiscoverListNav", () => {
     expect(document.activeElement).toBe(first);
     press(first, "ArrowLeft");
     expect(document.activeElement).toBe(card(1));
+  });
+
+  describe("after a mouse click", () => {
+    beforeEach(() => mockFocusVisible(false));
+    afterEach(() => vi.restoreAllMocks());
+
+    it("leaves Left and Right to turn the chapter", () => {
+      card(1).focus();
+      expect(press(card(1), "ArrowRight").defaultPrevented).toBe(false);
+      expect(document.activeElement).toBe(card(1));
+    });
+
+    it("does not hand focus to another card when the clicked one goes away", async () => {
+      card(1).focus();
+      card(1).remove();
+      await flush();
+      expect(document.activeElement).toBe(document.body);
+    });
   });
 });

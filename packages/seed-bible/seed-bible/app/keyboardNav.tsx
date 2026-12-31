@@ -82,6 +82,19 @@ function handleLinearKeyNav(
   return true;
 }
 
+/**
+ * Whether `el` has focus because of the keyboard, rather than a mouse click
+ * (which also focuses cards and buttons, with no outline to show it). A browser
+ * without `:focus-visible` counts as keyboard, which is the safe side.
+ */
+export function isKeyboardFocus(el: Element): boolean {
+  try {
+    return el.matches(":focus-visible");
+  } catch {
+    return true;
+  }
+}
+
 /** Vertical list: ArrowUp/ArrowDown/Home/End. */
 export function handleVerticalListKeyNav(
   event: KeyboardEvent,

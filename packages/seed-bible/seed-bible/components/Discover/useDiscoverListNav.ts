@@ -1,5 +1,5 @@
 import { useCallback, useRef } from "preact/hooks";
-import { hasShortcutModifier } from "../../app/keyboardNav";
+import { hasShortcutModifier, isKeyboardFocus } from "../../app/keyboardNav";
 
 /** What counts as one card: a result card, or a verse-range group of notes. */
 export const DISCOVER_CARD_SELECTOR = ".sb-discover-item, .sb-annotation-group";
@@ -117,6 +117,9 @@ export function useDiscoverListNav() {
       const card = cardOf(event.target);
       if (!card) return;
       makeCurrent(card);
+      // A click focuses the card too, but isn't a card the user is working
+      // in, so focus isn't handed on from it if it goes away.
+      if (!isKeyboardFocus(event.target as Element)) return;
       lastFocusedCard = card;
       lastFocusedIndex = cards().indexOf(card);
     };
@@ -178,6 +181,8 @@ export function useDiscoverListNav() {
       }
 
       if (key === "ArrowLeft" || key === "ArrowRight") {
+        // After a mouse click these still turn the chapter.
+        if (!isKeyboardFocus(target)) return;
         event.preventDefault();
         const isRtl = getComputedStyle(container).direction === "rtl";
         const forward = (key === "ArrowRight") !== isRtl;
