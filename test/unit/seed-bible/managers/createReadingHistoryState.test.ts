@@ -526,6 +526,40 @@ describe("createReadingHistoryState", () => {
       second.dispose();
     });
 
+    it("follows reading again once a clock that was ahead is corrected", () => {
+      const lastRecorded = signal<RecordedReading | null>(null);
+      const { readingHistory, dispose } = visit({ lastRecorded });
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        vi.setSystemTime((NOW + DAY) * 1000);
+        lastRecorded.value = {
+          userId: "A",
+          bookId: "GEN",
+          chapter: 2,
+          end: NOW + DAY,
+        };
+        expect(readingHistory.value).toMatchObject({
+          lastReading: { bookId: "GEN", chapter: 2 },
+        });
+
+        vi.setSystemTime(NOW * 1000);
+        lastRecorded.value = {
+          userId: "A",
+          bookId: "JHN",
+          chapter: 3,
+          end: NOW,
+        };
+
+        expect(readingHistory.value).toMatchObject({
+          lastReading: { bookId: "JHN", chapter: 3 },
+        });
+        expect(remembered()).toMatchObject({ bookId: "JHN", chapter: 3 });
+      } finally {
+        vi.useRealTimers();
+        dispose();
+      }
+    });
+
     it("doesn't undo further reading in another tab", () => {
       const lastRecorded = signal<RecordedReading | null>(null);
       const { dispose } = visit({ lastRecorded });

@@ -232,7 +232,15 @@ export function createReadingHistoryState(deps: ReadingHistoryStateDeps): {
 
   const showReading = (userId: string, reading: RememberedReading) => {
     const previous = latest.peek();
-    if (previous && previous.end > reading.end) return;
+    // One dated in the future was recorded while the device's clock was wrong,
+    // and would outrank every real reading until then.
+    if (
+      previous &&
+      previous.end > reading.end &&
+      previous.end <= nowInSeconds()
+    ) {
+      return;
+    }
     const { bookId, chapter, end } = reading;
     const bookName =
       reading.bookName ??
