@@ -936,6 +936,12 @@ export function TabSlotReader(props: TabSlotReaderProps) {
         return;
       }
 
+      // The Reading plans pane owns the arrow keys while focus is inside it
+      // (they move between its buttons), so none of the reader's shortcuts run.
+      if (target?.closest(".sb-rp-focus-scope")) {
+        return;
+      }
+
       // Don't fire when focus is inside a widget that uses arrow keys for its
       // own navigation — dialogs (including the tutorial and floating panels),
       // menus, toolbars, and sliders. Widgets that call event.preventDefault()
@@ -973,6 +979,10 @@ export function TabSlotReader(props: TabSlotReaderProps) {
         // across Preact's delegated event dispatch.
         if (target?.closest(".sb-verse[data-verse-number]")) return;
 
+        // Inside the Discover panel the arrows only move through it; the
+        // search shortcut is for focus outside the panel.
+        if (target?.closest(".sb-discover-content-panel")) return;
+
         if (event.key === "ArrowUp") {
           event.preventDefault();
           state.sidebar.openSearch();
@@ -984,6 +994,10 @@ export function TabSlotReader(props: TabSlotReaderProps) {
       if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") {
         return;
       }
+
+      // The Discover list uses Left/Right to step through a card's controls,
+      // so they don't turn the chapter from inside it.
+      if (target?.closest(".sb-discover-content-panel-scroll")) return;
 
       // Visual direction: the next chapter sits to the right in LTR and to the
       // left in RTL, matching the toolbar chevrons and swipe gesture. Read from

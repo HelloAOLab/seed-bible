@@ -1,6 +1,6 @@
 import "./ReadingHistoryTimeline.css";
 import type { CSSProperties } from "preact";
-import { useState, useMemo, useRef } from "preact/hooks";
+import { useState, useMemo, useRef, useEffect } from "preact/hooks";
 import { memo } from "preact/compat";
 
 import { useClickOutside } from "../useClickOutside";
@@ -240,7 +240,15 @@ const YearSelectorOption = ({
   content: number;
 }) => {
   return (
-    <button type="button" className={className} onClick={onClick}>
+    <button
+      type="button"
+      role="option"
+      aria-selected={className.split(" ").includes("selected")}
+      // Reached with the arrow keys, not Tab, so one Tab leaves the list.
+      tabIndex={-1}
+      className={className}
+      onClick={onClick}
+    >
       {content}
     </button>
   );
@@ -255,10 +263,80 @@ const YearSelector = ({
 }) => {
   const optionsRef = useRef<HTMLDivElement | null>(null);
   const labelRef = useRef<HTMLElement | null>(null);
+  // Set when the list is opened from the keyboard, which is when focus should
+  // move into it; a mouse click leaves focus where it is.
+  const focusOnOpen = useRef(false);
 
   const [showOptions, setShowOptions] = useState<boolean>(false);
 
   useClickOutside([optionsRef, labelRef], () => setShowOptions(false));
+
+  useEffect(() => {
+    if (!showOptions || !focusOnOpen.current) return;
+    focusOnOpen.current = false;
+    const options = optionsRef.current?.querySelectorAll<HTMLElement>("button");
+    const selected =
+      optionsRef.current?.querySelector<HTMLElement>("button.selected");
+    (selected ?? options?.[0])?.focus();
+  }, [showOptions]);
+
+  const close = (returnFocus: boolean) => {
+    setShowOptions(false);
+    if (returnFocus) labelRef.current?.focus();
+  };
+
+  const onOptionsKeyDown = (event: KeyboardEvent) => {
+    if (event.defaultPrevented || hasShortcutModifier(event)) return;
+    const options = Array.from(
+      optionsRef.current?.querySelectorAll<HTMLElement>("button") ?? []
+    );
+    const index = options.indexOf(document.activeElement as HTMLElement);
+
+    switch (event.key) {
+      case "ArrowDown":
+      case "ArrowUp":
+      case "Home":
+      case "End": {
+        // Claimed at the ends too, so the reader's own arrow shortcuts never
+        // run from inside the list.
+        event.preventDefault();
+        event.stopPropagation();
+        const last = options.length - 1;
+        const next =
+          event.key === "Home"
+            ? 0
+            : event.key === "End"
+              ? last
+              : Math.min(
+                  Math.max(index + (event.key === "ArrowDown" ? 1 : -1), 0),
+                  last
+                );
+        options[next]?.focus();
+        return;
+      }
+      case "ArrowLeft":
+      case "ArrowRight":
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      case "Escape":
+        event.preventDefault();
+        event.stopPropagation();
+        close(true);
+        return;
+      case "Tab":
+        if (event.shiftKey) {
+          event.preventDefault();
+          close(true);
+        } else {
+          // Focus goes back to the label first, so the Tab carries on from
+          // there to whatever follows the selector.
+          labelRef.current?.focus();
+          setShowOptions(false);
+        }
+        return;
+    }
+  };
 
   return (
     <div className="year-selector">
@@ -268,8 +346,25 @@ const YearSelector = ({
           labelRef.current = el;
         }}
         className="year-selector-label"
+        aria-haspopup="listbox"
         aria-expanded={showOptions}
-        onClick={() => setShowOptions((prev) => !prev)}
+        onClick={(event) => {
+          focusOnOpen.current = event.detail === 0;
+          setShowOptions((prev) => !prev);
+        }}
+        onKeyDown={(event) => {
+          if (event.defaultPrevented || hasShortcutModifier(event)) return;
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            event.stopPropagation();
+            focusOnOpen.current = true;
+            setShowOptions(true);
+          } else if (event.key === "Escape" && showOptions) {
+            event.preventDefault();
+            event.stopPropagation();
+            setShowOptions(false);
+          }
+        }}
       >
         <span>{yearSelectorLabelTextContent}</span>
         <span className="material-symbols-outlined" aria-hidden="true">
@@ -277,9 +372,23 @@ const YearSelector = ({
         </span>
       </button>
       {showOptions && (
-        <div ref={optionsRef} className="year-selector-options">
-          {yearSelectorOptionsData.map(({ key, ...rest }) => (
-            <YearSelectorOption key={key} {...rest} />
+        <div
+          ref={optionsRef}
+          className="year-selector-options"
+          role="listbox"
+          aria-label={yearSelectorLabelTextContent}
+          onKeyDown={onOptionsKeyDown}
+        >
+          {yearSelectorOptionsData.map(({ key, onClick, ...rest }) => (
+            <YearSelectorOption
+              key={key}
+              {...rest}
+              onClick={() => {
+                onClick();
+                // Back on the label, which the list is about to leave without.
+                close(true);
+              }}
+            />
           ))}
         </div>
       )}

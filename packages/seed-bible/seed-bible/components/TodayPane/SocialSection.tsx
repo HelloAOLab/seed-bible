@@ -6,7 +6,8 @@ import {
   useSignalEffect,
   type ReadonlySignal,
 } from "@preact/signals";
-import { useMemo, useEffect, useCallback } from "preact/hooks";
+import { useMemo, useEffect, useCallback, useRef } from "preact/hooks";
+import { revealFeedList } from "./revealFeedList";
 import { Fragment, type ComponentChildren } from "preact";
 import {
   SocialSectionProvider,
@@ -49,6 +50,9 @@ import { htmlToPlainText } from "../CreateAnnotationForm/PlainTextAnnotationEdit
 import { IconButton } from "../IconButton/IconButton";
 import { useTranslationShortName } from "../useTranslationShortName";
 import { formatListParts } from "../../i18n/I18nContext";
+
+/** How long after a day is picked its list keeps being brought into view. */
+const REVEAL_WINDOW_MS = 2000;
 
 const FEED_KINDS = ["all", "notes", "reading"] as const;
 
@@ -295,6 +299,28 @@ function FeedCard(props: {
   const { t, language } = useI18n();
   const { timespan } = useSocialSectionContext();
 
+  // After a day is picked, bring the top of its list up under the timeline.
+  // The rows load a moment later and may be fewer than the old ones, so it
+  // checks again as they change for a short while. Each check only scrolls
+  // down by what is still missing, so repeating it is harmless.
+  const cardRef = useRef<HTMLDivElement>(null);
+  const revealUntil = useRef(0);
+  const pickedDay = props.historyOpen ? (timespan?.from ?? null) : null;
+  const previousDay = useRef(pickedDay);
+  useEffect(() => {
+    if (pickedDay === previousDay.current) return;
+    previousDay.current = pickedDay;
+    if (pickedDay === null) return;
+    revealUntil.current = Date.now() + REVEAL_WINDOW_MS;
+    const frame = requestAnimationFrame(() => revealFeedList(cardRef.current));
+    return () => cancelAnimationFrame(frame);
+  }, [pickedDay]);
+  useEffect(() => {
+    if (Date.now() > revealUntil.current) return;
+    const frame = requestAnimationFrame(() => revealFeedList(cardRef.current));
+    return () => cancelAnimationFrame(frame);
+  }, [props.items, props.ready]);
+
   const kindLabels: Record<CommunityFeedKind, string> = {
     all: t("all", { defaultValue: "All" }),
     notes: t("notes", { defaultValue: "Notes" }),
@@ -312,7 +338,7 @@ function FeedCard(props: {
       : undefined;
 
   return (
-    <div className="sb-today-feed-card">
+    <div className="sb-today-feed-card" ref={cardRef}>
       <div className="sb-today-feed-toolbar">
         <FilterPills
           className="sb-today-feed-kind-filter"

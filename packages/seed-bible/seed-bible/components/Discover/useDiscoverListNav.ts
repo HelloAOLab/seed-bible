@@ -1,0 +1,227 @@
+import { useCallback, useRef } from "preact/hooks";
+import { hasShortcutModifier } from "../../app/keyboardNav";
+
+/** What counts as one card: a result card, or a verse-range group of notes. */
+export const DISCOVER_CARD_SELECTOR = ".sb-discover-item, .sb-annotation-group";
+
+const CONTROL_SELECTOR =
+  'a[href], button, input, select, textarea, summary, iframe, [contenteditable="true"], [tabindex]';
+
+/** Where a card's own Enter/Space goes: its main button, if it has one. */
+const PRIMARY_CONTROL_SELECTOR =
+  ".sb-discover-item-open, .sb-annotation-group-header";
+
+/** Widgets that use the arrow keys themselves; the list leaves them alone. */
+const OWN_ARROWS_SELECTOR =
+  'input, textarea, select, [contenteditable="true"], [role="menu"], [role="listbox"], [role="slider"], [role="tablist"], [role="dialog"], [role="toolbar"]';
+
+const STASH = "data-sb-dnav-tabindex";
+
+function isTabbable(el: HTMLElement): boolean {
+  if (el.hasAttribute("disabled")) return false;
+  const tabindex = el.getAttribute("tabindex");
+  return tabindex === null || Number(tabindex) >= 0;
+}
+
+/**
+ * Makes a Discover list one Tab stop. Up/Down (and Home/End) move between
+ * cards; Tab then walks only the focused card's own buttons and leaves the
+ * list afterwards. Left/Right step through the focused card's own controls.
+ * Every other card's controls stay out of the Tab order until that card is
+ * reached, and are put back exactly as they were when it is.
+ *
+ * Works on the rendered DOM so it covers every kind of card (notes, cross
+ * references, extension content) without each one knowing about it.
+ *
+ * Returns the ref for the element that holds the cards.
+ */
+export function useDiscoverListNav() {
+  const cleanupRef = useRef<(() => void) | null>(null);
+
+  return useCallback((container: HTMLElement | null) => {
+    cleanupRef.current?.();
+    cleanupRef.current = null;
+    if (!container) return;
+
+    let current: HTMLElement | null = null;
+    let currentIndex = 0;
+    // The card that had focus, kept so focus can be handed on if it's removed.
+    let lastFocusedCard: HTMLElement | null = null;
+    let lastFocusedIndex = 0;
+
+    const cards = () =>
+      Array.from(
+        container.querySelectorAll<HTMLElement>(DISCOVER_CARD_SELECTOR)
+      ).filter((el) => cardOf(el) === el);
+
+    const controlsOf = (card: HTMLElement) =>
+      Array.from(card.querySelectorAll<HTMLElement>(CONTROL_SELECTOR)).filter(
+        (el) => el.hasAttribute(STASH) || isTabbable(el)
+      );
+
+    const cardOf = (node: EventTarget | null): HTMLElement | null => {
+      if (!(node instanceof HTMLElement)) return null;
+      const card = node.closest<HTMLElement>(DISCOVER_CARD_SELECTOR);
+      if (!card || !container.contains(card)) return null;
+      // A card nested in another (a group's own notes) belongs to the outer.
+      const outer = card.parentElement?.closest<HTMLElement>(
+        DISCOVER_CARD_SELECTOR
+      );
+      return outer && container.contains(outer) ? outer : card;
+    };
+
+    const setControlsTabbable = (card: HTMLElement, tabbable: boolean) => {
+      for (const el of controlsOf(card)) {
+        if (tabbable) {
+          if (!el.hasAttribute(STASH)) continue;
+          const original = el.getAttribute(STASH);
+          if (original === "none") el.removeAttribute("tabindex");
+          else el.setAttribute("tabindex", original ?? "0");
+          el.removeAttribute(STASH);
+        } else if (!el.hasAttribute(STASH)) {
+          el.setAttribute(STASH, el.getAttribute("tabindex") ?? "none");
+          el.setAttribute("tabindex", "-1");
+        }
+      }
+    };
+
+    const sync = () => {
+      const all = cards();
+      if (all.length === 0) {
+        current = null;
+        return;
+      }
+      if (!current || !all.includes(current)) {
+        current = all[Math.min(currentIndex, all.length - 1)] ?? all[0]!;
+      }
+      currentIndex = all.indexOf(current);
+      for (const card of all) {
+        const isCurrent = card === current;
+        card.setAttribute("tabindex", isCurrent ? "0" : "-1");
+        setControlsTabbable(card, isCurrent);
+      }
+    };
+
+    const makeCurrent = (card: HTMLElement) => {
+      if (card === current) return;
+      current = card;
+      sync();
+    };
+
+    const focusCard = (card: HTMLElement) => {
+      makeCurrent(card);
+      card.focus();
+    };
+
+    const onFocusIn = (event: FocusEvent) => {
+      const card = cardOf(event.target);
+      if (!card) return;
+      makeCurrent(card);
+      lastFocusedCard = card;
+      lastFocusedIndex = cards().indexOf(card);
+    };
+
+    const onFocusOut = () => {
+      // Removal also blurs; only a card that is still on the page means focus
+      // really went elsewhere.
+      queueMicrotask(() => {
+        if (lastFocusedCard?.isConnected) lastFocusedCard = null;
+      });
+    };
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || hasShortcutModifier(event)) return;
+      const target = event.target as HTMLElement | null;
+      const card = cardOf(target);
+      if (!target || !card) return;
+      if (target.closest(OWN_ARROWS_SELECTOR)) return;
+
+      const onCard = target === card;
+      const { key } = event;
+
+      if (onCard && (key === "Enter" || key === " ")) {
+        const primary = card.querySelector<HTMLElement>(
+          PRIMARY_CONTROL_SELECTOR
+        );
+        if (primary) {
+          event.preventDefault();
+          primary.click();
+        }
+        return;
+      }
+
+      if (event.shiftKey) return;
+
+      if (
+        key === "ArrowUp" ||
+        key === "ArrowDown" ||
+        key === "Home" ||
+        key === "End"
+      ) {
+        // Claimed even at the first and last card, so the page's own arrow
+        // shortcuts and scrolling never run from inside the list.
+        event.preventDefault();
+        const all = cards();
+        const index = all.indexOf(card);
+        const next =
+          key === "Home"
+            ? 0
+            : key === "End"
+              ? all.length - 1
+              : index + (key === "ArrowDown" ? 1 : -1);
+        const nextCard = all[next];
+        if (nextCard && nextCard !== card) focusCard(nextCard);
+        return;
+      }
+
+      if (key === "ArrowLeft" || key === "ArrowRight") {
+        event.preventDefault();
+        const isRtl = getComputedStyle(container).direction === "rtl";
+        const forward = (key === "ArrowRight") !== isRtl;
+        const stops: HTMLElement[] = [card, ...controlsOf(card)];
+        const index = stops.indexOf(target);
+        const next = stops[index + (forward ? 1 : -1)];
+        if (next) {
+          // Its tabindex may be stashed at -1, which focus() still accepts.
+          next.focus();
+        }
+      }
+    };
+
+    const observer =
+      typeof MutationObserver !== "undefined"
+        ? new MutationObserver(() => {
+            const lost =
+              lastFocusedCard &&
+              !lastFocusedCard.isConnected &&
+              (!document.activeElement ||
+                document.activeElement === document.body);
+            sync();
+            if (lost) {
+              const all = cards();
+              const replacement =
+                all[Math.min(lastFocusedIndex, all.length - 1)];
+              lastFocusedCard = null;
+              if (replacement) focusCard(replacement);
+            }
+          })
+        : null;
+    observer?.observe(container, { childList: true, subtree: true });
+
+    container.addEventListener("focusin", onFocusIn);
+    container.addEventListener("focusout", onFocusOut);
+    container.addEventListener("keydown", onKeyDown);
+    sync();
+
+    cleanupRef.current = () => {
+      observer?.disconnect();
+      container.removeEventListener("focusin", onFocusIn);
+      container.removeEventListener("focusout", onFocusOut);
+      container.removeEventListener("keydown", onKeyDown);
+      for (const card of cards()) {
+        card.removeAttribute("tabindex");
+        setControlsTabbable(card, true);
+      }
+    };
+  }, []);
+}

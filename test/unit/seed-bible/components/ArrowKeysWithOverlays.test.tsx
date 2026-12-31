@@ -99,6 +99,56 @@ describe("the arrow keys while something is open", () => {
     expect(openSearch).toHaveBeenCalledTimes(1);
   });
 
+  describe("inside the Discover panel", () => {
+    const focusIn = (html: string) => {
+      const panel = document.createElement("div");
+      panel.className = "sb-discover-content-panel";
+      panel.innerHTML = html;
+      document.body.appendChild(panel);
+      added.push(panel);
+      const target = panel.querySelector<HTMLElement>("[data-target]")!;
+      target.focus();
+      return target;
+    };
+
+    it("does not open search on ArrowUp from a control in the panel", () => {
+      const target = focusIn("<button data-target>Create</button>");
+      press("ArrowUp", target);
+      expect(openSearch).not.toHaveBeenCalled();
+    });
+
+    it("does not turn the chapter on Left/Right from inside the card list", () => {
+      const target = focusIn(
+        '<div class="sb-discover-content-panel-scroll"><button data-target>5:1</button></div>'
+      );
+      press("ArrowRight", target);
+      press("ArrowLeft", target);
+      expect(loadNext).not.toHaveBeenCalled();
+      expect(loadPrevious).not.toHaveBeenCalled();
+    });
+
+    it("does nothing from the Reading plans pane: no search, no chapter turn", () => {
+      const pane = document.createElement("div");
+      pane.className = "sb-rp-focus-scope";
+      pane.innerHTML = "<button data-target>Create</button>";
+      document.body.appendChild(pane);
+      added.push(pane);
+      const target = pane.querySelector<HTMLElement>("[data-target]")!;
+      target.focus();
+      for (const key of ["ArrowUp", "ArrowLeft", "ArrowRight"])
+        press(key, target);
+      expect(openSearch).not.toHaveBeenCalled();
+      expect(loadNext).not.toHaveBeenCalled();
+      expect(loadPrevious).not.toHaveBeenCalled();
+    });
+
+    it("still turns the chapter on Left/Right from the panel's header", () => {
+      const target = focusIn("<button data-target>Create</button>");
+      press("ArrowRight", target);
+      expect(loadNext).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe.each([
     [
       "the Bible selector",

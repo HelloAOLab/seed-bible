@@ -2,7 +2,9 @@ import { Spinner } from "../Spinner/Spinner";
 import { EmptyState } from "../EmptyState/EmptyState";
 import "./ReadingPlansPane.css";
 import type { ComponentChildren } from "preact";
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
+import { useRestoreLostFocus } from "../useRestoreLostFocus";
+import { handleGridKeyNav, hasShortcutModifier } from "../../app/keyboardNav";
 import { signal } from "@preact/signals";
 import { MaterialIcon } from "../icons";
 import { useI18n } from "../../i18n/I18nManager";
@@ -410,7 +412,7 @@ export function ReadingPlansPaneActions(props: {
  * title and the new-plan button — is rendered by the pane header (see the
  * exports above), so this component renders only the body of each screen.
  */
-export function ReadingPlansPane(props: ReadingPlansPaneProps) {
+function ReadingPlansPaneView(props: ReadingPlansPaneProps) {
   const {
     readingPlans,
     friends,
@@ -510,6 +512,56 @@ export function ReadingPlansPane(props: ReadingPlansPaneProps) {
       toast={toast}
       app={app}
     />
+  );
+}
+
+/**
+ * The pane's screens swap in place (list, a plan, the editor), and opening one
+ * removes the card or button that had focus. The wrapper hands focus to the
+ * new screen's first control, so a keyboard user carries on inside the pane
+ * instead of ending up in the browser's toolbar.
+ */
+/**
+ * Arrow keys move between the pane's buttons and links, to whichever is
+ * nearest in that direction. Fields, menus and the like keep their own arrow
+ * keys, and so does anything that already handled the key. The pane claims
+ * the arrows even at its edges, so the reader's shortcuts (turning the
+ * chapter, opening search) don't run from inside it.
+ */
+export function onPaneKeyDown(event: KeyboardEvent) {
+  if (
+    event.defaultPrevented ||
+    event.shiftKey ||
+    hasShortcutModifier(event) ||
+    !event.key.startsWith("Arrow")
+  ) {
+    return;
+  }
+  const target = event.target as HTMLElement | null;
+  if (
+    !target?.matches("button, a[href]") ||
+    target.closest(OWN_ARROWS_SELECTOR)
+  ) {
+    return;
+  }
+  handleGridKeyNav(event, event.currentTarget as HTMLElement, {
+    itemSelector: "button:not([disabled]), a[href]",
+  });
+  event.preventDefault();
+  event.stopPropagation();
+}
+
+/** Widgets inside the pane that use the arrow keys themselves. */
+const OWN_ARROWS_SELECTOR =
+  'input, textarea, select, [contenteditable="true"], [role="menu"], [role="listbox"], [role="slider"], [role="dialog"], [role="radiogroup"]';
+
+export function ReadingPlansPane(props: ReadingPlansPaneProps) {
+  const scopeRef = useRef<HTMLDivElement>(null);
+  useRestoreLostFocus(scopeRef, readingPlansView.value);
+  return (
+    <div ref={scopeRef} className="sb-rp-focus-scope" onKeyDown={onPaneKeyDown}>
+      <ReadingPlansPaneView {...props} />
+    </div>
   );
 }
 
