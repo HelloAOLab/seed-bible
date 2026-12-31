@@ -1,4 +1,9 @@
-import { effect, untracked, type ReadonlySignal } from "@preact/signals";
+import {
+  effect,
+  untracked,
+  type ReadonlySignal,
+  type Signal,
+} from "@preact/signals";
 import type { DiscoverInlineVideo, DiscoverManager } from "./DiscoverManager";
 import type { PlaylistItemData } from "./playlistSchema";
 import { isPlayableVideo } from "./resolveLinkMedia";
@@ -33,6 +38,12 @@ export interface PlaylistStepVideoOptions {
    * while a queue edit merely moves the step, and comes back with a visit.
    */
   stepVisit: ReadonlySignal<number>;
+  /**
+   * Whether the reader closed the step's video, or played one of their own
+   * over it, leaving the toolbar to offer it again. Set here; setting it to
+   * false brings the video back.
+   */
+  hidden: Signal<boolean>;
   /**
    * The id of the tab playback is in, or null until it's found. Read inside
    * an effect, so a signal it reads makes it look again.
@@ -70,7 +81,8 @@ type StepVideoStatus = "wanted" | "showing" | "taken" | "dismissed";
  * tab that's on screen too (the other side of a split view), so clicking
  * between the sides doesn't move the player; arriving at a step still shows
  * its video. One whose video the reader closed, or replaced in its own tab,
- * doesn't get it back until it reaches another step.
+ * doesn't get it back until it reaches another step or the reader asks for it
+ * (see `PlaylistStepVideoOptions.hidden`).
  */
 export function startPlaylistStepVideo(
   options: PlaylistStepVideoOptions
@@ -101,6 +113,7 @@ export function startPlaylistStepVideo(
     if (!step || !video) {
       stepKey = null;
       stepVideo = null;
+      options.hidden.value = false;
       untracked(closeShown);
       return;
     }
@@ -113,11 +126,13 @@ export function startPlaylistStepVideo(
       stepKey = key;
       status = "wanted";
       stepVideo = null;
+      options.hidden.value = false;
     }
     const selected = options.selectedTabId() === tabId;
     const inPlayer = discover.inlineVideo.value;
     const playerTab = discover.inlineVideoTabId.value;
 
+    const wasDismissed = status === "dismissed";
     if (status === "showing") {
       if (inPlayer === shown && playerTab === tabId) {
         return;
@@ -139,10 +154,17 @@ export function startPlaylistStepVideo(
     ) {
       status = "dismissed";
     }
+    let reopened = false;
     if (status === "dismissed") {
-      return;
+      if (!wasDismissed) {
+        options.hidden.value = true;
+      }
+      if (options.hidden.value) {
+        return;
+      }
+      reopened = true;
     }
-    if (inPlayer && inPlayer !== shown) {
+    if (inPlayer && inPlayer !== shown && !reopened) {
       if (!selected) {
         return;
       }

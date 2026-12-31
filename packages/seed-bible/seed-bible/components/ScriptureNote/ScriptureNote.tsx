@@ -638,19 +638,91 @@ export function ScriptureNoteShowTab(props: { playing: PlayingState }) {
 }
 
 /**
+ * Desktop: brings back the step's video once the reader has closed it, the way
+ * `ScriptureNoteShowTab` does its note.
+ */
+export function StepVideoShowTab(props: { playing: PlayingState }) {
+  const { playing } = props;
+  const { t, isRtl } = useI18n();
+  if (!playing.stepVideoHidden.value) {
+    return null;
+  }
+  return (
+    <button
+      type="button"
+      className="sb-scripture-note-show-tab"
+      dir={isRtl ? "rtl" : "ltr"}
+      onClick={() => {
+        playing.stepVideoHidden.value = false;
+      }}
+    >
+      {t("playlist-scripture-video-show", { defaultValue: "Show video" })}
+      <MaterialIcon>keyboard_arrow_up</MaterialIcon>
+    </button>
+  );
+}
+
+/** Mobile: `StepVideoShowTab` as a row of the note sheet. */
+function StepVideoShowRow(props: { playing: PlayingState }) {
+  const { playing } = props;
+  const { t } = useI18n();
+  if (!playing.stepVideoHidden.value) {
+    return null;
+  }
+  return (
+    <div className="sb-scripture-note-sheet-bar">
+      <button
+        type="button"
+        className="sb-scripture-note-sheet-header"
+        onClick={() => {
+          playing.stepVideoHidden.value = false;
+        }}
+      >
+        <MaterialIcon className="sb-scripture-note-sheet-icon">
+          smart_display
+        </MaterialIcon>
+        <span className="sb-scripture-note-title">
+          {t("playlist-scripture-video-show", { defaultValue: "Show video" })}
+        </span>
+        <MaterialIcon className="sb-scripture-note-sheet-chevron">
+          expand_less
+        </MaterialIcon>
+      </button>
+    </div>
+  );
+}
+
+/**
  * Mobile: the playing scripture item's note in a sheet that sits directly on
  * top of the floating chapter navigation, so the playlist's previous/next stay
  * reachable underneath. It can be collapsed to its title bar for the current
  * step, which lets the passage's highlight fade (see
- * `PlayingState.setNoteExpanded`).
+ * `PlayingState.setNoteExpanded`). A step video the reader closed adds a row
+ * that brings it back, on its own when the step has no note.
  */
 export function ScriptureNoteSheet(props: {
   playing: PlayingState;
   resolveBookName: (bookId: string) => string;
 }) {
   const { playing, resolveBookName } = props;
+  const { t, isRtl } = useI18n();
   const item = currentScriptureNoteItem(playing);
   const step = playing.currentIndex.value;
+  const current = playing.currentItem.value;
+  if (!item && current && playing.stepVideoHidden.value) {
+    return (
+      <section
+        dir={isRtl ? "rtl" : "ltr"}
+        className="sb-scripture-note-sheet"
+        aria-label={t("playlist-scripture-video-aria", {
+          defaultValue: "Video on {{passage}}",
+          passage: playlistItemLabel(current, t, resolveBookName),
+        })}
+      >
+        <StepVideoShowRow playing={playing} />
+      </section>
+    );
+  }
   return item ? (
     <ScriptureNoteSheetBody
       key={step}
@@ -690,6 +762,7 @@ function ScriptureNoteSheetBody(props: {
         passage: label,
       })}
     >
+      <StepVideoShowRow playing={playing} />
       <div className="sb-scripture-note-sheet-bar">
         {hasBody ? (
           <button

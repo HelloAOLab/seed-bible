@@ -74,6 +74,7 @@ describe("a playing scripture step's video in the inline player", () => {
             tabId: () => tabId,
             selectedTabId: () => selectedTab.value,
             onScreenTabIds: () => [selectedTab.value],
+            hidden: signal(false),
           })
         );
       });

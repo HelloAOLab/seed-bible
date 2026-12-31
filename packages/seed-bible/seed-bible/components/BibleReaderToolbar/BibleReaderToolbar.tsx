@@ -64,6 +64,7 @@ import { playlistItemLabel } from "../playlistItemLabel";
 import {
   ScriptureNoteSheet,
   ScriptureNoteShowTab,
+  StepVideoShowTab,
 } from "../ScriptureNote/ScriptureNote";
 import {
   AudioProgressRing,
@@ -3424,7 +3425,10 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
               ) : (
                 <>
                   {playingPlaylist.value && (
-                    <ScriptureNoteShowTab playing={playingPlaylist.value} />
+                    <div className="sb-scripture-note-show-tabs">
+                      <ScriptureNoteShowTab playing={playingPlaylist.value} />
+                      <StepVideoShowTab playing={playingPlaylist.value} />
+                    </div>
                   )}
                   {audioPlayback.value &&
                     renderDesktopAudioControls(audioPlayback.value)}

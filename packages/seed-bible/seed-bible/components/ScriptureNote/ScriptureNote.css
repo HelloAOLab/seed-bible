@@ -149,13 +149,19 @@
   cursor: default;
 }
 
-/* Desktop: a tab on the reader toolbar's top edge, as wide as its label. Its
-   bottom overlaps the toolbar's border by a pixel, so the two read as one. */
-.sb-scripture-note-show-tab {
+/* Desktop: the tabs on the reader toolbar's top edge that bring back a hidden
+   note or video. Their bottom overlaps the toolbar's border by a pixel, so
+   they read as one with it. */
+.sb-scripture-note-show-tabs {
   position: absolute;
   bottom: calc(100% - 1px);
   left: 50%;
   transform: translateX(-50%);
+  display: flex;
+  gap: 0.25rem;
+}
+
+.sb-scripture-note-show-tab {
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;

@@ -868,6 +868,8 @@ export function createPlayingState(
    * comes back with each visit.
    */
   const stepVisit = signal(0);
+  /** See `PlaylistStepVideoOptions.hidden`. */
+  const stepVideoHidden = signal(false);
   /**
    * The passage a note's link took the reader to, while it's showing that
    * rather than the step's own (see `visitReference`), else null. Playback
@@ -1416,6 +1418,7 @@ export function createPlayingState(
     noteExpanded: noteExpanded as ReadonlySignal<boolean>,
     setNoteExpanded,
     stepVisit: stepVisit as ReadonlySignal<number>,
+    stepVideoHidden,
     awayFromStep: awayFromStep as ReadonlySignal<boolean>,
     compareReadingStates: compareReadingStates as ReadonlySignal<
       readonly BibleReadingState[]
@@ -4061,6 +4064,7 @@ export function createPlaylistManager(
         discover,
         currentItem: playingState.currentItem,
         stepVisit: playingState.stepVisit,
+        hidden: playingState.stepVideoHidden,
         tabId: () => findTab()?.id ?? null,
         selectedTabId: () => tabs.selectedTabId.value,
         onScreenTabIds:

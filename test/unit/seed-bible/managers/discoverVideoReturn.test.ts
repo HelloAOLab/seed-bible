@@ -49,6 +49,7 @@ function setup(playlistTabs = ["tab-a"]) {
           tabId: () => tabId,
           selectedTabId: () => selected.value,
           onScreenTabIds: () => onScreen.value,
+          hidden: signal(false),
         })
       );
       return [tabId, item] as const;

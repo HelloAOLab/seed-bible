@@ -402,7 +402,8 @@ export interface DiscoverManager {
   /** Closes the inline player. */
   closeInlineVideo: () => void;
   /**
-   * The video the inline player last closed, if any. Whatever fills the
+   * The video the inline player last closed, if any, until that same video is
+   * played again. Whatever fills the
    * player straight after (another tab's playlist putting its step's video
    * back) can't hide that this one was closed rather than replaced.
    */
@@ -620,6 +621,10 @@ export function createDiscoverManager(
     playOptions: PlayInlineOptions = {}
   ): void {
     const { paused = false } = playOptions;
+    if (lastClosedInlineVideo === video) {
+      // Open again, so another video taking its place replaces it.
+      lastClosedInlineVideo = null;
+    }
     batch(() => {
       // A paused video waits for the reader, so it doesn't take the screen.
       if (!paused) {
