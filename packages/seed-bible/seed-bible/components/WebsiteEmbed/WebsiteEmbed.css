@@ -78,6 +78,39 @@
   font-weight: 600;
 }
 
+.sb-website-embed-group > legend:has(button) {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-bottom: 0.125rem;
+}
+
+/* Over the dialog or sheet this screen is in. Both classes, to win over the
+   popover's own layer whichever file loads last. */
+.sb-popover.sb-website-embed-info {
+  z-index: calc(var(--sb-layer-modal) + 2);
+}
+
+.sb-website-embed-info {
+  width: min(20rem, calc(100vw - 2rem));
+  padding: 0.875rem 1rem;
+  border: 1px solid var(--sb-divider-color);
+  border-radius: var(--sb-radius-lg);
+  background: var(--sb-reader-background);
+  color: var(--sb-font-color);
+  box-shadow: var(--sb-shadow-popover);
+  font-size: var(--sb-font-size-13);
+}
+
+.sb-website-embed-info ul {
+  margin: 0.25rem 0 0.75rem;
+  padding-inline-start: 1.125rem;
+}
+
+.sb-website-embed-info ul:last-child {
+  margin-bottom: 0;
+}
+
 .sb-website-embed-option {
   position: relative;
   cursor: pointer;

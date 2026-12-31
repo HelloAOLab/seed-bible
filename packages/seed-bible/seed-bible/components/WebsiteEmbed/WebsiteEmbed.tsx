@@ -1,7 +1,7 @@
 import "./WebsiteEmbed.css";
 import "../visuallyHidden.inline.css";
 import type { ComponentChildren } from "preact";
-import { useId, useState } from "preact/hooks";
+import { useId, useRef, useState } from "preact/hooks";
 import { readInjectedConfig } from "../../app/appConfig";
 import { SEED_BIBLE_DOCS_URL } from "../../app/publicLinks";
 import { shareViaDevice } from "../../app/shareViaDevice";
@@ -35,7 +35,9 @@ import { ENGLISH_BOOK_NAMES } from "../../widget/englishBookNames";
 import { SEED_BIBLE_NAME, withPassage } from "../../widget/widgetWords";
 import { Button } from "../Button/Button";
 import { Checkbox } from "../Checkbox/Checkbox";
+import { IconButton } from "../IconButton/IconButton";
 import { MaterialIcon } from "../icons";
+import { Popover } from "../Popover/Popover";
 import { SelectField } from "../Select/Select";
 import { localizedThemeName } from "../SettingsPage/localizedThemeName";
 import { TextInput } from "../TextField/TextField";
@@ -241,9 +243,9 @@ export function WebsiteEmbed({ app, url, target, themes }: WebsiteEmbedProps) {
   // The widget has no card for the middle of a page.
   const canScript =
     kind === "badge" || kind === "icon" || (kind === "card" && isCorner);
-  // A customization can have its own light and dark colors and logos, and only
-  // the script can switch between them.
-  const usualFormat = (linkLocator ?? branding?.locator) ? "script" : "html";
+  const brandingLocator = linkLocator ?? branding?.locator ?? null;
+  // Only the script keeps up with a customization's name, logo and colors.
+  const usualFormat = brandingLocator ? "script" : "html";
   const format = canScript ? (chosenFormat ?? usualFormat) : "html";
   const htmlLayout: HtmlLayout =
     kind === "reader" ? "text" : isCorner ? `corner-${kind}` : kind;
@@ -261,7 +263,7 @@ export function WebsiteEmbed({ app, url, target, themes }: WebsiteEmbedProps) {
       return buildEmbedIframeHtml(
         buildEmbedUrl(new URL(href), {
           themeId: readerThemeId,
-          customizationLocator: linkLocator ?? branding?.locator,
+          customizationLocator: brandingLocator,
         }),
         app.siteName.value.trim() || SEED_BIBLE_NAME
       );
@@ -286,6 +288,7 @@ export function WebsiteEmbed({ app, url, target, themes }: WebsiteEmbedProps) {
         heading: isPassage ? null : words.heading,
         message: isPassage ? null : words.message,
         branding,
+        brandingLocator,
         picture: pictureOf(target),
       });
     }
@@ -487,6 +490,12 @@ export function WebsiteEmbed({ app, url, target, themes }: WebsiteEmbedProps) {
                 label={t("website-embed-format", {
                   defaultValue: "How it's added",
                 })}
+                info={{
+                  label: t("website-embed-format-info", {
+                    defaultValue: "Compare plain HTML and the script",
+                  }),
+                  content: <FormatInfo />,
+                }}
                 value={format}
                 onChange={setFormat}
                 options={[
@@ -581,16 +590,55 @@ function RadioGroup<V extends string>(props: {
   className: string;
   label: string;
   hideLabel?: boolean;
+  /** Explains the choice, behind a button beside the label. */
+  info?: { label: string; content: ComponentChildren };
   value: V;
   onChange: (value: V) => void;
   options: readonly Choice<V>[];
 }) {
   const name = useId();
+  const labelId = useId();
+  const infoButtonRef = useRef<HTMLButtonElement>(null);
+  // Lined up with the label, so it fits on a phone.
+  const legendRef = useRef<HTMLLegendElement>(null);
+  const [isInfoOpen, setInfoOpen] = useState(false);
+  const { info } = props;
   return (
-    <fieldset className={`sb-website-embed-group ${props.className}`}>
-      <legend className={props.hideLabel ? "sb-visually-hidden" : undefined}>
-        {props.label}
+    <fieldset
+      className={`sb-website-embed-group ${props.className}`}
+      // Or its name would have the info button's in it.
+      aria-labelledby={labelId}
+    >
+      <legend
+        ref={legendRef}
+        className={props.hideLabel ? "sb-visually-hidden" : undefined}
+      >
+        <span id={labelId}>{props.label}</span>
+        {info && (
+          <IconButton
+            icon="info"
+            size="sm"
+            label={info.label}
+            buttonRef={infoButtonRef}
+            aria-haspopup="dialog"
+            aria-expanded={isInfoOpen}
+            onClick={() => setInfoOpen(!isInfoOpen)}
+          />
+        )}
       </legend>
+      {info && (
+        <Popover
+          open={isInfoOpen}
+          onClose={() => setInfoOpen(false)}
+          anchorRef={legendRef}
+          returnFocusRef={infoButtonRef}
+          role="dialog"
+          aria-label={info.label}
+          className="sb-website-embed-info"
+        >
+          {info.content}
+        </Popover>
+      )}
       <div className="sb-website-embed-options">
         {props.options.map(({ value, label, hint }) => (
           <label key={value} className="sb-website-embed-option">
@@ -610,6 +658,48 @@ function RadioGroup<V extends string>(props: {
         ))}
       </div>
     </fieldset>
+  );
+}
+
+/** What's good and bad about each way to add it. */
+function FormatInfo() {
+  const { t } = useI18n();
+  return (
+    <>
+      <strong>
+        {t("website-embed-format-html", { defaultValue: "Plain HTML" })}
+      </strong>
+      <ul>
+        <li>
+          {t("website-embed-format-info-html-fast", {
+            defaultValue: "Loads faster.",
+          })}
+        </li>
+        <li>
+          {t("website-embed-format-info-html-stale", {
+            defaultValue:
+              "Doesn't update by itself. If your branding's name, colors or logo change, you'll need to copy the code again.",
+          })}
+        </li>
+      </ul>
+      <strong>
+        {t("website-embed-format-script", { defaultValue: "Script" })}
+      </strong>
+      <ul>
+        <li>
+          {t("website-embed-format-info-script-live", {
+            defaultValue:
+              "Updates by itself when your branding's name, colors or logo change.",
+          })}
+        </li>
+        <li>
+          {t("website-embed-format-info-script-slow", {
+            defaultValue:
+              "Takes a little longer to appear, and some website editors don't allow scripts.",
+          })}
+        </li>
+      </ul>
+    </>
   );
 }
 
@@ -684,6 +774,6 @@ function samplePage(code: string, theme: WebsiteTheme, isRtl: boolean): string {
         : "",
   ].join("");
   // The widget counts how often it's shown to visitors, which this isn't, so
-  // it may only reach the site it gets the books' names from.
-  return `<!doctype html><html dir="${isRtl ? "rtl" : "ltr"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="Content-Security-Policy" content="connect-src https://bible.helloao.org"><base target="_blank"><style>${page}</style></head><body>${line(46)}${line(88)}<div class="here">${code.replace(WIDGET_SCRIPT_URL, () => widgetUrl)}</div>${line(92)}${line(78)}${line(84)}</body></html>`;
+  // it may only reach the sites it gets books' names and brandings from.
+  return `<!doctype html><html dir="${isRtl ? "rtl" : "ltr"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="Content-Security-Policy" content="connect-src https://bible.helloao.org https://auth.seedbible.org"><base target="_blank"><style>${page}</style></head><body>${line(46)}${line(88)}<div class="here">${code.replace(WIDGET_SCRIPT_URL, () => widgetUrl)}</div>${line(92)}${line(78)}${line(84)}</body></html>`;
 }

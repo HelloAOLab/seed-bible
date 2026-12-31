@@ -6,7 +6,7 @@
  * in `docs/website-widget.md`.
  */
 import escapeHtml from "escape-html";
-import { getContrastRatio } from "./customizationModel";
+import { getContrastRatio } from "./colorContrast";
 import { InterpolateHexColors } from "./Colors";
 import type { WebsiteBranding, WebsitePalette } from "./websiteBranding";
 import { DARK_WEBSITE_PALETTE, LIGHT_WEBSITE_PALETTE } from "./websiteBranding";
@@ -79,7 +79,10 @@ export interface ScriptEmbedOptions {
   /** The card's words, or null for the widget's, in the page's language. */
   heading: string | null;
   message: string | null;
+  /** Its look for when the widget can't load the current one. */
   branding: WebsiteBranding | null;
+  /** The Custom Branding the widget looks up each time, or null. */
+  brandingLocator: string | null;
   picture: WebsitePicture | null;
 }
 
@@ -546,6 +549,7 @@ export function buildWebsiteScript(options: ScriptEmbedOptions): string {
     ["data-link", options.link],
     ["data-heading", isCard && options.heading],
     ["data-message", isCard && options.message],
+    ["data-branding", options.brandingLocator],
     ["data-name", branding?.name],
     ["data-logo", branding?.logo?.url],
     ["data-dark-logo", branding?.logo?.darkUrl],

@@ -149,6 +149,31 @@ describe("WebsiteEmbed", () => {
     await open({ url: PLAYLIST_URL, target: PLAYLIST });
 
     expect(chosen("script")).toBe(true);
+    expect(page().querySelector("script")!.dataset.branding).toBe(
+      "grace.customization_1"
+    );
+  });
+
+  it("explains plain HTML and the script behind an info button", async () => {
+    await open();
+    const info = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Compare plain HTML and the script"]'
+    )!;
+    const panel = () => document.querySelector('[role="dialog"]');
+    expect(panel()).toBeNull();
+
+    await act(async () => info.click());
+    expect(info.getAttribute("aria-expanded")).toBe("true");
+    expect(panel()!.textContent).toContain("Loads faster.");
+    expect(panel()!.textContent).toContain("Updates by itself");
+
+    await act(async () => {
+      document.activeElement!.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+      );
+    });
+    expect(panel()).toBeNull();
+    expect(document.activeElement).toBe(info);
   });
 
   it("offers the script only where the widget has that layout", async () => {
@@ -251,6 +276,8 @@ describe("WebsiteEmbed", () => {
     await pick("script");
     const { dataset } = page().querySelector("script")!;
     expect(dataset).toMatchObject({
+      // The widget looks up its current look, over the rest of these.
+      branding: "grace.customization_1",
       name: "Grace Church Bible",
       logo: "https://files.example/logo.png",
       colors: "#f6f8f6 #22302a #1f5c46 #ffffff",
