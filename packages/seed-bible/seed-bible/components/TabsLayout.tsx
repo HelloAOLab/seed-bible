@@ -1450,7 +1450,9 @@ export function TabsLayout(props: TabsLayoutProps) {
               slotElementMapRef.current.delete(slot.id);
             }
           }}
-          onClick={() => app.selectSlot(slot.id)}
+          // While capturing, so the panel is already the selected one when a
+          // button inside it acts.
+          onClickCapture={() => app.selectSlot(slot.id)}
         >
           {slot.tab ? (
             <TabSlotReader slot={slot} tab={slot.tab} state={state} />

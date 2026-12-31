@@ -948,6 +948,31 @@ describe("the menu in the corner of their card", () => {
     );
   });
 
+  it("hands their name to the device's share sheet with the link", async () => {
+    const share = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "share", {
+      configurable: true,
+      value: share,
+    });
+    onTestFinished(() => {
+      Reflect.deleteProperty(navigator, "share");
+    });
+    const { container, state } = await createPage();
+    openMenu(container);
+
+    act(() => menuItem("Share profile")!.click());
+    const sheet = renderModal(state, `share-person-${ADA}`);
+    const shareVia = [...sheet.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Share via…")
+    );
+    await act(async () => shareVia!.click());
+
+    expect(share).toHaveBeenCalledWith({
+      title: "Ada",
+      url: `https://seedbible.org/?person=${ADA}`,
+    });
+  });
+
   it("removes them after asking, and offers Add friend once that's done", async () => {
     const { container, state } = await createPage();
     await vi.waitFor(() =>

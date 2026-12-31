@@ -75,7 +75,6 @@ import { Avatar, getUserDisplayName } from "../Avatar/Avatar";
 import { useI18n } from "../../i18n/I18nManager";
 import { MobileSettingsSheet } from "../../components/MobileSettingsSheet/MobileSettingsSheet";
 import { MobileSessionParticipants } from "../../components/SessionParticipants/SessionParticipants";
-import { InfoSettingsIcon } from "../../components/icons";
 import { QuickToolbar } from "../../components/QuickToolbar/QuickToolbar";
 import { Skeleton, SkeletonContainer } from "../Skeleton/Skeleton";
 import { Spinner } from "../Spinner/Spinner";
@@ -94,6 +93,7 @@ import { flingSafeTapHandlers } from "../../app/flingSafeTap";
 import { DiscoverContentPanel } from "../Discover/DiscoverContentPanel";
 import { InlineVideoPanel } from "../Discover/InlineVideoPanel";
 import { FeaturedContent } from "../FeaturedContent/FeaturedContent";
+import { usePublishPaneHeight } from "./usePublishPaneHeight";
 import { usePublishSlotHeight } from "./usePublishSlotHeight";
 import { useWidthAtLeast } from "./useWidthAtLeast";
 import {
@@ -4774,6 +4774,14 @@ export function BibleReader(props: BibleReaderProps) {
       />
     ) : null;
   const inlineVideoSlotRef = usePublishSlotHeight();
+  const paneHeightRef = usePublishPaneHeight();
+  const setSideVideoSlot = useCallback(
+    (element: HTMLDivElement | null) => {
+      inlineVideoSlotRef(element);
+      paneHeightRef(element);
+    },
+    [inlineVideoSlotRef, paneHeightRef]
+  );
   // The scripture's minimum width, the side column's, and the gap between
   // them (BibleReader.inline.css): with less room than this a video beside
   // the text would wrap under the whole chapter, so it goes above the text.
@@ -4929,7 +4937,7 @@ export function BibleReader(props: BibleReaderProps) {
                   />
                   <IconButton
                     className="sb-bible-reader-mobile-header-settings"
-                    icon={<InfoSettingsIcon />}
+                    icon="settings"
                     label={t("settings", { defaultValue: "Settings" })}
                     onClick={() => mobileChrome?.onOpenMobileSettings()}
                   />
@@ -4984,7 +4992,7 @@ export function BibleReader(props: BibleReaderProps) {
                   ) : null}
                   <IconButton
                     className="sb-bible-reader-mobile-header-settings"
-                    icon={<InfoSettingsIcon />}
+                    icon="settings"
                     label={t("settings", { defaultValue: "Settings" })}
                     onClick={() => mobileChrome?.onOpenMobileSettings()}
                   />
@@ -5191,7 +5199,7 @@ export function BibleReader(props: BibleReaderProps) {
             <div className="sb-bible-reader-side-column">
               {renderFeatured("side")}
               {inlineVideoPanel ? (
-                <div ref={inlineVideoSlotRef} className="sb-inline-video-slot">
+                <div ref={setSideVideoSlot} className="sb-inline-video-slot">
                   {inlineVideoPanel}
                 </div>
               ) : null}

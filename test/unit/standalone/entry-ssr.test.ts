@@ -38,7 +38,7 @@ describe("blockOnAppStylesheets", () => {
 
     expect(html).toContain(`${font}${fontFile}`);
     expect(html.slice(font.length + fontFile.length)).toMatch(
-      /^<link rel="stylesheet" crossorigin href="https:\/\/assets\.test\/assets\/index-abc\.css">/
+      /^<link rel="stylesheet" crossorigin href="https:\/\/assets\.test\/assets\/index-abc\.css" onerror="[^"]*">/
     );
   });
 });
@@ -936,6 +936,16 @@ describe("render() server-rendered meta tags", () => {
     expect(html).not.toContain('<link rel="canonical" href="/"');
   });
 
+  // Any stylesheet in the app's markup holds up the first paint until Google
+  // answers, so it's only for a Custom Branding's own font.
+  it("asks for no extra font stylesheet with the default theme", async () => {
+    const html = await renderHtml("/en/AAB/genesis/1?useFreeBibleAPI=true");
+    const app = html.slice(html.indexOf('<div id="app">'));
+
+    expect(app).toContain("Verse 1");
+    expect(app).not.toContain("fonts.googleapis.com");
+  });
+
   it("includes the deployment basePath in the canonical URL", async () => {
     const html = await renderHtml(
       "/b/branch-x/en/AAB/genesis/1?useFreeBibleAPI=true",
@@ -1487,9 +1497,7 @@ describe("render() server-rendered meta tags", () => {
       throw new Error(`Expected HTML, got a redirect to ${result.redirectTo}`);
     }
     expect(result.notFound).toBeFalsy();
-    expect(result.html).toContain(
-      "<title>About Seed Bible | Seed Bible</title>"
-    );
+    expect(result.html).toContain("<title>About | Seed Bible</title>");
     expect(result.html).toContain('<link rel="canonical" href="/en/about"');
     expect(result.html).toContain(
       '<meta property="og:url" content="/en/about"'
@@ -1787,7 +1795,7 @@ describe("render() server-rendered meta tags", () => {
 
     const SHOWCASE_URL = "https://import.test/showcases/tok_123";
     const SHOWCASE_PATH = "/en/showcase/tok_123?useFreeBibleAPI=true";
-    const sampleBranding = () =>
+    const sampleBranding = (extra: Record<string, unknown> = {}) =>
       brandingResponse({
         studioId: "owner",
         sample: {
@@ -1796,6 +1804,7 @@ describe("render() server-rendered meta tags", () => {
           createdBy: "craig",
           createdAt: 1,
         },
+        ...extra,
       });
     const showcaseBody = () => ({
       token: "tok_123",
@@ -1819,6 +1828,7 @@ describe("render() server-rendered meta tags", () => {
         label: "John 3:16-17",
       },
       playlist: null,
+      readingPlan: null,
       claimed: false,
       createdAt: 1,
       updatedAt: 1,
@@ -1828,10 +1838,13 @@ describe("render() server-rendered meta tags", () => {
       return JSON.parse(match?.[1] ?? "");
     };
 
-    async function renderShowcase(showcaseAnswer: () => Response) {
+    async function renderShowcase(
+      showcaseAnswer: () => Response,
+      branding: Record<string, unknown> = {}
+    ) {
       vi.stubEnv("VITE_CONTENT_IMPORT_URL", "https://import.test");
       onTestFinished(() => void vi.unstubAllEnvs());
-      mockFetchWithCustomizationResponse(sampleBranding(), {
+      mockFetchWithCustomizationResponse(sampleBranding(branding), {
         [SHOWCASE_URL]: showcaseAnswer,
       });
       // The showcase follows the address, and a leftover write from an
@@ -1906,8 +1919,19 @@ describe("render() server-rendered meta tags", () => {
     // Suspending on the branding would wrap the styles in marker comments,
     // and hydration then moves the font's stylesheet, dropping the font.
     it("has the branding before drawing, so its font isn't inside suspense markers", async () => {
-      const { html } = await renderShowcase(() =>
-        Response.json(showcaseBody())
+      const { html } = await renderShowcase(
+        () => Response.json(showcaseBody()),
+        {
+          variants: [
+            {
+              id: "variant_shared",
+              name: "Shared variant",
+              themes: { fontFamily: "'Lobster', cursive" },
+              createdAt: 1,
+              updatedAt: 1,
+            },
+          ],
+        }
       );
       const app = html.slice(html.indexOf('<div id="app">'));
 
@@ -1935,6 +1959,7 @@ describe("render() server-rendered meta tags", () => {
         status: "ready",
         showcase: showcaseBody(),
         playlist: null,
+        readingPlan: null,
         contactPicture: null,
         complete: true,
       });
@@ -1965,6 +1990,7 @@ describe("render() server-rendered meta tags", () => {
         status: "notFound",
         showcase: null,
         playlist: null,
+        readingPlan: null,
         contactPicture: null,
         complete: true,
       });
@@ -2469,7 +2495,11 @@ describe("render() server-rendered meta tags", () => {
       );
 
       expect(notFound).toBeUndefined();
-      expect(html).toMatch(/<title>[^<]*Exodus 2/);
+      expect(html).toContain(
+        "<title>Exodus 2 - Psalms for Hard Days | Seed Bible</title>"
+      );
+      // The reader is at the step's chapter.
+      expect(html).toMatch(/class="sb-tab-main-title"[^>]*>Exodus 2</);
       expect(html).not.toContain("sb-playlist-page-modal");
     });
 

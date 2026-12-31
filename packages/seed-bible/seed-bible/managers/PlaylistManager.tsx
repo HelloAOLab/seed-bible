@@ -1569,7 +1569,7 @@ export function createPlaylistManager(
    */
   const editorBehindDiscover = signal(false);
   /** Whether the editor is open, shown or beneath Discover. */
-  const isEditorViewOpen = () =>
+  const isEditorViewOpen = (): boolean =>
     view.value === "create_playlist" ||
     (view.value === "discover" && editorBehindDiscover.value);
 
@@ -4402,6 +4402,9 @@ export function createPlaylistManager(
     playlist: Pick<Playlist, "recordName" | "id" | "title">,
     loaded: Playlist | null
   ): void => {
+    // Read before the page opens, which closes Discover and clears the view.
+    const discoverOpenBefore = view.peek() === "discover";
+    const addressBefore = navigation.currentUrl.peek().href;
     // As opening the link would, so the page isn't a layer over playback.
     if (playing.peek()) {
       stopPlaying();
@@ -4409,31 +4412,62 @@ export function createPlaylistManager(
     if (loaded) {
       playlistPageLoader.show(getPlaylistLocator(playlist), loaded);
     }
-    navigation.push(getPlaylistUrl(playlist));
-    playlistPageOpenedHere = navigation.currentUrl.peek().href;
+    navigation.pushOpenedInApp(getPlaylistUrl(playlist));
+    playlistPageOpenedFrom = {
+      backHref: addressBefore,
+      discoverOpen: discoverOpenBefore,
+    };
   };
 
   /**
-   * The playlist page's address when it was opened from within the app (My
-   * content, Discover), so that its Back can return there; null when it was
-   * opened from its link.
+   * The address the last playlist page opened within the app (from My content,
+   * Discover) was opened from, and whether Discover was open then. Kept until
+   * that address shows again, even while the reader is elsewhere, such as
+   * reading from the page.
    */
-  let playlistPageOpenedHere: string | null = null;
+  let playlistPageOpenedFrom: {
+    backHref: string;
+    discoverOpen: boolean;
+  } | null = null;
 
   /**
    * The playlist page's Back: goes back to where in the app it was opened
-   * from, as the browser's Back would. False, and nothing done, when it wasn't
-   * opened from within the app, or the address has moved on since.
+   * from, as the browser's Back would. False, and nothing done, when the history
+   * entry before it isn't that place: it was opened from its link, or something
+   * opened over it (a popup, the editor) has since been closed.
    */
   const backFromPlaylistPage = (): boolean => {
-    const openedHere = playlistPageOpenedHere;
-    playlistPageOpenedHere = null;
-    if (!openedHere || navigation.currentUrl.peek().href !== openedHere) {
+    if (!navigation.isCurrentEntryOpenedInApp()) {
       return false;
     }
     navigation.go(-1);
     return true;
   };
+
+  // Going back to where the page was opened from, by its Back or the browser's,
+  // reopens Discover if it was open then. The address records that too, but
+  // each layout only acts on its own parameter (`discover` on a phone, `search`
+  // on desktop), so this covers a window that changed layout in between.
+  if (!import.meta.env.SSR) {
+    effect(() => {
+      const href = navigation.currentUrl.value.href;
+      untracked(() => {
+        const openedFrom = playlistPageOpenedFrom;
+        if (!openedFrom || href !== openedFrom.backHref) {
+          return;
+        }
+        playlistPageOpenedFrom = null;
+        if (openedFrom.discoverOpen) {
+          // Deferred: leaving the page also closes the page's pane in this
+          // same update, and the pane -> view effect would clear a view set
+          // before then, as its pane is still not open.
+          queueMicrotask(() => {
+            view.value = "discover";
+          });
+        }
+      });
+    });
+  }
 
   /**
    * Where to continue the current playlist page's playlist from, when the
@@ -5160,6 +5194,7 @@ export function createPlaylistManager(
     dismissFinishedPlaylist,
     isDiscoverOpen,
     editorBehindDiscover,
+    isEditorViewOpen,
     goBackFromPlayingView,
     isMobile,
   };

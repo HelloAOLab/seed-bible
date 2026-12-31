@@ -100,6 +100,11 @@ export type BibleSelectorPsalmsGroups =
  * The selector is slot-aware: chapter selections are applied to the bound
  * slot (or a new tab may be created if the slot has no tab content yet).
  */
+/** How long adding a custom translation waits for its address to answer. */
+const CUSTOM_TRANSLATION_TIMEOUT_MS = 15_000;
+
+export type CustomTranslationStatus = "idle" | "loading" | "none" | "failed";
+
 export interface BibleSelectorState {
   /** Whether the selector overlay is currently open. */
   isOpen: Signal<boolean>;
@@ -261,6 +266,12 @@ export interface BibleSelectorState {
    */
   pendingOfflineDelete: Signal<Translation | null>;
   inputValue: Signal<string>;
+  /**
+   * Where adding a custom translation stands: `loading` while the address is
+   * being read, `none` when it answered with no translations, `failed` when it
+   * could not be read at all.
+   */
+  customTranslationStatus: Signal<CustomTranslationStatus>;
   filteredApiTranslations: ReadonlySignal<TranslationLanguageGroup[]>;
 
   /**
@@ -270,7 +281,8 @@ export interface BibleSelectorState {
    * long after paging can reveal anything.
    */
   matchingTranslationGroupCount: ReadonlySignal<number>;
-  handleTranslationAddition: () => void;
+  /** Rejects when the address can't be loaded. */
+  handleTranslationAddition: () => Promise<void>;
   openTabs: () => void;
   saves: SavesManager;
   /** Opens "About the Apocrypha"; it closes when the selector does. */
@@ -397,33 +409,39 @@ export function createBibleSelectorState(
 
   const syncStateFromSlot = async () => {
     const sync = ++latestSync;
-    pendingLoads.value++;
     error.value = null;
 
-    try {
-      const slotTranslationId =
-        readingState.value?.translationId.value ??
-        // Find the first slot with a translation ID in its reading state
-        tabsLayoutManager.slots.value.find(
-          (s) => s.tab?.readingState.translationId.value
-        )?.tab?.readingState.translationId.value ??
-        null;
+    const slotTranslationId =
+      readingState.value?.translationId.value ??
+      // Find the first slot with a translation ID in its reading state
+      tabsLayoutManager.slots.value.find(
+        (s) => s.tab?.readingState.translationId.value
+      )?.tab?.readingState.translationId.value ??
+      null;
 
-      // A slot's translation needs no catalog — the reader has usually already
-      // cached its books — so only the default/first-available fallback waits
-      // on it. Otherwise the catalog loads in the background for the
-      // translation list, and a failed or slow download can't leave the books
-      // grid empty.
+    // A slot's translation needs no catalog — the reader has usually already
+    // cached its books — so only the default/first-available fallback waits
+    // on it. Otherwise the catalog loads in the background for the
+    // translation list, and a failed or slow download can't leave the books
+    // grid empty.
+    const catalogMissing = !dataManager.catalogLoaded.value;
+    const waitsForCatalog = catalogMissing && !slotTranslationId;
+
+    // Only that wait counts as loading here; `loadTranslation` counts its own.
+    // Counting the whole sync would swap the books for the loading message on
+    // every reopen, even with nothing to load, and lose the list's scroll
+    // position.
+    if (waitsForCatalog) pendingLoads.value++;
+
+    try {
       let catalogFailed = false;
-      if (!dataManager.catalogLoaded.value) {
-        if (slotTranslationId) {
-          retryCatalog();
-        } else {
-          catalogFailed = await loadCatalog().then(
-            () => false,
-            () => true
-          );
-        }
+      if (waitsForCatalog) {
+        catalogFailed = await loadCatalog().then(
+          () => false,
+          () => true
+        );
+      } else if (catalogMissing) {
+        retryCatalog();
       }
 
       if (sync !== latestSync) {
@@ -465,7 +483,7 @@ export function createBibleSelectorState(
         console.error("Error syncing Bible selector state from slot:", err);
       }
     } finally {
-      pendingLoads.value--;
+      if (waitsForCatalog) pendingLoads.value--;
     }
   };
 
@@ -502,6 +520,11 @@ export function createBibleSelectorState(
     }
 
     forceNewTab.value = false;
+    // The translation list and its filters menu each hold a keyboard layer
+    // while mounted. The picker stays mounted when hidden, so leaving them
+    // open would keep the layers alive and trap Tab and the arrow keys.
+    selectingTranslation.value = false;
+    showTranslationSettings.value = false;
     isOpen.value = false;
   };
 
@@ -599,8 +622,14 @@ export function createBibleSelectorState(
     // Ensure selected-tab synchronization targets this slot, not a stale selection.
     tabsLayoutManager.selectSlot(slot.value.id);
 
-    if (slot.value.tab && !forceNewTab.value) {
-      await slot.value.tab.readingState.selectTranslationAndChapter(
+    // The slot was captured when the selector opened, and its tab may have been
+    // closed since; a closed tab would take the pick without showing it.
+    const slotTab = slot.value.tab;
+    const isSlotTabOpen = tabsManager.tabs.value.some(
+      (tab) => tab.id === slotTab?.id
+    );
+    if (slotTab && isSlotTabOpen && !forceNewTab.value) {
+      await slotTab.readingState.selectTranslationAndChapter(
         selectedTranslationId.value,
         selectedBookId,
         chapter
@@ -835,6 +864,7 @@ export function createBibleSelectorState(
   const pendingOfflineDelete = signal<Translation | null>(null);
 
   const inputValue = signal<string>("");
+  const customTranslationStatus = signal<CustomTranslationStatus>("idle");
 
   const selectedTestamentData = computed<TranslationBook[]>(() => {
     const grouped = groupedBooks.value;
@@ -857,14 +887,46 @@ export function createBibleSelectorState(
    * Formerly an inline async function in SearchBar (not useCallback).
    */
   const handleTranslationAddition = async (): Promise<void> => {
-    let inputUrl = inputValue.value;
+    if (customTranslationStatus.value === "loading") return;
+    let inputUrl = inputValue.value.trim();
     if (inputUrl.includes("api/available_translations.json")) {
       inputUrl = inputUrl.replace("api/available_translations.json", "");
     }
-    const translations = await dataManager.getTranslations(inputUrl);
-    const firstTranslation = translations[0];
-    if (firstTranslation) {
+    customTranslationStatus.value = "loading";
+    // A server that accepts the connection and never answers would keep this
+    // loading, and Import locked, until the page is reloaded. Giving up after a
+    // while shows the same "couldn't load" message as any other failure. The
+    // request itself isn't cancelled, so a late answer still adds its
+    // translations to the list; it just no longer selects one. `refresh` makes
+    // every try a new request instead of handing back the stuck one.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timedOut = Symbol("timed out");
+    try {
+      const result = await Promise.race([
+        dataManager.getTranslations(inputUrl, { refresh: true }),
+        new Promise<typeof timedOut>((resolve) => {
+          timer = setTimeout(
+            () => resolve(timedOut),
+            CUSTOM_TRANSLATION_TIMEOUT_MS
+          );
+        }),
+      ]);
+      if (result === timedOut) {
+        customTranslationStatus.value = "failed";
+        return;
+      }
+      const firstTranslation = result[0];
+      if (!firstTranslation) {
+        customTranslationStatus.value = "none";
+        return;
+      }
+      customTranslationStatus.value = "idle";
+      inputValue.value = "";
       selectTranslation(firstTranslation.id);
+    } catch {
+      customTranslationStatus.value = "failed";
+    } finally {
+      clearTimeout(timer);
     }
   };
 
@@ -1187,6 +1249,7 @@ export function createBibleSelectorState(
     showTranslationInfo,
     pendingOfflineDelete,
     inputValue,
+    customTranslationStatus,
     filteredApiTranslations,
     matchingTranslationGroupCount,
     handleTranslationAddition,

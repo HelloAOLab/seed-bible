@@ -1,5 +1,4 @@
 import { type TwitchPubState } from "./interface";
-import { SettingsIcon } from "./icons";
 import { computed } from "@preact/signals";
 function TwitchHeader(props: { state: TwitchPubState }) {
   const { currentPage } = props.state;
@@ -20,7 +19,7 @@ function TwitchHeader(props: { state: TwitchPubState }) {
       case "interface":
         return [
           {
-            icon: <SettingsIcon width={18} height={18} />,
+            icon: <span className="material-symbols-outlined">settings</span>,
             onClick: () => {
               currentPage.value = "settings";
             },

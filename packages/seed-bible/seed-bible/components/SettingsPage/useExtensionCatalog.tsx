@@ -1,13 +1,18 @@
 import { useSignal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
+import type { CustomizationsManager } from "../../managers/CustomizationsManager";
 import {
   ExtensionInitalizer,
   nonSensitiveSettings,
   type ExtensionListEntry,
 } from "../../managers/ExtensionManager";
-import { getBrandedAppText, useI18n } from "../../i18n/I18nManager";
-import { useAppConfig } from "../../app/appConfig";
+import {
+  getBrandedAppText,
+  useI18n,
+  type TranslationFn,
+} from "../../i18n/I18nManager";
+import { useAppConfig, type BrandingConfig } from "../../app/appConfig";
 import { ExtensionSettingsForm } from "../ExtensionSettingsForm/ExtensionSettingsForm";
 import { SensitiveSettingsForm } from "../ExtensionSettingsForm/SensitiveSettingsForm";
 import type { ExtensionInstallState } from "./ExtensionInfoPage";
@@ -29,6 +34,38 @@ export function getExtensionInstallState(
     return "downloaded";
   }
   return "none";
+}
+
+/**
+ * Whether the extensions list shows `entry`. An extension the active
+ * customization marks "hidden" is never offered for install, but one that's
+ * still installed (e.g. pulled in as another extension's dependency) is
+ * listed so it can be seen and removed.
+ */
+export function isExtensionListed(
+  entry: ExtensionListEntry,
+  customizations: Pick<CustomizationsManager, "getActiveExtensionAvailability">
+): boolean {
+  return (
+    entry.installed ||
+    customizations.getActiveExtensionAvailability(entry.id) !== "hidden"
+  );
+}
+
+/** An extension's name in the current language, or its id if it has none. */
+export function getExtensionName(
+  id: string,
+  t: TranslationFn,
+  branding?: BrandingConfig,
+  customizationName?: string | null
+): string {
+  return getBrandedAppText(
+    // eslint-disable-next-line seed-bible-i18n/translation-missing-keys
+    t("title", { ns: id, defaultValue: id }),
+    t,
+    branding,
+    customizationName
+  );
 }
 
 /**
@@ -113,13 +150,8 @@ export function useExtensionCatalog(state: SeedBibleState) {
   const { t } = useI18n();
   const { branding } = useAppConfig();
   const activeCustomization = customizations.activeCustomization.value;
-  // An extension the active customization marks "hidden" is never offered
-  // for install, but one that's still installed (e.g. pulled in as another
-  // extension's dependency) is listed so it can be seen and removed.
-  const entries = extensions.extensions.value.filter(
-    (entry) =>
-      entry.installed ||
-      customizations.getActiveExtensionAvailability(entry.id) !== "hidden"
+  const entries = extensions.extensions.value.filter((entry) =>
+    isExtensionListed(entry, customizations)
   );
 
   const install = async (extensionId: string) => {
@@ -280,13 +312,15 @@ export function useExtensionCatalog(state: SeedBibleState) {
       ExtensionInitalizer.getInstance().isExtensionRegistered(extensionEntry.id)
     );
 
-  const brandedText = (text: string) =>
-    getBrandedAppText(text, t, branding, activeCustomization?.name);
   const nameOf = (id: string) =>
-    // eslint-disable-next-line seed-bible-i18n/translation-missing-keys
-    brandedText(t("title", { ns: id, defaultValue: id }));
+    getExtensionName(id, t, branding, activeCustomization?.name);
   const descriptionOf = (id: string) =>
-    brandedText(t("description", { ns: id, defaultValue: "" }));
+    getBrandedAppText(
+      t("description", { ns: id, defaultValue: "" }),
+      t,
+      branding,
+      activeCustomization?.name
+    );
 
   /** Ships with the app, rather than being loaded from a link. */
   const isBuiltIn = (entry: ExtensionListEntry) =>
