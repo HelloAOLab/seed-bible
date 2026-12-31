@@ -1890,6 +1890,45 @@ describe("createTabs", () => {
     expect(window.location.pathname).toBe("/en/NIV/matthew/1");
   });
 
+  it.each([
+    ["while the link's book list is loading", true],
+    ["before the link arrives", false],
+  ])(
+    "doesn't load a link's chapter when disposed %s",
+    async (_when, duringLookup) => {
+      const responses = createExampleManagerResponseMap();
+      const nivBooksUrl = makeExampleUrl("/api/NIV/books.json");
+      let answerBooks = () => {};
+      webGetMock.mockImplementation((url: string) =>
+        url === nivBooksUrl
+          ? new Promise((resolve) => {
+              answerBooks = () => resolve(responses[url]);
+            })
+          : Promise.resolve(responses[url])
+      );
+      const { tabs: manager, navigation } = createTabsManager();
+      await waitForTabsToLoad(manager.tabs.value);
+      const requested = () => webGetMock.mock.calls.map(([url]) => url);
+
+      if (!duringLookup) {
+        manager.dispose();
+      }
+      navigation.push("/en/NIV/matthew/1");
+      if (duringLookup) {
+        await waitFor(() => requested().includes(nivBooksUrl));
+        manager.dispose();
+        answerBooks();
+      }
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(requested().includes(nivBooksUrl)).toBe(duringLookup);
+      expect(requested()).not.toContain(makeExampleUrl("/api/NIV/MAT/1.json"));
+      expect(manager.tabs.value[0]!.readingState.translationId.value).toBe(
+        "AAB"
+      );
+    }
+  );
+
   it("returns to the passage the reader was on after opening and closing the Today page", async () => {
     window.history.replaceState(null, "", "/en/AAB/exodus/2");
     setWebResponses(createExampleManagerResponseMap());

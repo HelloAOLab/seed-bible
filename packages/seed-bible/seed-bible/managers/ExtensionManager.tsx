@@ -1966,8 +1966,23 @@ export function createExtensionManager(
 
       installStack.add(extensionId);
 
+      // Fails only this extension's install, not the set it's loading with.
+      const failTranslations = (err: unknown) => {
+        installStack.delete(extensionId);
+        console.error(
+          `Failed to install extension '${extensionId}': its translations could not be loaded.`,
+          err
+        );
+        return false;
+      };
+
       if (isSandboxedExtension(uploaded)) {
-        const translations = await loadExtensionTranslations(uploaded);
+        let translations: ExtensionMeta["translations"];
+        try {
+          translations = await loadExtensionTranslations(uploaded);
+        } catch (err) {
+          return failTranslations(err);
+        }
         const installed = await installSandboxedExtension(
           uploaded,
           translations
@@ -2008,7 +2023,11 @@ export function createExtensionManager(
         }
       }
 
-      await loadExtensionTranslations(uploaded);
+      try {
+        await loadExtensionTranslations(uploaded);
+      } catch (err) {
+        return failTranslations(err);
+      }
 
       if ("import" in uploaded && uploaded.import) {
         try {

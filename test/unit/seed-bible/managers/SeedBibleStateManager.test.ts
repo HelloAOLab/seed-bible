@@ -4019,6 +4019,20 @@ describe("createSeedBibleState", () => {
       expect(readingState.chapterNumber.value).toBe(1);
     });
 
+    it("stops following the address once disposed", async () => {
+      const state = await createStateWithOptions({
+        responses: createLanguageSwitchResponses(),
+      });
+      const { readingState } = state.tabs.tabs.value[0]!;
+      expect(readingState.bookId.value).toBe("GEN");
+
+      state.dispose();
+      state.navigation.push("/en/AAB/exodus/2");
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(readingState.bookId.value).toBe("GEN");
+    });
+
     it("keeps the current book and chapter when confirming a nearest-translation fallback", async () => {
       const state = await createStateWithOptions({
         responses: createLanguageSwitchResponses(),

@@ -5564,6 +5564,7 @@ export function createSeedBibleState(
       for (const tab of tabs.tabs.value) {
         tab.readingState.dispose();
       }
+      tabs.dispose();
       i18n.dispose();
       disposeReadingTicker();
       disposeShowcaseReload();
