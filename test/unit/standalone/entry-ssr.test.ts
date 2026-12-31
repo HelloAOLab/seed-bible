@@ -1497,9 +1497,7 @@ describe("render() server-rendered meta tags", () => {
       throw new Error(`Expected HTML, got a redirect to ${result.redirectTo}`);
     }
     expect(result.notFound).toBeFalsy();
-    expect(result.html).toContain(
-      "<title>About Seed Bible | Seed Bible</title>"
-    );
+    expect(result.html).toContain("<title>About | Seed Bible</title>");
     expect(result.html).toContain('<link rel="canonical" href="/en/about"');
     expect(result.html).toContain(
       '<meta property="og:url" content="/en/about"'
@@ -1830,6 +1828,7 @@ describe("render() server-rendered meta tags", () => {
         label: "John 3:16-17",
       },
       playlist: null,
+      readingPlan: null,
       claimed: false,
       createdAt: 1,
       updatedAt: 1,
@@ -1960,6 +1959,7 @@ describe("render() server-rendered meta tags", () => {
         status: "ready",
         showcase: showcaseBody(),
         playlist: null,
+        readingPlan: null,
         contactPicture: null,
         complete: true,
       });
@@ -1990,6 +1990,7 @@ describe("render() server-rendered meta tags", () => {
         status: "notFound",
         showcase: null,
         playlist: null,
+        readingPlan: null,
         contactPicture: null,
         complete: true,
       });
@@ -2494,7 +2495,11 @@ describe("render() server-rendered meta tags", () => {
       );
 
       expect(notFound).toBeUndefined();
-      expect(html).toMatch(/<title>[^<]*Exodus 2/);
+      expect(html).toContain(
+        "<title>Exodus 2 - Psalms for Hard Days | Seed Bible</title>"
+      );
+      // The reader is at the step's chapter.
+      expect(html).toMatch(/class="sb-tab-main-title"[^>]*>Exodus 2</);
       expect(html).not.toContain("sb-playlist-page-modal");
     });
 

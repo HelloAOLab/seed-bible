@@ -710,11 +710,10 @@ describe("the playlist editor", () => {
       openWorkspace(STEPS, 0, true);
 
       click(header().querySelector('[aria-label="More"]'));
-      expect(
-        [...document.querySelectorAll(".sb-context-menu-item")].map((item) =>
-          item.textContent?.trim()
-        )
-      ).toEqual(["Item settings", "Delete"]);
+      const entries = [...document.querySelectorAll(".sb-context-menu-item")];
+      expect(entries).toHaveLength(2);
+      expect(entries[0]!.textContent).toContain("Item settings");
+      expect(entries[1]!.textContent).toContain("Delete");
       click(byText(document.body, ".sb-context-menu-item", "Item settings"));
 
       const sheet = document.querySelector(".sb-pe-settings-sheet")!;

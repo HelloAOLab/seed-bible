@@ -159,25 +159,30 @@ function ProfileTopOnly(props: { children: ComponentChildren }) {
 }
 
 /**
- * Pane header title: their name once the friends lists have their profile,
- * "Profile" until then, as the card below shows a loading card rather than a
- * stand-in name. Someone the lists don't have keeps "Profile": the page's
- * own read of their profile isn't shared with the title, and their name is
- * in the card just below.
+ * What a person's page is called, in its header and the browser tab: their
+ * name once the friends lists have their profile, "Profile" until then, as
+ * the card below shows a loading card rather than a stand-in name. Someone
+ * the lists don't have keeps "Profile": the page's own read of their profile
+ * isn't shared with the title, and their name is in the card just below.
  */
+export function friendProfileTitle(
+  friends: Parameters<typeof findKnownPerson>[0],
+  userId: string,
+  t: ReturnType<typeof useI18n>["t"]
+): string {
+  const listed = findKnownPerson(friends, userId);
+  return listed
+    ? personIdentityName(listed, t)
+    : t("profile", { defaultValue: "Profile" });
+}
+
+/** Pane header title. A component so it can call `useI18n`. */
 export function FriendProfilePaneTitle(props: {
   state: SeedBibleState;
   userId: string;
 }) {
   const { t } = useI18n();
-  const listed = findKnownPerson(props.state.friends, props.userId);
-  return (
-    <>
-      {listed
-        ? personIdentityName(listed, t)
-        : t("profile", { defaultValue: "Profile" })}
-    </>
-  );
+  return <>{friendProfileTitle(props.state.friends, props.userId, t)}</>;
 }
 
 /**

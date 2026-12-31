@@ -28,7 +28,7 @@ import {
   ContextMenuWithButton,
 } from "../../components/ContextMenu/ContextMenu";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
-import { MaterialIcon, SettingsIcon, StarIcon } from "../../components/icons";
+import { MaterialIcon, StarIcon } from "../../components/icons";
 import { CustomizableIcon } from "../CustomizableIcon/CustomizableIcon";
 import { SettingsPage } from "../../components/SettingsPage/SettingsPage";
 import { ShareModal } from "../ShareModal/shareModal";
@@ -941,7 +941,7 @@ export function openShareSessionModal(
         onClose={() => state.modals.closeModal(modalId)}
         onShareVia={() => {
           void shareViaDevice({
-            title: document.title,
+            title: state.app.getSessionShareTitle(session),
             url: shareUrl.href,
           });
           state.modals.closeModal(modalId);
@@ -962,6 +962,7 @@ function openShareSheetForCurrentTab(state: SeedBibleState) {
   const shareLink = getReaderShareLink(tab.readingState);
   openShareModal(
     {
+      readingState: tab.readingState,
       modals: state.modals,
       app: state.app,
       toast: state.app.toast,
@@ -1300,6 +1301,22 @@ export function SaveStarIcon(props: {
       aria-hidden="true"
     />
   );
+}
+
+/**
+ * Runs a saves change nothing waits on, and tells the user when it couldn't be
+ * kept (offline in a browser with no device storage, say) instead of leaving
+ * it to fail unseen.
+ */
+export function runSaveChange(
+  state: SeedBibleState,
+  change: Promise<unknown>,
+  failureMessage: string
+): void {
+  change.catch((error: unknown) => {
+    console.warn("Failed to change saves:", error);
+    state.app.toast(failureMessage);
+  });
 }
 
 /**
@@ -1889,6 +1906,11 @@ function SaveCategoryPickerContent(props: {
     try {
       await saves.removeSave(saveId);
       onClose();
+    } catch (error) {
+      console.warn("Failed to remove save:", error);
+      state.app.toast(
+        t("delete-save-failed", { defaultValue: "Couldn't delete the save." })
+      );
     } finally {
       isSaving.value = false;
     }
@@ -2181,7 +2203,17 @@ function RemoveSaveMenuItem(props: {
     <ContextMenuItem
       className="sb-tab-menu-item"
       onClick={() => {
-        void state.saves.removeSaveFromCategory(save.id, folderName);
+        runSaveChange(
+          state,
+          state.saves.removeSaveFromCategory(save.id, folderName),
+          inOtherFolders
+            ? t("remove-from-folder-failed", {
+                defaultValue: "Couldn't remove it from the folder.",
+              })
+            : t("delete-save-failed", {
+                defaultValue: "Couldn't delete the save.",
+              })
+        );
       }}
     >
       <MaterialIcon className="sb-context-menu-item-icon" aria-hidden="true">
@@ -2354,7 +2386,11 @@ function SavesSection(props: SavesSectionProps) {
     renamingCategory.value = null;
     renameValue.value = "";
     if (!next || next === oldName) return;
-    void saves.renameCategory(oldName, next);
+    runSaveChange(
+      state,
+      saves.renameCategory(oldName, next),
+      t("save-failed", { defaultValue: "Couldn't save. Please try again." })
+    );
   };
 
   return (
@@ -2796,7 +2832,11 @@ export function Tabs(props: TabsProps) {
       while (existing.has(name)) {
         name = `${base} ${n++}`;
       }
-      void saves.createCategory(name);
+      runSaveChange(
+        state,
+        saves.createCategory(name),
+        t("save-failed", { defaultValue: "Couldn't save. Please try again." })
+      );
     };
 
     return (
@@ -3323,7 +3363,7 @@ export function Sidebar(props: SidebarProps) {
             onClick={sidebar.toggleSettings}
             data-tutorial="settings"
             className="sb-sidebar-icon-button"
-            icon={<SettingsIcon />}
+            icon="settings"
             label={t("settings", { defaultValue: "Settings" })}
             pressed={isSettingsOpen}
           />

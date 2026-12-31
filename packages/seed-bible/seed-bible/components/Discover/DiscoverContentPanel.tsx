@@ -16,7 +16,10 @@ import {
   hasRegisteredContentType,
   noTabHint,
 } from "./DiscoveredResultsSections";
-import { AnnotationsSection } from "./AnnotationsSection";
+import {
+  AnnotationsSection,
+  BrandingAnnotationsSection,
+} from "./AnnotationsSection";
 import { DiscoverEmpty } from "./DiscoverSection";
 import { AskAiSearchButton } from "./AskAiSearchButton";
 import { DiscoverPanelHeader } from "./DiscoverPanelHeader";
@@ -451,24 +454,10 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
   const panelRef = usePanelViewportMeasures();
   const lanesRef = useCardLanes();
 
-  // Each side of a split view selects its tab when clicked, but only once the
-  // click bubbles up to the side, after an item's own click has already run
-  // against whichever side was selected before. Selecting it on the way down
-  // instead makes every action in the panel (a video playing inline, Create)
-  // land on this panel's side.
-  const selectOwnSide = () => {
-    if (!tab || state.tabs.selectedTabId.peek() === tab.id) return;
-    const slot = state.app.effectiveSlots
-      .peek()
-      .find((candidate) => candidate.tab?.id === tab.id);
-    if (slot) state.app.selectSlot(slot.id);
-  };
-
   const panel = (content: ComponentChildren) => {
     const body = (
       <div
         ref={variant === "compact" ? panelRef : undefined}
-        onClickCapture={variant === "compact" ? selectOwnSide : undefined}
         className={`sb-discover-content-panel${variant === "compact" ? "" : ` sb-discover-content-panel--${variant}`}`}
         aria-label={t("discover-content-panel", {
           defaultValue: "Discover content",
@@ -580,8 +569,12 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
         );
   }
 
-  const { hasAnnotations, showAnnotations, showHiddenContentWarning } =
-    getDiscoverPanelContent(tab.readingState, state.annotations);
+  const {
+    hasAnnotations,
+    showAnnotations,
+    hasBrandingAnnotations,
+    showHiddenContentWarning,
+  } = getDiscoverPanelContent(tab.readingState, state.annotations);
 
   // Only the full panel shows friends' playlists: they aren't tied to the
   // chapter, so they'd crowd the compact panel's chapter summary.
@@ -612,6 +605,7 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
   );
 
   const hasOtherContentUnderAll =
+    hasBrandingAnnotations ||
     hasFriendPlaylists ||
     hasCrossReferences ||
     hasStudyNotes ||
@@ -657,7 +651,7 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
       }),
     },
 
-    ...(showNotes
+    ...(showNotes || hasBrandingAnnotations
       ? [
           {
             key: "annotations" as const,
@@ -751,7 +745,7 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
       )}
       <div className="sb-discover-content-panel-scroll">
         {showHiddenContentWarning &&
-          (showAnnotations || hasFriendPlaylists ? (
+          (showAnnotations || hasBrandingAnnotations || hasFriendPlaylists ? (
             <InlineContentWarning
               handleAccept={() => tab.readingState.turnOnDiscoveredContent()}
               handleDismiss={() =>
@@ -770,6 +764,21 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
           className="sb-dcp-sections"
           ref={variant === "popup" ? lanesRef : undefined}
         >
+          {(f === "all" || f === "annotations") && hasBrandingAnnotations && (
+            <BrandingAnnotationsSection
+              tab={tab}
+              annotations={state.annotations}
+              modals={state.modals}
+              toast={state.app.toast}
+              login={state.login}
+              bibleData={state.bibleData}
+              tabs={state.tabs}
+              panes={state.panes}
+              onReferenceClick={state.app.openVerseReference}
+              onNoteOpened={variant === "popup" ? onClose : undefined}
+            />
+          )}
+
           {(f === "all" || f === "annotations") && showNotes && (
             <AnnotationsSection
               tab={tab}

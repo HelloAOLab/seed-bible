@@ -108,8 +108,6 @@
 
   /* Scripture text defaults. Only --text-verse-line-height is overridden at
      runtime (by SettingsManager). */
-  --text-bookTitle-font:
-    "Newsreader", "Newsreader Fallback", "Newsreader Fallback Noto Serif", serif;
   --text-bookTitle-weight: 700;
   --text-bookTitle-color: #333;
   --text-bookTitle-font-style: normal;
@@ -602,6 +600,29 @@ a {
 
 a:visited {
   color: var(--sb-link-visited-color);
+}
+
+/* Keyboard focus ring for Safari (and other WebKit browsers), where
+   `webkitTabNavigation.ts` sets `sb-webkit-tab` on <html>. WebKit doesn't draw
+   its default ring on buttons whose native look has been reset (most icon
+   buttons here), so they showed no focus at all. Other browsers keep their
+   own ring. `:where` keeps the specificity at one pseudo-class: any control
+   with its own focus style, or an intentional `outline: none`, still wins. */
+:where(html.sb-webkit-tab)
+  :where(
+    button,
+    a[href],
+    summary,
+    [role="button"],
+    [role="tab"],
+    [role="menuitem"],
+    [role="option"],
+    [role="switch"],
+    [role="checkbox"],
+    [role="radio"]
+  ):focus-visible {
+  outline: 2px solid var(--sb-primary-color);
+  outline-offset: 2px;
 }
 
 /* stylelint-disable seed-bible/use-design-tokens -- reader text sizes are px on purpose: their own

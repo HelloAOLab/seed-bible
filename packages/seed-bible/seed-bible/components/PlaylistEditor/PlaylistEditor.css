@@ -180,10 +180,6 @@
   -webkit-mask-image: url("./icons/scripture.svg");
   mask-image: url("./icons/scripture.svg");
 }
-.sb-pe-icon--settings {
-  -webkit-mask-image: url("./icons/settings.svg");
-  mask-image: url("./icons/settings.svg");
-}
 .sb-pe-icon--trash {
   -webkit-mask-image: url("./icons/trash.svg");
   mask-image: url("./icons/trash.svg");
@@ -1357,6 +1353,12 @@
 .sb-icon-button.sb-pe-step-menu {
   /* stylelint-disable-next-line seed-bible/use-design-tokens -- icon size, not a text size */
   --sb-icon-button-icon-size: 1.5rem;
+}
+
+/* As big as the Delete entry's icon. */
+.sb-context-menu-item .sb-pe-step-menu-settings-icon {
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- icon size, not a text size */
+  font-size: 16px;
 }
 
 /* The menu is portaled out of the editor, past its `--pe-*` colours. */

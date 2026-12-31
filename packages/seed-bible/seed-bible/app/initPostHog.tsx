@@ -5,6 +5,7 @@
 /* eslint-disable no-var */
 
 import { dropErrorNoise } from "./errorNoise";
+import { replacePageViewTitle } from "./pageViewTitle";
 
 if (
   import.meta.env.SSR ||
@@ -92,7 +93,7 @@ if (
     api_host: "https://i.seedbible.org",
     ui_host: "https://us.posthog.com",
     defaults: "2026-05-30",
-    before_send: dropErrorNoise,
+    before_send: [dropErrorNoise, replacePageViewTitle],
   });
 
   posthog.register({});
