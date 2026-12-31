@@ -394,6 +394,7 @@ html {
 
   /* 1rem = 16px for all chrome. Reader glyph size stays in px on
    * `.sb-bible-reader` (`.sb-reader-font-size-*`), its own knob. */
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- this is what 1rem is measured from, so it can't be a rem token */
   font-size: 16px;
 }
 

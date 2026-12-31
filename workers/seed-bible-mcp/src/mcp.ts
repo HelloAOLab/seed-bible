@@ -360,7 +360,7 @@ export function createBibleMcpServer(
     {
       description:
         "Get links that open Seed Bible (https://seedbible.org) at a passage, with its verses highlighted. " +
-        "Optional settings choose the translation, the reader’s language, the theme, the text and menu sizes, a settings page to open, a shared reading session to join, extensions to install, and a compact layout for embedding in a website (which also returns an <iframe> snippet). " +
+        "Optional settings choose the translation, the reader’s language, the theme, the text size, a settings page to open, a shared reading session to join, extensions to install, and a compact layout for embedding in a website (which also returns an <iframe> snippet). " +
         'Several references separated by ";" give one link each.',
       inputSchema: {
         reference: z
