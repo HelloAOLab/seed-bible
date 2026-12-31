@@ -23,6 +23,7 @@ import { computed, signal, useSignalEffect } from "@preact/signals";
 import {
   computePopover,
   TutorialPopoverContent,
+  useTutorialFocus,
   type Rect,
 } from "../Tutorial/Tutorial";
 import type { JSX } from "preact";
@@ -50,6 +51,7 @@ import {
 import {
   useEffect,
   useLayoutEffect,
+  useId,
   useRef,
   useState,
   useCallback,
@@ -342,9 +344,11 @@ export function BibleSelector(props: BibleSelectorProps) {
   // The tip is drawn outside the panel, so it's its own layer on top of it:
   // Tab reaches its buttons, and Escape no longer closes the picker under a
   // tour step (Skip is the way out).
+  const tipId = useId();
+  const initialFocusRef = useTutorialFocus(tutorial, tourStep, popoverRef);
   useModalLayer(popoverRef, {
     enabled: !!tourStep,
-    initialFocusRef: popoverRef,
+    initialFocusRef,
   });
   const [popoverSize, setPopoverSize] = useState<{
     w: number;
@@ -462,6 +466,10 @@ export function BibleSelector(props: BibleSelectorProps) {
       {tourStep && (
         <div
           ref={popoverRef}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby={tipId + "-title"}
+          aria-describedby={tipId + "-body"}
           tabIndex={-1}
           className={`sb-tour-popover${className ? ` ${className}` : ""}`}
           style={
@@ -499,6 +507,7 @@ export function BibleSelector(props: BibleSelectorProps) {
 
           {tutorial && (
             <TutorialPopoverContent
+              tipId={tipId}
               step={tourStep}
               tutorial={tutorial}
               isLastStep={isLastStep}
