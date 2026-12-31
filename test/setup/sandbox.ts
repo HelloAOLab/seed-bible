@@ -21,6 +21,10 @@ const CLOSE_DELAY_MS = 1000;
  * on what was still in flight when the file ended. In a process of its own the
  * same leftovers die with the process. Closing the window a moment late lets
  * them finish; closing it then stops whatever timers remain.
+ *
+ * That doesn't cover imports: Vitest refuses any that start once the file has
+ * ended, window or not. Code that starts one without waiting for it has to
+ * handle it failing, as it would for a user whose download failed.
  */
 if (process.env.VITEST_VM_POOL && typeof window !== "undefined") {
   const sandbox = globalThis as unknown as Record<string, unknown>;
