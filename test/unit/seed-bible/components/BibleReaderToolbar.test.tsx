@@ -5400,9 +5400,9 @@ describe("BibleReaderToolbar — the mobile Today tab", () => {
 /**
  * The mobile bottom bar is fixed at five tabs — Today, You, Bible, Discover,
  * More — and everything else (Saves, Chat, Tabs, extension tools) is
- * reached from the More menu. `?chatFirst=true` does not change that set; on
- * mobile it only lifts Chat to the top of the More menu, and on desktop/laptop
- * it keeps Chat in the labeled toolbar (covered by the desktop suite below).
+ * reached from the More menu. `?chatFirst=true` swaps Chat and Discover: Chat
+ * gets the fourth tab and Discover goes into More. On desktop/laptop it keeps
+ * Chat in the labeled toolbar (covered by the desktop suite below).
  */
 describe("BibleReaderToolbar — the mobile bottom tab bar", () => {
   let container: HTMLDivElement;
@@ -5491,34 +5491,19 @@ describe("BibleReaderToolbar — the mobile bottom tab bar", () => {
   };
 
   it.each([
-    ["without chatFirst", undefined],
-    ["with chatFirst=true", true],
-  ])("shows exactly the five tabs %s", async (_label, chatFirst) => {
+    ["without chatFirst", undefined, "Discover"],
+    ["with chatFirst=true", true, "Chat"],
+  ])("shows exactly the five tabs %s", async (_label, chatFirst, fourth) => {
     await renderToolbar({ chatFirst });
 
     expect(mobileTabLabels()).toEqual([
       "Today",
       "You",
       "Bible",
-      "Discover",
+      fourth,
       "More",
     ]);
   });
-
-  it.each([
-    ["without chatFirst", undefined],
-    ["with chatFirst=true", true],
-  ])(
-    "keeps Saves, Chat and Tabs out of the bar %s",
-    async (_label, chatFirst) => {
-      await renderToolbar({ chatFirst });
-
-      expect(tabButton("Saves")).toBeNull();
-      expect(tabButton("Chat")).toBeNull();
-      expect(tabButton("Tabs")).toBeNull();
-      expect(tabButton("More")).not.toBeNull();
-    }
-  );
 
   it("puts Saves and Tabs in the More menu without chatFirst", async () => {
     await renderToolbar();
@@ -5536,36 +5521,88 @@ describe("BibleReaderToolbar — the mobile bottom tab bar", () => {
     expect(moreMenuLabels()).toContain("Tabs");
   });
 
-  it("keeps Chat reachable from the More menu under chatFirst", async () => {
-    // Chat-first used to hide Chat from this menu because it had a bottom tab
-    // of its own. Now that it does not, hiding it would strand chat with no
-    // way in at all on mobile.
+  it("swaps Chat and Discover between the bar and the More menu under chatFirst", async () => {
     await renderToolbar({ chatFirst: true });
     await openMore();
 
-    expect(moreMenuLabels()).toContain("Chat");
+    expect(moreMenuLabels()).toContain("Discover");
+    expect(moreMenuLabels()).not.toContain("Chat");
   });
 
-  it("keeps Chat in its own place in the More menu under chatFirst", async () => {
-    // Chat-first forces chat *visible*; it does not reorder the menu. The
-    // tools are priority-ordered and chat keeps its own slot among them,
-    // nearer the More tab than the pinned app items. Labels are in on-screen
-    // order, top to bottom, so nearer the tab means later.
+  it("keeps the Discover tab under chatFirst when there is no chat tool", async () => {
     const { state } = await renderToolbar({ chatFirst: true });
-    await registerExtensionTool(state);
-    await openMore();
+    await act(async () => {
+      state.tools.unregisterToolbarTool("open-chat");
+    });
 
-    const labels = moreMenuLabels();
-    expect(labels).toContain("Chat");
-    expect(labels.indexOf("Saves")).toBeLessThan(labels.indexOf("Chat"));
-    expect(labels.indexOf("Saves")).toBeLessThan(
-      labels.indexOf("Extension Tool")
-    );
-    // The extension tool's priority (50) comes before Chat's.
-    expect(labels.indexOf("Chat")).toBeLessThan(
-      labels.indexOf("Extension Tool")
-    );
-    expect(labels.indexOf("Tabs")).toBeLessThan(labels.indexOf("Saves"));
+    expect(mobileTabLabels()).toContain("Discover");
+    await openMore();
+    expect(moreMenuLabels()).not.toContain("Discover");
+  });
+
+  it("opens and closes chat from the Chat tab", async () => {
+    const { state } = await renderToolbar({ chatFirst: true });
+
+    await tap(tabButton("Chat")!);
+    expect(state.sidebar.isChatPanelOpen.value).toBe(true);
+    expect(isActive("Chat")).toBe(true);
+    expect(isActive("More")).toBe(false);
+
+    await tap(tabButton("Chat")!);
+    expect(state.sidebar.isChatPanelOpen.value).toBe(false);
+    expect(isActive("Bible")).toBe(true);
+  });
+
+  it("opens Discover from More, and keeps More lit while it shows", async () => {
+    const { state } = await renderToolbar({ chatFirst: true });
+    await tap(tabButton("Today")!);
+    expect(state.today.isOpen.value).toBe(true);
+
+    await openMore();
+    await tap(moreMenuItem("Discover"));
+    expect(container.querySelector(".sb-more-menu")).toBeNull();
+    expect(state.app.isDiscoverOpen.value).toBe(true);
+    expect(state.today.isOpen.value).toBe(false);
+    expect(isActive("More")).toBe(true);
+
+    // Picking it again leaves it open: a menu entry isn't a toggle.
+    await openMore();
+    await tap(moreMenuItem("Discover"));
+    expect(state.app.isDiscoverOpen.value).toBe(true);
+  });
+
+  it("replaces Discover, Today or the profile when the Chat tab is tapped", async () => {
+    const { state } = await renderToolbar({ chatFirst: true });
+
+    await openMore();
+    await tap(moreMenuItem("Discover"));
+    await tap(tabButton("Chat")!);
+    expect(state.app.isDiscoverOpen.value).toBe(false);
+    expect(isActive("Chat")).toBe(true);
+
+    await tap(tabButton("Today")!);
+    await tap(tabButton("Chat")!);
+    expect(state.today.isOpen.value).toBe(false);
+    expect(isActive("Chat")).toBe(true);
+
+    await tap(tabButton("You")!);
+    expect(state.isProfileOpen.value).toBe(true);
+    await tap(tabButton("Chat")!);
+    expect(state.isProfileOpen.value).toBe(false);
+    expect(isActive("Chat")).toBe(true);
+  });
+
+  it("shows the unread count on the Chat tab, not on More, under chatFirst", async () => {
+    const { state } = await renderToolbar({ chatFirst: true });
+    await act(async () => {
+      const chat = state.chats.createLocalSession();
+      chat.appendMessage({ type: "text", text: "Hello" }, ["someone-else"]);
+    });
+
+    const badge = (label: string) =>
+      tabButton(label)!.querySelector(".sb-reader-toolbar-unread-indicator");
+    expect(badge("Chat")?.textContent).toBe("1");
+    expect(badge("More")).toBeNull();
   });
 
   it("keeps extension tools nearer the More tab than the pinned app items without chatFirst", async () => {
@@ -5582,9 +5619,11 @@ describe("BibleReaderToolbar — the mobile bottom tab bar", () => {
   });
 
   it("opens the chat panel from the More menu", async () => {
-    // Chat-first, because chat's own `isVisible` wants a provider or an
-    // existing chat and this state has neither (see the desktop suite).
-    const { state } = await renderToolbar({ chatFirst: true });
+    const { state } = await renderToolbar();
+    // Chat's own `isVisible` wants a provider or an existing chat.
+    await act(async () => {
+      state.chats.createLocalSession();
+    });
     expect(state.sidebar.isChatPanelOpen.value).toBe(false);
 
     await openMore();
@@ -5636,8 +5675,7 @@ describe("BibleReaderToolbar — the mobile bottom tab bar", () => {
   it("closes Chat when opening Saves from More", async () => {
     const { state } = await renderToolbar({ chatFirst: true });
 
-    await openMore();
-    await tap(moreMenuItem("Chat"));
+    await tap(tabButton("Chat")!);
     expect(state.sidebar.isChatPanelOpen.value).toBe(true);
 
     await openMore();
@@ -5648,7 +5686,10 @@ describe("BibleReaderToolbar — the mobile bottom tab bar", () => {
   });
 
   it("closes Chat when opening Discover, Today, or Bible", async () => {
-    const { state } = await renderToolbar({ chatFirst: true });
+    const { state } = await renderToolbar();
+    await act(async () => {
+      state.chats.createLocalSession();
+    });
     const searchTab = tabButton("Discover");
     const todayTab = tabButton("Today");
     const bibleTab = tabButton("Bible");
@@ -5677,20 +5718,24 @@ describe("BibleReaderToolbar — the mobile bottom tab bar", () => {
     expect(state.sidebar.isChatPanelOpen.value).toBe(false);
   });
 
-  it.each([["1"], ["yes"], ["false"], ["TRUE "], [""], ["TRUE"]])(
-    "shows the same five tabs whatever chatFirst=%j says",
-    async (value) => {
-      await renderToolbar({ chatFirst: value });
+  it.each([
+    ["1", "Discover"],
+    ["yes", "Discover"],
+    ["false", "Discover"],
+    ["TRUE ", "Discover"],
+    ["", "Discover"],
+    ["TRUE", "Chat"],
+  ])("with chatFirst=%j the fourth tab is %s", async (value, fourth) => {
+    await renderToolbar({ chatFirst: value });
 
-      expect(mobileTabLabels()).toEqual([
-        "Today",
-        "You",
-        "Bible",
-        "Discover",
-        "More",
-      ]);
-    }
-  );
+    expect(mobileTabLabels()).toEqual([
+      "Today",
+      "You",
+      "Bible",
+      fourth,
+      "More",
+    ]);
+  });
 });
 
 describe("BibleReaderToolbar — chat-first desktop / laptop toolbar", () => {
@@ -5915,33 +5960,14 @@ describe("BibleReaderToolbar — chat-first viewport resize", () => {
     });
   }
 
-  const openChatFromMoreMenu = async () => {
-    const moreButton = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="More"]'
-    );
-    if (!moreButton) throw new Error("The More button did not render.");
-    await act(async () => {
-      moreButton.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    });
-    const chatItem = Array.from(
-      container.querySelectorAll<HTMLButtonElement>(".sb-more-menu-item")
-    ).find((item) => item.textContent?.includes("Chat"));
-    if (!chatItem) throw new Error("Chat was not in the More menu.");
-    await act(async () => {
-      chatItem.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    });
-  };
-
-  it("moves Chat from the More menu into the labeled toolbar when growing to desktop", async () => {
+  it("moves Chat from its mobile tab into the labeled toolbar when growing to desktop", async () => {
     const state = await mountAtWidth(MOBILE_VIEWPORT_WIDTH);
     expect(state.app.isMobile.value).toBe(true);
-    // Mobile keeps its five tabs whatever chat-first says, so Chat is in the
-    // More menu rather than the bar.
     expect(
       container.querySelector(
         '.sb-reader-toolbar-mobile-layout button[aria-label="Chat"]'
       )
-    ).toBeNull();
+    ).not.toBeNull();
 
     await resizeTo(1200);
     expect(state.app.isMobile.value).toBe(false);
@@ -5970,13 +5996,17 @@ describe("BibleReaderToolbar — chat-first viewport resize", () => {
       Array.from(
         container.querySelectorAll(".sb-reader-toolbar-mobile-tab-label")
       ).map((el) => el.textContent)
-    ).toEqual(["Today", "You", "Bible", "Discover", "More"]);
+    ).toEqual(["Today", "You", "Bible", "Chat", "More"]);
   });
 
   it("keeps the chat panel open across a mobile ↔ desktop resize under chat-first", async () => {
     const state = await mountAtWidth(MOBILE_VIEWPORT_WIDTH);
 
-    await openChatFromMoreMenu();
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('button[aria-label="Chat"]')!
+        .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
     expect(state.sidebar.isChatPanelOpen.value).toBe(true);
 
     await resizeTo(1200);
