@@ -98,6 +98,7 @@ import { usePublishSlotHeight } from "./usePublishSlotHeight";
 import { useWidthAtLeast } from "./useWidthAtLeast";
 import {
   ReturnToStepButton,
+  currentScriptureNoteItem,
   ScriptureNotePopover,
 } from "../ScriptureNote/ScriptureNote";
 import {
@@ -4808,6 +4809,9 @@ export function BibleReader(props: BibleReaderProps) {
     playingHere.tab?.id === currentSlot.tab.id
       ? playingHere
       : null;
+  // Whether or not the note is hidden, so the video keeps its size when the
+  // reader hides the note or shows it again.
+  const stepHasNote = !!currentScriptureNoteItem(scriptureNotePlaying);
 
   return (
     <div
@@ -5176,7 +5180,7 @@ export function BibleReader(props: BibleReaderProps) {
               discoverBelow ? " sb-bible-reader-content--discover-below" : ""
             }${inlineVideoPanel ? " sb-bible-reader-content--inline-video" : ""}${
               hasRoomBeside ? " sb-bible-reader-content--room-beside" : ""
-            }`}
+            }${stepHasNote ? " sb-bible-reader-content--with-note" : ""}`}
           >
             <div className="sb-bible-reader-main-content">
               {renderMainContent()}

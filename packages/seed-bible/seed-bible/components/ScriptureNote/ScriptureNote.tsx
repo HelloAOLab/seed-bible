@@ -71,6 +71,13 @@ const DOCK_INSET = 16;
  * scrolls inside it; with less room than this it docks in the corner instead.
  */
 const MIN_UNDERNEATH_HEIGHT = 160;
+/**
+ * The least height, in rem, a note can be squeezed to by a player above the
+ * text: its heading, its buttons and about two lines between them.
+ */
+const MIN_NOTE_HEIGHT_REM = 10;
+/** The 1rem the popover's `max-height` keeps from each edge of its layer. */
+const NOTE_EDGES_REM = 2;
 
 interface Box {
   top: number;
@@ -118,6 +125,13 @@ function visibleReaderBox(root: HTMLElement): Box | null {
     right: window.innerWidth,
     bottom: window.innerHeight - readBottomChromeInset(),
   });
+}
+
+/** The least room a note needs, edges included. In rem so it follows UI Size. */
+function minNoteRoom(): number {
+  const rem =
+    parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  return (MIN_NOTE_HEIGHT_REM + NOTE_EDGES_REM) * rem;
 }
 
 /** The on-screen box of the reader's inline video player, if one is showing. */
@@ -183,9 +197,12 @@ function fitsFrame(
  * scrolled out of view, or — with `pointAtPassage` false — while the reader
  * is showing some other passage.
  *
- * It never covers the inline video player. A player stuck above the text
+ * It keeps clear of the inline video player. A player stuck above the text
  * column takes its strip out of the reader, along with the verses scrolled
- * under it; a player beside the column rules out any spot overlapping it.
+ * under it; a player beside the column rules out any spot overlapping it. The
+ * exception is a window too short for both: when the player above leaves less
+ * than `minNoteRoom`, the note docks at the bottom and covers as much of the
+ * player as it needs to stay readable.
  */
 function placePopover(
   root: HTMLElement,
@@ -212,8 +229,15 @@ function placePopover(
     player.left <= column.left &&
     player.right >= column.right &&
     player.bottom < visibleFrame.bottom;
+  const crampedByPlayer =
+    playerAbove && visibleFrame.bottom - player.bottom < minNoteRoom();
   const frame: Box = playerAbove
-    ? { ...visibleFrame, top: player.bottom }
+    ? {
+        ...visibleFrame,
+        top: crampedByPlayer
+          ? Math.max(visibleFrame.top, visibleFrame.bottom - minNoteRoom())
+          : player.bottom,
+      }
     : visibleFrame;
   const obstacle = playerAbove ? null : player;
   const size = { w: frame.right - frame.left, h: frame.bottom - frame.top };
@@ -244,7 +268,9 @@ function placePopover(
       ? intersect({ ...box, left: column.left, right: column.right }, frame)
       : box;
 
-  const visible = (pointAtPassage ? passageBoxes(root, item) : [])
+  const visible = (
+    pointAtPassage && !crampedByPlayer ? passageBoxes(root, item) : []
+  )
     .map((box) => intersect(box, frame))
     .filter((box): box is Box => !!box);
   const candidates: Box[] = [];

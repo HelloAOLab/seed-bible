@@ -1439,6 +1439,18 @@
   }
 }
 
+/* A playing step's note only gets the room under a player above the text, so
+   in a short window the player narrows, which makes its 16:9 video shorter.
+   The 29rem is what the rest of the window needs: the reader's header, the
+   player's title row, the note and the bottom toolbar. The layouts beside the
+   text below lift this. */
+.sb-bible-reader-content--with-note .sb-inline-video-slot > .sb-inline-video {
+  max-width: min(
+    var(--sb-scripture-width, 68ch),
+    max(18rem, calc((100dvh - 29rem) * 16 / 9))
+  );
+}
+
 /* Beside the scripture, above the compact Discover panel, both sticking while
    the chapter scrolls. The panel sticks just below the player (the slot
    publishes its height), so the two never overlap. Only when the reader
@@ -1463,6 +1475,10 @@
       margin-top: 0;
       padding: 0;
       background: none;
+
+      & > .sb-inline-video {
+        max-width: none;
+      }
     }
 
     & > .sb-bible-reader-discover-panel {
@@ -1493,6 +1509,10 @@
       margin-top: 0;
       padding: 0;
       background: none;
+
+      & > .sb-inline-video {
+        max-width: none;
+      }
     }
 
     /* `contain` keeps the panel's one-line item descriptions from setting
@@ -1533,6 +1553,10 @@
       margin-top: 0;
       padding: 0;
       background: none;
+
+      & > .sb-inline-video {
+        max-width: none;
+      }
     }
 
     /* `contain` keeps the panel's one-line item descriptions from setting

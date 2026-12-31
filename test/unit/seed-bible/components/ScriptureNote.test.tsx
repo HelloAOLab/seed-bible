@@ -484,6 +484,32 @@ describe("ScriptureNotePopover", () => {
       expect(popoverBox().top).toBeGreaterThanOrEqual(300);
     });
 
+    it("keeps a readable height at the bottom, over the player, when a player above the text leaves too little room", async () => {
+      layOutReader({ 16: 710, 17: 740 });
+      // 68px left under the player, in a 768px-tall window.
+      openPlayer(rect(0, 0, 1024, 700));
+      renderPopover(createPlayingState([playlist([noted])]));
+
+      await waitFor(() => !!popover());
+      expect(popover()!.classList).toContain(
+        "sb-scripture-note-popover--docked"
+      );
+      // The note may be as tall as its layer, less 1rem at each edge.
+      const layer = popover()!.parentElement!.style;
+      expect(parseFloat(layer.height) - 32).toBe(160);
+      expect(parseFloat(layer.top) + parseFloat(layer.height)).toBe(768);
+    });
+
+    it("stays below the player while there's just enough room there", async () => {
+      layOutReader({ 16: 600, 17: 640 });
+      // 192px left: the least a note needs, edges included.
+      openPlayer(rect(0, 0, 1024, 576));
+      renderPopover(createPlayingState([playlist([noted])]));
+
+      await waitFor(() => !!popover());
+      expect(parseFloat(popover()!.parentElement!.style.top)).toBe(576);
+    });
+
     it("docks in the other corner when the player fills its usual one", async () => {
       layOutReader({ 16: 2000, 17: 2040 });
       const player = rect(500, 680, 340, 260);

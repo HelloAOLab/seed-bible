@@ -9471,6 +9471,30 @@ describe("BibleReader — a playing playlist's text and link steps", () => {
     expect(page()?.querySelector("button")).toBeNull();
   });
 
+  it("makes room for a passage's note on desktop, even while it's hidden, and only on steps that have one", async () => {
+    const passage = {
+      type: "bible-verse",
+      ref: { bookId: "GEN", chapter: 1, verse: 1 },
+    } as const;
+    const playing = renderStep(
+      [{ ...passage, note: "<p>Look.</p>" }, passage],
+      {
+        compact: false,
+      }
+    );
+    const makesRoom = () =>
+      container.querySelector(".sb-bible-reader-content--with-note") !== null;
+    expect(makesRoom()).toBe(true);
+
+    act(() => playing.setNoteExpanded(false));
+    expect(makesRoom()).toBe(true);
+
+    await act(async () => {
+      await playing.jumpTo(1);
+    });
+    expect(makesRoom()).toBe(false);
+  });
+
   it("puts a step's title in the reader's heading on desktop, in place of the chapter's", async () => {
     renderStep([NOTE], { compact: false });
 
