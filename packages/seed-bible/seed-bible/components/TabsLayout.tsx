@@ -1,3 +1,4 @@
+import { handleReaderTabOrder } from "./BibleReader/readerTabOrder";
 import { MOUSE_FOCUS_ATTRIBUTE } from "../app/keyboardNav";
 import {
   BibleReader,
@@ -1106,6 +1107,7 @@ export function TabSlotReader(props: TabSlotReaderProps) {
     <div
       className={`sb-pane-reader${isCompactReader ? " sb-pane-reader-mobile" : ""}`}
       ref={slotScrollerRefCallback}
+      onKeyDown={(event) => handleReaderTabOrder(event, event.currentTarget)}
     >
       <BibleReader
         currentSlot={slot}

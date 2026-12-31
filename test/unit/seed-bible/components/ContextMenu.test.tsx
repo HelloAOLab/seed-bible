@@ -4,6 +4,7 @@ import {
   ContextMenu,
   ContextMenuItem,
   ContextMenuWithButton,
+  closeContextMenus,
 } from "@packages/seed-bible/seed-bible/components/ContextMenu/ContextMenu";
 
 function createDomRect(partial: Partial<DOMRect> = {}): DOMRect {
@@ -355,5 +356,90 @@ describe("ContextMenu", () => {
     expect(document.body.querySelector('[role="menu"]')?.textContent).toContain(
       "Playlist"
     );
+  });
+
+  describe("a picker with a search box and no menu items", () => {
+    const tab = (shiftKey = false) => {
+      const event = new KeyboardEvent("keydown", {
+        key: "Tab",
+        shiftKey,
+        bubbles: true,
+        cancelable: true,
+      });
+      act(() => {
+        document.activeElement!.dispatchEvent(event);
+      });
+      return event;
+    };
+
+    beforeEach(() => {
+      act(() => {
+        render(
+          <>
+            <button id="behind">Behind</button>
+            <ContextMenuWithButton label="Pick">
+              <input id="search" />
+              <button id="row1">One</button>
+              <button id="row2">Two</button>
+            </ContextMenuWithButton>
+          </>,
+          container
+        );
+      });
+      const trigger = container.querySelector<HTMLElement>(
+        ".sb-context-menu-button"
+      )!;
+      trigger.focus();
+      act(() => trigger.click());
+    });
+
+    it("takes focus when it opens, so keys no longer act on the page behind", () => {
+      expect(document.activeElement?.id).toBe("search");
+    });
+
+    it("gives focus back to its button when something is picked", () => {
+      const trigger = container.querySelector<HTMLElement>(
+        ".sb-context-menu-button"
+      )!;
+      act(() => {
+        document.getElementById("row1")!.click();
+        closeContextMenus();
+      });
+      expect(document.querySelector('[role="menu"]')).toBeNull();
+      expect(document.activeElement).toBe(trigger);
+    });
+
+    it("leaves focus where it is after a click elsewhere closes it", () => {
+      const behind = document.getElementById("behind")!;
+      act(() => {
+        behind.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+        behind.focus();
+      });
+      expect(document.querySelector('[role="menu"]')).toBeNull();
+      expect(document.activeElement).toBe(behind);
+    });
+
+    it("does not pull focus back after a click on empty page closes it", () => {
+      act(() => {
+        document.body.dispatchEvent(
+          new MouseEvent("mousedown", { bubbles: true })
+        );
+        (document.activeElement as HTMLElement).blur();
+      });
+      expect(document.querySelector('[role="menu"]')).toBeNull();
+      expect(document.activeElement).toBe(document.body);
+    });
+
+    it("keeps Tab inside, wrapping at both ends, and stays open", () => {
+      tab();
+      expect(document.activeElement?.id).toBe("row1");
+      tab();
+      expect(document.activeElement?.id).toBe("row2");
+      expect(tab().defaultPrevented).toBe(true);
+      expect(document.activeElement?.id).toBe("search");
+      tab(true);
+      expect(document.activeElement?.id).toBe("row2");
+      expect(document.querySelector('[role="menu"]')).not.toBeNull();
+    });
   });
 });

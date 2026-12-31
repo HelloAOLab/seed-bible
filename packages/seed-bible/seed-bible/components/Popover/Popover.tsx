@@ -41,6 +41,11 @@ export interface UsePopoverOptions {
    * something else holds it open and owns the keyboard (a tour step).
    */
   dismissible?: boolean;
+  /**
+   * When it returns true, Tab moves around inside the popover and never
+   * closes it. For one that holds fields and lists to work in, not actions.
+   */
+  trapTab?: () => boolean;
 }
 
 /**
@@ -64,6 +69,7 @@ export function usePopover(options: UsePopoverOptions): {
     returnFocusRef,
     gap = DEFAULT_GAP_PX,
     dismissible = true,
+    trapTab,
   } = options;
   const order = useRef(0);
   const wasOpen = useRef(false);
@@ -165,7 +171,26 @@ export function usePopover(options: UsePopoverOptions): {
       if (event.key !== "Tab") return;
       if (newer().length > 0) return;
       if (event.defaultPrevented) return;
-      if (!contentRef.current?.contains(event.target as Node | null)) return;
+      const content = contentRef.current;
+      if (!content?.contains(event.target as Node | null)) return;
+      if (trapTab?.()) {
+        const stops = Array.from(
+          content.querySelectorAll<HTMLElement>(FOCUSABLE)
+        ).filter((el) => getComputedStyle(el).visibility !== "hidden");
+        event.preventDefault();
+        if (stops.length === 0) return;
+        const at = stops.indexOf(document.activeElement as HTMLElement);
+        const step = event.shiftKey ? -1 : 1;
+        // Not found (focus on the popover itself) starts from the matching end.
+        const next =
+          at < 0
+            ? event.shiftKey
+              ? stops.length - 1
+              : 0
+            : (at + step + stops.length) % stops.length;
+        stops[next]!.focus();
+        return;
+      }
       // Tab would leave a popover that sits at the end of the page for the
       // browser's own controls. Close it and put focus on the trigger. Tab
       // then carries on from there to the next control; Shift+Tab is held

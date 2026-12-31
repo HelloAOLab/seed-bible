@@ -456,6 +456,35 @@ describe("TabSlotReader integration", () => {
     container.remove();
   });
 
+  it("Tab from the scripture reaches the buttons under it before Discover", () => {
+    const { slot, readingState } = createFixture();
+    renderTabSlotReader(slot, readingState, createDesktopState(), container);
+    const pane = container.querySelector(".sb-pane-reader") as HTMLElement;
+    // The real chapter text and columns, with the buttons below them, are
+    // stood in for by plain elements: what's under test is the pane's keys.
+    pane
+      .querySelectorAll(
+        ".sb-bible-reader-main-content, .sb-bible-reader-side-column, .sb-below-reader-toolbar"
+      )
+      .forEach((node) => node.remove());
+    pane.insertAdjacentHTML(
+      "beforeend",
+      `<div class="sb-bible-reader-main-content"><span id="v" tabindex="0">v</span></div>
+       <div class="sb-bible-reader-side-column"><button id="d">Discover</button></div>
+       <div class="sb-below-reader-toolbar"><button id="p">Pill</button></div>`
+    );
+    const verse = pane.querySelector<HTMLElement>("#v")!;
+    verse.focus();
+    verse.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Tab",
+        bubbles: true,
+        cancelable: true,
+      })
+    );
+    expect(document.activeElement?.id).toBe("p");
+  });
+
   it("saves scroll position in non-mobile layout", () => {
     const { slot, readingState } = createFixture();
     const state = createDesktopState();

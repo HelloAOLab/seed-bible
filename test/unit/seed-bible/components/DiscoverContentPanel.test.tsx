@@ -3145,6 +3145,10 @@ describe("DiscoverContentPanel", () => {
       expect(modalContainer.textContent).toContain(
         "Delete the annotation on GEN 1? This can't be undone."
       );
+      // Cancel, the first button, takes focus so the keyboard starts in the modal.
+      expect(document.activeElement).toBe(
+        modalContainer.querySelector(".sb-session-settings-cancel")
+      );
 
       await act(async () => {
         modalContainer

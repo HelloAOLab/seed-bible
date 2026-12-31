@@ -43,8 +43,9 @@ describe("openConfirmDeleteModal", () => {
   });
 
   /** Opens the modal and renders it, as the modal host would. */
-  function openAndRender() {
+  function openAndRender(extra: { focusFirstButton?: boolean } = {}) {
     openConfirmDeleteModal(modals, {
+      ...extra,
       id: MODAL_ID,
       title: "Delete thing?",
       message: () => "Delete this thing?",
@@ -86,6 +87,16 @@ describe("openConfirmDeleteModal", () => {
       await Promise.resolve();
     });
   }
+
+  it("puts focus on the first button when asked to", () => {
+    const { cancelButton } = openAndRender({ focusFirstButton: true });
+    expect(document.activeElement).toBe(cancelButton);
+  });
+
+  it("leaves focus alone unless asked to", () => {
+    openAndRender();
+    expect(document.activeElement).toBe(document.body);
+  });
 
   it("deletes once when Delete is tapped again while the first delete is running", async () => {
     const { deleteButton, cancelButton } = openAndRender();

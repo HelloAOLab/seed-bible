@@ -1479,5 +1479,6 @@ export function openDeleteAnnotationConfirm(
         defaultValue: "Couldn't delete the annotation.",
       }),
     toast,
+    focusFirstButton: true,
   });
 }
