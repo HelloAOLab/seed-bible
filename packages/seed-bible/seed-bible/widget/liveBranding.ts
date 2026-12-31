@@ -3,7 +3,10 @@ import {
   type WebsiteBranding,
 } from "../managers/websiteBranding";
 
-const RECORDS_URL = "https://auth.seedbible.org/api/v2/records/data";
+/** The Custom Branding to show, in the address the widget is loaded from. */
+export const WIDGET_BRANDING_PARAM = "customization";
+
+const RECORDS_SERVER = "https://auth.seedbible.org";
 /** The widget waits for this before it shows, so not for long. */
 const TIMEOUT_MS = 3000;
 
@@ -16,48 +19,56 @@ export function splitLocator(locator: string): [string, string] | null {
     : null;
 }
 
-async function readRecord(
-  [recordName, address]: [string, string],
-  fetchRecord: typeof fetch,
-  signal: AbortSignal
-): Promise<unknown> {
-  const response = await fetchRecord(
-    `${RECORDS_URL}?${new URLSearchParams({ recordName, address })}`,
-    { credentials: "omit", referrerPolicy: "no-referrer", signal }
-  );
-  const body = (await response.json()) as { success?: unknown; data?: unknown };
-  if (body.success !== true) {
-    throw new Error(`Seed Bible answered ${response.status}`);
+/**
+ * A Custom Branding's name, logo and colors as they are now. Throws when they
+ * can't be found in time. The host server uses this too, to put them in the
+ * script (`server/widgetBranding.ts`).
+ */
+export async function loadBranding(
+  locator: string,
+  {
+    fetch: fetchRecord,
+    recordsServer = RECORDS_SERVER,
+    timeoutMs = TIMEOUT_MS,
+  }: { fetch: typeof fetch; recordsServer?: string; timeoutMs?: number }
+): Promise<WebsiteBranding> {
+  const signal = AbortSignal.timeout(timeoutMs);
+  const read = async ([recordName, address]: [string, string]) => {
+    const response = await fetchRecord(
+      `${recordsServer}/api/v2/records/data?${new URLSearchParams({ recordName, address })}`,
+      { credentials: "omit", referrerPolicy: "no-referrer", signal }
+    );
+    const body = (await response.json()) as {
+      success?: unknown;
+      data?: unknown;
+    };
+    if (body.success !== true) {
+      throw new Error(`Seed Bible answered ${response.status}`);
+    }
+    return body.data;
+  };
+
+  let record = await read(splitLocator(locator)!);
+  // One that was moved leaves a note saying where it went.
+  const moved = (record as { movedTo?: { recordName: string; id: string } })
+    ?.movedTo;
+  if (moved) {
+    record = await read([moved.recordName, moved.id]);
   }
-  return body.data;
+  const branding = readWebsiteBranding(record, locator);
+  if (!branding) {
+    throw new Error("That isn't a Custom Branding.");
+  }
+  return branding;
 }
 
-/**
- * A Custom Branding's name, logo and colors as they are now. Null, with a
- * console warning, when they can't be found in time.
- */
+/** The same, but null with a console warning when they can't be found. */
 export async function fetchBranding(
   locator: string,
   fetchRecord: typeof fetch
 ): Promise<WebsiteBranding | null> {
   try {
-    const signal = AbortSignal.timeout(TIMEOUT_MS);
-    let record = await readRecord(splitLocator(locator)!, fetchRecord, signal);
-    // One that was moved leaves a note saying where it went.
-    const moved = (record as { movedTo?: { recordName: string; id: string } })
-      ?.movedTo;
-    if (moved) {
-      record = await readRecord(
-        [moved.recordName, moved.id],
-        fetchRecord,
-        signal
-      );
-    }
-    const branding = readWebsiteBranding(record, locator);
-    if (!branding) {
-      throw new Error("That isn't a Custom Branding.");
-    }
-    return branding;
+    return await loadBranding(locator, { fetch: fetchRecord });
   } catch (err) {
     console.warn(
       `Seed Bible widget: couldn't load the Custom Branding '${locator}', so it looks the way the code on this page says.`,

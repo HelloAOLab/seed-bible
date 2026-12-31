@@ -38,8 +38,18 @@ NODE_ENV=production bun run server/dist/index.js
 | `POST /api/notifications/friend-request`          | Pushes a just-sent friend request to its target.  |
 | `POST /api/customization-analytics`               | A Custom Branding's visitor numbers (see below).  |
 | `GET /api/tls-allowed?domain=<host>`              | Certificate check for the HTTPS proxy (below).    |
+| `GET /widget.js?customization=<recordName>.<id>`  | The website widget with that branding's look.     |
 | `GET /branch-sw.js`                               | The root branch's own service worker (alpha).     |
 | `GET /branch-manifest.webmanifest`                | The root branch's own web app manifest (alpha).   |
+
+`/widget.js` is the website widget ([docs/website-widget.md](../docs/website-widget.md)),
+sent from the asset host. With `?customization=`, and for a branch build's own
+copy too, the host puts that Custom Branding's current name, logo and colors in
+the script ([widgetBranding.ts](widgetBranding.ts)), so the widget doesn't have
+to look them up. It reads them from `RECORDS_ENDPOINT`, waits up to 2 seconds
+and keeps them for a minute; browsers keep the script for 5. If it can't get
+them it sends the plain script, and the widget looks them up itself. A CDN put
+in front of the host must include the query string in its cache key.
 
 The two `/api/notifications/*` routes are the push relay
 ([notifications.ts](notifications.ts)); the dev server answers them too. What

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readWebsiteBranding } from "../../../../packages/seed-bible/seed-bible/managers/websiteBranding";
 import {
   buildWidgetLink,
   findWidgetExtension,
@@ -785,7 +786,6 @@ describe("startWidget", () => {
   describe("a Custom Branding looked up each time", () => {
     const branding = "studio.name.customization_1";
     const inCode = {
-      branding,
       name: "Old Bible",
       logo: "https://example.org/old.png",
       colors: "#ffffff #111111 #123456 #ffffff",
@@ -803,6 +803,11 @@ describe("startWidget", () => {
           logoUrl: "https://example.org/white.png",
         },
       ],
+    };
+    const brandedScript = (id = branding) => {
+      const script = makeScript(inCode);
+      script.src = `https://seedbible.org/widget.js?customization=${id}`;
+      return script;
     };
     const serve = (records: Record<string, unknown>) =>
       vi.fn(async (input: RequestInfo | URL) => {
@@ -844,17 +849,34 @@ describe("startWidget", () => {
     };
 
     it("shows its current name, logo and colors, not those in the code", async () => {
-      const host = await start(
-        makeScript(inCode),
-        serve({ [branding]: RECORD })
-      );
+      const host = await start(brandedScript(), serve({ [branding]: RECORD }));
 
       expect(lookOf(host)).toEqual(NEW_LOOK);
     });
 
+    it("doesn't look it up when it came with the script", async () => {
+      const fetchRecord = serve({ [branding]: RECORD });
+      const host = await startWidget(brandedScript(), {
+        doc: document,
+        pageUrl: PAGE,
+        languages: ["en"],
+        words: WORDS,
+        branding: readWebsiteBranding(RECORD, branding),
+        storage: localStorage,
+        fetch: fetchRecord,
+      });
+
+      expect(lookOf(host)).toEqual(NEW_LOOK);
+      expect(
+        vi
+          .mocked(fetchRecord)
+          .mock.calls.some(([url]) => String(url).includes("auth."))
+      ).toBe(false);
+    });
+
     it("follows one that was moved", async () => {
       const host = await start(
-        makeScript(inCode),
+        brandedScript(),
         serve({
           [branding]: { movedTo: { recordName: "church", id: "c_2" } },
           "church.c_2": RECORD,
@@ -866,7 +888,7 @@ describe("startWidget", () => {
 
     it("drops a logo and colors it no longer has", async () => {
       const host = await start(
-        makeScript(inCode),
+        brandedScript(),
         serve({
           [branding]: {
             name: "Grace Church",
@@ -894,7 +916,7 @@ describe("startWidget", () => {
       ],
     ])("keeps the look in the code when it %s", async (_, fetchRecord) => {
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-      const host = await start(makeScript(inCode), fetchRecord);
+      const host = await start(brandedScript(), fetchRecord);
 
       expect(lookOf(host)).toMatchObject({
         name: "Old Bible",
@@ -911,7 +933,7 @@ describe("startWidget", () => {
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       const fetchRecord = serve({});
       await start(makeScript({ name: "Old Bible" }), fetchRecord);
-      await start(makeScript({ branding: "grace" }), fetchRecord);
+      await start(brandedScript("grace"), fetchRecord);
 
       expect(
         vi
