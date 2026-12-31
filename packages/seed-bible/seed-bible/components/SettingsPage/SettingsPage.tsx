@@ -247,6 +247,7 @@ function DisplayAndThemeSettingsView(props: { state: SeedBibleState }) {
 
       <ThemeGallery
         state={state}
+        layout={isMobile ? "strip" : "grid"}
         className="sb-settings-section"
         headingClassName="sb-settings-subheading"
       />
