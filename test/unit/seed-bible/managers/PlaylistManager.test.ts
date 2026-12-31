@@ -6325,16 +6325,19 @@ describe("createPlaylistManager", () => {
 
       /**
        * Fails the page's read of the playlist, holds the read that starts
-       * playback until `finishFirstPlayback`, and answers any after those.
+       * playback until `finishFirstPlayback` or `failFirstPlayback`, and
+       * answers any after those.
        */
       const holdFirstPlayback = () => {
         const found = { success: true, data: twoSteps() };
         let finishFirstPlayback: () => void = () => {};
+        let failFirstPlayback: () => void = () => {};
         const reads = [
           () => Promise.reject(new Error("offline")),
           () =>
-            new Promise((resolve) => {
+            new Promise((resolve, reject) => {
               finishFirstPlayback = () => resolve(found);
+              failFirstPlayback = () => reject(new Error("offline"));
             }),
         ];
         getDataMock.mockImplementation(
@@ -6343,8 +6346,73 @@ describe("createPlaylistManager", () => {
               ? (reads.shift()?.() ?? found)
               : { success: false, errorCode: "data_not_found" }
         );
-        return { finishFirstPlayback: () => finishFirstPlayback() };
+        return {
+          finishFirstPlayback: () => finishFirstPlayback(),
+          failFirstPlayback: () => failFirstPlayback(),
+        };
       };
+
+      const CHAPTER_PATH = "/en/AAB/john/3";
+      /** The app open on a chapter, then sent to a playlist still loading. */
+      const arriveWhileLoading = async () => {
+        const manager = makeManager(
+          null,
+          undefined,
+          `http://localhost:3000${CHAPTER_PATH}`
+        );
+        await flush();
+        const held = holdFirstPlayback();
+        lastNavigation.push("/en/playlist/user-1.playlist-1/my-playlist/1");
+        await flush();
+        return { manager, ...held };
+      };
+
+      it("doesn't start a playlist that loads after the reader has left its path", async () => {
+        const { manager, finishFirstPlayback } = await arriveWhileLoading();
+
+        lastNavigation.push(CHAPTER_PATH);
+        finishFirstPlayback();
+        await flush();
+
+        expect(manager.playing.value).toBeNull();
+      });
+
+      it("doesn't replace a playlist started while another was loading", async () => {
+        const { manager, finishFirstPlayback } = await arriveWhileLoading();
+
+        manager.startPlaying(makePlaylist({ id: "playlist-2" }));
+        finishFirstPlayback();
+        await flush();
+
+        expect(manager.playing.value?.playlists.value[0]?.id).toBe(
+          "playlist-2"
+        );
+      });
+
+      it("still counts a playlist as played when a late attempt fails while it plays", async () => {
+        const tab = makeTab("tab-1", selectTranslationAndChapterMock);
+        const manager = makeManager(
+          null,
+          makeTabs(tab),
+          `http://localhost:3000${CHAPTER_PATH}`
+        );
+        await flush();
+        const { failFirstPlayback } = holdFirstPlayback();
+        lastNavigation.push("/en/playlist/user-1.playlist-1/my-playlist/1");
+        await flush();
+
+        // As a shared session does, which doesn't go through `startPlaying`.
+        tab.readingState.enableExtension("playlist", {
+          playlists: [twoSteps()],
+          queue: twoSteps().items,
+          step: 0,
+        });
+        failFirstPlayback();
+        await flush();
+        tab.readingState.disableExtension("playlist");
+
+        expect(manager.playlistPagePlayed.value).toBe(true);
+      });
 
       it("keeps the reader's place after trying again when the first attempt loads late", async () => {
         const manager = makeManager(

@@ -3478,6 +3478,13 @@ export function createPlaylistManager(
   };
 
   /**
+   * Goes up whenever a playlist starts, or the reader leaves an address that
+   * asked for one, so a {@link startPlayingLocator} still loading knows that
+   * something newer has replaced it.
+   */
+  let latestStart = 0;
+
+  /**
    * Starts playing the given playlist(s) at `initialStep`, by enabling the
    * playlist reading extension on the target tab (a shared-session tab if there
    * is one, otherwise the selected tab) with the playback state as its data. A
@@ -3497,6 +3504,7 @@ export function createPlaylistManager(
     initialStep = 0,
     options?: StartPlayingOptions
   ): PlayingState | null => {
+    latestStart += 1;
     const playlists = Array.isArray(playlist) ? playlist : [playlist];
     // Play on the active tab only. Other tabs keep their own playlist
     // playback, so one playlist does not take over another tab's queue.
@@ -3619,15 +3627,11 @@ export function createPlaylistManager(
     });
   };
 
-  /** Numbers each {@link startPlayingLocator}, so the newest one wins. */
-  let latestLocatorStart = 0;
-
   /**
    * Loads a playlist by locator and plays it at `stepIndex` (0-based). Reuses
    * the playlist a playlist page already loaded for the same locator. Resolves
    * once the reader has moved to that step, so the server can render it. Does
-   * nothing if a newer call began while this one was loading, so a slow load
-   * can't restart playback the reader has moved on in.
+   * nothing if the reader started something else or left while it was loading.
    */
   const startPlayingLocator = async (
     locator: string,
@@ -3639,14 +3643,14 @@ export function createPlaylistManager(
       return;
     }
     const { recordName, address: id } = parsed;
-    const start = ++latestLocatorStart;
+    const start = ++latestStart;
     try {
       const loaded = playlistPageLoader.page.peek();
       const playlist =
         loaded?.locator === locator
           ? loaded.item
           : await loadPlaylist(recordName, id);
-      if (start !== latestLocatorStart) {
+      if (start !== latestStart) {
         return;
       }
       const state = startPlayingNow(playlist, stepIndex ?? 0, {
@@ -3658,7 +3662,11 @@ export function createPlaylistManager(
     } catch (err) {
       console.error("Failed to load playlist for playback:", err);
       // Nothing plays here any more, so the page loader's failures count again.
-      if (start === latestLocatorStart && playedLocator.peek() === locator) {
+      if (
+        start === latestStart &&
+        !isPlayingAtUrl.peek() &&
+        playedLocator.peek() === locator
+      ) {
         playedLocator.value = null;
       }
     }
@@ -4544,6 +4552,9 @@ export function createPlaylistManager(
       navigation.currentUrl.value,
       navigation.basePath
     );
+    if (!request) {
+      latestStart += 1;
+    }
     const priorPlaylistLocator = previousPlaylistLocator;
     previousPlaylistLocator = request?.locator ?? null;
 
