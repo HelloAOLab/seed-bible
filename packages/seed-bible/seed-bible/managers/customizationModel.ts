@@ -2,6 +2,13 @@ import * as z from "zod/v4";
 import { todayLayoutSchema, type TodayLayout } from "./todayLayout";
 import { parseTypedUrl } from "./typedUrl";
 import { CSS_NAMED_COLORS } from "./cssNamedColors";
+import {
+  getContrastRatio,
+  hexToRgb,
+  MIN_READABLE_CONTRAST_RATIO,
+  relativeLuminance,
+} from "./colorContrast";
+import { fillSchemeDefaults } from "./customizationThemes";
 import type { ExtensionSettingValue } from "./ExtensionManager";
 import type { AppIcons } from "../app/brandingIcons";
 import {
@@ -27,6 +34,12 @@ import {
  * app configuration, so code outside the app — the Seed Bible MCP worker —
  * reads and writes customizations by exactly these rules.
  */
+export { getContrastRatio, MIN_READABLE_CONTRAST_RATIO } from "./colorContrast";
+export {
+  fillSchemeDefaults,
+  getCustomizationLogoUrl,
+} from "./customizationThemes";
+
 export const CUSTOMIZATION_MARKER = "publicRead:seedBibleCustomization";
 
 /** How a customization is named in links and app configs: `recordName.id`. */
@@ -35,19 +48,6 @@ export function buildCustomizationLocator(
   id: string
 ): string {
   return `${recordName}.${id}`;
-}
-
-function hexToRgb(hex: string): [number, number, number] {
-  const clean = hex.replace("#", "");
-  const full =
-    clean.length === 3
-      ? clean
-          .split("")
-          .map((c) => c + c)
-          .join("")
-      : clean;
-  const num = parseInt(full, 16);
-  return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
 }
 
 function rgbToHex([r, g, b]: [number, number, number]): string {
@@ -187,49 +187,6 @@ export function toHexColor(value: string | null | undefined): string | null {
 
 export const SECONDARY_LIGHTEN_AMOUNT = 0.35;
 export const TERTIARY_LIGHTEN_AMOUNT = 0.55;
-
-/** Linearizes one sRGB channel (0-255) per the WCAG relative-luminance formula. */
-function srgbChannelToLinear(channel: number): number {
-  const c = channel / 255;
-  return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
-}
-
-/** WCAG relative luminance (0-1) of a hex color. */
-function relativeLuminance(hex: string): number {
-  const [r, g, b] = hexToRgb(hex);
-  return (
-    0.2126 * srgbChannelToLinear(r) +
-    0.7152 * srgbChannelToLinear(g) +
-    0.0722 * srgbChannelToLinear(b)
-  );
-}
-
-/** The logo to show while `variant` is the theme in effect: its own, else the customization's default one. */
-export function getCustomizationLogoUrl(
-  customization: Pick<SeedBibleCustomization, "logoUrl">,
-  variant: Pick<CustomizationThemeVariant, "logoUrl"> | null | undefined
-): string | null {
-  return variant?.logoUrl || customization.logoUrl || null;
-}
-
-/**
- * WCAG contrast ratio between two colors, from 1 (identical) to 21 (black on
- * white) — https://www.w3.org/TR/WCAG21/#contrast-minimum. Symmetric: the
- * argument order doesn't matter.
- */
-export function getContrastRatio(hexA: string, hexB: string): number {
-  const luminanceA = relativeLuminance(hexA);
-  const luminanceB = relativeLuminance(hexB);
-  const lighter = Math.max(luminanceA, luminanceB);
-  const darker = Math.min(luminanceA, luminanceB);
-  return (lighter + 0.05) / (darker + 0.05);
-}
-
-/**
- * WCAG AA's minimum contrast ratio for normal-sized text. Below this, text
- * is considered hard to read against its background.
- */
-export const MIN_READABLE_CONTRAST_RATIO = 4.5;
 
 // Darkest-last reds for light backgrounds, then lightest-last for dark ones,
 // so the first readable pick is the most saturated red that still reads.
@@ -856,60 +813,6 @@ export const NEW_CUSTOMIZATION_EXTENSION_SETTINGS: Readonly<
   "example-extension": "hidden",
   ext_audioReader: "auto-installed",
 };
-
-function pickSchemeDefault(
-  variants: readonly { id: string; baseTheme: string }[],
-  baseTheme: string,
-  current: string | undefined,
-  legacyDefaultId: string
-): string | undefined {
-  const ofScheme = variants.filter((v) => v.baseTheme === baseTheme);
-  if (ofScheme.some((v) => v.id === current)) {
-    return current;
-  }
-  return (ofScheme.find((v) => v.id === legacyDefaultId) ?? ofScheme[0])?.id;
-}
-
-export function fillSchemeDefaults<
-  T extends {
-    variants: readonly { id: string; baseTheme: string }[];
-    defaultVariantId: string;
-    defaultLightVariantId?: string;
-    defaultDarkVariantId?: string;
-  },
->(customization: T): T {
-  const defaultLightVariantId = pickSchemeDefault(
-    customization.variants,
-    LIGHT_THEME.id,
-    customization.defaultLightVariantId,
-    customization.defaultVariantId
-  );
-  const defaultDarkVariantId = pickSchemeDefault(
-    customization.variants,
-    DARK_THEME.id,
-    customization.defaultDarkVariantId,
-    customization.defaultVariantId
-  );
-  const fallback = customization.variants.find(
-    (v) => v.id === customization.defaultVariantId
-  );
-  const fallbackOfItsKind =
-    fallback?.baseTheme === LIGHT_THEME.id
-      ? defaultLightVariantId
-      : fallback?.baseTheme === DARK_THEME.id
-        ? defaultDarkVariantId
-        : fallback?.id;
-  return {
-    ...customization,
-    defaultLightVariantId,
-    defaultDarkVariantId,
-    defaultVariantId:
-      fallbackOfItsKind ??
-      defaultLightVariantId ??
-      defaultDarkVariantId ??
-      customization.variants[0]!.id,
-  };
-}
 
 /**
  * App icons a customization can replace with its own SVG. Each is the icon

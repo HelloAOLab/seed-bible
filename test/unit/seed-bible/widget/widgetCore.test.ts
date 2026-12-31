@@ -91,6 +91,7 @@ const config = (overrides: Partial<WidgetConfig> = {}): WidgetConfig => ({
   passage: null,
   heading: null,
   message: null,
+  branding: null,
   name: "Seed Bible",
   logo: null,
   image: null,
@@ -778,6 +779,148 @@ describe("startWidget", () => {
 
       expect(root.querySelector(".mark")).not.toBeNull();
       expect(root.querySelector(".with-logo")).toBeNull();
+    });
+  });
+
+  describe("a Custom Branding looked up each time", () => {
+    const branding = "studio.name.customization_1";
+    const inCode = {
+      branding,
+      name: "Old Bible",
+      logo: "https://example.org/old.png",
+      colors: "#ffffff #111111 #123456 #ffffff",
+    };
+    const RECORD = {
+      name: "Grace Church",
+      logoUrl: "https://example.org/new.png",
+      defaultVariantId: "l",
+      variants: [
+        { id: "l", themes: { primaryColor: "#1f5c46" } },
+        {
+          id: "d",
+          baseTheme: "dark",
+          themes: {},
+          logoUrl: "https://example.org/white.png",
+        },
+      ],
+    };
+    const serve = (records: Record<string, unknown>) =>
+      vi.fn(async (input: RequestInfo | URL) => {
+        const { host, pathname, searchParams } = new URL(String(input));
+        if (host !== "auth.seedbible.org") {
+          return { ok: true, status: 200, json: async () => ({}) };
+        }
+        expect(pathname).toBe("/api/v2/records/data");
+        const data =
+          records[
+            `${searchParams.get("recordName")}.${searchParams.get("address")}`
+          ];
+        return {
+          ok: data !== undefined,
+          status: data === undefined ? 404 : 200,
+          json: async () =>
+            data === undefined
+              ? { success: false, errorCode: "data_not_found" }
+              : { success: true, data },
+        };
+      }) as unknown as typeof fetch;
+    const lookOf = (host: HTMLElement | null) => {
+      const root = host!.shadowRoot!;
+      return {
+        name: root.querySelector(".add .name")!.textContent,
+        logo: root.querySelector<HTMLImageElement>(".logo-mark img")?.src,
+        darkLogo:
+          root.querySelector<HTMLSourceElement>(".logo-mark source")?.srcset,
+        button: /--badge-bg: (#1f5c46|#123456)/.exec(
+          root.querySelector("style")!.textContent!
+        )?.[1],
+      };
+    };
+    const NEW_LOOK = {
+      name: "Grace Church Bible",
+      logo: "https://example.org/new.png",
+      darkLogo: "https://example.org/white.png",
+      button: "#1f5c46",
+    };
+
+    it("shows its current name, logo and colors, not those in the code", async () => {
+      const host = await start(
+        makeScript(inCode),
+        serve({ [branding]: RECORD })
+      );
+
+      expect(lookOf(host)).toEqual(NEW_LOOK);
+    });
+
+    it("follows one that was moved", async () => {
+      const host = await start(
+        makeScript(inCode),
+        serve({
+          [branding]: { movedTo: { recordName: "church", id: "c_2" } },
+          "church.c_2": RECORD,
+        })
+      );
+
+      expect(lookOf(host)).toEqual(NEW_LOOK);
+    });
+
+    it("drops a logo and colors it no longer has", async () => {
+      const host = await start(
+        makeScript(inCode),
+        serve({
+          [branding]: {
+            name: "Grace Church",
+            defaultVariantId: "l",
+            variants: [{ id: "l", themes: {} }],
+          },
+        })
+      );
+
+      expect(lookOf(host)).toMatchObject({
+        name: "Grace Church Bible",
+        logo: undefined,
+        button: undefined,
+      });
+    });
+
+    it.each([
+      ["was deleted", serve({})],
+      ["isn't a branding", serve({ [branding]: { title: "A playlist" } })],
+      [
+        "can't be reached",
+        vi.fn(async () => {
+          throw new TypeError("Failed to fetch");
+        }) as unknown as typeof fetch,
+      ],
+    ])("keeps the look in the code when it %s", async (_, fetchRecord) => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const host = await start(makeScript(inCode), fetchRecord);
+
+      expect(lookOf(host)).toMatchObject({
+        name: "Old Bible",
+        logo: "https://example.org/old.png",
+        button: "#123456",
+      });
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining("couldn't load the Custom Branding"),
+        expect.anything()
+      );
+    });
+
+    it("looks nothing up without one, or with one that isn't an ID", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const fetchRecord = serve({});
+      await start(makeScript({ name: "Old Bible" }), fetchRecord);
+      await start(makeScript({ branding: "grace" }), fetchRecord);
+
+      expect(
+        vi
+          .mocked(fetchRecord)
+          .mock.calls.some(([url]) => String(url).includes("auth."))
+      ).toBe(false);
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining("isn't a Custom Branding's ID")
+      );
     });
   });
 

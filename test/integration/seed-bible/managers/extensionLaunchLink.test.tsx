@@ -77,6 +77,7 @@ describe("opening an extension from a website's link", () => {
       passage: null,
       heading: null,
       message: null,
+      branding: null,
       name: "Seed Bible",
       logo: null,
       image: null,

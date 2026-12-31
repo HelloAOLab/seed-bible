@@ -73,7 +73,7 @@ Both `data-extension-set` and `data-extension-id` are needed. With only one of t
 
 The widget doesn't depend on your site's framework or CSS. It draws itself inside its own [shadow DOM](https://developer.mozilla.org/en-US/docs/Web/API/Web_components/Using_shadow_DOM) (a private corner of the page), so your styles can't change it, and its styles can't change your page.
 
-If your site has a Content Security Policy, allow `https://seedbible.org` in `script-src` and `https://i.seedbible.org` in `connect-src` (for the anonymous count of times the widget is shown; it works without it). If your page isn't in English, also allow `https://bible.helloao.org` in `connect-src`, so the card can name the passage in your page's language. To offer an extension, also allow your extension set's host in `connect-src` and your icon's host in `img-src`.
+If your site has a Content Security Policy, allow `https://seedbible.org` in `script-src` and `https://i.seedbible.org` in `connect-src` (for the anonymous count of times the widget is shown; it works without it). If your page isn't in English, also allow `https://bible.helloao.org` in `connect-src`, so the card can name the passage in your page's language. With `data-branding`, also allow `https://auth.seedbible.org` in `connect-src`. To offer an extension, also allow your extension set's host in `connect-src` and your icon's host in `img-src`.
 
 ## Attributes
 
@@ -86,6 +86,7 @@ If your site has a Content Security Policy, allow `https://seedbible.org` in `sc
 | `data-link`          | No               | A link to open instead of a passage, such as a playlist's. See [Linking to a playlist, plan or person](#linking-to-a-playlist-plan-or-person). It must start with `https://`.                                                                |
 | `data-heading`       | No               | Your own heading for this page, in place of the card's usual title. See [Using your own words](#using-your-own-words). At most 60 characters; anything longer is shortened with a warning.                                                   |
 | `data-message`       | No               | Your own message for this page, in place of the card's usual description. At most 140 characters; anything longer is shortened with a warning.                                                                                               |
+| `data-branding`      | No               | Your Custom Branding's ID, to always show its current name, logo and colors. See [Using your own picture and colors](#using-your-own-picture-and-colors).                                                                                    |
 | `data-name`          | No               | What to call Seed Bible, such as `Grace Church Bible` for your Custom Branding: **Open in Grace Church Bible**. At most 60 characters.                                                                                                       |
 | `data-logo`          | No               | The `https://` address of your logo, to show in place of the Seed Bible icon in every layout.                                                                                                                                                |
 | `data-dark-logo`     | No               | Another for dark visitors, such as a white logo.                                                                                                                                                                                             |
@@ -221,6 +222,7 @@ The widget can show your logo and use your name and colors. The builder fills th
 <script
   src="https://seedbible.org/widget.js"
   data-link="https://seedbible.org/?customization=…"
+  data-branding="…"
   data-name="Grace Church Bible"
   data-heading="Grace Church"
   data-logo="https://example.org/logo.png"
@@ -231,6 +233,7 @@ The widget can show your logo and use your name and colors. The builder fills th
 ></script>
 ```
 
+- **`data-branding`** is your Custom Branding's ID, the same as after `customization=` in its link. Each time the widget is shown, it looks up the branding's current name, logo and colors, so when you change them in Seed Bible, your website follows without new code. It uses `data-name`, `data-logo`, `data-colors` and their dark versions only when it can't load the branding. To choose your own instead, leave `data-branding` out.
 - **`data-logo`** replaces the Seed Bible icon everywhere: on the card, the badge and the icon-only layouts. It's shown whole, on the first of your `data-colors`. If it can't be loaded, the Seed Bible icon comes back.
 - **`data-image`** is a picture for the card only, such as a cover or a photo, shown instead of the logo beside the text. Both are links starting with `https://`, in a small square, so a square picture works best.
 - **`data-image-style`** says how it fits: `logo` (the default) shows all of it, `cover` fills the square, and `round` fills a circle, for a photo of a person.
@@ -295,6 +298,7 @@ The widget learns nothing about your visitors, and tells your page nothing about
 - **Your page can't find out either.** Nothing about the visitor's Seed Bible account is sent back to your page.
 - **What Seed Bible counts.** Each time the card is shown, the widget sends Seed Bible an anonymous count, with your extension's ID and the host of your extension set if it offers one: a new random ID each time, no cookies, no location lookup, and nothing about the visitor or the page. Clicks and completed installs are counted inside Seed Bible.
 - **One more request on pages that aren't in English.** To name the passage, the card loads a list of book names from `bible.helloao.org`, our Bible API. The browser tells it your site's host, but not which page or passage it's for, and sends no cookies.
+- **One more request with `data-branding`.** The widget loads your Custom Branding from `auth.seedbible.org`, where Seed Bible keeps it, also without cookies or your page's address.
 
 ## Making the link yourself
 
@@ -317,5 +321,6 @@ The widget writes a warning in the browser console, starting with `Seed Bible wi
 - **`couldn't load the extension set`**: the URL is wrong, the server returned an error, or it doesn't allow cross-origin requests.
 - **`has no extension '<id>'`**: `data-extension-id` doesn't match the `id` in your `extension.json`.
 - **`has no title and description to show`**: your set lists the extension, but its `translations` are missing a `title` or `description`. The card needs both, in English (`en`) at least.
+- **`couldn't load the Custom Branding`**: the ID in `data-branding` is wrong, the branding was deleted, or your site's Content Security Policy blocks `auth.seedbible.org`. The widget still shows, with the look in your code.
 
 If nothing appears and there's no warning, the visitor (or you, while testing) probably dismissed the card. Clear the site's local storage, or try a private window.
