@@ -34,12 +34,18 @@ export async function render(opts) {
 
 const STUDIO = "studio-1";
 const OWN = `${STUDIO}.customization_own`;
+/** One with a look, for the website widget. */
+const LOOK = `${STUDIO}.customization_look`;
 const OTHER = "studio-2.customization_other";
 const LOGO_URL = "https://files.test/grace.png";
 /** The icons saved on the branding when its logo was set. */
 const SAVED_ICONS = Object.fromEntries(
   BRANDING_ICONS.map((icon) => [icon.file, `https://files.test/${icon.file}`])
 );
+
+/** Stands in for the built widget, and shows what it was given. */
+const WIDGET =
+  'globalThis.seen = typeof __WIDGET_BRANDING__ === "undefined" ? null : __WIDGET_BRANDING__;';
 
 function listen(server: Server): Promise<string> {
   return new Promise((resolve) => {
@@ -86,6 +92,18 @@ function fakeCasualOS(): Server {
           },
         });
       }
+      if (key === LOOK) {
+        return json(res, 200, {
+          success: true,
+          data: {
+            id: "customization_look",
+            name: "Iglesia Señor",
+            logoUrl: LOGO_URL,
+            defaultVariantId: "l",
+            variants: [{ id: "l", themes: { primaryColor: "#1f5c46" } }],
+          },
+        });
+      }
       if (key === OTHER) {
         return json(res, 200, {
           success: true,
@@ -109,6 +127,14 @@ function fakeAssetHost(): Server {
           icons: [{ src: "https://favicon.test/192.png", sizes: "192x192" }],
         })
       );
+      return;
+    }
+    if (/^(\/b\/preview\/b1)?\/widget\.js(\?|$)/.test(req.url ?? "")) {
+      res.writeHead(200, {
+        "content-type": "text/javascript",
+        "cache-control": "public, max-age=31536000, immutable",
+      });
+      res.end(WIDGET);
       return;
     }
     res.writeHead(404);
@@ -228,6 +254,60 @@ describe("production host: custom domains", () => {
     process.env = savedEnv;
     globalThis.fetch = realFetch;
     await rm(dir, { recursive: true, force: true });
+  });
+
+  describe("the website widget's script", () => {
+    const given = (body: string) => {
+      const scope: { seen?: unknown } = {};
+      new Function("globalThis", body)(scope);
+      return scope.seen;
+    };
+
+    it.each(["/widget.js", "/b/preview/b1/widget.js"])(
+      "has the look of the branding asked for in %s",
+      async (path) => {
+        const script = await get(
+          "seedbible.test",
+          `${path}?customization=${LOOK}`
+        );
+
+        expect(script.status).toBe(200);
+        expect(script.headers["content-type"]).toBe(
+          "text/javascript; charset=utf-8"
+        );
+        // A branch build's own script is kept for a year, and this can't be.
+        expect(script.headers["cache-control"]).toBe("public, max-age=300");
+        expect(given(script.body)).toMatchObject({
+          locator: LOOK,
+          name: "Iglesia Señor Bible",
+          logo: { url: LOGO_URL },
+          colors: { light: { button: "#1f5c46" } },
+        });
+      }
+    );
+
+    it.each([
+      ["none is asked for", ""],
+      ["it doesn't exist", `?customization=${STUDIO}.customization_gone`],
+      ["it has no look", `?customization=${OTHER}`],
+      ["the ID can't be one", "?customization=</script>.x"],
+    ])("is the plain one when %s", async (_, query) => {
+      const script = await get(
+        "seedbible.test",
+        encodeURI(`/widget.js${query}`)
+      );
+
+      expect(script.status).toBe(200);
+      expect(script.body).toBe(WIDGET);
+    });
+
+    it("leaves other scripts alone", async () => {
+      const script = await get(
+        "seedbible.test",
+        `/other/widget.js?customization=${LOOK}`
+      );
+      expect(script.status).toBe(404);
+    });
   });
 
   it("renders Seed Bible's own host without a custom domain, branch previews included", async () => {

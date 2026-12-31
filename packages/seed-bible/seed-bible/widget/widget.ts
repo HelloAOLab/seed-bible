@@ -1,8 +1,14 @@
+import type { WebsiteBranding } from "../managers/websiteBranding";
 import { startWidget } from "./widgetCore";
 import type { WidgetWordsByLanguage } from "./widgetWords";
 
 /** Put in from the translation files by `script/lib/vite-plugin-widget.ts`. */
 declare const __WIDGET_WORDS__: WidgetWordsByLanguage;
+/**
+ * Put in by the host server when the script's address asks for a Custom
+ * Branding (`server/widgetBranding.ts`), and otherwise not defined.
+ */
+declare const __WIDGET_BRANDING__: WebsiteBranding | undefined;
 
 // Read now: `document.currentScript` is only set while this script first runs.
 const script = document.currentScript;
@@ -21,6 +27,8 @@ if (script instanceof HTMLScriptElement) {
     pageUrl: location.href,
     languages: navigator.languages ?? [navigator.language],
     words: __WIDGET_WORDS__,
+    branding:
+      typeof __WIDGET_BRANDING__ === "undefined" ? null : __WIDGET_BRANDING__,
     storage,
     fetch: (input, init) => fetch(input, init),
   });

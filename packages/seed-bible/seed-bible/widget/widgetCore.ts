@@ -22,7 +22,12 @@ import {
   createSeedBibleMark,
   MARK_ANIMATION_CSS,
 } from "./seedBibleMark";
-import { fetchBranding, splitLocator } from "./liveBranding";
+import {
+  fetchBranding,
+  splitLocator,
+  WIDGET_BRANDING_PARAM,
+} from "./liveBranding";
+import type { WebsiteBranding } from "../managers/websiteBranding";
 import { ENGLISH_BOOK_NAMES } from "./englishBookNames";
 import {
   aroundName,
@@ -106,7 +111,8 @@ export interface WidgetConfig {
   /** The same, in place of the card's own description. */
   message: string | null;
   /**
-   * The Custom Branding (`{recordName}.{id}`) whose current name, logo and
+   * The Custom Branding (`{recordName}.{id}`), from the script's own address
+   * (`widget.js?customization=`), whose current name, logo and
    * colors to show, or null. Those below are then only for when it can't be
    * loaded.
    */
@@ -319,14 +325,16 @@ function readLogo(data: DOMStringMap): WidgetConfig["logo"] {
     : null;
 }
 
-function readBranding(value: string | undefined): string | null {
-  const locator = value?.trim();
+function readBranding(script: HTMLScriptElement): string | null {
+  const locator =
+    script.src &&
+    new URL(script.src).searchParams.get(WIDGET_BRANDING_PARAM)?.trim();
   if (!locator) {
     return null;
   }
   if (!splitLocator(locator)) {
     warnAbout(
-      `data-branding '${locator}' isn't a Custom Branding's ID, so it's left out.`
+      `${WIDGET_BRANDING_PARAM} '${locator}' in the script's address isn't a Custom Branding's ID, so it's left out.`
     );
     return null;
   }
@@ -402,7 +410,7 @@ export function readWidgetConfig(
     passage: link ? passageOfLink(link) : readPassage(data.passage),
     heading: readCustomText("data-heading", data.heading, MAX_HEADING_LENGTH),
     message: readCustomText("data-message", data.message, MAX_MESSAGE_LENGTH),
-    branding: readBranding(data.branding),
+    branding: readBranding(script),
     name:
       readCustomText("data-name", data.name, MAX_NAME_LENGTH) ??
       SEED_BIBLE_NAME,
@@ -1633,6 +1641,8 @@ export async function startWidget(
     pageUrl: string;
     languages: readonly string[];
     words: WidgetWordsByLanguage;
+    /** The branding the script's address asks for, if it came with it. */
+    branding?: WebsiteBranding | null;
     storage: Storage | null;
     fetch: typeof fetch;
   }
@@ -1642,7 +1652,10 @@ export async function startWidget(
     return null;
   }
   const loadingBranding =
-    config.branding !== null ? fetchBranding(config.branding, env.fetch) : null;
+    env.branding ??
+    (config.branding !== null
+      ? fetchBranding(config.branding, env.fetch)
+      : null);
   const info = config.extension
     ? await fetchExtensionInfo(config.extension, {
         ...env,
