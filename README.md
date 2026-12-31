@@ -81,8 +81,6 @@ There are several utility scripts:
 
 Production is deployed by merging `develop` into `main`: `cd.yml` builds and ships the merged commit to [seedbible.org](https://seedbible.org). Releasing adds a git tag, a GitHub Release, and a dated CHANGELOG entry on top of that deploy.
 
-Day to day, add notes to the `## TBD` section at the top of [CHANGELOG.md](./CHANGELOG.md) as you land changes (Added / Changed / Fixed / Removed).
-
 When you're ready to cut a release, run the prepare step **on `develop`**:
 
 ```bash
