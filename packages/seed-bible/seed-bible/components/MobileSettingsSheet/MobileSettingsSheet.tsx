@@ -8,6 +8,7 @@ import {
 import { useI18n } from "../../i18n/I18nManager";
 import { ScriptureLineHeightIcon, SettingsIcon } from "../icons";
 import { BottomSheet } from "../BottomSheet/BottomSheet";
+import { ReaderFontField } from "../ReaderFontField/ReaderFontField";
 import { SettingRow } from "../SettingRow/SettingRow";
 import { Switch } from "../Switch/Switch";
 
@@ -103,6 +104,11 @@ export function MobileSettingsSheet(props: MobileSettingsSheetProps) {
           <ScriptureLineHeightIcon index={lineHeightIndex} />
         </button>
       </div>
+      <ReaderFontField
+        id="sb-mobile-font-select"
+        className="sb-mobile-settings-sheet-font"
+        settings={settings}
+      />
       <div className="sb-mobile-settings-sheet-section-label">
         {t("ui-size", { defaultValue: "UI size" })}
       </div>

@@ -43,6 +43,10 @@
   margin-bottom: 1rem;
 }
 
+.sb-mobile-settings-sheet-font {
+  margin-bottom: 1.25rem;
+}
+
 .sb-mobile-settings-sheet-scripture-button {
   flex: 1;
   height: 3rem;

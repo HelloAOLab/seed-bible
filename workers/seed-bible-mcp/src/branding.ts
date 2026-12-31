@@ -743,6 +743,7 @@ export function describeThemeOptions() {
       `Text should have a contrast of at least ${MIN_READABLE_CONTRAST_RATIO}:1 with what it sits on. getCustomBranding and the theme tools list each theme's contrastWarnings, with the nearest shade of one of its colors that reaches it.`,
       "Readers using the Light app theme get the Light default theme, and readers using Dark get the Dark default.",
       "Fonts that aren’t presets are loaded from Google Fonts by name.",
+      "When a theme sets verseFontFamily, the book title, chapter heading and Hebrew subtitle use it too, unless they’re set themselves.",
     ],
   };
 }
