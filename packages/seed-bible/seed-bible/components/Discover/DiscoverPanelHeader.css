@@ -35,8 +35,10 @@
   height: 100%;
 }
 
+/* The same 16px above the header as the main Discover panel has, so the
+   header stays put when a sub-view opens over it. */
 .sb-discover-panel-layout > .sb-discover-panel-header {
-  padding: 12px 12px 0;
+  padding: 16px 12px 0;
 }
 
 /* `.sb-discover-pane` fills its parent (`height: 100%`); under the header it

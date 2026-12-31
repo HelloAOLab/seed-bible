@@ -267,6 +267,12 @@ function createMobileState(): SeedBibleState {
       openSidebar: vi.fn(),
       openSettingsToView: vi.fn(),
     },
+    customizations: {
+      isCreating: signal(false),
+      activeCustomization: signal(null),
+      activeLogoUrl: signal(null),
+      activeCustomizationLocator: signal(null),
+    },
     login: {
       userId: signal<string | null>(null),
       profile: signal<{ name?: string; pictureUrl?: string } | null>(null),
@@ -332,6 +338,12 @@ function createDesktopState(): SeedBibleState {
     sidebar: {
       openSettings: vi.fn(),
       openSidebar: vi.fn(),
+    },
+    customizations: {
+      isCreating: signal(false),
+      activeCustomization: signal(null),
+      activeLogoUrl: signal(null),
+      activeCustomizationLocator: signal(null),
     },
     login: {
       userId: signal<string | null>(null),

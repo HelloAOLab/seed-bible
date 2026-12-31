@@ -219,6 +219,7 @@ export function PaneLayout(props: PaneLayoutProps) {
             leading={pane.leading}
             header={pane.header}
             closeButtonLook={pane.closeButtonLook}
+            className={pane.headerClassName}
             onClose={() => closePaneFromHeader(panesManager, pane)}
             onPointerDown={(event: PointerEvent) => startMove(pane, event)}
           />
@@ -291,6 +292,7 @@ export function FullscreenPane(props: FullscreenPaneProps) {
           leading={pane.leading}
           header={pane.header}
           closeButtonLook={pane.closeButtonLook}
+          className={pane.headerClassName}
           onClose={() => closePaneFromHeader(panesManager, pane)}
         />
       )}
@@ -451,6 +453,7 @@ export function SidePane(props: SidePaneProps) {
           leading={pane.leading}
           header={pane.header}
           closeButtonLook={pane.closeButtonLook}
+          className={pane.headerClassName}
           onClose={() => closePaneFromHeader(panesManager, pane)}
         />
       )}

@@ -69,6 +69,7 @@ import { ShareModal } from "../components/ShareModal/shareModal";
 import type { SettingsManager } from "./SettingsManager";
 import type { ScriptureChapterLoader } from "../components/PlaylistItemInlinePreview/PlaylistItemInlinePreview";
 import { toShareableUrl } from "../app/publicLinks";
+import { DISCOVER_ALIGNED_PANE_HEADER } from "../components/PaneHeader/PaneHeader";
 import { shareViaDevice } from "../app/shareViaDevice";
 
 type BibleToolIcon<TContext> = (context: TContext) => JSX.Element | VNode;
@@ -1042,6 +1043,7 @@ export function openReadingPlansPane(options: OpenReadingPlansPaneOptions) {
   panesManager.openPane({
     id: READING_PLANS_PANE_ID,
     placement: "side",
+    headerClassName: DISCOVER_ALIGNED_PANE_HEADER,
 
     // The pane's own header carries the plans chrome: a back button when
     // the user has drilled into a plan or the create wizard (or came from

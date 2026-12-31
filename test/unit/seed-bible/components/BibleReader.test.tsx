@@ -482,6 +482,12 @@ function createMobileState(selectorState?: BibleSelectorState): SeedBibleState {
     bookmarks: {
       getBookmarksForLocation: vi.fn(() => []),
     },
+    customizations: {
+      isCreating: signal(false),
+      activeCustomization: signal(null),
+      activeLogoUrl: signal(null),
+      activeCustomizationLocator: signal(null),
+    },
     login: {
       userId: signal<string | null>(null),
       profile: signal<{ name?: string; pictureUrl?: string } | null>(null),
@@ -4030,6 +4036,7 @@ describe("BibleReader", () => {
       },
       tabs: { ...base.tabs, selectedTabId: signal("tab-1") },
       customizations: {
+        isCreating: signal(false),
         activeCustomization: signal(
           options.brandingName === null
             ? null
@@ -8803,6 +8810,7 @@ describe("BibleReader — compact embed header", () => {
     return {
       ...state,
       customizations: {
+        isCreating: signal(false),
         activeCustomization: signal(
           customization
             ? { id: "c1", name: "Riverside Church", ...customization }

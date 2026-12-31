@@ -224,6 +224,7 @@ function createMockState(
       currentReadingState: signal(null),
     },
     i18n: { defaultLanguage: "en" },
+    customizations: { isCreating: signal(false) },
     login: {
       userId: signal(overrides.userId ?? null),
       getUserProfile:
@@ -235,6 +236,7 @@ function createMockState(
       activeReadingState: (tab: ReaderTab) => tab.readingState,
     },
     panes: { closeFullscreenPanes: vi.fn() },
+    navigation: { batchWrites: <T,>(fn: () => T) => fn() },
     sidebar: { openChatPanel: vi.fn() },
     chats: createMockChats().chats,
     modals: overrides.modals ?? { openModal: vi.fn(), closeModal: vi.fn() },
@@ -257,6 +259,7 @@ function createMockState(
       isLoading: signal(false),
     },
     annotations: {
+      runAfterLeavingAnnotationEditor: (action: () => void) => action(),
       getAnnotationsForChapter: vi.fn(() =>
         signal(overrides.annotationsForChapter ?? [])
       ),
@@ -3910,10 +3913,64 @@ describe("DiscoverContentPanel", () => {
     });
   });
 
-  it("in the compact panel, '+ Create' creates an annotation straight away", () => {
+  // One shared menu, so neither panel can drift from the other.
+  it.each(["compact", "full"] as const)(
+    "in the %s panel, '+ Create' opens the shared menu of every kind of content",
+    (variant) => {
+      const tab = createMockTab();
+      const state = createMockState({
+        annotationsForChapter: [createAnnotation()],
+        userId: "me",
+      });
+
+      act(() => {
+        render(
+          variant === "full" ? (
+            <DiscoverContentPanel
+              variant="full"
+              onClose={vi.fn()}
+              tab={tab}
+              state={state}
+            />
+          ) : (
+            <DiscoverContentPanel variant="compact" tab={tab} state={state} />
+          ),
+          container
+        );
+      });
+
+      const createButton =
+        container.querySelector<HTMLButtonElement>(".sb-dcp-create-btn")!;
+      expect(createButton.getAttribute("aria-haspopup")).toBe("menu");
+      // Its down arrow says it opens a menu; it's decoration for screen
+      // readers, which hear "Create" and that it has a menu.
+      const arrow = createButton.querySelector(".sb-create-menu-arrow");
+      expect(arrow?.textContent).toBe("expand_more");
+      expect(arrow?.getAttribute("aria-hidden")).toBe("true");
+
+      act(() => {
+        createButton.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+
+      // The menu is portaled to <body>, outside the render container.
+      const items = Array.from(document.querySelectorAll('[role="menuitem"]'));
+      expect(items.map((item) => item.textContent)).toEqual([
+        "edit_noteAnnotation",
+        "queue_musicPlaylist",
+        "menu_bookReading Plan",
+        "paletteCustom Branding",
+      ]);
+      // Opening the menu doesn't create anything by itself.
+      expect(state.annotations.createNewAnnotation).not.toHaveBeenCalled();
+      expect(state.playlists.createNewPlaylist).not.toHaveBeenCalled();
+    }
+  );
+
+  it("leaves the account-only options out of '+ Create' when signed out", () => {
     const tab = createMockTab();
     const state = createMockState({
       annotationsForChapter: [createAnnotation()],
+      userId: null,
     });
 
     act(() => {
@@ -3922,22 +3979,20 @@ describe("DiscoverContentPanel", () => {
         container
       );
     });
-
-    const createButton = container.querySelector(
-      ".sb-dcp-create-btn"
-    ) as HTMLButtonElement;
-    expect(createButton).toBeTruthy();
-    expect(createButton.getAttribute("aria-haspopup")).toBeNull();
-
     act(() => {
-      createButton.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      container
+        .querySelector(".sb-dcp-create-btn")!
+        .dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
 
-    expect(state.annotations.createNewAnnotation).toHaveBeenCalledTimes(1);
-    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(
+      Array.from(document.querySelectorAll('[role="menuitem"]')).map(
+        (item) => item.textContent
+      )
+    ).toEqual(["edit_noteAnnotation", "queue_musicPlaylist"]);
   });
 
-  it("in the full panel, '+ Create' offers an annotation or a playlist", () => {
+  it("in the full panel, '+ Create' starts an annotation or a playlist", () => {
     const tab = createMockTab();
     const state = createMockState({
       annotationsForChapter: [createAnnotation()],
@@ -3961,29 +4016,20 @@ describe("DiscoverContentPanel", () => {
           .querySelector(".sb-dcp-create-btn")!
           .dispatchEvent(new MouseEvent("click", { bubbles: true }));
       });
-      // The menu is portaled to <body>, outside the render container.
       return Array.from(
         document.querySelectorAll('[role="menuitem"]')
       ) as HTMLButtonElement[];
     };
 
-    let items = openMenu();
-    expect(items.map((item) => item.textContent)).toEqual([
-      expect.stringContaining("Annotation"),
-      expect.stringContaining("Playlist"),
-    ]);
-    // Opening the menu doesn't create anything by itself.
-    expect(state.annotations.createNewAnnotation).not.toHaveBeenCalled();
-    expect(state.playlists.createNewPlaylist).not.toHaveBeenCalled();
-
+    const annotation = openMenu()[0]!;
     act(() => {
-      items[0]!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      annotation.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
     expect(state.annotations.createNewAnnotation).toHaveBeenCalledTimes(1);
 
-    items = openMenu();
+    const playlist = openMenu()[1]!;
     act(() => {
-      items[1]!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      playlist.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
     expect(state.playlists.createNewPlaylist).toHaveBeenCalledTimes(1);
   });
@@ -4990,6 +5036,9 @@ describe("DiscoverContentPanel in a split view", () => {
   let container: HTMLDivElement;
 
   beforeEach(() => {
+    // The app saves its tabs, which the next test would open with.
+    localStorage.clear();
+    jsdom.reconfigure({ url: "https://example.com" });
     container = document.createElement("div");
     document.body.appendChild(container);
   });
@@ -5002,7 +5051,8 @@ describe("DiscoverContentPanel in a split view", () => {
   // The app reads the private API endpoint, not the shared map's default one.
   const PRIVATE_API_ENDPOINT = "https://vmfnri.helloao.org";
 
-  it("plays a video from the side that isn't selected on that side", async () => {
+  /** Two sides with their own tabs, the left one selected. */
+  async function splitViewState() {
     const state = await createTestSeedBibleState({
       responses: {
         [makeUrl("/api/available_translations.json", PRIVATE_API_ENDPOINT)]:
@@ -5022,6 +5072,35 @@ describe("DiscoverContentPanel in a split view", () => {
     state.tabsLayout.openTabInSlot(rightSlot!.id, rightTab.id);
     state.app.selectSlot(leftSlot!.id);
     expect(state.tabs.selectedTabId.value).toBe(leftTabId);
+    return { state, rightSlot: rightSlot!, rightTab };
+  }
+
+  async function renderSides(state: SeedBibleState) {
+    // Each side selects its tab when clicked, as TabsLayout's slots do.
+    await act(async () => {
+      render(
+        <>
+          {state.app.effectiveSlots.value.map((slot) => (
+            <div
+              key={slot.id}
+              data-slot={slot.id}
+              onClick={() => state.app.selectSlot(slot.id)}
+            >
+              <DiscoverContentPanel
+                variant="compact"
+                tab={slot.tab}
+                state={state}
+              />
+            </div>
+          ))}
+        </>,
+        container
+      );
+    });
+  }
+
+  it("plays a video from the side that isn't selected on that side", async () => {
+    const { state, rightSlot, rightTab } = await splitViewState();
 
     // Like the default content extension: a Discover item whose click plays
     // the video inline.
@@ -5045,31 +5124,11 @@ describe("DiscoverContentPanel in a split view", () => {
       ],
     });
 
-    // Each side selects its tab when clicked, as TabsLayout's slots do.
-    await act(async () => {
-      render(
-        <>
-          {state.app.effectiveSlots.value.map((slot) => (
-            <div
-              key={slot.id}
-              data-slot={slot.id}
-              onClick={() => state.app.selectSlot(slot.id)}
-            >
-              <DiscoverContentPanel
-                variant="compact"
-                tab={slot.tab}
-                state={state}
-              />
-            </div>
-          ))}
-        </>,
-        container
-      );
-    });
+    await renderSides(state);
 
     const rightItem = () =>
       container.querySelector<HTMLElement>(
-        `[data-slot="${rightSlot!.id}"] .sb-discover-item--clickable`
+        `[data-slot="${rightSlot.id}"] .sb-discover-item--clickable`
       );
     const deadline = Date.now() + 2000;
     while (!rightItem() && Date.now() < deadline) {
@@ -5084,6 +5143,35 @@ describe("DiscoverContentPanel in a split view", () => {
     });
 
     expect(state.discover.inlineVideoTabId.value).toBe(rightTab.id);
+    expect(state.tabs.selectedTabId.value).toBe(rightTab.id);
+    state.dispose();
+  });
+
+  // The arrow keys open the menu without a click, and its options are drawn
+  // outside the panel, so neither tells the panel's side it's being used.
+  it("starts a note on the side whose Create menu was opened with the arrow keys", async () => {
+    const { state, rightSlot, rightTab } = await splitViewState();
+    await renderSides(state);
+
+    const create = container.querySelector<HTMLButtonElement>(
+      `[data-slot="${rightSlot.id}"] .sb-dcp-create-btn`
+    );
+    await act(async () => {
+      create!.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "ArrowDown",
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+    const annotation = Array.from(
+      document.body.querySelectorAll<HTMLElement>(".sb-context-menu-item")
+    ).find((item) => item.textContent?.includes("Annotation"));
+    await act(async () => {
+      annotation!.click();
+    });
+
     expect(state.tabs.selectedTabId.value).toBe(rightTab.id);
     state.dispose();
   });

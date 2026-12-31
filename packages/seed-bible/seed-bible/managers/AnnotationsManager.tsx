@@ -103,6 +103,11 @@ export interface NewAnnotationOptions {
    * is open, or the person keeps editing an unsaved note instead.
    */
   onStarted?: () => void;
+  /**
+   * For a new note: runs instead of opening a draft when there's no chapter
+   * open to put it on, so the caller can tell the user.
+   */
+  onNoChapter?: () => void;
 }
 
 export interface AnnotationsManager {
@@ -2084,6 +2089,7 @@ export function createAnnotationsManager(
     const translationId = readingState?.translationId.value || null;
     if (!tab || !bookId || !chapterNumber) {
       console.warn("Cannot create an annotation: no active chapter.");
+      newOptions.onNoChapter?.();
       return;
     }
 

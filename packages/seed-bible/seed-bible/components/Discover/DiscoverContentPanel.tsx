@@ -29,17 +29,14 @@ import {
 } from "./FriendPlaylistsSection";
 import { MaterialIcon } from "../icons";
 import { Spinner } from "../Spinner/Spinner";
-import {
-  ContextMenuWithButton,
-  ContextMenuItem,
-} from "../ContextMenu/ContextMenu";
+import { CreateMenu } from "../CreateMenu/CreateMenu";
+import type { CreateMenuPlacement } from "../CreateMenu/createOptions";
 import { translateTitle } from "../../app/utils";
 import {
   findScrollContainer,
   readBottomChromeCover,
   readBottomChromeInset,
 } from "../BibleReader/readerViewport";
-import { Button } from "../Button/Button";
 import { IconButton } from "../IconButton/IconButton";
 import { FilterPills } from "../FilterPills/FilterPills";
 import { SearchBar } from "../SearchBar/SearchBar";
@@ -179,40 +176,6 @@ function usePanelViewportMeasures() {
       window.removeEventListener("resize", scheduleMeasure);
     };
   }, []);
-}
-
-/**
- * The full panel's "+ Create" button: a menu offering a new annotation or a
- * new playlist. Looks the same as the compact panel's button, which only
- * creates annotations.
- */
-function DiscoverCreateMenu(props: { state: SeedBibleState }) {
-  const { annotations, playlists } = props.state;
-  const { t } = useI18n();
-
-  return (
-    <ContextMenuWithButton
-      buttonClassName="sb-dcp-create-btn"
-      trigger={(menu) => (
-        <Button {...menu} variant="primary" size="sm" shape="pill" icon="add">
-          {t("create-playlist", { defaultValue: "Create" })}
-        </Button>
-      )}
-    >
-      <ContextMenuItem onClick={() => void annotations.createNewAnnotation()}>
-        <MaterialIcon className="sb-context-menu-item-icon">
-          edit_note
-        </MaterialIcon>
-        {t("create-annotation-menu-item", { defaultValue: "Annotation" })}
-      </ContextMenuItem>
-      <ContextMenuItem onClick={() => void playlists.createNewPlaylist()}>
-        <MaterialIcon className="sb-context-menu-item-icon">
-          queue_music
-        </MaterialIcon>
-        {t("create-playlist-menu-item", { defaultValue: "Playlist" })}
-      </ContextMenuItem>
-    </ContextMenuWithButton>
-  );
 }
 
 type DiscoverPanelVariant = "full" | "compact" | "popup";
@@ -367,16 +330,14 @@ function SharedSessionHint(props: { onDismiss: () => void }) {
  *   scripture text or below it, while the "Show discovered content" setting
  *   is on; its X turns the setting off. Hides itself when there's no tab;
  *   for a chapter with nothing to show it's just the header and search box.
- *   Search results open in its own tab, and its "+ Create" button creates an
- *   annotation.
+ *   Search results open in its own tab.
  * - `full`: the Discover side pane's main view (see DiscoverPane). The pane is
  *   opened without its own header, so this one carries the close button and
  *   always renders: without a tab it shows a hint to select one, and for a
  *   chapter with nothing to show, the empty notes section's "Create a note"
  *   prompt stands in as the empty state. Opening a search result closes the
  *   pane, so the passage can be read. Adds friends' playlists (with their own
- *   chip), and its "+ Create" button offers a playlist as well as an
- *   annotation. Its search box takes focus when it opens for a search (see
+ *   chip). Its search box takes focus when it opens for a search (see
  *   `DiscoverManager.focusSearch`).
  * - `popup`: the compact panel's content in the desktop Discover popup (see
  *   DiscoverPopup), which opens with its search box focused. Like the full
@@ -467,6 +428,21 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
     if (slot) state.app.selectSlot(slot.id);
   };
 
+  // The full panel is a pane, which the reading plans and Custom Branding
+  // editors replace, so backing out of them has to open it again. The popup
+  // covers every editor, so it closes for them, and like the compact panel it
+  // goes back to the reader: closing an editor never opens the popup.
+  const reopenDiscoverPane = () => {
+    // Not `openDiscover`, which shows the player while a playlist plays.
+    state.discover.view.value = "discover";
+  };
+  const createPlacement: CreateMenuPlacement =
+    variant === "full"
+      ? { returnTo: reopenDiscoverPane, inDiscoverPane: true }
+      : variant === "popup"
+        ? { leave: onClose }
+        : {};
+
   const panel = (content: ComponentChildren) => {
     const body = (
       <div
@@ -487,39 +463,32 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
             </>
           }
           actions={
-            props.variant === "full" ? (
-              <DiscoverCreateMenu state={state} />
-            ) : (
-              <>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  shape="pill"
-                  icon="add"
-                  className="sb-dcp-create-btn"
-                  onClick={() => void state.annotations.createNewAnnotation()}
-                >
-                  {t("create-playlist", {
-                    defaultValue: "Create",
+            <>
+              <CreateMenu
+                state={state}
+                className="sb-dcp-create-btn"
+                // The menu is drawn outside the panel, and the arrow keys open
+                // it too, so picking an option may be the first sign of which
+                // side the user means.
+                beforeStart={variant === "compact" ? selectOwnSide : undefined}
+                {...createPlacement}
+              />
+              {showBesideTextButton && (
+                <IconButton
+                  icon="float_landscape_2"
+                  label={t("show-discover-beside-text", {
+                    defaultValue: "Show Discover beside the text",
                   })}
-                </Button>
-                {showBesideTextButton && (
-                  <IconButton
-                    icon="float_landscape_2"
-                    label={t("show-discover-beside-text", {
-                      defaultValue: "Show Discover beside the text",
-                    })}
-                    onClick={() => {
-                      setShowCompactPanel(true);
-                      if (tab) {
-                        tab.readingState.discoverContentPanelInline.value = true;
-                      }
-                      onClose?.();
-                    }}
-                  />
-                )}
-              </>
-            )
+                  onClick={() => {
+                    setShowCompactPanel(true);
+                    if (tab) {
+                      tab.readingState.discoverContentPanelInline.value = true;
+                    }
+                    onClose?.();
+                  }}
+                />
+              )}
+            </>
           }
           onClose={
             props.variant === "compact"

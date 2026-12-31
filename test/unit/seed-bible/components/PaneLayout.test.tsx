@@ -155,6 +155,44 @@ describe("PaneLayout", () => {
       expect(container.querySelector(".sb-pane-header")).toBeNull();
       expect(container.querySelector('[data-placement="floating"]')).toBeNull();
     });
+
+    // A side pane is shown fullscreen on a phone, and its header still has to
+    // line up with the pane it replaced.
+    it.each([false, true])(
+      "puts a pane's header class on its header (rendered as mobile: %s)",
+      async (renderedAsMobile) => {
+        const state = await createTestSeedBibleState({
+          config: { ...DEFAULT_APP_CONFIG, renderedAsMobile },
+        });
+        state.panes.openPane({
+          id: "plans",
+          placement: "side",
+          title: "Plans",
+          component: () => <div>Plans</div>,
+          headerClassName: "sb-pane-header-discover-aligned",
+        });
+        const pane = state.app.effectivePanes.value.find(
+          (candidate) => candidate.id === "plans"
+        )!;
+
+        act(() => {
+          render(
+            <TestHost state={state}>
+              {pane.placement === "side" ? (
+                <SidePane state={state} pane={pane} />
+              ) : (
+                <FullscreenPane state={state} pane={pane} />
+              )}
+            </TestHost>,
+            container
+          );
+        });
+
+        expect(container.querySelector(".sb-pane-header")?.classList).toContain(
+          "sb-pane-header-discover-aligned"
+        );
+      }
+    );
   });
 
   describe("sliding a side pane in and out", () => {

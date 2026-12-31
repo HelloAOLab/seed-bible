@@ -29,6 +29,8 @@ export interface PaneHeaderProps {
   header?: () => ComponentChild;
   /** The close button's look; `plain` unless the pane asks for `tinted`. */
   closeButtonLook?: CloseButtonLook;
+  /** Extra class on the header, such as `sb-pane-header-discover-aligned`. */
+  className?: string;
   /**
    * Optional pointer-down handler on the header itself (excluding the close
    * button and the custom header slot, which stop propagation). Used by
@@ -36,6 +38,12 @@ export interface PaneHeaderProps {
    */
   onPointerDown?: (event: PointerEvent) => void;
 }
+
+/**
+ * `headerClassName` for a pane that opens in the Discover pane's place, so
+ * its header lines up with the one Discover draws itself.
+ */
+export const DISCOVER_ALIGNED_PANE_HEADER = "sb-pane-header-discover-aligned";
 
 /**
  * Chrome shown at the top of every pane: a title, an optional caller-provided
@@ -49,10 +57,14 @@ export function PaneHeader(props: PaneHeaderProps) {
     leading: Leading,
     header: Header,
     closeButtonLook,
+    className,
     onPointerDown,
   } = props;
   return (
-    <div className="sb-pane-header" onPointerDown={onPointerDown}>
+    <div
+      className={className ? `sb-pane-header ${className}` : "sb-pane-header"}
+      onPointerDown={onPointerDown}
+    >
       {Leading && (
         <div
           className="sb-pane-header-leading"

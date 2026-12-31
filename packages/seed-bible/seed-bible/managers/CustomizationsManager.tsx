@@ -332,6 +332,8 @@ export function buildBibleThemeFromCustomizationTheme(
 export interface CustomizationsManager {
   customizations: Signal<SeedBibleCustomization[]>;
   isLoading: Signal<boolean>;
+  /** Whether `create()` is making one, which takes a few server calls. */
+  isCreating: ReadonlySignal<boolean>;
   /** The signed-in user's role in each of their studios, keyed by studio ID. */
   studioRoles: ReadonlySignal<Record<string, StudioRole>>;
   /** The signed-in user's role in a customization's studio, or null when it isn't shared (or they aren't in it). */
@@ -842,6 +844,7 @@ export function createCustomizationsManager(
 ): CustomizationsManager {
   const customizations = signal<SeedBibleCustomization[]>([]);
   const isLoading = signal(false);
+  const isCreating = signal(false);
   const studioRoles = signal<Record<string, StudioRole>>({});
   const saveConflict = signal<CustomizationSaveConflict | null>(null);
   const draftReplacedCount = signal(0);
@@ -1501,11 +1504,17 @@ export function createCustomizationsManager(
     return [];
   };
 
-  const load = async (): Promise<boolean> => {
+  // Whose list `customizations` holds. An empty list alone can't tell "none
+  // yet" from "never read".
+  let loadedForUserId: string | null = null;
+  let loadInFlight: Promise<boolean> | null = null;
+
+  const readList = async (): Promise<boolean> => {
     const userId = login.userId.value;
     if (!userId) {
       customizations.value = [];
       studioRoles.value = {};
+      loadedForUserId = null;
       return false;
     }
 
@@ -1536,12 +1545,36 @@ export function createCustomizationsManager(
       studioRoles.value = Object.fromEntries(
         studios.map((studio) => [studio.studioId, studio.role])
       );
+      loadedForUserId = userId;
       return true;
     } catch (error) {
       console.error("Failed to load customizations:", error);
       return false;
     } finally {
       isLoading.value = false;
+    }
+  };
+
+  const load = async (): Promise<boolean> => {
+    const reading = readList();
+    loadInFlight = reading;
+    try {
+      return await reading;
+    } finally {
+      if (loadInFlight === reading) {
+        loadInFlight = null;
+      }
+    }
+  };
+
+  /**
+   * Reads the list if it hasn't been. Also waits for a read already on its
+   * way, which would otherwise drop a customization made before it lands.
+   */
+  const ensureLoaded = async (userId: string): Promise<void> => {
+    await loadInFlight;
+    if (loadedForUserId !== userId) {
+      await load();
     }
   };
 
@@ -1586,7 +1619,17 @@ export function createCustomizationsManager(
     if (!userId) {
       throw new Error("Cannot create a customization while signed out.");
     }
+    isCreating.value = true;
+    try {
+      return await createFor(userId);
+    } finally {
+      isCreating.value = false;
+    }
+  };
 
+  const createFor = async (userId: string): Promise<SeedBibleCustomization> => {
+    // The new one is numbered after those already there.
+    await ensureLoaded(userId);
     const name = `Custom Branding ${customizations.value.length + 1}`;
     // Each one starts in its own studio, so people can be added to it (and
     // its content library is the studio's) without moving it later.
@@ -1624,8 +1667,13 @@ export function createCustomizationsManager(
         `Couldn't save the new customization: ${String(written.errorCode)}`
       );
     }
+    // A read of the list that started meanwhile may have missed this one, and
+    // replaces the whole list when it lands.
+    await loadInFlight;
     studioRoles.value = { ...studioRoles.value, [studioId]: "admin" };
-    customizations.value = [...customizations.value, record];
+    if (!customizations.value.some((c) => c.id === record.id)) {
+      customizations.value = [...customizations.value, record];
+    }
     return record;
   };
 
@@ -3354,6 +3402,7 @@ export function createCustomizationsManager(
   return {
     customizations,
     isLoading,
+    isCreating,
     studioRoles,
     getStudioRole,
     saveConflict,

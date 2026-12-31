@@ -2465,6 +2465,48 @@ describe("createReadingPlansManager", () => {
     expect(eraseDataMock).not.toHaveBeenCalled();
   });
 
+  it("counts only the author's own changes to a published plan as unsaved", async () => {
+    getLinkPreviewMock.mockResolvedValue({
+      success: true,
+      cachedUntilMs: Date.now() + 60_000,
+      title: "Commentary",
+      meta: {},
+    });
+    const plan = makePlan({
+      authorUserId: "user-1",
+      recordName: "user-1",
+      status: "complete",
+      sessions: [
+        {
+          id: "s1",
+          title: null,
+          readings: [
+            { id: "r1", item: { type: "link", url: "https://example.com/a" } },
+          ],
+        },
+      ],
+    });
+    const manager = makeManager("user-1");
+    await flush();
+    expect(manager.hasUnsavedPublishedPlanEdits()).toBe(false);
+
+    manager.editExistingReadingPlan(plan);
+    const reading = () =>
+      manager.editingReadingPlan.value!.plan.sessions[0]!.readings[0]!.item;
+    await vi.waitFor(() => expect(reading()).toHaveProperty("preview"));
+    // The preview was filled in by itself, not by the author.
+    expect(manager.hasUnsavedPublishedPlanEdits()).toBe(false);
+
+    manager.updateEditingReadingPlan({ title: "New name" });
+    expect(manager.hasUnsavedPublishedPlanEdits()).toBe(true);
+
+    manager.cancelEditingReadingPlan();
+    expect(manager.hasUnsavedPublishedPlanEdits()).toBe(false);
+
+    manager.editExistingReadingPlan(plan);
+    expect(manager.hasUnsavedPublishedPlanEdits()).toBe(false);
+  });
+
   it("cover image changes on a published plan persist only on Save changes", async () => {
     const plan = makePlan({
       authorUserId: "user-1",

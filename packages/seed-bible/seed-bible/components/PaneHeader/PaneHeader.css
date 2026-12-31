@@ -2,16 +2,31 @@
    nothing else. Floating panes use it as a drag handle to move the window;
    side/fullscreen panes don't move, so it's just a static header there. */
 .sb-pane-header {
-  height: 42px;
-  flex: 0 0 42px;
+  /* Exposed so a pane's header can line up with another's, as the variant
+     below does, without overriding these rules. */
+  --sb-pane-header-height: 42px;
+  --sb-pane-header-padding: 0 12px;
+
+  height: var(--sb-pane-header-height);
+  flex: 0 0 var(--sb-pane-header-height);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 0 12px;
+  padding: var(--sb-pane-header-padding);
   border-bottom: 1px solid var(--sb-divider-color);
   cursor: default;
   user-select: none;
+}
+
+/* For panes that open in the Discover pane's place (reading plans, Custom
+   Branding), whose header Discover draws itself: its 32px row of buttons sits
+   16px below the top, with 12px under it before the content. Matching that
+   keeps the header from jumping when one pane replaces the other. The bottom
+   padding is 11px because the divider line takes the last 1px. */
+.sb-pane-header-discover-aligned {
+  --sb-pane-header-height: auto;
+  --sb-pane-header-padding: 16px 12px 11px;
 }
 
 /* Caller-provided content at the very start of the header, before the icon and
