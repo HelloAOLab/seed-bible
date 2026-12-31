@@ -1973,6 +1973,26 @@ describe("BibleReaderToolbar mobile More menu", () => {
 
     expect(menu()).toBeNull();
   });
+
+  it("shows Chat's unread count on the More tab until the menu is opened", async () => {
+    const { state, moreButton } = await renderToolbar();
+    await act(async () => {
+      const chat = state.chats.createLocalSession();
+      chat.appendMessage({ type: "text", text: "Hello" }, ["someone-else"]);
+    });
+
+    const tabBadge = () =>
+      container.querySelector(
+        ".sb-reader-toolbar-more-anchor .sb-reader-toolbar-unread-indicator"
+      );
+    expect(tabBadge()?.textContent).toBe("1");
+
+    await openMenu(moreButton);
+    expect(tabBadge()).toBeNull();
+    expect(
+      container.querySelector(".sb-more-menu-unread-indicator")?.textContent
+    ).toBe("1");
+  });
 });
 
 describe("BibleReaderToolbar — desktop toolbar and More menu", () => {
@@ -2285,6 +2305,61 @@ describe("BibleReaderToolbar — desktop toolbar and More menu", () => {
     ]);
     await openMenu();
     expect(menuLabels().sort()).toEqual(["Extension One", "Extra Tool Three"]);
+  });
+
+  it("holds only four in a narrow window, and six again once it's wider", async () => {
+    await renderToolbar();
+    const resizeTo = (width: number) =>
+      act(async () => {
+        window.innerWidth = width;
+        window.dispatchEvent(new Event("resize"));
+      });
+
+    // 481 and 768 are the ends of the narrow desktop range.
+    for (const width of [481, 768]) {
+      await resizeTo(width);
+      expect(barLabels()).toEqual([
+        "Previous Chapter",
+        "Today",
+        "Books",
+        "Discover",
+        "More",
+        "Next Chapter",
+      ]);
+    }
+    await openMenu();
+    expect(menuLabels().sort()).toEqual([
+      "Extra Tool",
+      "Extra Tool Three",
+      "Extra Tool Two",
+    ]);
+
+    await resizeTo(769);
+    expect(moreButton()).toBeNull();
+    expect(barLabels()).toHaveLength(8);
+  });
+
+  it("shows Chat's unread count on More in a narrow window, where Chat is inside the closed menu", async () => {
+    window.innerWidth = 500;
+    const state = await renderToolbar();
+    await act(async () => {
+      const chat = state.chats.createLocalSession();
+      chat.appendMessage({ type: "text", text: "Hello" }, ["someone-else"]);
+    });
+
+    expect(barLabels()).not.toContain("Chat");
+    expect(
+      moreButton()!.querySelector(".sb-reader-toolbar-unread-indicator")
+        ?.textContent
+    ).toBe("1");
+
+    await openMenu();
+    expect(
+      moreButton()!.querySelector(".sb-reader-toolbar-unread-indicator")
+    ).toBeNull();
+    expect(
+      container.querySelector(".sb-more-menu-unread-indicator")?.textContent
+    ).toBe("1");
   });
 
   it("shows Chat's unread count on the Chat button when Chat fits on the bar", async () => {
@@ -5484,6 +5559,10 @@ describe("BibleReaderToolbar — the mobile bottom tab bar", () => {
     expect(labels).toContain("Chat");
     expect(labels.indexOf("Saves")).toBeLessThan(labels.indexOf("Chat"));
     expect(labels.indexOf("Saves")).toBeLessThan(
+      labels.indexOf("Extension Tool")
+    );
+    // The extension tool's priority (50) comes before Chat's.
+    expect(labels.indexOf("Chat")).toBeLessThan(
       labels.indexOf("Extension Tool")
     );
     expect(labels.indexOf("Tabs")).toBeLessThan(labels.indexOf("Saves"));

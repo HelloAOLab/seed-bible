@@ -117,34 +117,16 @@ function readChatFirstFlag(url: URL): boolean {
 }
 
 /**
- * When chat-first is on, force Chat into the labeled (desktop/laptop) toolbar
- * even if it was hidden by visibility rules, and park
- * it just after the non-controllable reading nav cluster so it reads as a
- * primary action without displacing chapter navigation.
+ * When chat-first is on, show Chat even where its own visibility rules would
+ * hide it. Only visibility: Chat's place on the desktop toolbar is decided by
+ * `desktopGroupTools`, and in the mobile More menu by its priority.
  */
-function applyChatFirstDesktopTools(
+function forceChatVisible(
   resolved: BibleReaderToolbarTool[]
 ): BibleReaderToolbarTool[] {
-  const chatTool = resolved.find((tool) => tool.id === "open-chat");
-  if (!chatTool) {
-    return resolved;
-  }
-
-  const promoted: BibleReaderToolbarTool = {
-    ...chatTool,
-    visible: CHAT_FIRST_VISIBLE,
-  };
-  const withoutChat = resolved.filter((tool) => tool.id !== "open-chat");
-  const firstControllable = withoutChat.findIndex(
-    (tool) => tool.isControllable
+  return resolved.map((tool) =>
+    tool.id === "open-chat" ? { ...tool, visible: CHAT_FIRST_VISIBLE } : tool
   );
-  const insertAt =
-    firstControllable === -1 ? withoutChat.length : firstControllable;
-  return [
-    ...withoutChat.slice(0, insertAt),
-    promoted,
-    ...withoutChat.slice(insertAt),
-  ];
 }
 
 /** Navigation tools that sit before Today at the start of the desktop toolbar. */
@@ -152,6 +134,13 @@ const LEADING_NAV_TOOL_IDS = new Set(["previous-chapter", "previous-item"]);
 
 /** Places in the desktop toolbar's primary group, the More button included. */
 const DESKTOP_PRIMARY_SLOTS = 6;
+
+/**
+ * The same, for narrow desktop windows (`app.isCompactDesktop`). The toolbar
+ * neither shrinks nor wraps, so six buttons there would push the chapter
+ * arrows at its ends off the screen.
+ */
+const COMPACT_DESKTOP_PRIMARY_SLOTS = 4;
 
 /** Navigation tools that sit after More at the end of the desktop toolbar. */
 const TRAILING_NAV_TOOL_IDS = new Set(["next-chapter", "next-item"]);
@@ -1030,11 +1019,11 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
   //
   // It no longer changes the mobile bottom tabs, which are fixed at five:
   // Today, You, Bible, Search, More. All it does on mobile now is keep chat
-  // reachable: `applyChatFirstDesktopTools` forces the chat tool visible, so
-  // it appears in the More menu even where chat's own `isVisible` would hide
-  // it for having no providers and no chats. It does not reorder that menu —
-  // the tools there are priority-ordered and chat keeps its own slot. On
-  // desktop/laptop it keeps chat in the labeled toolbar.
+  // reachable: `forceChatVisible` keeps the chat tool visible, so it appears in
+  // the More menu even where chat's own `isVisible` would hide it for having no
+  // providers and no chats. It does not reorder that menu — the tools there are
+  // priority-ordered and chat keeps its own slot. On desktop/laptop it
+  // also puts Chat ahead of Discover (see `desktopGroupTools`).
   const isChatFirst = readChatFirstFlag(props.state.navigation.initialUrl);
 
   const tools = useComputed(() => {
@@ -1073,7 +1062,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
     if (!isChatFirst) {
       return resolved;
     }
-    return applyChatFirstDesktopTools(resolved);
+    return forceChatVisible(resolved);
   });
 
   const unreadChatIndicator = useComputed(() => {
@@ -1137,11 +1126,14 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
   // when they don't, More takes the last place and holds the rest.
   const desktopBarCount = useComputed(() => {
     const group = desktopGroupTools.value;
+    const slots = props.state.app.isCompactDesktop.value
+      ? COMPACT_DESKTOP_PRIMARY_SLOTS
+      : DESKTOP_PRIMARY_SLOTS;
     // The 1 is Today.
-    if (1 + group.length <= DESKTOP_PRIMARY_SLOTS) return group.length;
+    if (1 + group.length <= slots) return group.length;
     return Math.max(
       group.filter((tool) => !tool.isControllable).length,
-      DESKTOP_PRIMARY_SLOTS - 2
+      slots - 2
     );
   });
 
