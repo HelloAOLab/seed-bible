@@ -16,8 +16,12 @@ import {
   hasRegisteredContentType,
   noTabHint,
 } from "./DiscoveredResultsSections";
-import { AnnotationsSection } from "./AnnotationsSection";
+import {
+  AnnotationsSection,
+  BrandingAnnotationsSection,
+} from "./AnnotationsSection";
 import { DiscoverEmpty } from "./DiscoverSection";
+import { AskAiSearchButton } from "./AskAiSearchButton";
 import { DiscoverPanelHeader } from "./DiscoverPanelHeader";
 import {
   FriendPlaylistsSection,
@@ -39,6 +43,7 @@ import { Button } from "../Button/Button";
 import { IconButton } from "../IconButton/IconButton";
 import { FilterPills } from "../FilterPills/FilterPills";
 import { SearchBar } from "../SearchBar/SearchBar";
+import { useCardLanes } from "./useCardLanes";
 import {
   SearchResultsList,
   useReaderSearch,
@@ -150,7 +155,9 @@ function usePanelViewportMeasures() {
       attributeFilter: ["style"],
     });
     // An inline video above the panel publishes its height on their shared
-    // column, which moves the panel's sticky `top` down by that much.
+    // column, which moves the panel's sticky `top` down by that much. Beside
+    // the text, the column also scrolls on its own while the video plays
+    // (BibleReader.inline.css).
     const sideColumn = panel.closest(".sb-bible-reader-side-column");
     if (sideColumn) {
       insetObserver?.observe(sideColumn, {
@@ -158,6 +165,7 @@ function usePanelViewportMeasures() {
         attributeFilter: ["style"],
       });
     }
+    sideColumn?.addEventListener("scroll", scheduleMeasure, { passive: true });
     window.addEventListener("resize", scheduleMeasure);
     scheduleMeasure();
 
@@ -166,6 +174,7 @@ function usePanelViewportMeasures() {
       resizeObserver.disconnect();
       insetObserver?.disconnect();
       scroller?.removeEventListener("scroll", scheduleMeasure);
+      sideColumn?.removeEventListener("scroll", scheduleMeasure);
       reader?.removeEventListener("transitionend", scheduleMeasure);
       window.removeEventListener("resize", scheduleMeasure);
     };
@@ -351,7 +360,8 @@ function SharedSessionHint(props: { onDismiss: () => void }) {
  * notes (annotations), discovered cross references/study notes and content —
  * behind a header, a search box and filter chips. Typing in the search box
  * swaps the chapter's content for search results until the box is emptied
- * or a result is opened. Comes in two variants:
+ * or a result is opened, and offers to ask an installed AI agent instead.
+ * Comes in two variants:
  *
  * - `compact`: rendered by BibleReader once per visible tab, beside the
  *   scripture text or below it, while the "Show discovered content" setting
@@ -442,25 +452,12 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
     }
   });
   const panelRef = usePanelViewportMeasures();
-
-  // Each side of a split view selects its tab when clicked, but only once the
-  // click bubbles up to the side, after an item's own click has already run
-  // against whichever side was selected before. Selecting it on the way down
-  // instead makes every action in the panel (a video playing inline, Create)
-  // land on this panel's side.
-  const selectOwnSide = () => {
-    if (!tab || state.tabs.selectedTabId.peek() === tab.id) return;
-    const slot = state.app.effectiveSlots
-      .peek()
-      .find((candidate) => candidate.tab?.id === tab.id);
-    if (slot) state.app.selectSlot(slot.id);
-  };
+  const lanesRef = useCardLanes();
 
   const panel = (content: ComponentChildren) => {
     const body = (
       <div
         ref={variant === "compact" ? panelRef : undefined}
-        onClickCapture={variant === "compact" ? selectOwnSide : undefined}
         className={`sb-discover-content-panel${variant === "compact" ? "" : ` sb-discover-content-panel--${variant}`}`}
         aria-label={t("discover-content-panel", {
           defaultValue: "Discover content",
@@ -533,6 +530,14 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
           placeholder={t("discover-search-placeholder", {
             defaultValue: "Search verses, notes, and more",
           })}
+          actions={
+            <AskAiSearchButton
+              chats={state.chats}
+              openChatPanel={state.sidebar.openChatPanel}
+              query={search.query.value}
+              onAsked={() => search.setQuery("")}
+            />
+          }
         />
         {searching ? (
           <div className="sb-discover-content-panel-scroll">
@@ -564,8 +569,12 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
         );
   }
 
-  const { hasAnnotations, showAnnotations, showHiddenContentWarning } =
-    getDiscoverPanelContent(tab.readingState, state.annotations);
+  const {
+    hasAnnotations,
+    showAnnotations,
+    hasBrandingAnnotations,
+    showHiddenContentWarning,
+  } = getDiscoverPanelContent(tab.readingState, state.annotations);
 
   // Only the full panel shows friends' playlists: they aren't tied to the
   // chapter, so they'd crowd the compact panel's chapter summary.
@@ -596,6 +605,7 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
   );
 
   const hasOtherContentUnderAll =
+    hasBrandingAnnotations ||
     hasFriendPlaylists ||
     hasCrossReferences ||
     hasStudyNotes ||
@@ -641,7 +651,7 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
       }),
     },
 
-    ...(showNotes
+    ...(showNotes || hasBrandingAnnotations
       ? [
           {
             key: "annotations" as const,
@@ -735,7 +745,7 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
       )}
       <div className="sb-discover-content-panel-scroll">
         {showHiddenContentWarning &&
-          (showAnnotations || hasFriendPlaylists ? (
+          (showAnnotations || hasBrandingAnnotations || hasFriendPlaylists ? (
             <InlineContentWarning
               handleAccept={() => tab.readingState.turnOnDiscoveredContent()}
               handleDismiss={() =>
@@ -750,7 +760,25 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
               }
             />
           ))}
-        <div className="sb-dcp-sections">
+        <div
+          className="sb-dcp-sections"
+          ref={variant === "popup" ? lanesRef : undefined}
+        >
+          {(f === "all" || f === "annotations") && hasBrandingAnnotations && (
+            <BrandingAnnotationsSection
+              tab={tab}
+              annotations={state.annotations}
+              modals={state.modals}
+              toast={state.app.toast}
+              login={state.login}
+              bibleData={state.bibleData}
+              tabs={state.tabs}
+              panes={state.panes}
+              onReferenceClick={state.app.openVerseReference}
+              onNoteOpened={variant === "popup" ? onClose : undefined}
+            />
+          )}
+
           {(f === "all" || f === "annotations") && showNotes && (
             <AnnotationsSection
               tab={tab}

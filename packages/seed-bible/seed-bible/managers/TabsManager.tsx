@@ -973,6 +973,10 @@ export function createTabs(
           chapter: Number(chapter),
         });
         writeUrl(queryUpdate, options.replace, pathname);
+      } else if (!tab && options.leaveStaticPage) {
+        // With no tab there is no chapter to name, but the page still has to
+        // leave the address, or it would count as open and never close.
+        writeUrl(queryUpdate, options.replace, "/");
       } else {
         writeUrl(queryUpdate, options.replace);
       }

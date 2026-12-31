@@ -1,3 +1,4 @@
+import { TODAY_PANE_ID } from "@packages/seed-bible/seed-bible/managers/TodayManager";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
@@ -800,6 +801,65 @@ describe("tab options menu", () => {
       (item) => item.textContent ?? ""
     );
   }
+
+  it.each([
+    ["desktop", 1280],
+    ["mobile", 400],
+  ])(
+    "shows Today when the last tab is closed on %s, and lets it be closed again",
+    async (_name, width) => {
+      window.innerWidth = width;
+      const state = await createTestSeedBibleState();
+      act(() => {
+        window.dispatchEvent(new Event("resize"));
+      });
+      state.sidebar.isSidebarCollapsed.value = false;
+      state.sidebar.isMobileOpen.value = width <= 480;
+      act(() => {
+        state.tabs.addTab();
+      });
+      act(() => {
+        render(
+          <TestHost state={state}>
+            <Sidebar state={state} />
+          </TestHost>,
+          container
+        );
+      });
+      const closeFirstTab = () => {
+        act(() =>
+          container
+            .querySelector<HTMLButtonElement>(
+              ".sb-tab-row [aria-label='Open tab menu']"
+            )!
+            .click()
+        );
+        act(() =>
+          Array.from(
+            document.querySelectorAll<HTMLElement>(".sb-tab-menu-item")
+          )
+            .find((item) => item.textContent?.endsWith("Close"))!
+            .click()
+        );
+      };
+
+      closeFirstTab();
+      expect(state.tabs.tabs.value).toHaveLength(1);
+      expect(state.today.isOpen.value).toBe(false);
+
+      closeFirstTab();
+      expect(state.tabs.tabs.value).toEqual([]);
+      expect(state.today.isOpen.value).toBe(true);
+      expect(state.panes.panes.value.map((pane) => pane.id)).toEqual([
+        TODAY_PANE_ID,
+      ]);
+      expect(state.sidebar.isMobileOpen.value).toBe(false);
+
+      act(() => state.today.close());
+      expect(state.today.isOpen.value).toBe(false);
+      expect(state.panes.panes.value).toEqual([]);
+    }
+  );
 
   // Mobile shows one reader at a time, so there's no other panel to open in.
   it("doesn't offer Open in new panel on mobile", async () => {

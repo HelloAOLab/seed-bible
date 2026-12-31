@@ -779,7 +779,9 @@ describe("createBibleToolsManager", () => {
           openModal: vi.fn().mockReturnValue("modal-1"),
           closeModal: vi.fn(),
         } as any,
-        app: {} as any,
+        app: {
+          getPassageShareTitle: () => "Psalms 2 NIV | Seed Bible",
+        } as any,
         readingState: {
           chapterData: signal({
             book: { id: "PSA", name: "Psalms" },
@@ -1251,6 +1253,7 @@ describe("createBibleToolsManager", () => {
     it("does not reuse a shared chat or a local chat for a different agent", async () => {
       const sharedChat = {
         id: "shared-chat",
+        isShared: true,
         addParticipant: vi.fn(),
         participants: signal([
           { isSelf: true, isAI: false, isRemote: false },
@@ -2075,7 +2078,9 @@ describe("createBibleToolsManager", () => {
               actualView: signal(null),
             } as any,
             modals: { openModal, closeModal: vi.fn() } as any,
-            app: {} as any,
+            app: {
+              getPassageShareTitle: () => "Genesis 1 NIV | Seed Bible",
+            } as any,
           })
         )
         .find((entry) => entry.id === "share");

@@ -4,15 +4,82 @@
 
 ### ✨ Added
 
+- Lay out the Today screen for a Custom Branding: a new Today screen section in the editor shows the real Today screen, where each section can be picked, dragged into place, hidden or removed. The church's own sections sit together in a group, which can be dragged around the built-in sections as a whole.
+  - Add the church's own sections: an announcement (with an optional button and the days it shows), recent sermons and videos from the content library, and a featured reading plan with each person's progress.
+  - The church's sections sit together under a heading ("From {name}" unless you write one), which visitors can fold away; visitors can also dismiss an announcement.
+  - First-time visitors see the church's sections under the Welcome screen.
+- Mark a Custom Branding content library item with its language, so it only shows in Discover to readers whose app or Bible is in that language. Set an item to "Always show" to show it to everyone. ([#2299](https://github.com/HelloAOLab/seed-bible/pull/2299))
+  - Imports fill in each item's language when they can tell: from a website page's text, a YouTube video's details, the language a followed feed declares, or a pasted link's page. A CSV can have a language column, and each import can set one language for everything it brings in.
+  - Or show an item only to readers of one Bible translation, such as the BSB, whatever their language. A CSV's translation column does the same for each link.
+  - Each import (links, a CSV, a website, a YouTube playlist or a followed feed) can choose who sees everything it brings in, instead of setting each item afterwards.
+- Keep playlists and reading plans in a Custom Branding's content library. Start one from Add content, which now also holds each way of adding links: by hand or pasted, from a website, from a YouTube playlist, or from an RSS feed; they're made in the same editors as your own and listed with the library's links.
+  - Save a draft as often as you like: only you can open it. Publish it when it's ready to get a link to share, and unpublish it to take it back to a draft.
+  - Its share link opens Seed Bible in your Custom Branding, so readers see your look and your library beside it.
+  - Choose the passages a playlist or reading plan goes with, and once it's published, readers find it in Discover beside them, under "Playlists & reading plans".
+  - They're kept in the library rather than in your own lists, and deleting the library deletes them too.
+- Make the chat panel larger on desktop with the new expand button in its header; it reopens at the size you last used on that device.
+- Get notifications in Seed Bible: a bell at the top of Today opens a list of friend requests and update notices, each of which can be dismissed. ([#2156](https://github.com/HelloAOLab/seed-bible/pull/2156))
+  - Accept or decline a friend request straight from the list.
+  - A toast says when something new arrives, including right after signing in on another device.
+  - When Seed Bible is updated, a notice links to what's new in that version.
+  - Turn on push notifications to get friend requests on your phone or computer even when Seed Bible is closed. On iPhone and iPad this needs Seed Bible added to the Home Screen.
+- Let the MCP server create, edit, publish and delete reading plans, in your account or a Custom Branding's content library. ([#2509](https://github.com/HelloAOLab/seed-bible/pull/2509))
+
 ### 🔧 Changed
 
 - Show "Continue where you left off" on the Today screen straight away, instead of after your reading history loads. ([#2386](https://github.com/HelloAOLab/seed-bible/issues/2386))
+- On a wide screen, a video playing beside the passage now plays in a theater layout: it fills most of the reader's width and the Bible text moves over to the left (to the right for a right-to-left Bible) to make room. Before, it played in a narrow column the width of the Discover panel. ([#2483](https://github.com/HelloAOLab/seed-bible/pull/2483))
+  - The video and the Discover panel under it scroll together, separately from the text: scroll down beside the text to move the video out of the way and see everything Discover found. Before, the Discover panel was squeezed under the video and scrolled inside itself.
+- Show one or two of the ministry's own videos or links at the top of the reader on a sample's showcase page, beside a playlist short enough to finish, when an AI assistant makes it.
+  - The assistant also suggests whether to make a reading plan of the ministry's current sermon series, one sermon a day, and makes it if you agree. The page can show it under the playlist or on its own.
 
 ### 🐛 Fixed
 
-- Fix the page not scrolling when you swipe over a "Full entry" in Theographic's people, places and events in Discover. ([#2506](https://github.com/HelloAOLab/seed-bible/pull/2506))
+- In a narrow desktop window, a video with a long title playing above the passage no longer makes the page scroll sideways. ([#2483](https://github.com/HelloAOLab/seed-bible/pull/2483))
+- Fix the book selector and other menus staying unstyled until you restart the app, when the connection dropped while it was loading. ([#2527](https://github.com/HelloAOLab/seed-bible/pull/2527))
+- Open Seed Bible normally from a link with extra slashes at the start of its path, like `seedbible.org//`, instead of the site going down.
 
 ### 🗑️ Removed
+
+## v1.25.0 — 2026-12-24
+
+### ✨ Added
+
+- Ask an AI agent your question straight from Discover's search box, with the new Ask AI button. ([#2507](https://github.com/HelloAOLab/seed-bible/pull/2507))
+  - The agent's chat opens with your question already sent.
+  - With several agents installed, you pick which one to ask.
+- Open a sample Custom Branding's showcase page as a letter to the ministry, with a greeting, your note and your signature. ([#2496](https://github.com/HelloAOLab/seed-bible/pull/2496))
+  - Any showcase page can also show your title and an image of your signature under the note.
+  - An AI assistant can set these up through the MCP server.
+
+### 🔧 Changed
+
+- Install Apologist, an AI you can chat with, and Seed Bible Default Content, which adds videos and more to Discover, automatically. ([#2508](https://github.com/HelloAOLab/seed-bible/pull/2508))
+  - You can uninstall either one in Settings.
+  - Custom Brandings still choose their own extensions.
+- Show people, places, events and references under "All" in Discover, instead of only when you pick their own filter. ([#2505](https://github.com/HelloAOLab/seed-bible/pull/2505))
+  - They come last, after notes, playlists, videos and other content, and so do their filters.
+- Show a card's picture beside its text, instead of above it, when the card has a row to itself in the desktop Discover popup. ([#2505](https://github.com/HelloAOLab/seed-bible/pull/2505))
+- Open a sample's showcase page at a whole chapter, like Psalm 23, instead of a few verses, when an AI assistant makes it. ([#2493](https://github.com/HelloAOLab/seed-bible/pull/2493))
+
+### 🐛 Fixed
+
+- Fix signing in on another device removing extensions you had added to your account, or bringing back ones you had uninstalled. ([#2508](https://github.com/HelloAOLab/seed-bible/pull/2508))
+- Fix a new account keeping only the extension you had just installed, instead of everything on your device. ([#2508](https://github.com/HelloAOLab/seed-bible/pull/2508))
+- Fix the Bible not loading when your browser's storage is full. ([#2494](https://github.com/HelloAOLab/seed-bible/pull/2494))
+- Fix opening Today or About sending the reader back to Genesis 1. ([#2461](https://github.com/HelloAOLab/seed-bible/pull/2461))
+- Fix the Back button not returning to a passage in another translation when the current one doesn't have that book or chapter. ([#2461](https://github.com/HelloAOLab/seed-bible/pull/2461))
+- Fix an error when a link names a book its translation doesn't have; it now opens that translation's first book. ([#2461](https://github.com/HelloAOLab/seed-bible/pull/2461))
+- Fix the desktop Discover popup staying open over a video you play from it. ([#2505](https://github.com/HelloAOLab/seed-bible/pull/2505))
+- Fix sections in the desktop Discover popup jumping between columns, and long verses covering the cards below, when you open a card. ([#2505](https://github.com/HelloAOLab/seed-bible/pull/2505))
+- Fix an open person, place or event in Discover showing another one's details after you select a verse or change chapter. ([#2505](https://github.com/HelloAOLab/seed-bible/pull/2505))
+- Fix Ask AI in the verse toolbar sometimes putting your verses in a session's group chat, instead of a private chat with the agent. ([#2507](https://github.com/HelloAOLab/seed-bible/pull/2507))
+- Fix an AI agent never replying in a chat if its connection dropped while it was joining. ([#2507](https://github.com/HelloAOLab/seed-bible/pull/2507))
+- Fix link previews for a Custom Branding describing it as Seed Bible, instead of by its own name. ([#2501](https://github.com/HelloAOLab/seed-bible/pull/2501))
+- Fix the tutorial invitation saying "the" twice for a Custom Branding whose name starts with "The". ([#2501](https://github.com/HelloAOLab/seed-bible/pull/2501))
+- Fix a page jumping back to the top if you scroll while it's still loading. ([#2485](https://github.com/HelloAOLab/seed-bible/pull/2485))
+- Fix a sample Bible's showcase page shifting around as it loads. ([#2485](https://github.com/HelloAOLab/seed-bible/pull/2485))
+- Fix the page not scrolling when you swipe over a "Full entry" in Theographic's people, places and events in Discover. ([#2506](https://github.com/HelloAOLab/seed-bible/pull/2506))
 
 ## v1.24.0 — 2026-12-21
 

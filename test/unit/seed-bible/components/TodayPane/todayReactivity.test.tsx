@@ -10,6 +10,7 @@ import {
   churchSourcesStub,
   todayStub,
   loginStub,
+  notificationsStub,
 } from "../../testUtils/todayStubs";
 
 vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
@@ -148,6 +149,7 @@ describe("Today screen reactivity", () => {
           today={today}
           discover={{ providers: signal([]), contentTypes: signal([]) }}
           login={login}
+          notifications={notificationsStub()}
           theme={theme}
           isMobile={isMobile}
           bookmarks={signal([])}

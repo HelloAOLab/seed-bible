@@ -32,6 +32,7 @@ import {
   getDefaultExtensionAvailability,
   getExtensionAvailability,
   getExtensionSettingDefault,
+  defaultFontFollowsVerse,
   getFontPresetsForField,
   CustomizationSaveConflictError,
   getVariantDefaultRole,
@@ -2439,6 +2440,10 @@ function CustomizationEditVariantView(props: { state: SeedBibleState }) {
                 value={resolvedTheme.variables[field.key] ?? ""}
                 selectedValue={variant.themes[field.key]}
                 isOverridden={variant.themes[field.key] !== undefined}
+                defaultFollowsVerse={defaultFontFollowsVerse(
+                  field.key,
+                  variant.themes
+                )}
                 label={t(`customization-${field.key}`, {
                   defaultValue: field.label,
                 })}
@@ -2795,6 +2800,8 @@ function CustomizationFontFieldRow(props: {
   value: string;
   selectedValue?: string;
   isOverridden: boolean;
+  /** Whether "Default" gives this field the theme's verse font, so the option can say so. */
+  defaultFollowsVerse: boolean;
   label: string;
   customizations: CustomizationsManager;
 }) {
@@ -2804,6 +2811,7 @@ function CustomizationFontFieldRow(props: {
     value,
     selectedValue,
     isOverridden,
+    defaultFollowsVerse,
     label,
     customizations,
   } = props;
@@ -2879,7 +2887,11 @@ function CustomizationFontFieldRow(props: {
             {fieldPresets.map((p) => (
               <option key={p.name} value={p.name}>
                 {p.name === "Default"
-                  ? t("default", { defaultValue: "Default" })
+                  ? defaultFollowsVerse
+                    ? t("customization-font-same-as-verse", {
+                        defaultValue: "Same as Verse",
+                      })
+                    : t("default", { defaultValue: "Default" })
                   : p.name}
               </option>
             ))}

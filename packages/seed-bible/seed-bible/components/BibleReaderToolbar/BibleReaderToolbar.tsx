@@ -109,57 +109,42 @@ const CHAT_FIRST_VISIBLE = signal(true);
 
 /**
  * Boot-only integration flag: `?chatFirst=true` promotes Chat on mobile (fourth
- * bottom tab instead of Saves/Discover) and keeps Chat prominent on
- * desktop/laptop. Case-insensitive `"true"` only — `"1"` / `"yes"` stay off.
+ * bottom tab instead of Discover, which moves into More) and keeps Chat
+ * prominent on desktop/laptop. Case-insensitive `"true"` only — `"1"` / `"yes"`
+ * stay off.
  */
 function readChatFirstFlag(url: URL): boolean {
   return url.searchParams.get("chatFirst")?.toLowerCase() === "true";
 }
 
 /**
- * When chat-first is on, force Chat into the labeled (desktop/laptop) toolbar
- * even if it was hidden by visibility rules, and park
- * it just after the non-controllable reading nav cluster so it reads as a
- * primary action without displacing chapter navigation.
+ * When chat-first is on, show Chat even where its own visibility rules would
+ * hide it. Only visibility: Chat's place is decided by `desktopGroupTools` on
+ * the desktop toolbar and by `isChatMobileTab` on the mobile one.
  */
-function applyChatFirstDesktopTools(
+function forceChatVisible(
   resolved: BibleReaderToolbarTool[]
 ): BibleReaderToolbarTool[] {
-  const chatTool = resolved.find((tool) => tool.id === "open-chat");
-  if (!chatTool) {
-    return resolved;
-  }
-
-  const promoted: BibleReaderToolbarTool = {
-    ...chatTool,
-    visible: CHAT_FIRST_VISIBLE,
-  };
-  const withoutChat = resolved.filter((tool) => tool.id !== "open-chat");
-  const firstControllable = withoutChat.findIndex(
-    (tool) => tool.isControllable
+  return resolved.map((tool) =>
+    tool.id === "open-chat" ? { ...tool, visible: CHAT_FIRST_VISIBLE } : tool
   );
-  const insertAt =
-    firstControllable === -1 ? withoutChat.length : firstControllable;
-  return [
-    ...withoutChat.slice(0, insertAt),
-    promoted,
-    ...withoutChat.slice(insertAt),
-  ];
 }
 
 /** Navigation tools that sit before Today at the start of the desktop toolbar. */
 const LEADING_NAV_TOOL_IDS = new Set(["previous-chapter", "previous-item"]);
 
 /** Places in the desktop toolbar's primary group, the More button included. */
-const DESKTOP_PRIMARY_SLOTS = 4;
+const DESKTOP_PRIMARY_SLOTS = 6;
+
+/**
+ * The same, for narrow desktop windows (`app.isCompactDesktop`). The toolbar
+ * neither shrinks nor wraps, so six buttons there would push the chapter
+ * arrows at its ends off the screen.
+ */
+const COMPACT_DESKTOP_PRIMARY_SLOTS = 4;
 
 /** Navigation tools that sit after More at the end of the desktop toolbar. */
 const TRAILING_NAV_TOOL_IDS = new Set(["next-chapter", "next-item"]);
-
-/** `findIndex` result, with "not found" mapped to the end of `list`. */
-function indexOrEnd(index: number, list: readonly unknown[]): number {
-  return index === -1 ? list.length : index;
-}
 
 /**
  * Breathing room between the reader's last content and the bottom chrome, in
@@ -203,6 +188,8 @@ interface MobileBottomTabProps {
   active?: boolean;
   onClick: () => void;
   "aria-label"?: string;
+  /** Drawn over the button, e.g. an unread badge. */
+  children?: ComponentChildren;
 }
 
 function MobileBottomTab(props: MobileBottomTabProps) {
@@ -234,6 +221,7 @@ function MobileBottomTab(props: MobileBottomTabProps) {
           </span>
         )}
         <span className="sb-reader-toolbar-mobile-tab-label">{label}</span>
+        {props.children}
       </button>
     </div>
   );
@@ -991,10 +979,6 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
     () => selectedTab.value?.sharedSession ?? null
   );
 
-  if (!readingState.value) {
-    return null;
-  }
-
   // On desktop the playlist editor keeps this toolbar only over a scripture
   // step's page, where moving chapters can re-point the step; its list and
   // other steps' cards cover the reader.
@@ -1023,7 +1007,11 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
   // `initialLoadSettled`, not `initialChapterLoadSettled`: the catalog is a
   // separate request from the chapter, so the chapter can settle first and
   // leave that narrower latch true while the catalog is still on its way.
-  if (import.meta.env.SSR && !readingState.value.initialLoadSettled.value) {
+  if (
+    import.meta.env.SSR &&
+    readingState.value &&
+    !readingState.value.initialLoadSettled.value
+  ) {
     throw readingState.value.chapterDataPromise;
   }
 
@@ -1033,18 +1021,16 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
   // Boot-only integration flag — latched from `initialUrl` so later navigation
   // cannot flip the layout mid-session.
   //
-  // It no longer changes the mobile bottom tabs, which are fixed at five:
-  // Today, You, Bible, Search, More. All it does on mobile now is keep chat
-  // reachable: `applyChatFirstDesktopTools` forces the chat tool visible, so
-  // it appears in the More menu even where chat's own `isVisible` would hide
-  // it for having no providers and no chats. It does not reorder that menu —
-  // the tools there are priority-ordered and chat keeps its own slot. On
-  // desktop/laptop it keeps chat in the labeled toolbar.
+  // On mobile it swaps two of the five bottom tabs' places: Chat gets the
+  // fourth tab and Discover goes into the More menu. On desktop/laptop it puts
+  // Chat ahead of Discover (see `desktopGroupTools`). Either way Chat shows
+  // even where its own `isVisible` would hide it for having no providers and
+  // no chats.
   const isChatFirst = readChatFirstFlag(props.state.navigation.initialUrl);
 
   const tools = useComputed(() => {
     const resolved = toolsManager.getToolbarTools({
-      readingState: readingState.value!,
+      readingState: readingState.value,
       sharedSession: sessionState.value,
       selectorState: selector,
       tabs: tabs,
@@ -1078,7 +1064,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
     if (!isChatFirst) {
       return resolved;
     }
-    return applyChatFirstDesktopTools(resolved);
+    return forceChatVisible(resolved);
   });
 
   const unreadChatIndicator = useComputed(() => {
@@ -1109,90 +1095,107 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       props.state.app.isCompactReader?.value ?? props.state.app.isMobile.value
   );
 
-  // Controllable tools that keep their own button instead of going into the
-  // More menu. On mobile that's just Discover (it has its own bottom tab).
-  // Chat is not kept out even under chat-first: the mobile bar is fixed at
-  // five tabs, so the More menu is chat's only home there. On desktop it's
-  // Discover
-  // plus Chat under chat-first — Books is not controllable, so it always
-  // stays. Everything else, including every extension tool, goes into More on
-  // mobile; on desktop it goes into More unless it all fits in the primary
-  // group (see `desktopToolsFit`).
-  const primaryToolIds = useComputed(
-    () =>
-      new Set(
-        !isSmallScreen.value && isChatFirst
-          ? ["open-discover", "open-chat"]
-          : ["open-discover"]
-      )
+  // Dismisses what can cover the reader on a phone, other than panes.
+  const clearMobileOverlays = () => {
+    isMoreMenuOpen.value = false;
+    sidebar.closeSearchPanel();
+    sidebar.closeChatPanel();
+    sidebar.closeSettings();
+    sidebar.closeSidebar();
+  };
+
+  // Discover's entry in the More menu under chat-first. Unlike its tab this
+  // isn't a toggle: picking it while Discover is showing leaves it open.
+  const openDiscoverScreen = () => {
+    clearMobileOverlays();
+    if (panes.panes.peek().some((pane) => pane.id === DISCOVER_PANE_ID)) {
+      return;
+    }
+    panes.closeAll();
+    props.state.app.openDiscoverSearch();
+  };
+
+  // The Chat tab under chat-first. Tapping it again while chat is showing
+  // closes it, like the other tabs.
+  const toggleChatScreen = () => {
+    const isShowing = activeMobileTab.peek() === "chat";
+    clearMobileOverlays();
+    if (isShowing) return;
+    panes.closeAll();
+    sidebar.openChatPanel();
+  };
+
+  const visibleToolbarTools = useComputed(() =>
+    tools.value.filter((tool) => tool.visible.value)
   );
 
-  const moreTools = useComputed(() =>
-    tools.value.filter(
-      (tool) =>
-        tool.visible.value &&
-        tool.isControllable &&
-        !primaryToolIds.value.has(tool.id)
-    )
-  );
-
-  // Chapter navigation and other non-controllable tools, plus the primary ones.
-  const primaryBarTools = useComputed(() =>
-    tools.value.filter(
-      (tool) =>
-        tool.visible.value &&
-        (!tool.isControllable || primaryToolIds.value.has(tool.id))
-    )
-  );
-
-  // Whether every desktop tool fits on the bar. Like the mobile bar, the
-  // primary group (Today plus every non-navigation tool) has
-  // DESKTOP_PRIMARY_SLOTS places: when everything fits, More would only stand
-  // in for the last tool, so the tool itself is shown; when it doesn't, More
-  // takes the last place and holds the rest.
-  const desktopToolsFit = useComputed(() => {
-    if (isSmallScreen.value) return false;
-    const barToolCount = primaryBarTools.value.filter(
+  // The desktop toolbar's middle group (everything between the chapter or
+  // playlist navigation, apart from Today and More), in the order it fills up:
+  // tools that can't move into More (Books), then Discover and Chat, then the
+  // rest by priority. Chat-first puts Chat ahead of Discover.
+  const desktopGroupTools = useComputed(() => {
+    const leadingIds = isChatFirst
+      ? ["open-chat", "open-discover"]
+      : ["open-discover", "open-chat"];
+    const group = visibleToolbarTools.value.filter(
       (tool) =>
         !LEADING_NAV_TOOL_IDS.has(tool.id) &&
         !TRAILING_NAV_TOOL_IDS.has(tool.id)
-    ).length;
-    // The extra 1 is Today.
-    return 1 + barToolCount + moreTools.value.length <= DESKTOP_PRIMARY_SLOTS;
+    );
+    return [
+      ...group.filter((tool) => !tool.isControllable),
+      ...leadingIds.flatMap((id) =>
+        group.filter((tool) => tool.isControllable && tool.id === id)
+      ),
+      ...group.filter(
+        (tool) => tool.isControllable && !leadingIds.includes(tool.id)
+      ),
+    ];
   });
 
-  // The controllable tools that keep their own desktop button. Under
-  // chat-first, a full bar has room for only one of Search and Chat next to
-  // More, so Chat keeps its place and Search moves into More.
-  const desktopPinnedToolIds = useComputed(() =>
-    !desktopToolsFit.value &&
-    primaryBarTools.value.some((tool) => tool.id === "open-chat")
-      ? new Set(["open-chat"])
-      : primaryToolIds.value
-  );
+  // How many of those get their own button. When they all fit beside Today,
+  // More would only stand in for the last one, so that tool is shown instead;
+  // when they don't, More takes the last place and holds the rest.
+  const desktopBarCount = useComputed(() => {
+    const group = desktopGroupTools.value;
+    const slots = props.state.app.isCompactDesktop.value
+      ? COMPACT_DESKTOP_PRIMARY_SLOTS
+      : DESKTOP_PRIMARY_SLOTS;
+    // The 1 is Today.
+    if (1 + group.length <= slots) return group.length;
+    return Math.max(
+      group.filter((tool) => !tool.isControllable).length,
+      slots - 2
+    );
+  });
 
-  // The tools shown directly in the desktop toolbar, apart from the More tools
-  // that fit (see `desktopToolsFit`).
-  const desktopBarTools = useComputed(() =>
-    tools.value.filter(
-      (tool) =>
-        tool.visible.value &&
-        (!tool.isControllable || desktopPinnedToolIds.value.has(tool.id))
-    )
+  // Whether the mobile bar's fourth tab is Chat rather than Discover. Stays
+  // Discover when there is no chat tool to show, so the tab is never dead.
+  const isChatMobileTab = useComputed(
+    () =>
+      isChatFirst &&
+      visibleToolbarTools.value.some((tool) => tool.id === "open-chat")
   );
 
   // The tools in the More menu, or none when the menu (and its button) is not
-  // shown.
-  const moreMenuTools = useComputed(() => {
-    if (isSmallScreen.value) return moreTools.value;
-    if (desktopToolsFit.value) return [];
-    return tools.value.filter(
-      (tool) =>
-        tool.visible.value &&
-        tool.isControllable &&
-        !desktopPinnedToolIds.value.has(tool.id)
-    );
-  });
+  // shown. The mobile bar is fixed at five tabs, so there every tool without
+  // a tab of its own goes in.
+  const moreMenuTools = useComputed(() =>
+    isSmallScreen.value
+      ? visibleToolbarTools.value
+          .filter(
+            (tool) =>
+              tool.isControllable &&
+              tool.id !==
+                (isChatMobileTab.value ? "open-chat" : "open-discover")
+          )
+          .map((tool) =>
+            tool.id === "open-discover"
+              ? { ...tool, onSelect: openDiscoverScreen }
+              : tool
+          )
+      : desktopGroupTools.value.slice(desktopBarCount.value)
+  );
 
   // Whether the chat tool is inside the More menu. Its unread badge is hidden
   // until the menu is opened, so the More button itself has to carry the
@@ -1202,8 +1205,11 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
   );
 
   const verseToolbarTools = useComputed(() => {
+    if (!selectionState.value) {
+      return [];
+    }
     const resolved = toolsManager.getVerseToolbarTools({
-      readingState: selectionState.value!,
+      readingState: selectionState.value,
       sharedSession: sessionState.value,
       selectorState: selector,
       tabs: tabs,
@@ -1245,7 +1251,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
   });
 
   const hasVerseSelection = useComputed(
-    () => selectionState.value!.selectedVerses.value.length > 0
+    () => (selectionState.value?.selectedVerses.value.length ?? 0) > 0
   );
   const isMinimalEmbed = useComputed(
     () => props.state.app.isMinimalEmbed?.value ?? false
@@ -1561,20 +1567,22 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       props.state.isYourContentOpen.value
   );
   const activeMobileTab = useComputed<
-    "today" | "you" | "bible" | "discover" | "more" | "none"
+    "today" | "you" | "bible" | "discover" | "chat" | "more" | "none"
   >(() => {
     if (isMoreMenuOpen.value) return "more";
     // The Discover pane, not just a Discover view: on a phone the playlist
     // editor is a Discover view too, but it stands in for the reader.
     if (panes.panes.value.some((pane) => pane.id === DISCOVER_PANE_ID)) {
-      return "discover";
+      return isChatMobileTab.value ? "more" : "discover";
     }
     if (isProfileOpen.value) return "you";
     if (sidebar.isSettingsOpen.value) return "none";
-    // Chat, Saves and Bookmarks are all reached from More, so More stays lit
-    // while any is showing — otherwise nothing in the bar would tell the user
-    // where the panel covering the reader came from.
-    if (sidebar.isChatPanelOpen.value) return "more";
+    // Saves, Bookmarks and (unless it has a tab) Chat are reached from More, so
+    // More stays lit while any is showing — otherwise nothing in the bar would
+    // tell the user where the panel covering the reader came from.
+    if (sidebar.isChatPanelOpen.value) {
+      return isChatMobileTab.value ? "chat" : "more";
+    }
     if (isSavesViewOpen.value) return "more";
     if (isBookmarksViewOpen.value) return "more";
     if (isTodayOpen.value) return "today";
@@ -1607,11 +1615,14 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
   // The audio-reader extension's play/pause control, surfaced here instead
   // of the quick toolbar on mobile. `app` is forwarded so `showInEmbedded`
   // can hide the control in a partner-site embed.
-  const audioPlayTool = useComputed(
-    () =>
+  const audioPlayTool = useComputed(() => {
+    if (!readingState.value) {
+      return null;
+    }
+    return (
       toolsManager
         .getQuickTools({
-          readingState: readingState.value!,
+          readingState: readingState.value,
           playlists: props.state.playlists,
           annotations: props.state.annotations,
           features: props.state.features,
@@ -1621,7 +1632,8 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
           readingPlans: props.state.readingPlans,
         })
         .find((tool) => tool.id === "ext_audioReader-play") ?? null
-  );
+    );
+  });
   // The mobile floating nav pill sits above everything, including the
   // fullscreen Discover panel used for playback. While a playlist is
   // playing, its chapter prev/next arrows are replaced with playlist
@@ -1639,7 +1651,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
   );
 
   const floatingAnchor = useComputed(() =>
-    selectionState.value!.selectedVerses.value.reduce<{
+    (selectionState.value?.selectedVerses.value ?? []).reduce<{
       x: number;
       y: number;
       selectedAt: number;
@@ -2539,12 +2551,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       return;
     }
     isMoreMenuOpen.value = false;
-    sidebar.closeSearchPanel();
-    sidebar.closeChatPanel();
-    sidebar.closeSettings();
-    sidebar.closeSidebar();
-    panes.closeAll();
-    props.state.today.open();
+    props.state.app.openTodayScreen();
   };
 
   // The "You" tab. Tapping it again while the Profile screen is up closes it,
@@ -2555,50 +2562,45 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       props.state.closeProfile();
       return;
     }
-    isMoreMenuOpen.value = false;
-    sidebar.closeSearchPanel();
-    sidebar.closeChatPanel();
-    sidebar.closeSettings();
-    sidebar.closeSidebar();
+    clearMobileOverlays();
     panes.closeAll();
     props.state.openProfile({ fromToday });
   };
 
-  // Chat's unread/typing badges, shown on the More button while chat is
-  // tucked inside the closed More menu.
-  const moreButtonChatIndicators = (
+  // Chat's unread/typing badges, for whichever button leads to chat.
+  const chatIndicators = (
     <>
-      {chatInMoreMenu.value &&
-        !isMoreMenuOpen.value &&
-        unreadChatIndicator.value && (
-          <span
-            className="sb-reader-toolbar-unread-indicator"
-            aria-label={
-              chats.wasMentioned.value
-                ? t("unread-mention", {
-                    defaultValue: "Unread mention",
-                  })
-                : t("unread-messages", {
-                    defaultValue: "Unread messages: {{count}}",
-                    count: unreadChatIndicator.value,
-                  })
-            }
-          >
-            {unreadChatIndicator.value}
-          </span>
-        )}
-      {chatInMoreMenu.value &&
-        !isMoreMenuOpen.value &&
-        hasTypingInChats.value && (
-          <span
-            className="sb-reader-toolbar-typing-indicator"
-            aria-label={t("someone-is-typing", {
-              defaultValue: "Someone is typing...",
-            })}
-          />
-        )}
+      {unreadChatIndicator.value && (
+        <span
+          className="sb-reader-toolbar-unread-indicator"
+          aria-label={
+            chats.wasMentioned.value
+              ? t("unread-mention", {
+                  defaultValue: "Unread mention",
+                })
+              : t("unread-messages", {
+                  defaultValue: "Unread messages: {{count}}",
+                  count: unreadChatIndicator.value,
+                })
+          }
+        >
+          {unreadChatIndicator.value}
+        </span>
+      )}
+      {hasTypingInChats.value && (
+        <span
+          className="sb-reader-toolbar-typing-indicator"
+          aria-label={t("someone-is-typing", {
+            defaultValue: "Someone is typing...",
+          })}
+        />
+      )}
     </>
   );
+
+  // On the More button only while chat is tucked inside the closed menu.
+  const moreButtonChatIndicators =
+    chatInMoreMenu.value && !isMoreMenuOpen.value ? chatIndicators : null;
 
   const closeMoreMenu = () => {
     isMoreMenuOpen.value = false;
@@ -2701,31 +2703,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
           ) : (
             <span className="sb-reader-toolbar-button-label">{label}</span>
           )}
-          {tool.id === "open-chat" && unreadChatIndicator.value && (
-            <span
-              className="sb-reader-toolbar-unread-indicator"
-              aria-label={
-                chats.wasMentioned.value
-                  ? t("unread-mention", {
-                      defaultValue: "Unread mention",
-                    })
-                  : t("unread-messages", {
-                      defaultValue: "Unread messages: {{count}}",
-                      count: unreadChatIndicator.value,
-                    })
-              }
-            >
-              {unreadChatIndicator.value}
-            </span>
-          )}
-          {tool.id === "open-chat" && hasTypingInChats.value && (
-            <span
-              className="sb-reader-toolbar-typing-indicator"
-              aria-label={t("someone-is-typing", {
-                defaultValue: "Someone is typing...",
-              })}
-            />
-          )}
+          {tool.id === "open-chat" && chatIndicators}
         </ToolActionElement>
         {hasMenuItems && selectedToolbarToolId.value === tool.id && (
           <div
@@ -2881,6 +2859,9 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
   };
 
   const getReaderNavLabel = () => {
+    if (!readingState.value) {
+      return <div>{t("books", { defaultValue: "Books" })}</div>;
+    }
     return (
       <>
         <div>{resolveBookName(readingState.value?.bookId.value) || " "}</div>
@@ -3309,39 +3290,50 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
                         openSelectorTool.value?.onSelect();
                         return;
                       }
-                      isMoreMenuOpen.value = false;
-                      sidebar.closeSearchPanel();
-                      sidebar.closeChatPanel();
-                      sidebar.closeSettings();
-                      sidebar.closeSidebar();
+                      clearMobileOverlays();
                       // Close any fullscreen pane (e.g. Today).
                       panes.closeAll();
                       selectedToolbarToolId.value = null;
                     }}
                   />
 
-                  <MobileBottomTab
-                    iconNode={
-                      <CustomizableIcon id="discover">
-                        <DiscoverSearchIcon />
-                      </CustomizableIcon>
-                    }
-                    label={t("discover", { defaultValue: "Discover" })}
-                    active={activeMobileTab.value === "discover"}
-                    onClick={() => {
-                      isMoreMenuOpen.value = false;
-                      // Dismiss whatever else covers the reader (Today, the
-                      // tabs/saves drawer, chat, settings) before Discover
-                      // fills the screen.
-                      if (activeMobileTab.value !== "discover") {
-                        panes.closeAll();
+                  {isChatMobileTab.value ? (
+                    <MobileBottomTab
+                      iconNode={
+                        <CustomizableIcon id="chat">
+                          <MaterialIcon>chat_bubble_outline</MaterialIcon>
+                        </CustomizableIcon>
                       }
-                      sidebar.closeChatPanel();
-                      sidebar.closeSettings();
-                      sidebar.closeSidebar();
-                      props.state.app.toggleDiscoverSearch();
-                    }}
-                  />
+                      label={t("chat", { defaultValue: "Chat" })}
+                      active={activeMobileTab.value === "chat"}
+                      onClick={toggleChatScreen}
+                    >
+                      {chatIndicators}
+                    </MobileBottomTab>
+                  ) : (
+                    <MobileBottomTab
+                      iconNode={
+                        <CustomizableIcon id="discover">
+                          <DiscoverSearchIcon />
+                        </CustomizableIcon>
+                      }
+                      label={t("discover", { defaultValue: "Discover" })}
+                      active={activeMobileTab.value === "discover"}
+                      onClick={() => {
+                        isMoreMenuOpen.value = false;
+                        // Dismiss whatever else covers the reader (Today, the
+                        // tabs/saves drawer, chat, settings) before Discover
+                        // fills the screen.
+                        if (activeMobileTab.value !== "discover") {
+                          panes.closeAll();
+                        }
+                        sidebar.closeChatPanel();
+                        sidebar.closeSettings();
+                        sidebar.closeSidebar();
+                        props.state.app.toggleDiscoverSearch();
+                      }}
+                    />
+                  )}
 
                   <div className="sb-reader-toolbar-item sb-reader-toolbar-mobile-tab sb-reader-toolbar-more-anchor">
                     <button
@@ -3383,7 +3375,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
 
                     {isMoreMenuOpen.value && (
                       <MoreMenu
-                        tools={moreTools.value}
+                        tools={moreMenuTools.value}
                         unreadChatIndicator={unreadChatIndicator.value}
                         chatWasMentioned={chats.wasMentioned.value}
                         hasTypingInChats={hasTypingInChats.value}
@@ -3427,36 +3419,17 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
                   )}
                   {audioPlayback.value &&
                     renderDesktopAudioControls(audioPlayback.value)}
-                  {(() => {
-                    const bar = desktopBarTools.value;
-                    // Today leads the primary group, right after the leading
-                    // chapter/playlist navigation; More closes it, right
-                    // before the trailing navigation.
-                    const todayIndex = indexOrEnd(
-                      bar.findIndex(
-                        (tool) => !LEADING_NAV_TOOL_IDS.has(tool.id)
-                      ),
-                      bar
-                    );
-                    const moreIndex = indexOrEnd(
-                      bar.findIndex((tool) =>
-                        TRAILING_NAV_TOOL_IDS.has(tool.id)
-                      ),
-                      bar
-                    );
-                    return [
-                      ...bar.slice(0, todayIndex).flatMap(renderDesktopTool),
-                      desktopTodayButton,
-                      ...bar
-                        .slice(todayIndex, moreIndex)
-                        .flatMap(renderDesktopTool),
-                      ...(desktopToolsFit.value
-                        ? moreTools.value.flatMap(renderDesktopTool)
-                        : []),
-                      moreMenuTools.value.length > 0 ? desktopMoreButton : null,
-                      ...bar.slice(moreIndex).flatMap(renderDesktopTool),
-                    ];
-                  })()}
+                  {visibleToolbarTools.value
+                    .filter((tool) => LEADING_NAV_TOOL_IDS.has(tool.id))
+                    .flatMap(renderDesktopTool)}
+                  {desktopTodayButton}
+                  {desktopGroupTools.value
+                    .slice(0, desktopBarCount.value)
+                    .flatMap(renderDesktopTool)}
+                  {moreMenuTools.value.length > 0 ? desktopMoreButton : null}
+                  {visibleToolbarTools.value
+                    .filter((tool) => TRAILING_NAV_TOOL_IDS.has(tool.id))
+                    .flatMap(renderDesktopTool)}
                 </>
               )}
             </div>

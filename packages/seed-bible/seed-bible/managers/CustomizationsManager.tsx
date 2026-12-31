@@ -307,11 +307,42 @@ function buildVariant(
   };
 }
 
+const HEADING_FONT_KEYS: readonly ThemeFontFamilyKey[] = [
+  "bookTitleFontFamily",
+  "chapterHeadingFontFamily",
+  "hebrewSubtitleFontFamily",
+];
+
+/**
+ * Whether a font field left on "Default" takes the theme's verse font rather
+ * than the base theme's own font for that field.
+ */
+export function defaultFontFollowsVerse(
+  key: ThemeFontFamilyKey,
+  themes: CustomizationThemeVariant["themes"]
+): boolean {
+  return !!themes.verseFontFamily && HEADING_FONT_KEYS.includes(key);
+}
+
+/**
+ * The verse font a theme sets, for each of its headings to start from. Empty
+ * when it sets none, so the base theme keeps its own pairing of fonts.
+ */
+function headingFontsFromVerseFont(
+  themes: CustomizationThemeVariant["themes"]
+): Partial<Record<ThemeFontFamilyKey, string>> {
+  const verseFont = themes.verseFontFamily;
+  return verseFont
+    ? Object.fromEntries(HEADING_FONT_KEYS.map((key) => [key, verseFont]))
+    : {};
+}
+
 /**
  * Resolves a customization theme's full, ready-to-render `BibleTheme` by
  * layering its own explicit overrides (`variant.themes`/`highlightColors`)
  * on top of `basePreset`. A field absent from the variant falls through to
- * `basePreset`'s own value unchanged — this is the one place that
+ * `basePreset`'s own value unchanged, except that heading fonts follow the
+ * variant's verse font when it sets one — this is the one place that
  * inherit-vs-override distinction gets resolved into a concrete value, so
  * `variant.themes`/`highlightColors` should never be read as if either were
  * a complete theme on their own.
@@ -325,7 +356,11 @@ export function buildBibleThemeFromCustomizationTheme(
       ? basePreset
       : {
           ...basePreset,
-          variables: { ...basePreset.variables, ...variant.themes },
+          variables: {
+            ...basePreset.variables,
+            ...headingFontsFromVerseFont(variant.themes),
+            ...variant.themes,
+          },
         };
   return applyHighlightOverrides(withVariables, variant.highlightColors);
 }
@@ -533,7 +568,8 @@ export interface CustomizationsManager {
   editingCustomization: Signal<SeedBibleCustomization | null>;
   /** The variant id the variant editor settings page should show. */
   editingVariantId: Signal<string | null>;
-  load: () => Promise<void>;
+  /** Resolves to whether the list was read. */
+  load: () => Promise<boolean>;
   /** Loads a customization by its `{recordName}.{id}` locator into `linkedCustomization`. */
   loadByLocator: (locator: string) => Promise<void>;
   /**
@@ -1500,12 +1536,12 @@ export function createCustomizationsManager(
     return [];
   };
 
-  const load = async () => {
+  const load = async (): Promise<boolean> => {
     const userId = login.userId.value;
     if (!userId) {
       customizations.value = [];
       studioRoles.value = {};
-      return;
+      return false;
     }
 
     isLoading.value = true;
@@ -1535,8 +1571,10 @@ export function createCustomizationsManager(
       studioRoles.value = Object.fromEntries(
         studios.map((studio) => [studio.studioId, studio.role])
       );
+      return true;
     } catch (error) {
       console.error("Failed to load customizations:", error);
+      return false;
     } finally {
       isLoading.value = false;
     }

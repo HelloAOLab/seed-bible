@@ -28,7 +28,7 @@ import {
   ContextMenuWithButton,
 } from "../../components/ContextMenu/ContextMenu";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
-import { MaterialIcon, SettingsIcon, StarIcon } from "../../components/icons";
+import { MaterialIcon, StarIcon } from "../../components/icons";
 import { CustomizableIcon } from "../CustomizableIcon/CustomizableIcon";
 import { SettingsPage } from "../../components/SettingsPage/SettingsPage";
 import { ShareModal } from "../ShareModal/shareModal";
@@ -54,6 +54,7 @@ import {
   getSessionUrl,
 } from "../../managers/SessionsManager";
 import { safeLocalStorage } from "../../app/localStorage";
+import { shareViaDevice } from "../../app/shareViaDevice";
 import { useI18n } from "../../i18n/I18nManager";
 import {
   handleGridKeyNav,
@@ -794,7 +795,7 @@ function SessionCloseConfirmModalContent(props: {
     } catch {
       // Best-effort — teardown below still ends the session locally.
     }
-    state.tabs.removeTab(tabId);
+    state.app.closeTab(tabId);
     onClose();
   };
 
@@ -806,7 +807,7 @@ function SessionCloseConfirmModalContent(props: {
     }
     // Leave without setting `endedAt`; the new co-host keeps the session
     // alive (see wrapSessionLifecycle's last-host rule).
-    state.tabs.removeTab(tabId);
+    state.app.closeTab(tabId);
     onClose();
   };
 
@@ -911,7 +912,7 @@ export function openSessionSettingsModal(
           const tab = state.tabs.tabs.value.find(
             (t) => t.sharedSession === session
           );
-          if (tab) state.tabs.removeTab(tab.id);
+          if (tab) state.app.closeTab(tab.id);
         }}
         onClose={() => {
           state.modals.closeModal(modalId);
@@ -939,8 +940,8 @@ export function openShareSessionModal(
         hideShareLink
         onClose={() => state.modals.closeModal(modalId)}
         onShareVia={() => {
-          void navigator.share?.({
-            title: document.title,
+          void shareViaDevice({
+            title: state.app.getSessionShareTitle(session),
             url: shareUrl.href,
           });
           state.modals.closeModal(modalId);
@@ -961,6 +962,7 @@ function openShareSheetForCurrentTab(state: SeedBibleState) {
   const shareLink = getReaderShareLink(tab.readingState);
   openShareModal(
     {
+      readingState: tab.readingState,
       modals: state.modals,
       app: state.app,
       toast: state.app.toast,
@@ -1006,7 +1008,7 @@ function requestCloseTab(state: SeedBibleState, tab: ReaderTab) {
       return;
     }
   }
-  state.tabs.removeTab(tab.id);
+  state.app.closeTab(tab.id);
 }
 
 export function TabsHeader(props: TabsHeaderProps) {
@@ -1299,6 +1301,22 @@ export function SaveStarIcon(props: {
       aria-hidden="true"
     />
   );
+}
+
+/**
+ * Runs a saves change nothing waits on, and tells the user when it couldn't be
+ * kept (offline in a browser with no device storage, say) instead of leaving
+ * it to fail unseen.
+ */
+export function runSaveChange(
+  state: SeedBibleState,
+  change: Promise<unknown>,
+  failureMessage: string
+): void {
+  change.catch((error: unknown) => {
+    console.warn("Failed to change saves:", error);
+    state.app.toast(failureMessage);
+  });
 }
 
 /**
@@ -1888,6 +1906,11 @@ function SaveCategoryPickerContent(props: {
     try {
       await saves.removeSave(saveId);
       onClose();
+    } catch (error) {
+      console.warn("Failed to remove save:", error);
+      state.app.toast(
+        t("delete-save-failed", { defaultValue: "Couldn't delete the save." })
+      );
     } finally {
       isSaving.value = false;
     }
@@ -2180,7 +2203,17 @@ function RemoveSaveMenuItem(props: {
     <ContextMenuItem
       className="sb-tab-menu-item"
       onClick={() => {
-        void state.saves.removeSaveFromCategory(save.id, folderName);
+        runSaveChange(
+          state,
+          state.saves.removeSaveFromCategory(save.id, folderName),
+          inOtherFolders
+            ? t("remove-from-folder-failed", {
+                defaultValue: "Couldn't remove it from the folder.",
+              })
+            : t("delete-save-failed", {
+                defaultValue: "Couldn't delete the save.",
+              })
+        );
       }}
     >
       <MaterialIcon className="sb-context-menu-item-icon" aria-hidden="true">
@@ -2353,7 +2386,11 @@ function SavesSection(props: SavesSectionProps) {
     renamingCategory.value = null;
     renameValue.value = "";
     if (!next || next === oldName) return;
-    void saves.renameCategory(oldName, next);
+    runSaveChange(
+      state,
+      saves.renameCategory(oldName, next),
+      t("save-failed", { defaultValue: "Couldn't save. Please try again." })
+    );
   };
 
   return (
@@ -2795,7 +2832,11 @@ export function Tabs(props: TabsProps) {
       while (existing.has(name)) {
         name = `${base} ${n++}`;
       }
-      void saves.createCategory(name);
+      runSaveChange(
+        state,
+        saves.createCategory(name),
+        t("save-failed", { defaultValue: "Couldn't save. Please try again." })
+      );
     };
 
     return (
@@ -3322,7 +3363,7 @@ export function Sidebar(props: SidebarProps) {
             onClick={sidebar.toggleSettings}
             data-tutorial="settings"
             className="sb-sidebar-icon-button"
-            icon={<SettingsIcon />}
+            icon="settings"
             label={t("settings", { defaultValue: "Settings" })}
             pressed={isSettingsOpen}
           />

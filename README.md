@@ -29,9 +29,11 @@ Follow the given steps to get started developing the Seed Bible:
    - [Node.js](https://nodejs.org)
      - Install [nvm](https://github.com/nvm-sh/nvm) if you are on MacOS/Linux/WSL.
      - Install [nvm-windows](https://github.com/coreybutler/nvm-windows) if you are on Windows.
-     - Next, install the latest Node version:
-       - `nvm install latest`
-       - `nvm use latest`
+     - Next, install Node 24:
+       - `nvm install 24`
+       - `nvm use 24`
+     - `pnpm` commands always run on the exact Node version pinned in the lockfile, which `pnpm install` downloads. Running `node` directly uses the version you installed here.
+     - `npm run` and `npx` stop with an `EBADDEVENGINES` error in this repo unless the version you installed is 24.15 or a later 24.x. Use `pnpm run`, `pnpm exec` or `pnpm dlx` instead.
    - The [`casualos` CLI](https://www.npmjs.com/package/casualos)
      - `npm install -g casualos`
    - [PNPM](https://pnpm.io/)
@@ -81,7 +83,7 @@ There are several utility scripts:
 
 Production is deployed by merging `develop` into `main`: `cd.yml` builds and ships the merged commit to [seedbible.org](https://seedbible.org). Releasing adds a git tag, a GitHub Release, and a dated CHANGELOG entry on top of that deploy.
 
-Day to day, add notes to the `## TBD` section at the top of [CHANGELOG.md](./CHANGELOG.md) as you land changes (Added / Changed / Fixed / Removed).
+Before cutting a release, bring the `## TBD` section at the top of [CHANGELOG.md](./CHANGELOG.md) up to date **on `develop`**: ask Claude Code to run the `changelog-update` skill, or write the notes by hand. If the section is empty, the release is skipped.
 
 When you're ready to cut a release, run the prepare step **on `develop`**:
 
