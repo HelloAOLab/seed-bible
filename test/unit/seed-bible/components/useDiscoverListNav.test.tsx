@@ -9,11 +9,12 @@ const LIST_HTML = `
     <li class="sb-discover-item"><span>Three</span><input id="reply" /></li>
   </ul>`;
 
-function Host() {
+function Host(props: { inDialog?: boolean }) {
   const ref = useDiscoverListNav();
-  return (
+  const list = (
     <div id="list" ref={ref} dangerouslySetInnerHTML={{ __html: LIST_HTML }} />
   );
+  return props.inDialog ? <div role="dialog">{list}</div> : list;
 }
 
 describe("useDiscoverListNav", () => {
@@ -161,5 +162,36 @@ describe("useDiscoverListNav", () => {
       container.querySelector("#chip")!.getAttribute("tabindex")
     ).toBeNull();
     expect(card(0).hasAttribute("tabindex")).toBe(false);
+  });
+
+  it("still moves between cards when the whole list sits inside a dialog", () => {
+    act(() => {
+      render(<Host inDialog />, root);
+    });
+    container = root.querySelector<HTMLElement>("#list")!;
+    card(0).focus();
+    expect(press(card(0), "ArrowDown").defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(card(1));
+    press(card(1), "End");
+    expect(document.activeElement).toBe(card(2));
+    const open = card(0).querySelector<HTMLElement>(".sb-discover-item-open")!;
+    const onClick = vi.fn();
+    open.addEventListener("click", onClick);
+    press(card(0), "Enter");
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("steps over a control that is hidden until hover", () => {
+    card(1).focus();
+    const first = card(1).querySelector<HTMLElement>(".sb-discover-item-open")!;
+    const hidden = container.querySelector<HTMLElement>("#chip")!;
+    hidden.style.visibility = "hidden";
+    press(card(1), "ArrowRight");
+    press(first, "ArrowRight");
+    expect(document.activeElement?.id).toBe("chip2");
+    press(document.activeElement as HTMLElement, "ArrowLeft");
+    expect(document.activeElement).toBe(first);
+    press(first, "ArrowLeft");
+    expect(document.activeElement).toBe(card(1));
   });
 });

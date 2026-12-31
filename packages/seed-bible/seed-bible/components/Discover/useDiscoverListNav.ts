@@ -134,7 +134,10 @@ export function useDiscoverListNav() {
       const target = event.target as HTMLElement | null;
       const card = cardOf(target);
       if (!target || !card) return;
-      if (target.closest(OWN_ARROWS_SELECTOR)) return;
+      // Only a widget inside the list counts: the list itself may sit in a
+      // dialog (the Discover popup is one) that would otherwise match.
+      const owner = target.closest(OWN_ARROWS_SELECTOR);
+      if (owner && container.contains(owner)) return;
 
       const onCard = target === card;
       const { key } = event;
@@ -178,7 +181,14 @@ export function useDiscoverListNav() {
         event.preventDefault();
         const isRtl = getComputedStyle(container).direction === "rtl";
         const forward = (key === "ArrowRight") !== isRtl;
-        const stops: HTMLElement[] = [card, ...controlsOf(card)];
+        // A control hidden until hover can't take focus, so stepping onto it
+        // would leave the key doing nothing.
+        const stops: HTMLElement[] = [
+          card,
+          ...controlsOf(card).filter(
+            (el) => getComputedStyle(el).visibility !== "hidden"
+          ),
+        ];
         const index = stops.indexOf(target);
         const next = stops[index + (forward ? 1 : -1)];
         if (next) {
