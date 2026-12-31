@@ -18,6 +18,7 @@ import {
   parseExtraExtensionDirs,
 } from "./script/lib/vite-plugin-extensions";
 import { htmlMetaAssetsPlugin } from "./script/lib/vite-plugin-html-meta-assets";
+import { isLateConsoleLogError } from "./script/lib/lateConsoleLogError";
 import { inlineCriticalCssPlugin } from "./script/lib/vite-plugin-inline-critical-css";
 import { nativeShellPlugin } from "./script/lib/vite-plugin-native-shell";
 import { registerSwErrorsPlugin } from "./script/lib/vite-plugin-register-sw-errors";
@@ -619,6 +620,10 @@ export default defineConfig(({ isSsrBuild, mode }) => ({
     // Blocks real WebSocket connections, so a test that reaches the network
     // fails in its own file instead of as an unattributed async error.
     setupFiles: ["./test/setup/blockRealSockets.ts", "./test/setup/sandbox.ts"],
+    // Drops one harmless Vitest shutdown error, explained at the function.
+    // Every other unhandled error still fails the run.
+    onUnhandledError: (error) =>
+      isLateConsoleLogError(error) ? false : undefined,
     // Inline react-i18next so the use-sync-external-store alias above applies
     // to its imports (aliases don't reach externalized modules, which are
     // loaded directly by Node).
