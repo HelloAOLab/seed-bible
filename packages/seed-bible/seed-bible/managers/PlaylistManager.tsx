@@ -3648,6 +3648,10 @@ export function createPlaylistManager(
       }
     } catch (err) {
       console.error("Failed to load playlist for playback:", err);
+      // Nothing plays here any more, so the page loader's failures count again.
+      if (playedLocator.peek() === locator) {
+        playedLocator.value = null;
+      }
     }
   };
 
@@ -4492,10 +4496,11 @@ export function createPlaylistManager(
 
   /**
    * True once the playlist whose playing path the URL is on has played there,
-   * until the URL leaves that path. It outlasts playback because stopping ends
-   * playback before the URL moves off, after a wait when paused narration is
-   * put back first. The page loader's failures don't matter to the reader
-   * meanwhile: it's only reading a playlist they already have again.
+   * until the URL leaves that path or starting it there again fails. It
+   * outlasts playback because stopping ends playback before the URL moves off,
+   * after a wait when paused narration is put back first. The page loader's
+   * failures don't matter to the reader meanwhile: it's only reading a playlist
+   * they already have again.
    */
   const playlistPagePlayed = computed<boolean>(
     () =>
@@ -4631,6 +4636,20 @@ export function createPlaylistManager(
       return;
     }
     void startPlayingLocator(request.locator, request.stepIndex);
+  };
+
+  /**
+   * Loads the page's playlist again after a failed load. On a playing path it
+   * then starts the playback the URL asked for, which failed along with it.
+   */
+  const retryPlaylistPage = async (): Promise<void> => {
+    const locator = playingPathLocator.peek();
+    await playlistPageLoader.retry();
+    // The URL's own attempt can still be running, and may yet succeed.
+    await initialPlaybackPromise;
+    if (locator && playlistPage.peek()?.locator === locator) {
+      resumePlaybackFromUrl();
+    }
   };
 
   // Unsaved edits are kept in this browser (see `PlaylistDrafts`) as they're
@@ -5132,7 +5151,7 @@ export function createPlaylistManager(
     playlistPageNotFound: playlistPageLoader.notFound,
     playlistPageLoadFailed: playlistPageLoader.loadFailed,
     playlistPageRetrying: playlistPageLoader.retrying,
-    retryPlaylistPage: playlistPageLoader.retry,
+    retryPlaylistPage,
     initialPlaylistPageLoadPromise: playlistPageLoader.initialLoadPromise,
     getPlaylistPageSeed: playlistPageLoader.getSeed,
     startPlaylistPage,

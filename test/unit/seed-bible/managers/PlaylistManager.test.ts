@@ -6323,6 +6323,33 @@ describe("createPlaylistManager", () => {
         expect(restored.readingState.isExtensionEnabled("playlist")).toBe(true);
       });
 
+      it("plays after trying again, even when the link's own attempt is still failing", async () => {
+        let failFirstPlayback: (error: Error) => void = () => {};
+        getDataMock
+          .mockRejectedValueOnce(new Error("offline"))
+          .mockImplementationOnce(
+            () =>
+              new Promise((_, reject) => {
+                failFirstPlayback = reject;
+              })
+          );
+        const manager = makeManager(null, undefined, STEP_HREF);
+        await manager.initialPlaylistPageLoadPromise;
+        await flush();
+        expect(manager.playlistPageLoadFailed.value).toBe(true);
+
+        respondWith({
+          "user-1/playlist-1": { success: true, data: twoSteps() },
+        });
+        const retry = manager.retryPlaylistPage();
+        await flush();
+        failFirstPlayback(new Error("offline"));
+        await retry;
+        await flush();
+
+        expect(manager.playing.value?.currentIndex.value).toBe(1);
+      });
+
       it("doesn't restart playback that's already playing the URL's playlist", async () => {
         const manager = makeManager(null, undefined, STEP_HREF, {
           locator: "user-1.playlist-1",

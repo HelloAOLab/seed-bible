@@ -763,9 +763,10 @@ describe("pressing play on a playlist inside the app", () => {
 });
 
 /**
- * Playing a saved playlist moves the URL to its playing path, which makes the
- * page loader read the playlist again. The reader already has the playlist,
- * so nothing that read finds may interrupt them.
+ * Moving to a playing playlist's path makes the page loader read the playlist
+ * again, unless it's the last one the loader read (as when playing starts from
+ * the playlist's page). The reader already has the playlist, so nothing that
+ * read finds may interrupt them.
  */
 describe("a playlist whose record can't be read again", () => {
   const PLAYLIST = PAGES[0]!.seed.initialPlaylistPageSeed!.item!;
@@ -857,6 +858,53 @@ describe("a playlist whose record can't be read again", () => {
         expect(modalTitles).toEqual([]);
       });
 
+      it("leaves the playlist playing when switching back to its tab from another playlist's", async () => {
+        window.history.replaceState(null, "", "/");
+        const state = await createTestSeedBibleState({
+          responses: mockedResponses(),
+        });
+        const playFromPage = async (playlist: typeof PLAYLIST) => {
+          state.playlists.openPlaylistPage(playlist);
+          state.app.startSharedPage();
+          await waitFor(
+            () => pathname().includes(playlist.id) && pathname().endsWith("/1"),
+            2000
+          );
+        };
+        const firstTab = state.tabs.selectedTabId.value;
+        await playFromPage(PLAYLIST);
+        state.tabs.addTab();
+        await playFromPage({
+          ...PLAYLIST,
+          id: "playlist_other",
+          title: "Other",
+        });
+
+        state.tabs.selectTab(firstTab);
+        await waitFor(() => settled(state), 2000);
+
+        expect(pathname()).toBe(PLAYING_PATH);
+        expect(state.playlists.playing.value).not.toBeNull();
+        expect(sharedModal(state)).toBeUndefined();
+        expect(state.app.title.value).toContain("Exodus");
+      });
+
+      it("shows the modal when playback is lost and can't be started again", async () => {
+        const { state } = await playInApp();
+
+        // Playback ends with the URL left where it was, as when restoring
+        // saved tabs replaces the tab that was playing.
+        state.app.currentReadingState.value!.tab.readingState.disableExtension(
+          "playlist"
+        );
+        expect(pathname()).toBe(PLAYING_PATH);
+        state.playlists.resumePlaybackFromUrl();
+        await waitFor(() => sharedModal(state) !== undefined, 2000);
+
+        expect(sharedModal(state)?.title).toBe(modalTitle);
+        expect(state.playlists.playing.value).toBeNull();
+      });
+
       it("still shows the modal for a link straight to a playing path", async () => {
         window.history.replaceState(null, "", PLAYING_PATH);
         const state = await createTestSeedBibleState({
@@ -881,4 +929,78 @@ describe("a playlist whose record can't be read again", () => {
       });
     }
   );
+});
+
+describe("trying again on a playlist link that couldn't be loaded", () => {
+  const PLAYLIST = PlaylistSchema.parse({
+    ...PAGES[0]!.seed.initialPlaylistPageSeed!.item,
+    items: [
+      EXODUS_2,
+      {
+        type: "bible-verse",
+        translationId: "AAB",
+        ref: { bookId: "MAT", chapter: 1 },
+      },
+    ],
+  });
+  const PAGE_PATH = "/en/playlist/owner.playlist_shared/exodus-stories";
+  const pathname = () => new URL(window.location.href).pathname;
+  const modalOpen = (state: SeedBibleState) =>
+    state.modals.modals.value.some((m) => m.id === SHARED_PAGE_MODAL_ID);
+
+  async function openFailing(path: string) {
+    window.history.replaceState(null, "", path);
+    const mockedResponses: Record<string, unknown> = responses();
+    const state = await createTestSeedBibleState({
+      responses: mockedResponses as ReturnType<typeof responses>,
+      todayOpen: "fromUrl",
+    });
+    await waitFor(() => modalOpen(state), 2000);
+    const reconnect = () => {
+      mockedResponses[CALL_PROCEDURE_URL] = createResponse({
+        success: true,
+        data: PLAYLIST,
+      });
+    };
+    return { state, reconnect };
+  }
+
+  it("plays the playlist at the link's step once it loads", async () => {
+    const { state, reconnect } = await openFailing(`${PAGE_PATH}/2`);
+
+    reconnect();
+    await state.playlists.retryPlaylistPage();
+    await waitFor(
+      () =>
+        state.app.currentReadingState.value?.tab.readingState.chapterData.value
+          ?.book.id === "MAT",
+      2000
+    );
+
+    expect(state.playlists.playing.value?.currentIndex.value).toBe(1);
+    expect(pathname()).toBe(`${PAGE_PATH}/2`);
+    expect(modalOpen(state)).toBe(false);
+    expect(state.today.isOpen.value).toBe(false);
+  });
+
+  it("keeps the modal and plays nothing when it fails again", async () => {
+    const { state } = await openFailing(`${PAGE_PATH}/2`);
+
+    await state.playlists.retryPlaylistPage();
+
+    expect(modalOpen(state)).toBe(true);
+    expect(state.playlists.playing.value).toBeNull();
+  });
+
+  it("only opens the page when the link is to the page itself", async () => {
+    const { state, reconnect } = await openFailing(PAGE_PATH);
+
+    reconnect();
+    await state.playlists.retryPlaylistPage();
+
+    expect(
+      state.panes.panes.value.some((pane) => pane.id === PLAYLIST_PAGE_PANE_ID)
+    ).toBe(true);
+    expect(state.playlists.playing.value).toBeNull();
+  });
 });
