@@ -78,7 +78,7 @@ export function createSandboxBible(
     id: value.id,
     name: value.name,
     englishName: value.englishName,
-    shortName: value.shortName,
+    shortName: value.shortName || value.id,
     language: value.language,
     languageName: value.languageName ?? null,
     languageEnglishName: value.languageEnglishName ?? null,

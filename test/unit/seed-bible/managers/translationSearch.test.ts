@@ -6,12 +6,14 @@ import {
   formatAvailableTranslationsNote,
   resolveSuggestedTranslations,
   searchTranslationCatalog,
+  suggestionUnavailableLabel,
   switchReaderToTranslation,
 } from "@packages/seed-bible/seed-bible/managers/translationSearch";
 
 function makeTranslation(
-  overrides: Pick<Translation, "id" | "shortName" | "language"> &
-    Partial<Translation>
+  overrides: Pick<Translation, "id" | "language"> & {
+    shortName: string;
+  } & Partial<Translation>
 ): Translation {
   return {
     name: overrides.englishName ?? overrides.shortName,
@@ -106,6 +108,71 @@ const CATALOG: Translation[] = [
     englishName: "Spanish WBT",
   }),
 ];
+
+/** The API leaves `shortName` out for a translation that has none. */
+const { shortName: _shortName, ...UNABBREVIATED } = makeTranslation({
+  id: "nld_",
+  shortName: "",
+  language: "nld",
+  languageEnglishName: "Dutch",
+  englishName: "Dutch Bible 1917",
+  name: "De Heilige Schrift 1917",
+});
+
+describe("a translation with no short name", () => {
+  const catalog: Translation[] = [
+    UNABBREVIATED,
+    ...CATALOG,
+    makeTranslation({
+      id: "nld_svv",
+      shortName: "SVV",
+      language: "nld",
+      languageEnglishName: "Dutch",
+      englishName: "Statenvertaling",
+    }),
+  ];
+
+  it("does not break a search for other translations", () => {
+    expect(
+      searchTranslationCatalog(catalog, "Berean").translations.map(
+        (hit) => hit.id
+      )
+    ).toEqual(["eng_bsb"]);
+  });
+
+  it("is found by name and language, with its id standing in", () => {
+    expect(
+      searchTranslationCatalog(catalog, "heilige").translations
+    ).toMatchObject([{ id: "nld_", shortName: "nld_" }]);
+    expect(
+      searchTranslationCatalog(catalog, "Dutch")
+        .translations.map((hit) => hit.id)
+        .sort()
+    ).toEqual(["nld_", "nld_svv"]);
+  });
+
+  it("does not break looking another translation up by short name", () => {
+    expect(
+      resolveSuggestedTranslations(catalog, ["LSG"]).shown.map(
+        (translation) => translation.id
+      )
+    ).toEqual(["fra_lsg"]);
+  });
+
+  it("is listed for the agent by its full name", () => {
+    const note = formatAvailableTranslationsNote(catalog, "nl");
+    expect(note).toContain("De Heilige Schrift 1917 (nld_)");
+    expect(note).toContain("SVV (nld_svv)");
+    expect(note).not.toContain("undefined");
+  });
+
+  it("can be suggested as the closest match to an unavailable one", () => {
+    expect(suggestionUnavailableLabel(UNABBREVIATED, "NBV")).toBe("NBV");
+    expect(
+      suggestionUnavailableLabel(UNABBREVIATED, "Dutch Bible 1917")
+    ).toBeNull();
+  });
+});
 
 describe("searchTranslationCatalog", () => {
   it("finds every translation in a language by its English name", () => {

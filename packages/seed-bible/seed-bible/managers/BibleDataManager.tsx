@@ -25,6 +25,7 @@ import {
   type TranslationBookChapter,
   type TranslationBooks,
 } from "../managers/FreeUseBibleAPI";
+import { translationShortLabel } from "./translationGrouping";
 import {
   createOfflineTranslationsManager,
   type OfflineTranslationsManager,
@@ -977,16 +978,15 @@ export function canonicalBookIndex(bookId: string): number {
 }
 
 /**
- * A translation's short code (`VDV` for `arb_vdv`), or its id until its books
- * have loaded.
+ * A translation's short code (`VDV` for `arb_vdv`), its name if it has none, or
+ * its id until its books have loaded.
  */
 export function translationShortName(
   translationBooks: ReadonlyMap<string, TranslationBooks>,
   translationId: string
 ): string {
-  return (
-    translationBooks.get(translationId)?.translation.shortName ?? translationId
-  );
+  const translation = translationBooks.get(translationId)?.translation;
+  return translation ? translationShortLabel(translation) : translationId;
 }
 
 /**

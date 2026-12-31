@@ -169,6 +169,7 @@ import {
   getDefaultAPIEndpoint,
   type TranslationBook,
 } from "../managers/FreeUseBibleAPI";
+import { translationShortLabel } from "./translationGrouping";
 import { createPanes } from "../managers/PanesManager";
 import type { Pane, PanesManager } from "../managers/PanesManager";
 import { createTabsLayout } from "../managers/TabsLayoutManager";
@@ -3560,7 +3561,7 @@ export function createSeedBibleState(
       t("chapter-meta-description", {
         bookName: chapter.book.name,
         chapterNumber: chapter.chapter.number,
-        translationName: chapter.translation.shortName,
+        translationName: translationShortLabel(chapter.translation),
         excerpt: scripture,
         defaultValue:
           "{{bookName}} {{chapterNumber}} ({{translationName}}): {{excerpt}}",

@@ -2,6 +2,7 @@ import type { ComponentChildren } from "preact";
 import type { BibleTheme, HighlightId } from "../../managers/ThemeManager";
 import type { SeedBibleCustomization } from "../../managers/CustomizationsManager";
 import type { Translation } from "../../managers/FreeUseBibleAPI";
+import { translationFullLabel } from "../../managers/translationGrouping";
 import { useI18n, type I18nHook } from "../../i18n/I18nManager";
 
 /**
@@ -42,7 +43,7 @@ export function getDefaultTranslationLabel(
     (tr) => tr.id === record.defaultTranslationId
   );
   if (translation) {
-    return `${translation.name} (${translation.shortName})`;
+    return translationFullLabel(translation);
   }
   return t("customization-default-translation-unavailable", {
     id: record.defaultTranslationId,

@@ -173,6 +173,29 @@ describe("filterTranslationGroups", () => {
     ]);
   });
 
+  it("still filters when a translation has no short name", () => {
+    const { shortName: _shortName, ...unabbreviated } = translation({
+      id: "nld_",
+      name: "De Heilige Schrift 1917",
+      language: "nld",
+      languageEnglishName: "Dutch",
+      languageName: "Nederlands",
+    });
+    const withUnabbreviated = groupTranslationsByLanguage([
+      KJV,
+      BSB,
+      unabbreviated,
+    ]);
+    const idsFor = (query: string) =>
+      filter({ groups: withUnabbreviated, query }).flatMap((group) =>
+        group.translations.map((entry) => entry.id)
+      );
+
+    expect(idsFor("king")).toEqual(["eng_kjv"]);
+    expect(idsFor("heilige")).toEqual(["nld_"]);
+    expect(idsFor("undefined")).toEqual([]);
+  });
+
   it("returns nothing when the query matches neither language nor translation", () => {
     expect(filter({ query: "klingon" })).toEqual([]);
   });

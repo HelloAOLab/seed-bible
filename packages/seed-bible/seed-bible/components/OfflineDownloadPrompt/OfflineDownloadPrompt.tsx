@@ -1,3 +1,4 @@
+import { translationShortLabel } from "../../managers/translationGrouping";
 import { useI18n } from "../../i18n/I18nManager";
 import {
   estimateTranslationSizeBytes,
@@ -49,7 +50,7 @@ export function OfflineDownloadPrompt({
       className={className}
       icon="download"
       title={t("offlinePrompt.title", {
-        abbreviation: translation.shortName,
+        abbreviation: translationShortLabel(translation),
         defaultValue: "Save {{abbreviation}} for offline reading?",
       })}
       body={

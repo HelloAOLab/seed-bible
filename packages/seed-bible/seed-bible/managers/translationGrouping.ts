@@ -38,6 +38,22 @@ export function translationLanguageLabel(translation: Translation): string {
   );
 }
 
+/** "BSB", or the full name for a translation that has no short name. */
+export function translationShortLabel(
+  translation: Pick<Translation, "name" | "shortName">
+): string {
+  return translation.shortName || translation.name;
+}
+
+/** "Berean Standard Bible (BSB)", or just the name when there's no short name. */
+export function translationFullLabel(
+  translation: Pick<Translation, "name" | "shortName">
+): string {
+  return translation.shortName
+    ? `${translation.name} (${translation.shortName})`
+    : translation.name;
+}
+
 /**
  * Folds a flat translation list into one group per language, preserving the
  * order languages are first seen and dropping duplicate translation ids.
@@ -232,10 +248,8 @@ export function filterTranslationGroups(
       }
 
       const matchedTranslations = group.translations.filter((translation) => {
-        const shortName = translation.shortName.toLowerCase();
-
         if (
-          shortName.includes(lowercaseQuery) ||
+          translation.shortName?.toLowerCase().includes(lowercaseQuery) ||
           translation?.name?.toLowerCase().includes(lowercaseQuery) ||
           translation?.languageEnglishName
             ?.toLowerCase()

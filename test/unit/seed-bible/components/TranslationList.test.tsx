@@ -203,6 +203,45 @@ describe("TranslationViewModeMenu", () => {
   });
 });
 
+describe("TranslationList translation names", () => {
+  let container: HTMLDivElement;
+
+  beforeEach(() => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+  });
+
+  afterEach(() => {
+    render(null, container);
+    container.remove();
+  });
+
+  it("shows the short name in brackets only when there is one", () => {
+    const [abbreviated, other] = translations(2);
+    const { shortName: _shortName, ...unabbreviated } = other!;
+    act(() => {
+      render(
+        <TranslationList
+          groups={groupTranslationsByLanguage([abbreviated!, unabbreviated])}
+          query="translation"
+          viewMode="all"
+          selectedTranslationIds={[]}
+          onPick={() => undefined}
+          onShowAllTranslations={() => undefined}
+        />,
+        container
+      );
+    });
+
+    expect(
+      Array.from(
+        container.querySelectorAll(".sb-translation-pick"),
+        (button) => button.textContent
+      )
+    ).toEqual(["Translation 0 (T0)", "Translation 1"]);
+  });
+});
+
 describe("TranslationList canon-coverage ring", () => {
   let container: HTMLDivElement;
 

@@ -8,6 +8,7 @@ import {
   type TranslationBookChapter,
   type TranslationBooks,
 } from "../managers/FreeUseBibleAPI";
+import { translationShortLabel } from "./translationGrouping";
 import {
   type BibleDataManager,
   type VerseRef,
@@ -1662,11 +1663,8 @@ export function createBibleReadingState(
   // Default compact subtitle: the current translation's short name (e.g.
   // "AAB"). Empty while it is not yet resolvable.
   const baseShortSubTitle = computed<string>(() => {
-    return (
-      translation.value?.shortName ??
-      chapterData.value?.translation.shortName ??
-      ""
-    );
+    const current = translation.value ?? chapterData.value?.translation;
+    return current ? translationShortLabel(current) : "";
   });
 
   // Folds a base string through each enabled extension's transform hook in

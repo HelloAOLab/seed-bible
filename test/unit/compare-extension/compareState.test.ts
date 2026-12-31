@@ -442,6 +442,23 @@ describe("defaultSelectionForLanguage", () => {
     expect(defaultSelectionForLanguage(translations, "spa_rvr")).toEqual([]);
   });
 
+  it("copes with an English translation that has no short name", () => {
+    const { shortName: _shortName, ...unabbreviated } = translation(
+      "eng_x",
+      "eng"
+    );
+    expect(
+      defaultSelectionForLanguage(
+        [
+          unabbreviated,
+          translation("eng_aab", "eng", "AAB"),
+          translation("BSB", "eng", "BSB"),
+        ],
+        "eng_aab"
+      )
+    ).toEqual(["BSB"]);
+  });
+
   describe("for English", () => {
     const englishTranslations = [
       translation("eng_aab", "eng", "AAB"),

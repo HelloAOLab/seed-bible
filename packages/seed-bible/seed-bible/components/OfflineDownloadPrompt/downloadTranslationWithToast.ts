@@ -1,5 +1,6 @@
 import type { I18nHook } from "../../i18n/I18nManager";
 import type { Translation } from "../../managers/FreeUseBibleAPI";
+import { translationShortLabel } from "../../managers/translationGrouping";
 import type { OfflineTranslationsManager } from "../../managers/OfflineTranslationsManager";
 
 /**
@@ -16,7 +17,7 @@ export async function downloadTranslationWithToast(
   if (succeeded) {
     toast(
       t("translation-downloaded", {
-        name: translation.shortName,
+        name: translationShortLabel(translation),
         defaultValue: "{{name}} is now available offline",
       })
     );
@@ -28,7 +29,7 @@ export async function downloadTranslationWithToast(
   if (offline.errors.value.get(translation.id)) {
     toast(
       t("translation-download-failed", {
-        name: translation.shortName,
+        name: translationShortLabel(translation),
         defaultValue: "Couldn't download {{name}}.",
       })
     );

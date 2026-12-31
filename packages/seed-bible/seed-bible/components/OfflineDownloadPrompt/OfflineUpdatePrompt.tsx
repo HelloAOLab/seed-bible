@@ -1,4 +1,5 @@
 import { useI18n } from "../../i18n/I18nManager";
+import { translationShortLabel } from "../../managers/translationGrouping";
 import type { OfflineTranslationsManager } from "../../managers/OfflineTranslationsManager";
 import { OfflinePromptCard } from "./OfflinePromptCard";
 
@@ -38,7 +39,7 @@ export function OfflineUpdatePrompt({
     if (succeeded) {
       toast(
         t("translation-updated", {
-          name: translation.shortName,
+          name: translationShortLabel(translation),
           defaultValue: "{{name}} was updated",
         })
       );
@@ -50,7 +51,7 @@ export function OfflineUpdatePrompt({
     if (offline.errors.value.get(translation.id)) {
       toast(
         t("translation-update-failed", {
-          name: translation.shortName,
+          name: translationShortLabel(translation),
           defaultValue: "Couldn't update {{name}}.",
         })
       );
@@ -63,7 +64,7 @@ export function OfflineUpdatePrompt({
       className={className}
       icon="sync"
       title={t("updatePrompt.title", {
-        abbreviation: translation.shortName,
+        abbreviation: translationShortLabel(translation),
         defaultValue: "Update {{abbreviation}}?",
       })}
       body={t("updatePrompt.body", {
