@@ -459,6 +459,13 @@ export interface TabsManager {
    * guaranteed to be `false` again by the time they saw it.
    */
   isRestoringProfileTranslation: () => boolean;
+
+  /**
+   * Stops moving the selected tab to match the URL. Without this, a load that
+   * finishes after the app is gone (an SSR render, most often) would look up
+   * the URL's translation and load a chapter nobody will see.
+   */
+  dispose: () => void;
 }
 
 /**
@@ -715,6 +722,8 @@ export function createTabs(
     selectedTabId.value = restoredSelectedTabId;
   };
 
+  let disposed = false;
+
   const syncSelectedTabFromUrl = async () => {
     const selectedTab =
       tabs.value.find((tab) => tab.id === selectedTabId.value) ?? null;
@@ -790,7 +799,7 @@ export function createTabs(
         .getTranslationBooks(requestedTranslation)
         .then((result) => result.books)
         .catch(() => null);
-      if (navigation.currentUrl.peek().href !== hrefAtRequest) {
+      if (disposed || navigation.currentUrl.peek().href !== hrefAtRequest) {
         return;
       }
       const firstBook = requestedBooks?.[0];
@@ -1308,7 +1317,7 @@ export function createTabs(
     writeUrl(params, true);
   });
 
-  effect(() => {
+  const disposeUrlSync = effect(() => {
     const href = navigation.currentUrl.value.href;
     // Skip the URL change we caused ourselves — the reading state already
     // matches it — and clear the marker so a later, genuine navigation back to
@@ -1446,6 +1455,10 @@ export function createTabs(
     leaveStaticPage,
     hydrateStoredTabs,
     isRestoringProfileTranslation: () => restoringProfileTranslation,
+    dispose: () => {
+      disposed = true;
+      disposeUrlSync();
+    },
   };
 }
 
