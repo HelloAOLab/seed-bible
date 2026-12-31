@@ -213,10 +213,11 @@ export const CONTEXTUAL_TUTORIALS: Record<string, TutorialStep[]> = {
     {
       id: "mobile-settings",
       // Fired from the settings button's own handler once the sheet is open, so
-      // it spotlights what's now on screen. `elevated` lifts the tour layer above
+      // it spotlights what's now on screen. The title row, not the whole sheet:
+      // the sheet can be too tall to leave room for the tip. `elevated` lifts the tour layer above
       // the sheet (which sits at a very high z-index), otherwise the tip hides
       // behind it.
-      target: ".sb-mobile-settings-sheet",
+      target: ".sb-mobile-settings-sheet .sb-bottom-sheet-header",
       titleKey: "tutorial.mobileSettingsTitle",
       titleDefault: "Settings",
       bodyKey: "tutorial.mobileSettingsBody",

@@ -47,11 +47,12 @@ export function ThemeGallery(props: ThemeGalleryProps) {
 
 function ThemeCards(props: {
   layout: ThemeGalleryLayout;
+  selectedId: string | undefined;
   children: ComponentChildren;
 }) {
-  const { layout, children } = props;
+  const { layout, selectedId, children } = props;
   if (layout === "strip") {
-    return <ThemeStrip>{children}</ThemeStrip>;
+    return <ThemeStrip selectedId={selectedId}>{children}</ThemeStrip>;
   }
   return (
     <div
@@ -66,11 +67,15 @@ function ThemeCards(props: {
   );
 }
 
-function ThemeStrip(props: { children: ComponentChildren }) {
+function ThemeStrip(props: {
+  selectedId: string | undefined;
+  children: ComponentChildren;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   useHorizontalScroll(ref);
 
-  // The chosen card can start out past the strip's edge. Only the strip moves:
+  // The chosen card can be past the strip's edge, check mark and all, both on
+  // opening and when its visible part is tapped. Only the strip moves:
   // `scrollIntoView` would also scroll the sheet around it.
   useLayoutEffect(() => {
     const strip = ref.current;
@@ -82,7 +87,7 @@ function ThemeStrip(props: { children: ComponentChildren }) {
       cardRect.left +
       cardRect.width / 2 -
       (stripRect.left + stripRect.width / 2);
-  }, []);
+  }, [props.selectedId]);
 
   return (
     <div
@@ -185,7 +190,7 @@ function ThemesGallerySection(props: ThemeGalleryProps) {
       <h3 className={headingClassName}>
         {t("themes", { defaultValue: "Themes" })}
       </h3>
-      <ThemeCards layout={layout}>
+      <ThemeCards layout={layout} selectedId={selectedThemeId.value}>
         {themes.value.map((theme) => {
           const isSelected = theme.id === selectedThemeId.value;
           const vars = theme.variables;
@@ -305,7 +310,14 @@ function CustomizationVariantGallery(
       <h3 className={headingClassName}>
         {t("variants", { defaultValue: "Themes" })}
       </h3>
-      <ThemeCards layout={layout}>
+      <ThemeCards
+        layout={layout}
+        selectedId={
+          customizations.isFollowingSystemScheme.value
+            ? SYSTEM_THEME_ID
+            : customizations.activeVariant.value?.id
+        }
+      >
         {customization.variants.map((variant) => {
           const isSelected =
             !customizations.isFollowingSystemScheme.value &&

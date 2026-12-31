@@ -3812,10 +3812,10 @@ export function BibleReader(props: BibleReaderProps) {
   };
   const handleAnnotationVerseClick = annotationVerseClickIn(readingState);
 
-  // Reader glyph size is its own knob, independent of the UI-scale (`rem`)
-  // system. Anchoring `.sb-reader-font-size-*` here (rather than on the chrome
+  // Reader glyph size is its own knob, independent of the menus' `rem`
+  // sizes. Anchoring `.sb-reader-font-size-*` here (rather than on the chrome
   // root) keeps `.sb-chapter-content { font-size: 1em }` and reader-`em` spacing
-  // tied to the reader setting, while chrome inherits the UI scale from `html`.
+  // tied to the reader setting, while chrome keeps its own.
   const readerFontSizeClass = `sb-reader-font-size-${(
     state?.settings?.settings.value.fontSize ?? "M"
   ).toLowerCase()}`;

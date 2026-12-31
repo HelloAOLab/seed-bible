@@ -1,10 +1,11 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { signal } from "@preact/signals";
+import { signal, type Signal } from "@preact/signals";
 import { MobileSettingsSheet } from "@packages/seed-bible/seed-bible/components/MobileSettingsSheet/MobileSettingsSheet";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import {
   DEFAULT_VERSE_LINE_HEIGHT,
+  type AppSettings,
   type SettingsManager,
 } from "@packages/seed-bible/seed-bible/managers/SettingsManager";
 import {
@@ -200,6 +201,42 @@ describe("MobileSettingsSheet — sheet", () => {
     expect(pages("Dark")).toEqual([dark]);
     expect(pages("System")).toEqual([light, dark]);
     expect(sheet()!.querySelector(".sb-theme-ready-swatch")).toBeNull();
+  });
+
+  it("brings a theme into view when it's chosen, and otherwise leaves the row alone", () => {
+    // jsdom has no layout, so lay the cards out 98px apart in a 328px row.
+    const rect = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: HTMLElement) {
+        if (!this.classList.contains("sb-theme-ready-card")) {
+          return new DOMRect(0, 0, 328, 100);
+        }
+        const row = this.parentElement!;
+        const index = [...row.children].indexOf(this);
+        return new DOMRect(index * 98 - row.scrollLeft, 0, 88, 100);
+      });
+    try {
+      const state = createSheetState(false);
+      renderSheet(state);
+      const cards = [
+        ...sheet()!.querySelectorAll<HTMLButtonElement>(".sb-theme-ready-card"),
+      ];
+      const row = cards[0]!.parentElement!;
+      const system = cards.find((c) => c.textContent?.includes("System"))!;
+      row.scrollLeft = 0;
+
+      act(() => system.click());
+      expect(system.getBoundingClientRect().right).toBeLessThanOrEqual(328);
+
+      row.scrollLeft = 10;
+      act(() => {
+        const current = state.settings.settings as Signal<AppSettings>;
+        current.value = { ...current.value, fontSize: "L" };
+      });
+      expect(row.scrollLeft).toBe(10);
+    } finally {
+      rect.mockRestore();
+    }
   });
 
   it("lets the reader pick one font, and go back to the default", () => {

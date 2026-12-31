@@ -72,7 +72,8 @@
   padding-bottom: 0.625rem;
 }
 
-.sb-theme-ready-card:hover .sb-theme-ready-preview {
+.sb-theme-ready-card:not(.sb-theme-ready-card-selected):hover
+  .sb-theme-ready-preview {
   border-color: color-mix(in srgb, var(--sb-font-color), transparent 70%);
 }
 

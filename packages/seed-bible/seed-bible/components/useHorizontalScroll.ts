@@ -4,7 +4,8 @@ import { useEffect } from "preact/hooks";
 /**
  * Lets a horizontally-overflowing element be scrolled with the vertical mouse
  * wheel. Attaches a non-passive `wheel` listener that translates `deltaY` into
- * horizontal scroll, but only while the element actually overflows its width.
+ * horizontal scroll towards the row's end, in either reading direction. Once
+ * the row can't move any further, the wheel scrolls the page again.
  *
  * @param ref Ref to the scrollable container.
  */
@@ -14,13 +15,15 @@ export const useHorizontalScroll = (ref: MutableRef<HTMLElement | null>) => {
     if (!el) return;
 
     const handleWheel = (e: WheelEvent) => {
-      if (e.deltaY === 0) return;
+      // A mostly sideways swipe already scrolls the row by itself.
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
 
-      const isScrollable = el.scrollWidth > el.clientWidth;
-      if (isScrollable) {
-        e.preventDefault();
-        el.scrollLeft += e.deltaY;
-      }
+      const towardsEnd = getComputedStyle(el).direction === "rtl" ? -1 : 1;
+      const before = el.scrollLeft;
+      // "instant" overrides a row's own `scroll-behavior: smooth`, under which
+      // `scrollLeft` wouldn't have changed yet.
+      el.scrollBy({ left: e.deltaY * towardsEnd, behavior: "instant" });
+      if (el.scrollLeft !== before) e.preventDefault();
     };
 
     el.addEventListener("wheel", handleWheel, { passive: false });
