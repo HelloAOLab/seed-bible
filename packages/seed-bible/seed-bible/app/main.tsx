@@ -30,6 +30,7 @@ import {
   type AppConfig,
 } from "./appConfig";
 import { isWebKit } from "./ssrEnv";
+import { setPageViewTitleSource } from "./pageViewTitle";
 import { installWebKitTabNavigation } from "./webkitTabNavigation";
 import { useCustomizationLinkOverrides } from "./customizationLinkOverrides";
 // Foundation stylesheets — must load before any component's co-located CSS.
@@ -233,6 +234,10 @@ function MainBody({
   // silently patching.
   useEffect(() => {
     state.app.hydrateFromStorage();
+  }, []);
+
+  useEffect(() => {
+    setPageViewTitleSource(() => state.app.analyticsTitle.peek());
   }, []);
 
   if (typeof document !== "undefined") {

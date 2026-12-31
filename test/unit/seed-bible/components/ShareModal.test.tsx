@@ -250,6 +250,7 @@ describe("ShareModal embed", () => {
 
     openShareModal(
       {
+        readingState: state.app.selectedTab.value!.readingState,
         modals,
         app: state.app,
         toast: state.app.toast,

@@ -941,7 +941,7 @@ export function openShareSessionModal(
         onClose={() => state.modals.closeModal(modalId)}
         onShareVia={() => {
           void shareViaDevice({
-            title: document.title,
+            title: state.app.getSessionShareTitle(session),
             url: shareUrl.href,
           });
           state.modals.closeModal(modalId);
@@ -962,6 +962,7 @@ function openShareSheetForCurrentTab(state: SeedBibleState) {
   const shareLink = getReaderShareLink(tab.readingState);
   openShareModal(
     {
+      readingState: tab.readingState,
       modals: state.modals,
       app: state.app,
       toast: state.app.toast,

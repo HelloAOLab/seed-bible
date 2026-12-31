@@ -3203,24 +3203,24 @@ describe("createSeedBibleState", () => {
 
       setSelectedTabChapter(state, "genesis", "Genesis", 7, "ESV");
 
-      expect(state.app.title.value).toBe("Genesis 7 - ESV | Seed Bible");
+      expect(state.app.title.value).toBe("Genesis 7 ESV | Seed Bible");
     });
 
     it("updates pageTitle when the chapter changes", async () => {
       const state = await createState();
 
       setSelectedTabChapter(state, "genesis", "Genesis", 1, "ESV");
-      expect(state.app.title.value).toBe("Genesis 1 - ESV | Seed Bible");
+      expect(state.app.title.value).toBe("Genesis 1 ESV | Seed Bible");
 
       setSelectedTabChapter(state, "genesis", "Genesis", 2, "ESV");
-      expect(state.app.title.value).toBe("Genesis 2 - ESV | Seed Bible");
+      expect(state.app.title.value).toBe("Genesis 2 ESV | Seed Bible");
     });
 
     it("does not prepend an RTL marker for right-to-left translations when the UI language is left-to-right", async () => {
       const state = await createState();
       setSelectedTabChapter(state, "genesis", "Genesis", 1, "Arabic", "rtl");
 
-      expect(state.app.title.value).toBe(`Genesis 1 - Arabic | Seed Bible`);
+      expect(state.app.title.value).toBe(`Genesis 1 Arabic | Seed Bible`);
     });
 
     it("prepends an RTL marker when the UI language is right-to-left", async () => {
@@ -3231,14 +3231,14 @@ describe("createSeedBibleState", () => {
       setSelectedTabChapter(state, "genesis", "Genesis", 1, "AAB");
 
       expect(state.app.title.value).toBe(
-        `${RTLE_CHAR}Genesis 1 - AAB | الكتاب المقدس للبذور`
+        `${RTLE_CHAR}Genesis 1 AAB | الكتاب المقدس للبذور`
       );
     });
 
     it("uses the active customization's name in place of the app name", async () => {
       const state = await createState();
       setSelectedTabChapter(state, "genesis", "Genesis", 7, "ESV");
-      expect(state.app.title.value).toBe("Genesis 7 - ESV | Seed Bible");
+      expect(state.app.title.value).toBe("Genesis 7 ESV | Seed Bible");
 
       state.customizations.editingCustomization.value = {
         id: "customization_test",
@@ -3263,11 +3263,11 @@ describe("createSeedBibleState", () => {
         extensionSensitiveProxies: {},
       };
 
-      expect(state.app.title.value).toBe("Genesis 7 - ESV | Grandma's Bible");
+      expect(state.app.title.value).toBe("Genesis 7 ESV | Grandma's Bible");
 
       state.customizations.editingCustomization.value = null;
 
-      expect(state.app.title.value).toBe("Genesis 7 - ESV | Seed Bible");
+      expect(state.app.title.value).toBe("Genesis 7 ESV | Seed Bible");
     });
   });
 
@@ -3463,7 +3463,7 @@ describe("createSeedBibleState", () => {
       const state = await createState();
 
       expect(state.app.isAboutPage.value).toBe(true);
-      expect(state.app.title.value).toBe("About Seed Bible | Seed Bible");
+      expect(state.app.title.value).toBe("About | Seed Bible");
       expect(state.app.description.value).toBe(
         "Seed Bible is a free Bible app built for reading Scripture together with your family, friends, and community — free forever, no ads or paywalls."
       );
@@ -3476,7 +3476,7 @@ describe("createSeedBibleState", () => {
 
       expect(state.app.isAboutPage.value).toBe(false);
       setSelectedTabChapter(state, "genesis", "Genesis", 1, "ESV");
-      expect(state.app.title.value).toBe("Genesis 1 - ESV | Seed Bible");
+      expect(state.app.title.value).toBe("Genesis 1 ESV | Seed Bible");
     });
 
     it("registers a real fullscreen pane while on /en/about", async () => {
@@ -4982,6 +4982,29 @@ describe("the full-screen Custom Branding editor", () => {
     expect(state.customizations.editingVariantId.value).toBe("dark-theme");
   });
 
+  it("titles the browser tab with the Custom Branding, following its name as it's typed", async () => {
+    const state = await createEditingState();
+    // The editor previews the Custom Branding, so the app goes by its name too.
+    expect(state.app.title.value).toBe("Branding Editor | Our church");
+
+    state.customizations.editingCustomization.value = {
+      ...state.customizations.editingCustomization.value!,
+      name: "Grace",
+    };
+    expect(state.app.title.value).toBe("Branding Editor | Grace");
+
+    state.panes.closePane(CUSTOMIZATION_EDIT_PANE_ID);
+    expect(state.app.title.value).not.toContain("Branding Editor");
+  });
+
+  it("titles the browser tab before the Custom Branding has loaded", async () => {
+    const state = await createState();
+
+    state.openCustomizationEditor("not-loaded");
+
+    expect(state.app.title.value).toBe("Branding Editor | Seed Bible");
+  });
+
   it("loads the signed-in person's Custom Brandings when a reload lands on the editor", async () => {
     jsdom.reconfigure({
       url: `https://example.com/?edit-branding=${BRANDING.id}`,
@@ -6339,6 +6362,19 @@ describe("a friend's full profile", () => {
       () => !new URL(window.location.href).searchParams.has("person")
     );
     expect(state.friendProfileUserId.value).toBeNull();
+  });
+
+  it("titles the browser tab with their name, or Profile until it's known", async () => {
+    const state = await signedInWithAda();
+    state.openFriendProfile("someone-not-listed");
+    expect(state.app.title.value).toBe("Profile | Seed Bible");
+
+    state.openFriendProfile(ADA);
+    await waitFor(() => state.friends.hasProfile(ADA));
+
+    expect(state.app.title.value).toBe("Ada | Seed Bible");
+    // A person's name isn't for analytics to hold.
+    expect(state.app.analyticsTitle.value).toBe("Friend profile | Seed Bible");
   });
 
   it("goes back to Friends when it was opened from there", async () => {
