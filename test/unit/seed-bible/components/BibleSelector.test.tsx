@@ -2,7 +2,10 @@ import { signal } from "@preact/signals";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { BibleSelector } from "@packages/seed-bible/seed-bible/components/BibleSelector/BibleSelector";
-import type { BibleSelectorState } from "@packages/seed-bible/seed-bible/managers/BibleSelectorManager";
+import type {
+  BibleSelectorSetOpenOptions,
+  BibleSelectorState,
+} from "@packages/seed-bible/seed-bible/managers/BibleSelectorManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import type { TabSlot } from "@packages/seed-bible/seed-bible/managers/TabsLayoutManager";
 import type { Translation } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
@@ -550,6 +553,18 @@ describe("BibleSelector", () => {
 
       expect(tabStops()).toEqual(["booktab-MAT"]);
     });
+
+    it("puts the tab stop back on the open book when the picker is closed and reopened", async () => {
+      const selectorState = await openPicker();
+      act(() => container.querySelector<HTMLElement>("#booktab-MAT")!.focus());
+
+      await act(() => selectorState.setOpen(false));
+      await act(() => selectorState.setOpen(true));
+
+      expect(tabStops()).toEqual([
+        `booktab-${selectorState.bookData.value!.id}`,
+      ]);
+    });
   });
 
   describe("arrow keys between testaments", () => {
@@ -867,7 +882,7 @@ describe("BibleSelector", () => {
         container.querySelector<HTMLElement>("#chapter-btn-5")!.focus()
       );
 
-      expect(scrollTo).toHaveBeenCalledWith({ top: 50, behavior: "auto" });
+      expect(scrollTo).toHaveBeenCalledWith({ top: 50, behavior: "instant" });
     });
 
     it("does not scroll the list when a chapter takes focus from a mouse press", async () => {
@@ -1050,7 +1065,7 @@ describe("BibleSelector", () => {
       });
 
       expect(document.activeElement).toBe(nextBook);
-      expect(scrollTo).toHaveBeenCalledWith({ top: 50, behavior: "auto" });
+      expect(scrollTo).toHaveBeenCalledWith({ top: 50, behavior: "instant" });
     });
 
     it("goes on to the next book from the last chapter even when the last row is not full", async () => {
@@ -1106,8 +1121,19 @@ describe("BibleSelector", () => {
     afterEach(() => vi.restoreAllMocks());
 
     // jsdom has no layout: a 400px tall scroller holding a 40px chapter at
-    // `chapterTop`, with scrollTo recorded.
+    // `chapterTop`, with scrollTo recorded. `openAt` opens the picker on
+    // Exodus 2, the chapter being read.
     async function openAt(chapterTop: number) {
+      const { scrollTo } = await renderAt(chapterTop);
+      // The open effect focuses the chapter and then places the view, in one go.
+      await waitFor(() => document.activeElement?.id === "chapter-btn-2");
+      return scrollTo;
+    }
+
+    async function renderAt(
+      chapterTop: number,
+      options?: BibleSelectorSetOpenOptions
+    ) {
       const scrollTo = vi.fn();
       Object.defineProperty(HTMLElement.prototype, "scrollTo", {
         value: scrollTo,
@@ -1148,13 +1174,17 @@ describe("BibleSelector", () => {
         if (this.classList.contains("books-item")) return box(0, 400);
         if (this.id === "chapter-btn-2") return box(chapterTop, 40);
         if (this.id === "booktab-EXO") return box(100, 40);
+        // Another book's chapters, tapped open at the bottom of the scroller.
+        if (this.classList.contains("show-sidebar-chapter")) {
+          return box(380, 100);
+        }
         return box(0, 0);
       });
 
       const { selectorState, bibleDataManager, state, slot } =
         await createSelectorFixture({ open: false });
       await slot.tab!.readingState.selectChapter("EXO", 2);
-      await selectorState.setOpen(true, slot);
+      await selectorState.setOpen(true, slot, options);
       act(() => {
         render(
           <BibleSelector
@@ -1167,10 +1197,19 @@ describe("BibleSelector", () => {
           container
         );
       });
-      // The open effect focuses the chapter and then places the view, in one go.
-      await waitFor(() => document.activeElement?.id === "chapter-btn-2");
-      return scrollTo;
+      return { scrollTo, selectorState, slot };
     }
+
+    function tapBook(bookId: string) {
+      act(() => {
+        container
+          .querySelector<HTMLElement>(`#booktab-${bookId}`)!
+          .dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+      });
+    }
+
+    const behaviors = (scrollTo: Mock) =>
+      scrollTo.mock.calls.map(([options]) => options.behavior);
 
     it("leaves the view alone when the current chapter is already showing", async () => {
       const scrollTo = await openAt(150);
@@ -1204,7 +1243,53 @@ describe("BibleSelector", () => {
       const scrollTo = await openAt(900);
 
       // Chapter centre 920, scroller centre 200.
-      expect(scrollTo).toHaveBeenCalledWith({ top: 720, behavior: "auto" });
+      expect(scrollTo).toHaveBeenCalledWith({ top: 720, behavior: "instant" });
+    });
+
+    it("keeps the list's smooth scroll when another book is tapped open", async () => {
+      const scrollTo = await openAt(150);
+
+      tapBook("GEN");
+      await waitFor(() => scrollTo.mock.calls.length > 0);
+
+      // "auto" follows the list's `scroll-behavior: smooth`.
+      expect(behaviors(scrollTo)).toEqual(["auto"]);
+    });
+
+    it("keeps the list's smooth scroll when the book being read is tapped open again", async () => {
+      const scrollTo = await openAt(900);
+      tapBook("GEN");
+      await waitFor(() => scrollTo.mock.calls.length > 1);
+      scrollTo.mockClear();
+
+      tapBook("EXO");
+      await waitFor(() => scrollTo.mock.calls.length > 0);
+
+      expect(behaviors(scrollTo)).toEqual(["auto"]);
+    });
+
+    it("opens without a visible scroll on a book that isn't the one being read", async () => {
+      const { scrollTo } = await renderAt(150, {
+        bookId: "GEN",
+        onChapterPick: vi.fn(),
+      });
+      await waitFor(() => scrollTo.mock.calls.length > 0);
+
+      expect(behaviors(scrollTo)).toEqual(["instant"]);
+    });
+
+    it("reopens without a visible scroll after a book was tapped last time", async () => {
+      const { scrollTo, selectorState, slot } = await renderAt(900);
+      await waitFor(() => scrollTo.mock.calls.length > 0);
+      tapBook("GEN");
+      await waitFor(() => scrollTo.mock.calls.length > 1);
+      await act(() => selectorState.setOpen(false));
+      scrollTo.mockClear();
+
+      await act(() => selectorState.setOpen(true, slot));
+      await waitFor(() => scrollTo.mock.calls.length > 0);
+
+      expect(behaviors(scrollTo)).toEqual(["instant"]);
     });
   });
 

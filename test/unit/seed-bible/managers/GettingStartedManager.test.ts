@@ -16,6 +16,7 @@ function showcase(contact: unknown) {
     contact,
     passage: null,
     playlist: null,
+    readingPlan: null,
     claimed: true,
     createdAt: 1,
     updatedAt: 1,

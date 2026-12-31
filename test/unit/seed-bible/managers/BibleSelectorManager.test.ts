@@ -15,7 +15,7 @@ import {
   type WebResponseMap,
   createExampleManagerResponseMap,
 } from "./testUtils/mockBibleApiData";
-import { signal } from "@preact/signals";
+import { effect, signal } from "@preact/signals";
 import {
   makeExampleUrl,
   createResponse,
@@ -462,6 +462,28 @@ describe("createBibleSelectorState", () => {
 
       expect(selector.booksStatus.value).toBe("ready");
       expect(getDisplayedBookIds(selector)).toEqual(["GEN", "EXO", "MAT"]);
+    });
+
+    it("keeps showing the books when it reopens on the translation it already has", async () => {
+      setWebResponses(createExampleManagerResponseMap());
+      const { tabsManager, tabsLayoutManager, dataManager, slot } =
+        await createManagersWithSelectedSlot();
+      const selector = createSelectorState(
+        dataManager,
+        tabsManager,
+        tabsLayoutManager
+      );
+      await selector.setOpen(true, slot);
+      await selector.setOpen(false);
+
+      const statuses: string[] = [];
+      const stop = effect(() => {
+        statuses.push(selector.booksStatus.value);
+      });
+      await selector.setOpen(true, slot);
+      stop();
+
+      expect(statuses).toEqual(["ready"]);
     });
 
     it("reports a failure when the books can't load, and loads them on retry", async () => {
@@ -1404,6 +1426,35 @@ describe("createBibleSelectorState", () => {
       } finally {
         errorSpy.mockRestore();
       }
+    });
+
+    it("setOpen() reports loading while it waits for the catalog to choose a translation", async () => {
+      const responses = createExampleManagerResponseMap();
+      const catalogUrl = makeExampleUrl("/api/available_translations.json");
+      setWebResponses(responses);
+      const { tabsManager, tabsLayoutManager, tablessSlot } =
+        createManagersWithTablessSlot();
+      let resolveCatalog!: () => void;
+      webGetMock.mockImplementation((url: string) =>
+        url === catalogUrl
+          ? new Promise((resolve) => {
+              resolveCatalog = () => resolve(responses[url]);
+            })
+          : Promise.resolve(responses[url])
+      );
+      const selector = createSelectorState(
+        createDataManager(),
+        tabsManager,
+        tabsLayoutManager
+      );
+
+      const opening = selector.setOpen(true, tablessSlot);
+      await waitFor(() => resolveCatalog !== undefined);
+      expect(selector.booksStatus.value).toBe("loading");
+
+      resolveCatalog();
+      await opening;
+      expect(selector.booksStatus.value).toBe("ready");
     });
 
     it("setOpen() sets an error when no translations are available", async () => {

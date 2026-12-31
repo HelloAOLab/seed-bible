@@ -511,15 +511,18 @@ export const showcasePassageSchema = z.object({
 export type ShowcasePassage = z.infer<typeof showcasePassageSchema>;
 
 /**
- * The playlist a showcase features as the ministry's current series: its
- * `{recordName}.{address}` locator. The page reads the playlist itself, so
- * a new title or cover shows without changing the showcase.
+ * A playlist or reading plan a showcase features, such as the ministry's
+ * current series: its `{recordName}.{address}` locator. The page reads it
+ * itself, so a new title or cover shows without changing the showcase.
  */
-export const showcasePlaylistSchema = z
+export const showcaseLocatorSchema = z
   .string()
   .max(500)
   // As `parseRecordLocator` splits one: on the last dot, with both sides set.
-  .regex(/^.+\.[^.]+$/, "A playlist is named as {recordName}.{address}.");
+  .regex(
+    /^.+\.[^.]+$/,
+    "Playlists and reading plans are named as {recordName}.{address}."
+  );
 
 /** Who the showcase's questions go to: the person who prepared the sample. */
 export const showcaseContactSchema = z.object({
@@ -563,7 +566,8 @@ export const showcaseFieldsSchema = z.object({
   note: z.string().max(MAX_SHOWCASE_NOTE_LENGTH).nullable().optional(),
   contact: showcaseContactSchema.nullable().optional(),
   passage: showcasePassageSchema.nullable().optional(),
-  playlist: showcasePlaylistSchema.nullable().optional(),
+  playlist: showcaseLocatorSchema.nullable().optional(),
+  readingPlan: showcaseLocatorSchema.nullable().optional(),
 });
 
 export type ShowcaseFields = z.infer<typeof showcaseFieldsSchema>;
@@ -590,7 +594,8 @@ export const showcaseSchema = z.object({
   note: z.string().nullable(),
   contact: showcaseContactSchema.nullable(),
   passage: showcasePassageSchema.nullable(),
-  playlist: showcasePlaylistSchema.nullable().default(null),
+  playlist: showcaseLocatorSchema.nullable().default(null),
+  readingPlan: showcaseLocatorSchema.nullable().default(null),
   claimed: z.boolean(),
   createdAt: z.number(),
   updatedAt: z.number(),

@@ -87,6 +87,7 @@ function importWorker(
         contact: options.contact ? { ...options.contact, userId: null } : null,
         passage: null,
         playlist: null,
+        readingPlan: null,
         claimed: true,
         createdAt: 1,
         updatedAt: 1,

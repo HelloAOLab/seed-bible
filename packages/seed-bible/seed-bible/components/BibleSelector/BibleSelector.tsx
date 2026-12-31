@@ -19,7 +19,7 @@ import {
 import type { Translation } from "../../managers/FreeUseBibleAPI";
 import { TranslationList } from "../TranslationList/TranslationList";
 import { TranslationViewModeMenu } from "../TranslationList/TranslationViewModeMenu";
-import { computed, signal } from "@preact/signals";
+import { computed, signal, useSignalEffect } from "@preact/signals";
 import {
   computePopover,
   TutorialPopoverContent,
@@ -177,9 +177,9 @@ function scrollIntoViewWithMargin(target: HTMLElement): void {
         delta = item.bottom + margin - scroller.bottom;
       }
       if (Math.abs(delta) > 1) {
-        // "auto" overrides the list's smooth scrolling, so the ancestors
-        // measured next are already settled.
-        node.scrollTo?.({ top: node.scrollTop + delta, behavior: "auto" });
+        // "instant" overrides the list's `scroll-behavior: smooth` ("auto"
+        // would follow it), so the ancestors measured next are already settled.
+        node.scrollTo?.({ top: node.scrollTop + delta, behavior: "instant" });
       }
     }
     if (node.classList.contains("sb-selector-panel")) break;
@@ -887,6 +887,16 @@ const SideBarBooks = (props: {
   );
   if (!tabStopRef.current) tabStopRef.current = signal<string | null>(null);
   const lastFocusedBook = tabStopRef.current;
+  // Whether a book has been tapped since the picker opened, for
+  // `SideBarChapters`, which is made anew for each book that opens.
+  const bookTappedRef = useRef(false);
+  // The list stays mounted while the picker is closed, so without this the
+  // next open would start with what the last one left behind.
+  useSignalEffect(() => {
+    if (bibleSelectorState.isOpen.value) return;
+    lastFocusedBook.value = null;
+    bookTappedRef.current = false;
+  });
 
   const RenderBooksByTestament = computed(() => {
     const ws = viewportWidth.value;
@@ -1021,6 +1031,7 @@ const SideBarBooks = (props: {
                 lastFocusedBook.value = book.id;
               }}
               onClick={(event: MouseEvent) => {
+                bookTappedRef.current = true;
                 const isOpening = !isSelected;
                 // A click from Enter or Space has no pointer, so detail is 0.
                 const fromKeyboard = event.detail === 0;
@@ -1207,6 +1218,7 @@ const SideBarBooks = (props: {
                 <SideBarChapters
                   app={app}
                   bibleSelectorState={bibleSelectorState}
+                  bookTappedRef={bookTappedRef}
                 />
               </div>
             )}
@@ -1416,8 +1428,10 @@ const SideBarBooks = (props: {
 const SideBarChapters = (props: {
   app: AppState;
   bibleSelectorState: BibleSelectorState;
+  /** Whether a book has been tapped since the picker opened. */
+  bookTappedRef: { readonly current: boolean };
 }) => {
-  const { app, bibleSelectorState } = props;
+  const { app, bibleSelectorState, bookTappedRef } = props;
 
   const { t } = useI18n();
 
@@ -1588,11 +1602,13 @@ const SideBarChapters = (props: {
           delta = targetRect.bottom - scrollerRect.bottom + 8;
         }
         if (Math.abs(delta) > 1) {
-          // `behavior: "auto"` overrides `.sidebar-results { scroll-behavior:
-          // smooth }` so nested ancestor scrolls measure stable rects.
+          // "instant" overrides `.sidebar-results { scroll-behavior: smooth }`
+          // so opening the picker never shows a scroll. Tapping a book keeps
+          // the smooth scroll ("auto" follows the CSS), so the tapped book is
+          // easy to follow as it moves.
           scroller.scrollTo({
             top: scroller.scrollTop + delta,
-            behavior: "auto",
+            behavior: bookTappedRef.current ? "auto" : "instant",
           });
         }
       };
