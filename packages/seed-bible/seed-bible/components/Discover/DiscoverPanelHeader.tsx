@@ -1,6 +1,6 @@
 import "./DiscoverPane.css";
 import "./DiscoverPanelHeader.css";
-import type { ComponentChild, ComponentChildren } from "preact";
+import type { ComponentChild, ComponentChildren, Ref } from "preact";
 import { CloseButton } from "../CloseButton/CloseButton";
 
 interface DiscoverPanelHeaderProps {
@@ -46,15 +46,18 @@ export function DiscoverPanelLayout(
   props: DiscoverPanelHeaderProps & {
     /** Extra classes for the scrolling body, next to `sb-discover-pane`. */
     bodyClassName?: string;
+    /** The scrolling body, for a screen that needs to reach into it. */
+    bodyRef?: Ref<HTMLDivElement>;
     children: ComponentChildren;
   }
 ) {
-  const { bodyClassName, children, ...header } = props;
+  const { bodyClassName, bodyRef, children, ...header } = props;
 
   return (
     <div className="sb-discover-panel-layout">
       <DiscoverPanelHeader {...header} />
       <div
+        ref={bodyRef}
         className={`sb-discover-pane sb-discover-panel-layout-body${
           bodyClassName ? ` ${bodyClassName}` : ""
         }`}

@@ -208,6 +208,138 @@ describe("useDiscoverListNav", () => {
     expect(document.activeElement).toBe(card(1));
   });
 
+  it("keeps Tab on the first card when cards load in above it", async () => {
+    const li = document.createElement("li");
+    li.className = "sb-discover-item";
+    li.innerHTML = '<button id="notes">Notes</button>';
+    container.querySelector("ul")!.prepend(li);
+    await flush();
+    expect(li.tabIndex).toBe(0);
+    expect(card(1).tabIndex).toBe(-1);
+  });
+
+  it("starts at the first card again after focus leaves the list", async () => {
+    const outside = document.createElement("button");
+    document.body.appendChild(outside);
+    card(2).focus();
+    expect(card(2).tabIndex).toBe(0);
+    outside.focus();
+    await flush();
+    expect(card(0).tabIndex).toBe(0);
+    expect(card(2).tabIndex).toBe(-1);
+    outside.remove();
+  });
+
+  it("keeps the focused card as the Tab stop while focus moves inside the list", async () => {
+    card(2).focus();
+    container.querySelector<HTMLElement>("#reply")!.focus();
+    await flush();
+    expect(card(2).tabIndex).toBe(0);
+  });
+
+  describe("people cards", () => {
+    function People() {
+      const ref = useDiscoverListNav();
+      return (
+        <div
+          ref={ref}
+          id="people"
+          dangerouslySetInnerHTML={{
+            __html: `
+              <div class="sb-theographic-card" id="p1"><button class="sb-theographic-card-header">Jesus</button><button id="j1">9:1</button><button id="j2">9:5</button></div>
+              <div class="sb-theographic-card" id="p2"><button class="sb-theographic-card-header">Paul</button><button id="u1">9:1</button></div>
+              <div class="sb-theographic-card" id="p3"><button class="sb-theographic-card-header">Ananias</button></div>`,
+          }}
+        />
+      );
+    }
+    let people: HTMLElement;
+    const person = (id: string) => people.querySelector<HTMLElement>(`#${id}`)!;
+    beforeEach(() => {
+      act(() => {
+        render(<People />, root);
+      });
+      people = root.querySelector<HTMLElement>("#people")!;
+    });
+
+    it("makes the whole list one Tab stop", () => {
+      expect(person("p1").tabIndex).toBe(0);
+      expect(person("p2").tabIndex).toBe(-1);
+      expect(person("p3").tabIndex).toBe(-1);
+      expect(person("u1").getAttribute("tabindex")).toBe("-1");
+      expect(person("j1").getAttribute("tabindex")).toBeNull();
+    });
+
+    it("moves between people with Down and Up, and into a card with Right", () => {
+      person("p1").focus();
+      press(person("p1"), "ArrowDown");
+      expect(document.activeElement).toBe(person("p2"));
+      press(person("p2"), "ArrowUp");
+      expect(document.activeElement).toBe(person("p1"));
+      press(person("p1"), "ArrowRight");
+      expect(document.activeElement).toBe(
+        person("p1").querySelector(".sb-theographic-card-header")
+      );
+      press(document.activeElement as HTMLElement, "ArrowRight");
+      expect(document.activeElement).toBe(person("j1"));
+    });
+
+    it("opens or closes a person with Enter on the card", () => {
+      const header = person("p1").querySelector<HTMLElement>(
+        ".sb-theographic-card-header"
+      )!;
+      const onClick = vi.fn();
+      header.addEventListener("click", onClick);
+      press(person("p1"), "Enter");
+      expect(onClick).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("Tab at the end of a card", () => {
+    it("goes to the next card, not on to the browser", () => {
+      const last = container.querySelector<HTMLElement>("#chip2")!;
+      card(1).focus();
+      last.focus();
+      const event = press(last, "Tab");
+      expect(event.defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(card(2));
+    });
+
+    it("leaves Tab alone while the card has controls still ahead", () => {
+      card(0).focus();
+      expect(press(card(0), "Tab").defaultPrevented).toBe(false);
+      expect(document.activeElement).toBe(card(0));
+    });
+
+    it("wraps to the first card at the end when nothing follows the list", () => {
+      const reply = container.querySelector<HTMLElement>("#reply")!;
+      card(2).focus();
+      reply.focus();
+      expect(press(reply, "Tab").defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(card(0));
+    });
+
+    it("lets Tab through to what follows the list", () => {
+      const after = document.createElement("button");
+      root.appendChild(after);
+      const reply = container.querySelector<HTMLElement>("#reply")!;
+      card(2).focus();
+      reply.focus();
+      expect(press(reply, "Tab").defaultPrevented).toBe(false);
+      after.remove();
+    });
+
+    it("leaves Shift+Tab to the browser", () => {
+      const open = card(1).querySelector<HTMLElement>(
+        ".sb-discover-item-open"
+      )!;
+      card(1).focus();
+      expect(press(open, "Tab", { shiftKey: true }).defaultPrevented).toBe(
+        false
+      );
+    });
+  });
+
   describe("after a mouse click", () => {
     beforeEach(() => mockFocusVisible(false));
     afterEach(() => vi.restoreAllMocks());

@@ -3009,6 +3009,48 @@ describe("DiscoverContentPanel", () => {
       expect(state.annotations.editAnnotation).toHaveBeenCalledWith(annotation);
     });
 
+    describe("coming back from editing a note", () => {
+      /** Chooses Edit, then swaps the list out and back as the editor does. */
+      function editThenReturn(detail: number) {
+        const annotation = createAnnotation({
+          id: "a1",
+          data: { type: "comment", html: "<p>Hello</p>", userId: "user-1" },
+        } as Partial<Annotation>);
+        const tab = createMockTab();
+        const state = createMockState({
+          tab,
+          userId: "user-1",
+          annotationsForChapter: [annotation],
+        });
+        renderFull(tab, state);
+        const editItem = openNoteMenu().find((el) =>
+          el.textContent?.includes("Edit")
+        )!;
+        act(() => {
+          editItem.dispatchEvent(
+            new MouseEvent("click", { bubbles: true, detail })
+          );
+        });
+        act(() => {
+          render(null, container);
+        });
+        (document.activeElement as HTMLElement | null)?.blur();
+        renderFull(tab, state);
+      }
+
+      it("puts keyboard focus back on the note", () => {
+        editThenReturn(0);
+        expect(document.activeElement).toBe(
+          container.querySelector(".sb-annotation-item-menu")
+        );
+      });
+
+      it("leaves focus alone after a mouse click", () => {
+        editThenReturn(1);
+        expect(document.activeElement).toBe(document.body);
+      });
+    });
+
     // Notes written while signed out are saved with no author, and keep none
     // once they move to the account on sign-in.
     it("keeps the menu on your own note that has no author", () => {

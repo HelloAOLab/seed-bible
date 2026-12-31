@@ -1,6 +1,12 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { installWebKitTabNavigation } from "@packages/seed-bible/seed-bible/app/webkitTabNavigation";
+import { useRef } from "preact/hooks";
+import {
+  ContextMenuItem,
+  ContextMenuWithButton,
+} from "@packages/seed-bible/seed-bible/components/ContextMenu/ContextMenu";
+import { useModalLayer } from "@packages/seed-bible/seed-bible/components/useModalFocus";
 import { useDiscoverListNav } from "@packages/seed-bible/seed-bible/components/Discover/useDiscoverListNav";
 import { ReadingHistoryTimeline } from "@packages/seed-bible/seed-bible/components/ReadingHistoryTimeline/ReadingHistoryTimeline";
 
@@ -89,17 +95,21 @@ describe("keyboard navigation under Safari's Tab handling", () => {
     tab();
     expect(at()).toBe("m1");
     tab();
-    expect(at()).toBe("after");
-
-    // Back into the list, and over to the second card with the arrow keys.
-    tab({ shiftKey: true });
-    expect(at()).toBe("m1");
-    document.getElementById("o1")!.focus();
-    tab({ shiftKey: true });
-    key("ArrowDown");
+    // The end of a card goes on to the next card, not out of the list.
     expect(document.activeElement?.className).toContain("sb-discover-item");
+    expect(
+      document.activeElement?.contains(document.getElementById("o2"))
+    ).toBe(true);
     tab();
     expect(at()).toBe("o2");
+    tab();
+    expect(at()).toBe("m2");
+    tab();
+    expect(at()).toBe("after");
+
+    // Back into the list with Shift+Tab.
+    tab({ shiftKey: true });
+    expect(at()).toBe("m2");
   });
 
   it("Tab from an open year list closes it and moves on past the selector", () => {
@@ -137,5 +147,78 @@ describe("keyboard navigation under Safari's Tab handling", () => {
     tab();
     expect(document.activeElement?.id).toBe("after");
     expect(root.querySelector(".year-selector-options")).toBeNull();
+  });
+
+  describe("a menu opened inside a dialog", () => {
+    function Dialog() {
+      const ref = useRef<HTMLDivElement>(null);
+      useModalLayer(ref);
+      return (
+        <div ref={ref} role="dialog" aria-modal="true" tabIndex={-1}>
+          <button id="first">first</button>
+          <ContextMenuWithButton label="Options">
+            <ContextMenuItem>Edit</ContextMenuItem>
+            <ContextMenuItem>Delete</ContextMenuItem>
+          </ContextMenuWithButton>
+          <button id="after">after</button>
+        </div>
+      );
+    }
+    const openMenu = () => {
+      const trigger = root.querySelector<HTMLElement>(
+        ".sb-context-menu-button"
+      )!;
+      trigger.focus();
+      act(() => trigger.click());
+      return trigger;
+    };
+
+    it("Tab from Edit closes the menu and carries on to the control after the button that opened it", () => {
+      act(() => {
+        render(<Dialog />, root);
+      });
+      openMenu();
+      expect(document.activeElement?.textContent).toBe("Edit");
+      tab();
+      expect(document.querySelector('[role="menu"]')).toBeNull();
+      expect(document.activeElement?.id).toBe("after");
+    });
+
+    it("Shift+Tab from Edit closes the menu and stays on its button", () => {
+      act(() => {
+        render(<Dialog />, root);
+      });
+      const trigger = openMenu();
+      tab({ shiftKey: true });
+      expect(document.querySelector('[role="menu"]')).toBeNull();
+      expect(document.activeElement).toBe(trigger);
+    });
+  });
+
+  it("Tab from a note's menu goes to the next card, not out of the page", () => {
+    function List() {
+      const ref = useDiscoverListNav();
+      return (
+        <div ref={ref}>
+          <div className="sb-discover-item" id="c1">
+            <ContextMenuWithButton label="Options">
+              <ContextMenuItem>Edit</ContextMenuItem>
+            </ContextMenuWithButton>
+          </div>
+          <div className="sb-discover-item" id="c2">
+            <button>Read more</button>
+          </div>
+        </div>
+      );
+    }
+    act(() => {
+      render(<List />, root);
+    });
+    const trigger = root.querySelector<HTMLElement>(".sb-context-menu-button")!;
+    trigger.focus();
+    act(() => trigger.click());
+    tab();
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(document.activeElement?.id).toBe("c2");
   });
 });

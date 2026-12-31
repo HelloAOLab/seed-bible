@@ -5,15 +5,19 @@ import {
   noteFocusOrigin,
 } from "../../app/keyboardNav";
 
-/** What counts as one card: a result card, or a verse-range group of notes. */
-export const DISCOVER_CARD_SELECTOR = ".sb-discover-item, .sb-annotation-group";
+/**
+ * What counts as one card: a result card, a verse-range group of notes, or a
+ * person, place or event from the Theographic extension.
+ */
+export const DISCOVER_CARD_SELECTOR =
+  ".sb-discover-item, .sb-annotation-group, .sb-theographic-card";
 
 const CONTROL_SELECTOR =
   'a[href], button, input, select, textarea, summary, iframe, [contenteditable="true"], [tabindex]';
 
 /** Where a card's own Enter/Space goes: its main button, if it has one. */
 const PRIMARY_CONTROL_SELECTOR =
-  ".sb-discover-item-open, .sb-annotation-group-header";
+  ".sb-discover-item-open, .sb-annotation-group-header, .sb-theographic-card-header";
 
 /** Widgets that use the arrow keys themselves; the list leaves them alone. */
 const OWN_ARROWS_SELECTOR =
@@ -49,6 +53,9 @@ export function useDiscoverListNav() {
 
     let current: HTMLElement | null = null;
     let currentIndex = 0;
+    // Until focus has been inside the list, the Tab stop is its first card, so
+    // cards that load in above the first one aren't skipped by Tab.
+    let engaged = false;
     // The card that had focus, kept so focus can be handed on if it's removed.
     let lastFocusedCard: HTMLElement | null = null;
     let lastFocusedIndex = 0;
@@ -95,7 +102,9 @@ export function useDiscoverListNav() {
         current = null;
         return;
       }
-      if (!current || !all.includes(current)) {
+      if (!engaged) {
+        current = all[0]!;
+      } else if (!current || !all.includes(current)) {
         current = all[Math.min(currentIndex, all.length - 1)] ?? all[0]!;
       }
       currentIndex = all.indexOf(current);
@@ -120,6 +129,7 @@ export function useDiscoverListNav() {
     const onFocusIn = (event: FocusEvent) => {
       const card = cardOf(event.target);
       if (!card) return;
+      engaged = true;
       makeCurrent(card);
       // A click focuses the card too, but isn't a card the user is working
       // in, so focus isn't handed on from it if it goes away.
@@ -133,6 +143,18 @@ export function useDiscoverListNav() {
       // really went elsewhere.
       queueMicrotask(() => {
         if (lastFocusedCard?.isConnected) lastFocusedCard = null;
+        // Coming back in with Tab starts at the top again, not at whichever
+        // card was left last.
+        const active = document.activeElement;
+        if (
+          engaged &&
+          !container.contains(active) &&
+          !(active === document.body && lastFocusedCard)
+        ) {
+          engaged = false;
+          currentIndex = 0;
+          sync();
+        }
       });
     };
 
@@ -216,6 +238,67 @@ export function useDiscoverListNav() {
       }
     };
 
+    const visibleControlsOf = (card: HTMLElement) =>
+      controlsOf(card).filter(
+        (el) => getComputedStyle(el).visibility !== "hidden"
+      );
+
+    // Tab out of the end of a card goes to the next card, and never on to the
+    // browser's own toolbar. Where the key goes after a menu closed on it is
+    // read from the element that has focus, not the one the key hit.
+    const onTabKey = (event: KeyboardEvent) => {
+      if (
+        event.key !== "Tab" ||
+        event.shiftKey ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        hasShortcutModifier(event)
+      ) {
+        return;
+      }
+      const active = document.activeElement;
+      if (!(active instanceof HTMLElement) || !container.contains(active)) {
+        return;
+      }
+      const card = cardOf(active);
+      if (!card) return;
+      const stopsAfter = visibleControlsOf(card).some(
+        (el) =>
+          el !== active &&
+          !el.contains(active) &&
+          !!(
+            active.compareDocumentPosition(el) &
+            Node.DOCUMENT_POSITION_FOLLOWING
+          )
+      );
+      if (stopsAfter) return;
+
+      const all = cards();
+      const next = all[all.indexOf(card) + 1];
+      if (next) {
+        event.preventDefault();
+        focusCard(next);
+        return;
+      }
+      const somethingFollows = Array.from(
+        document.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )
+      ).some(
+        (el) =>
+          !container.contains(el) &&
+          !!(
+            container.compareDocumentPosition(el) &
+            Node.DOCUMENT_POSITION_FOLLOWING
+          ) &&
+          getComputedStyle(el).visibility !== "hidden"
+      );
+      if (!somethingFollows && all[0]) {
+        event.preventDefault();
+        focusCard(all[0]);
+      }
+    };
+
     const observer =
       typeof MutationObserver !== "undefined"
         ? new MutationObserver(() => {
@@ -239,6 +322,7 @@ export function useDiscoverListNav() {
     container.addEventListener("focusin", onFocusIn);
     container.addEventListener("focusout", onFocusOut);
     container.addEventListener("keydown", onKeyDown);
+    document.addEventListener("keydown", onTabKey, true);
     sync();
 
     cleanupRef.current = () => {
@@ -247,6 +331,7 @@ export function useDiscoverListNav() {
       container.removeEventListener("focusin", onFocusIn);
       container.removeEventListener("focusout", onFocusOut);
       container.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("keydown", onTabKey, true);
       for (const card of cards()) {
         card.removeAttribute("tabindex");
         setControlsTabbable(card, true);

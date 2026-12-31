@@ -304,6 +304,19 @@ export function AnnotationCommentMeta(props: {
   );
 }
 
+/**
+ * The note whose Edit item was chosen with the keyboard. Editing swaps the
+ * list for the editor, so when the list comes back its note remounts and
+ * would leave focus on the page. That note takes it back instead.
+ */
+let focusAfterEdit: string | null = null;
+for (const type of ["pointerdown", "mousedown", "touchstart"]) {
+  // A click after that means the keyboard is no longer how this is used.
+  if (typeof document !== "undefined") {
+    document.addEventListener(type, () => (focusAfterEdit = null), true);
+  }
+}
+
 function AnnotationItem(props: {
   annotation: Annotation;
   /** The verse label of the group this note belongs to, e.g. "Genesis 3:3-5". */
@@ -361,8 +374,30 @@ function AnnotationItem(props: {
     ),
   ].slice(0, 3);
 
+  const itemRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (focusAfterEdit !== annotation.id) return;
+    const active = document.activeElement;
+    // Only when focus was dropped; never take it from a control in use.
+    if (
+      active &&
+      active !== document.body &&
+      active !== document.documentElement
+    ) {
+      return;
+    }
+    focusAfterEdit = null;
+    // The ⋮ is hidden until its note has focus or the pointer, and a hidden
+    // control can't take focus. So the note takes it first, which shows the
+    // ⋮, and the ⋮ it came from follows when it can.
+    const item = itemRef.current;
+    item?.focus();
+    item?.querySelector<HTMLElement>(".sb-annotation-item-menu")?.focus();
+  }, []);
+
   return (
     <div
+      ref={itemRef}
       className="sb-annotation-item"
       data-annotation-id={annotation.id}
       // Focused by a "Replied to" link that jumps here.
@@ -473,6 +508,8 @@ function AnnotationItem(props: {
           <ContextMenuItem
             onClick={(e) => {
               e.stopPropagation();
+              // detail is 0 for a click made with Enter or Space.
+              focusAfterEdit = e.detail === 0 ? annotation.id : null;
               if (inRecord) {
                 annotations.editAnnotation(annotation, inRecord);
               } else {
