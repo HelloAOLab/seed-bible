@@ -557,9 +557,17 @@ export function onPaneKeyDown(event: KeyboardEvent) {
   // Long text under the focused button scrolls first, as the arrows always
   // did, rather than being jumped over to the next button.
   if (hasTextToScroll(target, event.key)) return;
-  handleGridKeyNav(event, event.currentTarget as HTMLElement, {
-    itemSelector: "button:not([disabled]), a[href]",
-  });
+  // The footer is pinned below the scrolling area, so Up from outside it must
+  // never land on it, or the outline jumps down to "Start plan".
+  // The footer is pinned to the bottom of the pane, so it is always below:
+  // Up from outside it never lands there, even once the page has scrolled the
+  // focused button far above the visible part.
+  const itemSelector =
+    event.key === "ArrowUp" && !target.closest(PINNED_FOOTER)
+      ? `:is(button:not([disabled]), a[href]):not(:is(${PINNED_FOOTER}) *)`
+      : "button:not([disabled]), a[href]";
+  handleGridKeyNav(event, event.currentTarget as HTMLElement, { itemSelector });
+
   event.preventDefault();
   event.stopPropagation();
 }
@@ -590,6 +598,9 @@ export function hasTextToScroll(target: HTMLElement, key: string): boolean {
 export function onPaneFocusIn(event: FocusEvent) {
   noteFocusOrigin(event.currentTarget as Element, event.target as Element);
 }
+
+/** Footers pinned to the bottom of the pane, always below the scrolling content. */
+const PINNED_FOOTER = ".sb-rpd-footer, .sb-rp-editor-footer";
 
 /** Widgets inside the pane that use the arrow keys themselves. */
 const OWN_ARROWS_SELECTOR =

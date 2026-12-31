@@ -50,7 +50,6 @@ export function useRestoreLostFocus(
   scopeRef: RefObject<HTMLElement>,
   key: unknown
 ) {
-  trackInputKind();
   useEffect(() => {
     const scope = scopeRef.current;
     if (!scope || !keyboardLastUsed || !focusIsLost()) return;
@@ -83,3 +82,6 @@ export function useRestoreLostFocus(
     return stop;
   }, [key]);
 }
+
+// Listen from module load, so the keypress that opens the first screen counts.
+trackInputKind();

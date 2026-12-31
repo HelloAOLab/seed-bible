@@ -236,4 +236,80 @@ describe("arrow keys in the Reading plans pane", () => {
       expect(press("a", "ArrowUp").defaultPrevented).toBe(false);
     });
   });
+
+  describe("a footer pinned to the bottom", () => {
+    let own: HTMLElement;
+    const rect = (top: number) =>
+      ({
+        left: 0,
+        right: 100,
+        top,
+        bottom: top + 40,
+        width: 100,
+        height: 40,
+      }) as DOMRect;
+    const pressIn = (id: string, key: string) => {
+      const el = own.querySelector<HTMLElement>(`#${id}`)!;
+      el.focus();
+      const event = new KeyboardEvent("keydown", {
+        key,
+        bubbles: true,
+        cancelable: true,
+      });
+      el.dispatchEvent(event);
+      return event;
+    };
+
+    beforeEach(() => {
+      own = document.createElement("div");
+      document.body.appendChild(own);
+      act(() => {
+        render(
+          <div onKeyDown={onPaneKeyDown}>
+            <button id="above">Above</button>
+            <button id="top">Top</button>
+            <button id="choice">Choice</button>
+            <footer className="sb-rpd-footer">
+              <button id="start">Start plan</button>
+            </footer>
+          </div>,
+          own
+        );
+      });
+      // The page has scrolled up to the top of a long description, leaving
+      // the choices far below the visible part, where the footer is pinned.
+      const tops: Record<string, number> = {
+        above: 3000,
+        top: 1500,
+        choice: 2000,
+        start: 500,
+      };
+      for (const [id, top] of Object.entries(tops)) {
+        const el = own.querySelector<HTMLElement>(`#${id}`)!;
+        el.getBoundingClientRect = () => rect(top);
+        Object.defineProperty(el, "offsetParent", { get: () => own });
+      }
+    });
+    afterEach(() => {
+      act(() => {
+        render(null, own);
+      });
+      own.remove();
+    });
+
+    it("is not jumped to by Up from outside it, which stays where it is", () => {
+      const event = pressIn("top", "ArrowUp");
+      expect(event.defaultPrevented).toBe(true);
+      expect(document.activeElement?.id).toBe("top");
+    });
+
+    it("still leaves the footer by Up to a button above it, and by Down", () => {
+      own.querySelector<HTMLElement>("#above")!.getBoundingClientRect = () =>
+        rect(100);
+      pressIn("start", "ArrowUp");
+      expect(document.activeElement?.id).toBe("above");
+      pressIn("start", "ArrowDown");
+      expect(document.activeElement?.id).toBe("top");
+    });
+  });
 });
