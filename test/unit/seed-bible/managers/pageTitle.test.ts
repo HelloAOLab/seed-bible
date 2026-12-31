@@ -355,9 +355,11 @@ describe("the page title", () => {
         .find((tool) => tool.id === "share")!
         .onSelect();
 
-    /** Share, with the chapter's first verse selected. */
-    const verseShare: ShareFrom = (state) => {
-      const { readingState } = state.app.selectedTab.value!;
+    /** Share, with the first verse of a reader's chapter selected. */
+    const verseShareIn = (
+      state: SeedBibleState,
+      readingState: BibleToolContext["readingState"]
+    ) => {
       const { book, chapter, translation } = readingState.chapterData.value!;
       // Selecting a verse that's already selected would unselect it.
       readingState.clearSelectedVerses();
@@ -379,6 +381,9 @@ describe("the page title", () => {
         .find((tool) => tool.id === "share-verse")!
         .onSelect();
     };
+
+    const verseShare: ShareFrom = (state) =>
+      verseShareIn(state, state.app.selectedTab.value!.readingState);
 
     /** A live session read in `readingState`, by default along with the group. */
     const makeSession = (
@@ -518,6 +523,35 @@ describe("the page title", () => {
       expect(await shareVia(state, readerShare)).toMatchObject({
         title: "Exodus 2:1-2 - Exodus Stories | Seed Bible",
         url: expect.stringContaining("/exodus-stories/1"),
+      });
+    });
+
+    it("names the compared passage a verse is shared from", async () => {
+      const state = await createStatePlaying(
+        makePlaylist({
+          items: [
+            {
+              ...EXODUS_2,
+              compare: { ref: { bookId: "GEN", chapter: 1 } },
+            },
+          ] as Playlist["items"],
+        })
+      );
+      const { playing } = state.playlists;
+      const second = () => playing.value!.compareReadingStates.value[0];
+      await waitFor(() => !!second()?.chapterData.value, 2000);
+      const first = state.app.selectedTab.value!.readingState;
+      await waitFor(() => first.title.value === "Exodus 2", 2000);
+
+      expect(
+        await shareVia(state, () => verseShareIn(state, second()!))
+      ).toMatchObject({
+        title: CHAPTER,
+        url: expect.stringContaining("/en/AAB/genesis/1"),
+      });
+      expect(await shareVia(state, verseShare)).toMatchObject({
+        title: "Exodus 2 AAB | Seed Bible",
+        url: expect.stringContaining("/en/AAB/exodus/2"),
       });
     });
 

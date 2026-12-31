@@ -1625,6 +1625,8 @@ export function getShareUrl(readingState: BibleReadingState) {
  * either surface without forcing quick tools to carry the full toolbar context.
  */
 type ShareSheetContext = {
+  /** The reader the link is for. */
+  readingState: BibleReadingState;
   modals?: ModalManager;
   app?: AppState;
   toast?: (message: string) => void;
@@ -1671,7 +1673,7 @@ export function openShareModal(
   const title =
     options.embeddable === false
       ? app.stepShareTitle.peek()
-      : app.passageShareTitle.peek();
+      : app.getPassageShareTitle(context.readingState);
 
   const modalId = modals.openModal({
     title: { key: "share-sheet-title", defaultValue: "Share" },

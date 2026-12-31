@@ -780,7 +780,7 @@ describe("createBibleToolsManager", () => {
           closeModal: vi.fn(),
         } as any,
         app: {
-          passageShareTitle: signal("Psalms 2 NIV | Seed Bible"),
+          getPassageShareTitle: () => "Psalms 2 NIV | Seed Bible",
         } as any,
         readingState: {
           chapterData: signal({
@@ -2079,7 +2079,7 @@ describe("createBibleToolsManager", () => {
             } as any,
             modals: { openModal, closeModal: vi.fn() } as any,
             app: {
-              passageShareTitle: signal("Genesis 1 NIV | Seed Bible"),
+              getPassageShareTitle: () => "Genesis 1 NIV | Seed Bible",
             } as any,
           })
         )

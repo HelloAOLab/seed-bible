@@ -5053,7 +5053,7 @@ describe("DiscoverContentPanel in a split view", () => {
             <div
               key={slot.id}
               data-slot={slot.id}
-              onClick={() => state.app.selectSlot(slot.id)}
+              onClickCapture={() => state.app.selectSlot(slot.id)}
             >
               <DiscoverContentPanel
                 variant="compact"

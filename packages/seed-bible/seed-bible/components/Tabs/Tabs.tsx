@@ -962,6 +962,7 @@ function openShareSheetForCurrentTab(state: SeedBibleState) {
   const shareLink = getReaderShareLink(tab.readingState);
   openShareModal(
     {
+      readingState: tab.readingState,
       modals: state.modals,
       app: state.app,
       toast: state.app.toast,

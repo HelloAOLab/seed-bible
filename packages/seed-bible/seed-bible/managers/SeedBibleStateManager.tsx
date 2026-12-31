@@ -618,10 +618,11 @@ export interface AppState {
   analyticsTitle: ReadonlySignal<string>;
 
   /**
-   * What a shared link to the reader's passage is called, whatever is covering
-   * the reader or playing in it: "Genesis 1 BSB | Seed Bible".
+   * What a shared link to a reader's passage is called, whatever is covering
+   * the reader or playing in it: "Genesis 1 BSB | Seed Bible". Takes the reader
+   * the link is for, as a tab comparing passages has several.
    */
-  passageShareTitle: ReadonlySignal<string>;
+  getPassageShareTitle: (readingState: BibleReadingState) => string;
 
   /**
    * What a shared link to the playing playlist's current step is called. It
@@ -3373,9 +3374,8 @@ export function createSeedBibleState(
     )
   );
 
-  const passageShareTitle = computed(() =>
-    withTextDirection(asPageTitle(readerTitle.value))
-  );
+  const getPassageShareTitle = (readingState: BibleReadingState): string =>
+    withTextDirection(asPageTitle(getReaderTitle(readingState)));
 
   const stepShareTitle = computed(() => {
     const item = playlists.playing.value?.currentItem.value;
@@ -3383,7 +3383,7 @@ export function createSeedBibleState(
       ? withTextDirection(
           asPageTitle(withStep(getStepTitle(item), playbackName.value))
         )
-      : passageShareTitle.value;
+      : withTextDirection(asPageTitle(readerTitle.value));
   });
 
   const getSessionShareTitle = (session: BibleReadingSession): string => {
@@ -5604,7 +5604,7 @@ export function createSeedBibleState(
       openChat: handleOpenChat,
       title,
       analyticsTitle,
-      passageShareTitle,
+      getPassageShareTitle,
       stepShareTitle,
       getSessionShareTitle,
       description,
