@@ -137,6 +137,27 @@
   color: color-mix(in srgb, var(--sb-reader-font-color), transparent 20%);
 }
 
+/* An <a> for a stream that opens in a new tab looks like the buttons. */
+a.sb-featured-content-item {
+  text-decoration: none;
+}
+
+/* Marks a shared session's stream, in the branding's live color. */
+.sb-featured-content-live-badge {
+  position: absolute;
+  top: 0.25rem;
+  left: 0.25rem;
+  padding: 0 0.25rem;
+  border-radius: var(--sb-radius-xs);
+  background-color: var(--sb-live-color);
+  color: var(--sb-live-font-color);
+  font-size: var(--sb-font-size-10);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+
 /* On a phone it sits above the centered chapter title, which brings its own
    space above it, inset from the screen's edges as the verses are. */
 .sb-featured-content--compact {

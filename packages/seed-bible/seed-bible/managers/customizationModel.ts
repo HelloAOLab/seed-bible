@@ -18,6 +18,7 @@ import {
   type ThemeColorKey,
   type ThemeFontFamilyKey,
   type ThemeOverrides,
+  resolveThemeColor,
 } from "./ThemeManager";
 
 /**
@@ -317,6 +318,16 @@ export const CUSTOMIZATION_CONTRAST_PAIRS: CustomizationContrastPair[] = [
     label: "Danger on reader background",
   },
   {
+    foreground: "liveFontColor",
+    background: "liveColor",
+    label: "Live text on live",
+  },
+  {
+    foreground: "liveColor",
+    background: "readerBackground",
+    label: "Live on reader background",
+  },
+  {
     foreground: "fontColor",
     background: "background",
     label: "Text on app background",
@@ -416,8 +427,8 @@ function contrastPairs(theme: ContrastTheme): ContrastPair[] {
     foreground: p.foreground,
     background: p.background,
     label: p.label,
-    foregroundColor: theme.variables[p.foreground],
-    backgroundColor: theme.variables[p.background],
+    foregroundColor: resolveThemeColor(theme.variables, p.foreground),
+    backgroundColor: resolveThemeColor(theme.variables, p.background),
   }));
   for (const [id, h] of Object.entries(theme.highlightColors ?? {})) {
     const name = id.charAt(0).toUpperCase() + id.slice(1);
@@ -975,7 +986,7 @@ export const BRAND_ABOUT_LIMITS = {
   serviceTime: 100,
 } as const;
 
-const webUrlSchema = z
+export const webUrlSchema = z
   .url({ protocol: /^https?$/ })
   .max(MAX_WEBSITE_URL_LENGTH);
 
@@ -1503,6 +1514,8 @@ export const CUSTOMIZATION_COLOR_GROUPS: CustomizationColorGroup[] = [
       { key: "linkVisitedColor", label: "Visited link" },
       { key: "dangerColor", label: "Danger" },
       { key: "dangerFontColor", label: "Danger text" },
+      { key: "liveColor", label: "Live" },
+      { key: "liveFontColor", label: "Live text" },
     ],
   },
   {

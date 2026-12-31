@@ -107,6 +107,8 @@ export function churchSectionName(
       return t("today-section-reading-plan", {
         defaultValue: "Featured reading plan",
       });
+    case "liveNow":
+      return t("today-live-now", { defaultValue: "Live now" });
   }
 }
 
@@ -135,6 +137,11 @@ function churchSectionDescription(
         defaultValue:
           "A reading plan you invite everyone to, with each person's progress.",
       });
+    case "liveNow":
+      return t("today-section-live-now-description", {
+        defaultValue:
+          "Your shared sessions while they're running, with a button to join and the stream link. Hidden when nothing is live.",
+      });
   }
 }
 
@@ -143,6 +150,7 @@ const CHURCH_SECTION_ICONS: Record<ChurchTodaySectionType, string> = {
   recentContent: "video_library",
   featuredContent: "star",
   readingPlan: "event_note",
+  liveNow: "podcasts",
 };
 
 function newChurchSection(type: ChurchTodaySectionType): ChurchTodaySection {
@@ -154,6 +162,7 @@ function newChurchSection(type: ChurchTodaySectionType): ChurchTodaySection {
       return { id, type, count: TODAY_LAYOUT_LIMITS.defaultItems };
     case "featuredContent":
     case "readingPlan":
+    case "liveNow":
       return { id, type };
   }
 }
@@ -931,6 +940,8 @@ function SectionSettingsSheet(props: {
           section={section}
           update={update}
         />
+      ) : section.type === "liveNow" ? (
+        <LiveNowSettings section={section} update={update} />
       ) : section.type === "featuredContent" ? (
         <FeaturedContentSettings
           state={props.state}
@@ -1153,6 +1164,32 @@ function FeaturedContentSettings(props: {
         value={section.heading ?? ""}
         onValueInput={(heading) => update({ heading })}
       />
+    </>
+  );
+}
+
+function LiveNowSettings(props: {
+  section: Extract<ChurchTodaySection, { type: "liveNow" }>;
+  update: UpdateSection;
+}) {
+  const { section, update } = props;
+  const { t } = useI18n();
+  return (
+    <>
+      <TextField
+        label={t("today-editor-heading", { defaultValue: "Heading" })}
+        optional
+        placeholder={t("today-live-now", { defaultValue: "Live now" })}
+        maxLength={TODAY_LAYOUT_LIMITS.heading}
+        value={section.heading ?? ""}
+        onValueInput={(heading) => update({ heading })}
+      />
+      <p className="sb-today-editor-note">
+        {t("today-editor-live-now-note", {
+          defaultValue:
+            "Start sessions from this Custom Branding's Live section. They show here for everyone using the branding until they end.",
+        })}
+      </p>
     </>
   );
 }

@@ -222,14 +222,25 @@ import {
   type GettingStartedManager,
 } from "../managers/GettingStartedManager";
 import {
+  buildCustomizationLocator,
   createCustomizationsManager,
+  customizationRecordName,
   CUSTOMIZATION_FONT_FIELDS,
   CUSTOMIZATION_FONT_PRESETS,
 } from "../managers/CustomizationsManager";
 import type {
   CustomizationsManager,
   InitialCustomizationSeed,
+  SeedBibleCustomization,
 } from "../managers/CustomizationsManager";
+import {
+  BrandingLiveSessionsError,
+  createBrandingLiveSessionsManager,
+  type BrandingLiveSession,
+  type BrandingLiveSessionDetails,
+  type LiveNowSession,
+  type BrandingLiveSessionsManager,
+} from "../managers/BrandingLiveSessionsManager";
 import { createCustomizationVariantSelectionsManager } from "../managers/CustomizationVariantSelectionsManager";
 import { createCustomizationExtensionPreferencesManager } from "../managers/CustomizationExtensionPreferencesManager";
 import {
@@ -301,7 +312,9 @@ import {
 import {
   createSessionsManager,
   isConnectedUserHost,
+  largeGroupSessionOptions,
   type BibleReadingSession,
+  type NewSessionOptions,
   type SessionsManager,
   type SessionStartPosition,
 } from "../managers/SessionsManager";
@@ -588,6 +601,48 @@ export interface AppState {
   createSharedSession: () => Promise<BibleReadingSession>;
   /** Joins an existing shared session and opens it in a new tab. */
   joinSharedSession: (id: string) => Promise<BibleReadingSession>;
+  /**
+   * Starts a shared session for a Custom Branding, set up for a large group
+   * led by this user, opens it in a new tab, and lists it in the branding's
+   * live sessions for its other members.
+   */
+  startBrandingLiveSession: (
+    customization: SeedBibleCustomization,
+    details: BrandingLiveSessionDetails,
+    /** The draft being started, which then becomes the live session. */
+    draft?: BrandingLiveSession
+  ) => Promise<BibleReadingSession>;
+  /**
+   * Changes a running branding session's details: in the branding's list, on
+   * its Today screen, and for everyone already in the session. Throws when
+   * the details couldn't be saved, with code `not_live` when the session has
+   * ended or been removed since. Says when the changes are saved, or when
+   * only the Today screen or the session couldn't be told.
+   */
+  updateBrandingLiveSession: (
+    customization: SeedBibleCustomization,
+    id: string,
+    details: BrandingLiveSessionDetails
+  ) => Promise<BrandingLiveSession>;
+  /**
+   * Joins a running branding session from outside the reader (Today, the
+   * branding's logo, its editor): selects its tab if it's open, else joins
+   * it, closing whatever covers the reader; says so when it can't. Resolves
+   * whether the session is showing.
+   */
+  joinBrandingLiveSession: (sessionId: string) => Promise<boolean>;
+  /**
+   * Plays a running branding session's stream in the reader's video player
+   * from outside the reader (Today, the branding's logo, a session's tab),
+   * closing Today and any full page so it can be seen. Doesn't join the
+   * session. With `sessionId`, a session this device is in, it plays beside
+   * that session's tab, selecting it first.
+   */
+  watchBrandingLiveStream: (stream: {
+    title: string;
+    streamUrl: string;
+    sessionId?: string;
+  }) => void;
   /** True while one or more shared sessions are being joined. */
   isJoiningSession: ReadonlySignal<boolean>;
 
@@ -751,6 +806,13 @@ export interface SeedBibleState {
   };
   /** Saved, named "look and feel" color profiles the user can create/activate. */
   customizations: CustomizationsManager;
+  /** The shared sessions members have started for their Custom Brandings. */
+  brandingLiveSessions: BrandingLiveSessionsManager;
+  /**
+   * The sessions running now for the Custom Branding in use, as anyone can
+   * see them: what its logo's live badge and Today's Live now section show.
+   */
+  activeBrandingLiveNow: ReadonlySignal<readonly LiveNowSession[]>;
   /** Sets up Custom Brandings' own domains (the editor's Domain screen). */
   customDomains: CustomDomainManager;
   /** Sidebar/settings visibility manager. */
@@ -1390,6 +1452,7 @@ export function createSeedBibleState(
     customizations,
     options.config?.customDomainTarget ?? null
   );
+  const brandingLiveSessions = createBrandingLiveSessionsManager(os, login);
   // The active Customization's chosen default translation, if any — see
   // `createTabs`'s `activeCustomizationDefaultTranslationId` parameter for how
   // it overrides Seed Bible's per-language default the same way
@@ -3929,6 +3992,36 @@ export function createSeedBibleState(
   // Participants watch for `endedAt` and auto-close their tab (see the
   // effect below), which is the behavior the host expects when they end
   // or close a shared tab.
+  // Branding sessions this device keeps the branding's live list in step
+  // with (see `BrandingLiveSessionsManager.trackSession`), by session id.
+  const brandingSessionTrackers = new Map<string, () => void>();
+  const trackBrandingSession = (
+    session: BibleReadingSession,
+    entryId?: string
+  ) => {
+    const customizationLocator = session.options.peek().customization;
+    if (!customizationLocator || brandingSessionTrackers.has(session.id)) {
+      return;
+    }
+    const endedAt = computed(() => session.options.value.endedAt);
+    brandingSessionTrackers.set(
+      session.id,
+      brandingLiveSessions.trackSession({
+        customizationLocator,
+        sessionId: session.id,
+        entryId,
+        endedAt,
+        onEndFailed: () =>
+          toast(
+            i18n.t("customization-live-end-failed", {
+              defaultValue:
+                "The session ended, but it may still show as live for a few minutes",
+            })
+          ),
+      })
+    );
+  };
+
   const wrapSessionLifecycle = (
     session: BibleReadingSession
   ): BibleReadingSession => {
@@ -3968,6 +4061,9 @@ export function createSeedBibleState(
         }
       }
 
+      // After the end above is written, so the tracker marks it.
+      brandingSessionTrackers.get(session.id)?.();
+      brandingSessionTrackers.delete(session.id);
       locallyHostedSessionIds.delete(session.id);
       void invitations.unpublishSession(session.id);
       originalDispose();
@@ -4316,7 +4412,11 @@ export function createSeedBibleState(
     }
   });
 
-  const handleCreateSharedSession = async () => {
+  const handleCreateSharedSession = () => createSharedSessionWith();
+
+  const createSharedSessionWith = async (
+    sessionOptions?: NewSessionOptions
+  ) => {
     closeSidebarAndSettings();
     // Start the session where the user is reading, not at the default book,
     // and carry on with the playlist they're playing, from the same step.
@@ -4325,7 +4425,8 @@ export function createSeedBibleState(
     const session = await sessions.createSession(
       activeReadingState
         ? getSessionStartPosition(activeReadingState)
-        : undefined
+        : undefined,
+      sessionOptions
     );
     captureEvent("create_session", {
       sessionId: session.id,
@@ -4344,6 +4445,151 @@ export function createSeedBibleState(
     return session;
   };
 
+  const startBrandingLiveSession = async (
+    customization: SeedBibleCustomization,
+    details: BrandingLiveSessionDetails,
+    draft?: BrandingLiveSession
+  ) => {
+    const userId = login.userId.peek();
+    const locator = buildCustomizationLocator(
+      customizationRecordName(customization, userId ?? ""),
+      customization.id
+    );
+    // Another member may have started or removed the draft since it was
+    // shown; starting it again would replace their session in the list.
+    if (draft) {
+      const current = await brandingLiveSessions.get(customization, draft.id);
+      if (current?.status !== "draft") {
+        throw new BrandingLiveSessionsError(
+          "The draft was started or removed",
+          "draft_gone"
+        );
+      }
+    }
+    const session = await createSharedSessionWith({
+      ...largeGroupSessionOptions(),
+      title: details.title,
+      streamUrl: details.streamUrl,
+      thumbnailUrl: details.thumbnailUrl,
+      customization: locator,
+    });
+    const now = Date.now();
+    const entry: BrandingLiveSession = {
+      id: draft?.id ?? session.id,
+      customizationId: customization.id,
+      status: "live",
+      sessionId: session.id,
+      ...details,
+      createdAt: draft?.createdAt ?? now,
+      updatedAt: now,
+      startedAt: now,
+      startedBy: userId ?? os.connectionId,
+      startedByName: login.profile.peek()?.name || null,
+      endedAt: null,
+      lastSeenAt: now,
+    };
+    try {
+      await brandingLiveSessions.save(customization, entry);
+    } catch (error) {
+      console.error("Failed to list the live session:", error);
+      const { t } = i18n;
+      const listed =
+        error instanceof BrandingLiveSessionsError &&
+        error.code === "live_now_failed";
+      toast(
+        listed
+          ? t("customization-live-today-failed", {
+              defaultValue:
+                "Your session started, but it won't show on the Today screen",
+            })
+          : t("customization-live-list-failed", {
+              defaultValue:
+                "Your session started, but other members won't see it in the Live list",
+            })
+      );
+      if (!listed) {
+        return session;
+      }
+    }
+    trackBrandingSession(session, entry.id);
+    return session;
+  };
+
+  const updateBrandingLiveSession = async (
+    customization: SeedBibleCustomization,
+    id: string,
+    details: BrandingLiveSessionDetails
+  ): Promise<BrandingLiveSession> => {
+    const { t } = i18n;
+    let next: BrandingLiveSession | null = null;
+    let warned = false;
+    try {
+      await brandingLiveSessions.update(customization, id, (current) => {
+        if (current.status !== "live") {
+          return null;
+        }
+        next = { ...current, ...details, updatedAt: Date.now() };
+        return next;
+      });
+    } catch (error) {
+      if (
+        !(error instanceof BrandingLiveSessionsError) ||
+        error.code !== "live_now_failed" ||
+        !next
+      ) {
+        throw error;
+      }
+      console.error("Failed to update the live session's Today copy:", error);
+      warned = true;
+      toast(
+        t("customization-live-today-update-failed", {
+          defaultValue:
+            "Changes saved, but the Today screen still shows the old details",
+        })
+      );
+    }
+    const saved = next as BrandingLiveSession | null;
+    if (!saved) {
+      throw new BrandingLiveSessionsError(
+        "The session isn't running any more",
+        "not_live"
+      );
+    }
+    const sessionId = saved.sessionId;
+    if (sessionId) {
+      const sessionDetails = {
+        title: saved.title,
+        streamUrl: saved.streamUrl,
+        thumbnailUrl: saved.thumbnailUrl,
+      };
+      try {
+        const open = tabs.tabs
+          .peek()
+          .find((tab) => tab.sharedSession?.id === sessionId)?.sharedSession;
+        if (open) {
+          open.updateOptions(sessionDetails);
+        } else {
+          await sessions.updateSessionDetails(sessionId, sessionDetails);
+        }
+      } catch (error) {
+        console.error("Failed to update the live session's details:", error);
+        warned = true;
+        toast(
+          t("customization-live-session-update-failed", {
+            defaultValue:
+              "Changes saved, but people already in the session won't see them",
+          })
+        );
+      }
+    }
+    if (!warned) {
+      toast(
+        t("customization-live-changes-saved", { defaultValue: "Changes saved" })
+      );
+    }
+    return saved;
+  };
+
   const handleJoinSharedSession = async (
     id: string,
     startPosition?: SessionStartPosition
@@ -4360,6 +4606,7 @@ export function createSeedBibleState(
       });
 
       wrapSessionLifecycle(session);
+      trackBrandingSession(session);
 
       const tab = tabs.addTab(session);
       tabsLayout.setSelectedSlotTab(tab.id);
@@ -5203,6 +5450,66 @@ export function createSeedBibleState(
     });
   };
 
+  const pageVisible = signal(
+    typeof document === "undefined" || document.visibilityState !== "hidden"
+  );
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", () => {
+      pageVisible.value = document.visibilityState !== "hidden";
+    });
+  }
+  // Checked whenever a branding is in use, not just on Today, because its
+  // logo in the sidebar shows when it's live. Only while the page is in view,
+  // since every open page asks the records server once a minute.
+  const activeBrandingLiveNow = brandingLiveSessions.watchLiveNow(
+    customizations.activeCustomizationLocator,
+    computed(() => !import.meta.env.SSR && pageVisible.value)
+  );
+  const joinBrandingLiveSession = async (sessionId: string) => {
+    today.close();
+    const open = tabs.tabs
+      .peek()
+      .find((tab) => tab.sharedSession?.id === sessionId);
+    if (open) {
+      handleSelectTab(open.id);
+      return true;
+    }
+    try {
+      panes.closeFullscreenPanes();
+      await handleJoinSharedSession(sessionId);
+      return true;
+    } catch (error) {
+      console.error("Failed to join a live session:", error);
+      const { t } = i18n;
+      toast(
+        t("session-join-failed", {
+          defaultValue: "Couldn't join the shared session",
+        })
+      );
+      return false;
+    }
+  };
+  const watchBrandingLiveStream = (stream: {
+    title: string;
+    streamUrl: string;
+    sessionId?: string;
+  }) => {
+    today.close();
+    const open = stream.sessionId
+      ? tabs.tabs
+          .peek()
+          .find((tab) => tab.sharedSession?.id === stream.sessionId)
+      : undefined;
+    if (open) {
+      handleSelectTab(open.id);
+    } else {
+      panes.closeFullscreenPanes();
+    }
+    discover.openMedia({
+      title: stream.title,
+      media: { url: stream.streamUrl },
+    });
+  };
   const state: SeedBibleState = {
     os,
     bibleData: data,
@@ -5213,6 +5520,8 @@ export function createSeedBibleState(
       googleFontFamiliesToLoad,
     },
     customizations,
+    brandingLiveSessions,
+    activeBrandingLiveNow,
     customDomains,
     sidebar,
     tabs,
@@ -5326,6 +5635,10 @@ export function createSeedBibleState(
     app: {
       createSharedSession: handleCreateSharedSession,
       joinSharedSession: handleJoinSharedSession,
+      startBrandingLiveSession,
+      updateBrandingLiveSession,
+      joinBrandingLiveSession,
+      watchBrandingLiveStream,
       isJoiningSession,
       panelsEnabled,
       selectedTab,
@@ -5534,6 +5847,9 @@ export function createSeedBibleState(
   const noReadingPlan = signal<ReadingPlan | null>(null);
   const todayChurchSources: TodayChurchSources = {
     contentLibrary: customContent.activeLibrary,
+    liveSessions: activeBrandingLiveNow,
+    onJoinLiveSession: joinBrandingLiveSession,
+    onWatchLiveStream: watchBrandingLiveStream,
     getReadingPlan: (locator) => {
       const parsed = parseRecordLocator(locator);
       return parsed

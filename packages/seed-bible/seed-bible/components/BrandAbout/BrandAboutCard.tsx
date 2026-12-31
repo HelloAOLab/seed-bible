@@ -1,6 +1,8 @@
 import "./BrandAboutCard.css";
 import { useI18n } from "../../i18n/I18nManager";
+import { WatchStreamButton } from "../SessionLiveStream/SessionLiveStream";
 import type { SeedBibleCustomization } from "../../managers/CustomizationsManager";
+import type { LiveNowSession } from "../../managers/BrandingLiveSessionsManager";
 import { Button } from "../Button/Button";
 import { MaterialIcon } from "../icons";
 import {
@@ -9,12 +11,29 @@ import {
   type BrandLinkIcon,
 } from "./brandLinkIcon";
 
+/** A branding's running sessions, and what joining one does. */
+export type BrandLiveNow = {
+  sessions: readonly LiveNowSession[];
+  onJoin: (sessionId: string) => void;
+  /**
+   * Plays a session's stream in the reader's video player. Without it,
+   * Watch the stream opens the link in a new tab.
+   */
+  onWatch?: (stream: {
+    title: string;
+    streamUrl: string;
+    sessionId?: string;
+  }) => void;
+};
+
 export type BrandAboutCardProps = {
   customization: Pick<SeedBibleCustomization, "name" | "websiteUrl" | "about">;
   /** The brand's logo for the theme on screen (see `getCustomizationLogoUrl`). */
   logoUrl: string | null;
   /** The brand's name is the heading of the page it sits on (the About page), not just a label. */
   nameAsHeading?: boolean;
+  /** Shown first while the brand has sessions running. */
+  live?: BrandLiveNow;
   className?: string;
 };
 
@@ -54,14 +73,64 @@ function LinkIcon(props: { icon: BrandLinkIcon }) {
   );
 }
 
+/** The brand's running sessions, each with ways to join it and watch its stream. */
+function LiveSessions(props: { live: BrandLiveNow }) {
+  const { live } = props;
+  const { t } = useI18n();
+  const heading = t("brand-about-live", { defaultValue: "Live now" });
+  return (
+    <section className="sb-brand-about-live" aria-label={heading}>
+      <p className="sb-brand-about-live-heading">
+        <span className="sb-brand-about-live-dot" aria-hidden="true" />
+        {heading}
+      </p>
+      <ul className="sb-brand-about-live-list">
+        {live.sessions.map((session) => (
+          <li key={session.id} className="sb-brand-about-live-session">
+            <p className="sb-brand-about-live-title" dir="auto">
+              {session.title}
+            </p>
+            {session.description && (
+              <p className="sb-brand-about-live-description" dir="auto">
+                {session.description}
+              </p>
+            )}
+            <div className="sb-brand-about-live-actions">
+              <Button
+                variant="primary"
+                size="sm"
+                icon="group"
+                onClick={() => live.onJoin(session.sessionId)}
+              >
+                {t("today-live-now-join", { defaultValue: "Join" })}
+              </Button>
+              <WatchStreamButton
+                session={session}
+                variant="secondary"
+                onWatch={live.onWatch}
+              />
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /**
- * Who a Custom Branding is and how to reach them: its logo and name, its
- * description, a button to its website, its links, its service and office
+ * Who a Custom Branding is and how to reach them: what it has live now, its
+ * logo and name, its description, a button to its website, its links, its service and office
  * hours, and its contact details.
  * Parts the brand left empty aren't shown.
  */
 export function BrandAboutCard(props: BrandAboutCardProps) {
-  const { customization, logoUrl, nameAsHeading = false, className } = props;
+  const {
+    customization,
+    logoUrl,
+    nameAsHeading = false,
+    live,
+    className,
+  } = props;
   const { t } = useI18n();
   const about = customization.about ?? {};
   const description = about.description?.trim();
@@ -90,6 +159,8 @@ export function BrandAboutCard(props: BrandAboutCardProps) {
             {customization.name}
           </Name>
         </div>
+
+        {live && live.sessions.length > 0 && <LiveSessions live={live} />}
 
         {description && (
           <p className="sb-brand-about-description" dir="auto">

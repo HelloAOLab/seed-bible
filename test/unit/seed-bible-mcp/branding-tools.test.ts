@@ -484,6 +484,12 @@ describe("branding tools", () => {
     expect(byPair["Text on app background"]).toMatchObject({
       nearestContrastFixedKey: "fontColor",
     });
+    // The live badge follows the primary color, so it's hard to read too,
+    // and is fixed by giving the badge its own color.
+    expect(byPair["Live on reader background"]).toMatchObject({
+      foreground: { key: "liveColor", color: "#60a5fa" },
+      nearestContrastFixedKey: "liveColor",
+    });
     expect(byPair["Yellow highlight text"]).toMatchObject({
       foreground: { key: "highlightColors.yellow.fontColor", color: "#ffff00" },
       nearestContrastFixedKey: "highlightColors.yellow.fontColor",
@@ -509,7 +515,8 @@ describe("branding tools", () => {
         },
       },
     });
-    expect(fixed.contrastWarnings.map((w: any) => w.pair)).toEqual([
+    expect(fixed.contrastWarnings.map((w: any) => w.pair).sort()).toEqual([
+      "Live on reader background",
       "Primary on secondary (selected tabs)",
     ]);
   });
@@ -601,6 +608,11 @@ describe("branding tools", () => {
       light: "#e07b4c",
       dark: "#f5f5f5",
     });
+    // Unset in both base themes, so it shows the primary color it follows.
+    const live = options.colors[0].fields.find(
+      (field: any) => field.key === "liveColor"
+    );
+    expect(live).toMatchObject({ light: "#e07b4c", dark: "#f5f5f5" });
   });
 
   it("tells the person to sign in again when the session has ended", async () => {

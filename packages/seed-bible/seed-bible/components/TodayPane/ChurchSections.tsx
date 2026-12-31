@@ -20,11 +20,17 @@ import {
 import { parseRecordLocator } from "../../managers/SharedPagePath";
 import type { TodayPassageTarget } from "../../managers/TodayManager";
 import {
+  liveSessionThumbnail,
+  type LiveNowSession,
+} from "../../managers/BrandingLiveSessionsManager";
+import { WatchStreamButton } from "../SessionLiveStream/SessionLiveStream";
+import {
   isAnnouncementCurrent,
   localDateKey,
   type AnnouncementTodaySection,
   type ChurchTodayGroup,
   type ChurchTodaySection,
+  type LiveNowTodaySection,
   type FeaturedContentTodaySection,
   type ReadingPlanTodaySection,
   type RecentContentTodaySection,
@@ -42,6 +48,16 @@ export interface TodayChurchSources {
   readingPlanProgresses: ReadonlySignal<readonly ReadingPlanProgress[]>;
   /** Opens a plan's page, where the reader can start it or carry on. */
   onOpenReadingPlan: (plan: ReadingPlan) => void;
+  /** The active branding's running shared sessions, newest first. */
+  liveSessions: ReadonlySignal<readonly LiveNowSession[]>;
+  /** Leaves Today for a running session, joining it if this reader isn't in it yet. */
+  onJoinLiveSession: (sessionId: string) => void;
+  /** Leaves Today to play a running session's stream in the reader. */
+  onWatchLiveStream: (stream: {
+    title: string;
+    streamUrl: string;
+    sessionId?: string;
+  }) => void;
   /**
    * Opens something the library features: a playlist or reading plan's page,
    * or an item beside its passage, playing its video there.
@@ -170,6 +186,8 @@ export function churchSectionHasContent(
       return (sources.contentLibrary.value?.featured.length ?? 0) > 0;
     case "readingPlan":
       return planFor(section, sources)?.value != null;
+    case "liveNow":
+      return sources.liveSessions.value.length > 0;
   }
 }
 
@@ -584,6 +602,84 @@ export function ReadingPlanSection(props: {
   );
 }
 
+/**
+ * The branding's running shared sessions, each with a way to join and its
+ * stream. Draws nothing for visitors while nothing is live.
+ */
+export function LiveNowSection(props: {
+  section: LiveNowTodaySection;
+  context: ChurchSectionContext;
+}) {
+  const { section, context } = props;
+  const { t } = useI18n();
+  const sessions = context.sources.liveSessions.value;
+  const editing = context.mode === "edit";
+  if (sessions.length === 0 && !editing) {
+    return null;
+  }
+  const heading =
+    section.heading || t("today-live-now", { defaultValue: "Live now" });
+  return (
+    <section className="sb-today-titled-section sb-today-live-now">
+      <div className="sb-today-titled-section-header">
+        <h5 dir="auto">
+          <span className="sb-today-live-now-dot" aria-hidden="true" />
+          {heading}
+        </h5>
+      </div>
+      {sessions.length === 0 ? (
+        <EditorNote>
+          {t("today-live-now-empty", {
+            defaultValue:
+              "Shows while a session started from Live is running. Nothing is live right now.",
+          })}
+        </EditorNote>
+      ) : (
+        <ul className="sb-today-live-now-list">
+          {sessions.map((session) => (
+            <li key={session.id} className="sb-today-live-now-card">
+              {liveSessionThumbnail(session) && (
+                <img
+                  className="sb-today-live-now-image"
+                  src={liveSessionThumbnail(session)!}
+                  alt=""
+                />
+              )}
+              <div className="sb-today-live-now-text">
+                <h3 className="sb-today-live-now-title" dir="auto">
+                  {session.title}
+                </h3>
+                {session.description && (
+                  <p className="sb-today-live-now-description" dir="auto">
+                    {session.description}
+                  </p>
+                )}
+              </div>
+              <div className="sb-today-live-now-actions">
+                <Button
+                  variant="primary"
+                  size="sm"
+                  icon="group"
+                  onClick={() =>
+                    context.sources.onJoinLiveSession(session.sessionId)
+                  }
+                >
+                  {t("today-live-now-join", { defaultValue: "Join" })}
+                </Button>
+                <WatchStreamButton
+                  session={session}
+                  variant="ghost"
+                  onWatch={context.sources.onWatchLiveStream}
+                />
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 export function ChurchSection(props: {
   section: ChurchTodaySection;
   context: ChurchSectionContext;
@@ -598,6 +694,8 @@ export function ChurchSection(props: {
       return <FeaturedContentSection section={section} context={context} />;
     case "readingPlan":
       return <ReadingPlanSection section={section} context={context} />;
+    case "liveNow":
+      return <LiveNowSection section={section} context={context} />;
   }
 }
 

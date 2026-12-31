@@ -34,6 +34,7 @@ import {
 import { BottomSheet } from "../BottomSheet/BottomSheet";
 import { Button } from "../Button/Button";
 import { IconButton } from "../IconButton/IconButton";
+import { SessionStreamButton } from "../SessionLiveStream/SessionLiveStream";
 import { safeLocalStorage } from "../../app/localStorage";
 
 /** How many avatars the compact stack shows before collapsing into a "+N" chip. */
@@ -111,7 +112,9 @@ export function MobileSessionParticipants({
         <BottomSheet
           className="sb-session-participants-sheet"
           label={t("participants", { defaultValue: "Participants" })}
-          title={t("participants", { defaultValue: "Participants" })}
+          title={
+            options.title ?? t("participants", { defaultValue: "Participants" })
+          }
           titleIcon="group"
           onClose={() => {
             isSheetOpen.value = false;
@@ -119,6 +122,14 @@ export function MobileSessionParticipants({
           footer={
             <>
               <div className="sb-mobile-settings-sheet-divider" />
+              <SessionStreamButton
+                state={state}
+                session={session}
+                className="sb-session-participants-stream-link"
+                onPlay={() => {
+                  isSheetOpen.value = false;
+                }}
+              />
               {isHost && (
                 <button
                   type="button"
@@ -387,6 +398,11 @@ export function TabSessionParticipants({
 
   return (
     <div className="sb-tab-participants">
+      {session.options.value.title && (
+        <p className="sb-tab-participants-session-title" dir="auto">
+          {session.options.value.title}
+        </p>
+      )}
       <div className="sb-tab-participants-header">
         <span className="sb-tab-participants-title">
           {t("session-participants-count", {
@@ -405,6 +421,11 @@ export function TabSessionParticipants({
       </div>
       <SessionParticipantList state={state} session={session} />
       <div className="sb-tab-participants-footer">
+        <SessionStreamButton
+          state={state}
+          session={session}
+          className="sb-tab-participants-link"
+        />
         {isLocalSessionHost(state, session) && (
           <Button
             variant="ghost"

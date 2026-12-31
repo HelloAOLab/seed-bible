@@ -1,3 +1,4 @@
+import { signal } from "@preact/signals";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { SessionQRCode } from "@packages/seed-bible/seed-bible/components/SessionQRCode/SessionQRCode";
@@ -192,7 +193,10 @@ describe("SessionQRCode", () => {
   });
 
   describe("in the share sheet", () => {
-    const session = { id: "session-qr-test" } as BibleReadingSession;
+    const session = {
+      id: "session-qr-test",
+      options: signal({ customization: null }),
+    } as unknown as BibleReadingSession;
 
     function renderShareModal(sharedSession: BibleReadingSession | null) {
       renderWithHosts(

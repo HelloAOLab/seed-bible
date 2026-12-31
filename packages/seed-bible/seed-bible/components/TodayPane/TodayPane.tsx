@@ -11,6 +11,7 @@ import type {
 import { TimeProvider } from "./TimeContext";
 import { Welcome } from "./Welcome";
 import { BrandLogo } from "../BrandAbout/BrandLogo";
+import type { BrandLiveNow } from "../BrandAbout/BrandAboutCard";
 import { SampleNotice } from "../SampleClaim/SampleNotice";
 import { Header } from "./Header";
 import { ResumeReadingSection } from "./ResumeReadingSection";
@@ -182,6 +183,7 @@ function TodayContainer(props: TodayScreenProps) {
               customization={props.customization}
               customizationLogoUrl={props.customizationLogoUrl}
               isMobile={props.isMobile}
+              live={brandLiveNow(props)}
               onOpenBookSelector={props.onOpenBookSelector}
               onOpenPassage={props.onOpenPassage}
               onTakeTour={props.onTakeTour}
@@ -198,6 +200,15 @@ function TodayContainer(props: TodayScreenProps) {
   );
 }
 
+/** The branding's running sessions, for its logo. */
+function brandLiveNow(props: TodayScreenProps): BrandLiveNow {
+  return {
+    sessions: props.church.liveSessions.value,
+    onJoin: (sessionId) => void props.church.onJoinLiveSession(sessionId),
+    onWatch: props.church.onWatchLiveStream,
+  };
+}
+
 function TodayContent(props: TodayScreenProps) {
   const customization = props.customization.value;
   const logoUrl = props.customizationLogoUrl.value;
@@ -208,6 +219,7 @@ function TodayContent(props: TodayScreenProps) {
         customization={customization}
         logoUrl={logoUrl}
         isMobile
+        live={brandLiveNow(props)}
         className="sb-today-header-logo"
       />
     ) : undefined;

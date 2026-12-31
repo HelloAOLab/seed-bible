@@ -1,3 +1,4 @@
+import { signal } from "@preact/signals";
 import { render } from "preact";
 import type { Mock } from "vitest";
 import { act } from "preact/test-utils";
@@ -155,7 +156,10 @@ describe("sharing a playlist", () => {
   });
 
   it("starts a session that plays the playlist and copies its invite link", async () => {
-    const session = { id: "playlist-session" } as BibleReadingSession;
+    const session = {
+      id: "playlist-session",
+      options: signal({ customization: null }),
+    } as unknown as BibleReadingSession;
     vi.spyOn(state.app, "createSharedSession").mockResolvedValue(session);
     await openShareSheet();
 

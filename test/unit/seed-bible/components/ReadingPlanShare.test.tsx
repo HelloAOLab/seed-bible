@@ -1,3 +1,4 @@
+import { signal } from "@preact/signals";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { ReadingPlanOptionsMenu } from "@packages/seed-bible/seed-bible/components/ReadingPlansPane/ReadingPlanOptionsMenu";
@@ -142,7 +143,10 @@ describe("sharing a reading plan", () => {
   });
 
   it("starts a session and copies its invite link", async () => {
-    const session = { id: "plan-session" } as BibleReadingSession;
+    const session = {
+      id: "plan-session",
+      options: signal({ customization: null }),
+    } as unknown as BibleReadingSession;
     vi.spyOn(state.app, "createSharedSession").mockResolvedValue(session);
     await openShareSheet();
 

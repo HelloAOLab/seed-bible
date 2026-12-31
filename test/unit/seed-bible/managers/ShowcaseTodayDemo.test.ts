@@ -51,7 +51,12 @@ function createDemo() {
     passage: PASSAGE,
     copy: COPY,
     onOpenPassage,
-    church: { onOpenFeatured, onOpenReadingPlan },
+    church: {
+      onOpenFeatured,
+      onOpenReadingPlan,
+      onJoinLiveSession: vi.fn(),
+      onWatchLiveStream: vi.fn(),
+    },
     now: NOW,
   });
   return { demo, screen, onOpenPassage, onOpenFeatured, onOpenReadingPlan };
@@ -132,7 +137,12 @@ describe("createShowcaseTodayDemo", () => {
       passage: PASSAGE,
       copy: COPY,
       onOpenPassage: vi.fn(),
-      church: { onOpenFeatured: vi.fn(), onOpenReadingPlan: vi.fn() },
+      church: {
+        onOpenFeatured: vi.fn(),
+        onOpenReadingPlan: vi.fn(),
+        onJoinLiveSession: vi.fn(),
+        onWatchLiveStream: vi.fn(),
+      },
       now: NOW,
     });
     let loaded = false;
@@ -165,7 +175,12 @@ describe("createShowcaseTodayDemo", () => {
       passage: PASSAGE,
       copy: COPY,
       onOpenPassage: vi.fn(),
-      church: { onOpenFeatured: vi.fn(), onOpenReadingPlan: vi.fn() },
+      church: {
+        onOpenFeatured: vi.fn(),
+        onOpenReadingPlan: vi.fn(),
+        onJoinLiveSession: vi.fn(),
+        onWatchLiveStream: vi.fn(),
+      },
       now: NOW,
     });
     let loaded = false;
@@ -197,7 +212,12 @@ describe("createShowcaseTodayDemo", () => {
       passage: PASSAGE,
       copy: COPY,
       onOpenPassage: vi.fn(),
-      church: { onOpenFeatured: vi.fn(), onOpenReadingPlan: vi.fn() },
+      church: {
+        onOpenFeatured: vi.fn(),
+        onOpenReadingPlan: vi.fn(),
+        onJoinLiveSession: vi.fn(),
+        onWatchLiveStream: vi.fn(),
+      },
       now: NOW,
     });
     await expect(demo.whenLoaded()).resolves.toBeUndefined();
@@ -215,7 +235,12 @@ describe("createShowcaseTodayDemo", () => {
       passage: PASSAGE,
       copy: COPY,
       onOpenPassage: vi.fn(),
-      church: { onOpenFeatured: vi.fn(), onOpenReadingPlan: vi.fn() },
+      church: {
+        onOpenFeatured: vi.fn(),
+        onOpenReadingPlan: vi.fn(),
+        onJoinLiveSession: vi.fn(),
+        onWatchLiveStream: vi.fn(),
+      },
       now: NOW,
     });
     const whenLoaded = demo.whenLoaded();

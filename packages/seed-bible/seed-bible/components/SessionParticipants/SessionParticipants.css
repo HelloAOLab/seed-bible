@@ -364,6 +364,13 @@
   font-weight: 700;
 }
 
+.sb-tab-participants-session-title {
+  margin: 0 0 0.25rem;
+  font-size: var(--sb-font-size-14);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
 /* The shared list, tightened to fit the sidebar. */
 .sb-tab-participants .sb-session-participants-section-title {
   margin: 0.5rem 0 0;
@@ -407,4 +414,9 @@
   background: color-mix(in srgb, var(--sb-primary-color), transparent 88%);
   color: var(--sb-primary-color);
   font-weight: 600;
+}
+
+.sb-session-participants-stream-link {
+  align-self: flex-start;
+  margin-top: 0.5rem;
 }

@@ -13,6 +13,7 @@ import type {
   ContentFeaturedEntry,
   ContentRecentEntry,
 } from "@packages/seed-bible/seed-bible/managers/customContent/schema";
+import type { LiveNowSession } from "@packages/seed-bible/seed-bible/managers/BrandingLiveSessionsManager";
 import {
   localDateKey,
   type TodayLayout,
@@ -153,6 +154,7 @@ describe("Church sections on Today", () => {
       onOpenFeatured?: (entry: ContentFeaturedEntry) => void;
       pending?: Signal<boolean>;
       customization?: Signal<SeedBibleCustomization | null>;
+      liveSessions?: Signal<readonly LiveNowSession[]>;
     } = {}
   ) {
     const status = options.history ?? "ready";
@@ -175,6 +177,7 @@ describe("Church sections on Today", () => {
         getReadingPlan: (locator) =>
           signal(locator === "rec.plan1" ? plan : null),
         readingPlanProgresses: signal(options.progresses ?? []),
+        liveSessions: options.liveSessions ?? signal([]),
         ...(options.onOpenFeatured
           ? { onOpenFeatured: options.onOpenFeatured }
           : {}),
@@ -561,6 +564,150 @@ describe("Church sections on Today", () => {
     });
     expect(text()).toContain("Continue the plan");
     expect(q("[role='progressbar']")!.getAttribute("aria-valuenow")).toBe("25");
+  });
+
+  describe("Live now", () => {
+    const liveLayout: TodayLayout = [
+      {
+        type: "churchGroup",
+        heading: "Cedar Hill",
+        collapsible: false,
+        sections: [{ id: "live", type: "liveNow" }],
+      },
+    ];
+    const sunday: LiveNowSession = {
+      id: "live-sunday",
+      sessionId: "session-sunday",
+      thumbnailUrl: null,
+      customizationId: "customization_cedar",
+      title: "Sunday service",
+      description: "Reading through John together",
+      streamUrl: "https://youtube.com/live/abc",
+      startedAt: 1,
+    };
+
+    it("shows nothing, not even the group's heading, while no session is live", () => {
+      setup(liveLayout);
+
+      expect(q(".sb-today-live-now")).toBeNull();
+      expect(text()).not.toContain("Cedar Hill");
+    });
+
+    const button = (label: string) =>
+      [...container.querySelectorAll("button")].find((element) =>
+        element.textContent?.includes(label)
+      );
+
+    it("shows a running session with a way to join it and its stream", () => {
+      const props = setup(liveLayout, { liveSessions: signal([sunday]) });
+
+      expect(q(".sb-today-live-now h5")!.textContent).toBe("Live now");
+      expect(text()).toContain("Sunday service");
+      // Played in the reader's video player, not a new tab.
+      expect(q(".sb-today-live-now a")).toBeNull();
+      act(() => button("Watch the stream")!.click());
+      expect(props.church.onWatchLiveStream).toHaveBeenCalledWith({
+        title: "Sunday service",
+        streamUrl: "https://youtube.com/live/abc",
+        sessionId: "session-sunday",
+      });
+      const join = [...container.querySelectorAll("button")].find((button) =>
+        button.textContent?.includes("Join")
+      )!;
+      act(() => join.click());
+      expect(props.church.onJoinLiveSession).toHaveBeenCalledWith(
+        "session-sunday"
+      );
+    });
+
+    it("appears when a session starts and goes when it ends, without reopening Today", () => {
+      const liveSessions = signal<readonly LiveNowSession[]>([]);
+      setup(liveLayout, { liveSessions });
+      expect(q(".sb-today-live-now")).toBeNull();
+
+      act(() => {
+        liveSessions.value = [{ ...sunday, streamUrl: null }];
+      });
+      expect(text()).toContain("Sunday service");
+      // No stream link, no stream button.
+      expect(text()).not.toContain("Watch the stream");
+
+      act(() => {
+        liveSessions.value = [];
+      });
+      expect(q(".sb-today-live-now")).toBeNull();
+    });
+
+    it("shows a session's description when it has one", () => {
+      setup(liveLayout, {
+        liveSessions: signal([
+          sunday,
+          { ...sunday, id: "b", description: null },
+        ]),
+      });
+
+      expect(
+        [...container.querySelectorAll(".sb-today-live-now-description")].map(
+          (element) => element.textContent
+        )
+      ).toEqual(["Reading through John together"]);
+    });
+
+    it("shows a session's thumbnail when it has one", () => {
+      setup(liveLayout, {
+        liveSessions: signal([
+          { ...sunday, thumbnailUrl: "https://files.example/sunday.jpg" },
+        ]),
+      });
+
+      expect(q(".sb-today-live-now-image")!.getAttribute("src")).toBe(
+        "https://files.example/sunday.jpg"
+      );
+    });
+
+    it("opens a stream the reader's player can't show in a new tab", () => {
+      const props = setup(liveLayout, {
+        liveSessions: signal([
+          { ...sunday, streamUrl: "https://facebook.com/cedarhill/live" },
+        ]),
+      });
+
+      const link = q(".sb-today-live-now a")!;
+      expect(link.textContent).toContain("Watch the stream");
+      expect(link.getAttribute("href")).toBe(
+        "https://facebook.com/cedarhill/live"
+      );
+      expect(link.getAttribute("target")).toBe("_blank");
+      expect(button("Watch the stream")).toBeUndefined();
+      expect(props.church.onWatchLiveStream).not.toHaveBeenCalled();
+    });
+
+    it("shows a YouTube stream's own picture when the session has none", () => {
+      setup(liveLayout, { liveSessions: signal([sunday]) });
+
+      expect(q(".sb-today-live-now-image")!.getAttribute("src")).toBe(
+        "https://i.ytimg.com/vi/abc/hqdefault.jpg"
+      );
+    });
+
+    it("shows no picture when the session has none and its stream gives none", () => {
+      setup(liveLayout, {
+        liveSessions: signal([
+          { ...sunday, streamUrl: "https://facebook.com/cedarhill/live" },
+          { ...sunday, id: "b", streamUrl: null },
+        ]),
+      });
+
+      expect(q(".sb-today-live-now-image")).toBeNull();
+    });
+
+    it("uses the branding's own heading", () => {
+      setup([{ id: "live", type: "liveNow", heading: "Join us live" }], {
+        liveSessions: signal([sunday]),
+      });
+
+      expect(q(".sb-today-live-now h5")!.textContent).toBe("Join us live");
+    });
   });
 
   it("shows the church's sections to a first-time visitor on the Welcome screen", () => {

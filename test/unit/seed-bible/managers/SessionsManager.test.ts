@@ -6,9 +6,12 @@ import {
   countSessionPeople,
   GROUP_MOVE_GRACE_MS,
   createSessionsManager,
+  getSessionUrl,
   getUserAnimalVisual,
   isConnectedUserHost,
+  largeGroupSessionOptions,
   resolveViewingAreaVisibility,
+  SESSION_DETAILS_SAVE_TIMEOUT_MS,
   sharedAudioClockNow,
   type BibleReadingSession,
   type SharedAudioPlayback,
@@ -349,6 +352,7 @@ async function idleTicks(count: number): Promise<void> {
 
 describe("SessionsManager", () => {
   let getSharedDocumentMock: Mock;
+  let watchSavedMock: Mock;
   let sampleServerTimeMock: Mock;
   let mockMap: ReturnType<typeof createMockSharedMap>;
   let mockOptionsMap: ReturnType<typeof createMockSharedMap>;
@@ -483,6 +487,13 @@ describe("SessionsManager", () => {
     // trigger a real network connection whose async events fire after the
     // test has finished and crash an unrelated, later test.
     vi.spyOn(os, "clearBranchDeviceCache").mockImplementation(() => undefined);
+    // Same reason: the server's confirmations come over that websocket.
+    watchSavedMock = vi
+      .spyOn(os, "watchSharedDocumentSaved")
+      .mockImplementation(() => ({
+        saved: Promise.resolve(),
+        stop: vi.fn(),
+      }));
     // Same reason: the server clock samples over that websocket. Unanswered,
     // the clock stays unsynced unless a test answers it.
     sampleServerTimeMock = vi
@@ -533,6 +544,138 @@ describe("SessionsManager", () => {
     expect(session.id).toBe("session-123");
   });
 
+  it("updateSessionDetails() changes a session's title and stream link for everyone in it, without joining", async () => {
+    mockOptionsMap.set("title", "Sunday");
+    mockOptionsMap.set("streamUrl", null);
+    mockOptionsMap.set("hostUserId", "host-1");
+    mockOptionsMap.set.mockClear();
+    const manager = createSessionsManager(
+      os,
+      mockDataManager as any,
+      mockLoginManager as any,
+      mockHighlightsManager as any,
+      i18n,
+      discoverManager
+    );
+
+    await manager.updateSessionDetails("session-live", {
+      title: "Sunday",
+      streamUrl: "https://youtube.com/live/abc",
+      thumbnailUrl: "https://files.example/sunday.jpg",
+    });
+
+    expect(getSharedDocumentMock).toHaveBeenCalledWith(
+      null,
+      "session-live",
+      "session_data",
+      { timeoutMs: 10000 }
+    );
+    // Only what changed is written, and nothing else in the session.
+    expect(mockOptionsMap.set.mock.calls).toEqual([
+      ["streamUrl", "https://youtube.com/live/abc"],
+      ["thumbnailUrl", "https://files.example/sunday.jpg"],
+    ]);
+    expect(mockOptionsMap.get("hostUserId")).toBe("host-1");
+    expect(mockDocument.unsubscribe).toHaveBeenCalled();
+  });
+
+  it("updateSessionDetails() keeps the session's document open until the server has the change", async () => {
+    mockOptionsMap.set("title", "Sunday");
+    let confirm!: () => void;
+    watchSavedMock.mockImplementation(() => ({
+      saved: new Promise<void>((resolve) => {
+        confirm = resolve;
+      }),
+      stop: vi.fn(),
+    }));
+    const manager = createSessionsManager(
+      os,
+      mockDataManager as any,
+      mockLoginManager as any,
+      mockHighlightsManager as any,
+      i18n,
+      discoverManager
+    );
+
+    let done = false;
+    const updating = manager
+      .updateSessionDetails("session-live", {
+        title: "Sunday evening",
+        streamUrl: null,
+        thumbnailUrl: null,
+      })
+      .then(() => {
+        done = true;
+      });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(watchSavedMock).toHaveBeenCalledWith(
+      null,
+      "session-live",
+      "session_data"
+    );
+    expect(done).toBe(false);
+    expect(mockDocument.unsubscribe).not.toHaveBeenCalled();
+
+    confirm();
+    await updating;
+    expect(mockDocument.unsubscribe).toHaveBeenCalled();
+  });
+
+  it("updateSessionDetails() fails, letting the document go, when the server doesn't confirm the change in time", async () => {
+    vi.useFakeTimers();
+    try {
+      mockOptionsMap.set("title", "Sunday");
+      watchSavedMock.mockImplementation(() => ({
+        saved: new Promise<void>(() => undefined),
+        stop: vi.fn(),
+      }));
+      const manager = createSessionsManager(
+        os,
+        mockDataManager as any,
+        mockLoginManager as any,
+        mockHighlightsManager as any,
+        i18n,
+        discoverManager
+      );
+
+      const updating = manager.updateSessionDetails("session-live", {
+        title: "Sunday evening",
+        streamUrl: null,
+        thumbnailUrl: null,
+      });
+      const failed = expect(updating).rejects.toThrow("didn't confirm");
+      await vi.advanceTimersByTimeAsync(SESSION_DETAILS_SAVE_TIMEOUT_MS);
+
+      await failed;
+      expect(mockDocument.unsubscribe).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("updateSessionDetails() lets the session's document go even when the change fails", async () => {
+    mockDocument.transact.mockImplementationOnce(() => {
+      throw new Error("read only");
+    });
+    const manager = createSessionsManager(
+      os,
+      mockDataManager as any,
+      mockLoginManager as any,
+      mockHighlightsManager as any,
+      i18n,
+      discoverManager
+    );
+
+    await expect(
+      manager.updateSessionDetails("session-live", {
+        title: "Sunday",
+        streamUrl: null,
+        thumbnailUrl: null,
+      })
+    ).rejects.toThrow("read only");
+    expect(mockDocument.unsubscribe).toHaveBeenCalled();
+  });
+
   it("createSession() stores the default session options, with only the host allowed to navigate", async () => {
     const manager = createSessionsManager(
       os,
@@ -561,7 +704,133 @@ describe("SessionsManager", () => {
       verseSelectionEffectVisibility: "hosts-only",
       followMode: "everyone",
       viewingAreaVisibility: "auto",
+      title: null,
+      streamUrl: null,
+      thumbnailUrl: null,
+      customization: null,
     });
+  });
+
+  it("createSession(position, largeGroupSessionOptions()) leaves navigating, highlighting and viewing areas to the host, with joiners following them", async () => {
+    const manager = createSessionsManager(
+      os,
+      mockDataManager as any,
+      mockLoginManager as any,
+      mockHighlightsManager as any,
+      i18n,
+      discoverManager
+    );
+
+    const session = await manager.createSession(undefined, {
+      ...largeGroupSessionOptions(),
+      title: "Sunday service",
+      streamUrl: "https://youtube.com/live/abc",
+      thumbnailUrl: "https://files.example/sunday.jpg",
+      customization: "studio-1.brand-1",
+    });
+
+    expect(session.options.value).toEqual({
+      allowedNavigators: ["test-config-bot-id"],
+      allowedDecorators: ["test-config-bot-id"],
+      hostUserId: "test-config-bot-id",
+      highlightDurationSeconds: 16,
+      endedAt: null,
+      shareTranslation: false,
+      coHostUserIds: [],
+      verseSelectionEffectVisibility: "hosts-only",
+      followMode: "auto-host",
+      viewingAreaVisibility: "hosts-only",
+      title: "Sunday service",
+      streamUrl: "https://youtube.com/live/abc",
+      thumbnailUrl: "https://files.example/sunday.jpg",
+      customization: "studio-1.brand-1",
+    });
+    // Written to the shared document, so everyone who joins gets them too.
+    expect(mockOptionsMap.set).toHaveBeenCalledWith("allowedDecorators", [
+      "test-config-bot-id",
+    ]);
+    expect(mockOptionsMap.set).toHaveBeenCalledWith("followMode", "auto-host");
+    expect(mockOptionsMap.set).toHaveBeenCalledWith(
+      "viewingAreaVisibility",
+      "hosts-only"
+    );
+    expect(mockOptionsMap.set).toHaveBeenCalledWith("title", "Sunday service");
+    expect(mockOptionsMap.set).toHaveBeenCalledWith(
+      "streamUrl",
+      "https://youtube.com/live/abc"
+    );
+  });
+
+  it("ignores a session's stream link that isn't a web address", async () => {
+    const manager = createSessionsManager(
+      os,
+      mockDataManager as any,
+      mockLoginManager as any,
+      mockHighlightsManager as any,
+      i18n,
+      discoverManager
+    );
+
+    // Anyone in a session can write its options, not only the setup form.
+    const session = await manager.createSession(undefined, {
+      title: "Sunday service",
+      streamUrl: "javascript:alert(document.cookie)",
+    });
+
+    expect(session.options.value.streamUrl).toBeNull();
+    expect(session.options.value.title).toBe("Sunday service");
+  });
+
+  it("getSessionUrl() keeps the session's Custom Branding on the join link", async () => {
+    const manager = createSessionsManager(
+      os,
+      mockDataManager as any,
+      mockLoginManager as any,
+      mockHighlightsManager as any,
+      i18n,
+      discoverManager
+    );
+
+    const branded = await manager.createSession(undefined, {
+      customization: "studio-1.brand-1",
+    });
+    const url = getSessionUrl(branded);
+    expect(url.searchParams.get("sessionId")).toBe(branded.id);
+    expect(url.searchParams.get("customization")).toBe("studio-1.brand-1");
+  });
+
+  it("getSessionUrl() adds no Custom Branding to a session started without one", async () => {
+    const manager = createSessionsManager(
+      os,
+      mockDataManager as any,
+      mockLoginManager as any,
+      mockHighlightsManager as any,
+      i18n,
+      discoverManager
+    );
+
+    const plain = await manager.createSession();
+    expect(getSessionUrl(plain).searchParams.has("customization")).toBe(false);
+  });
+
+  it("updateOptions() changes the session's title and stream link for everyone", async () => {
+    const manager = createSessionsManager(
+      os,
+      mockDataManager as any,
+      mockLoginManager as any,
+      mockHighlightsManager as any,
+      i18n,
+      discoverManager
+    );
+    const session = await manager.createSession(undefined, {
+      title: "Morning",
+    });
+
+    session.updateOptions({ title: "Evening", streamUrl: null });
+
+    expect(mockOptionsMap.set).toHaveBeenCalledWith("title", "Evening");
+    expect(session.options.value.title).toBe("Evening");
+    expect(session.options.value.streamUrl).toBeNull();
   });
 
   it("createSession(startPosition) builds the session's reader at that position", async () => {
@@ -772,6 +1041,10 @@ describe("SessionsManager", () => {
       verseSelectionEffectVisibility: "hosts-only",
       followMode: "everyone",
       viewingAreaVisibility: "auto",
+      title: null,
+      streamUrl: null,
+      thumbnailUrl: null,
+      customization: null,
     });
   });
 
@@ -809,6 +1082,10 @@ describe("SessionsManager", () => {
       verseSelectionEffectVisibility: "hosts-only",
       followMode: "everyone",
       viewingAreaVisibility: "auto",
+      title: null,
+      streamUrl: null,
+      thumbnailUrl: null,
+      customization: null,
     });
     expect(mockOptionsMap.set).not.toHaveBeenCalled();
   });
@@ -852,6 +1129,10 @@ describe("SessionsManager", () => {
       verseSelectionEffectVisibility: "everyone",
       followMode: "everyone",
       viewingAreaVisibility: "auto",
+      title: null,
+      streamUrl: null,
+      thumbnailUrl: null,
+      customization: null,
     });
   });
   it("updateOptions(newOptions) updates verse selection effect visibility", async () => {
@@ -1182,6 +1463,10 @@ describe("SessionsManager", () => {
       verseSelectionEffectVisibility: "hosts-only",
       followMode: "everyone",
       viewingAreaVisibility: "auto",
+      title: null,
+      streamUrl: null,
+      thumbnailUrl: null,
+      customization: null,
     });
   });
 

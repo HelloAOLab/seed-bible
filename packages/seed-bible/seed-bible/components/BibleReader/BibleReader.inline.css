@@ -1366,7 +1366,8 @@
    compact Discover panel, when that panel sits beside it; above the heading
    otherwise (a narrow window, a narrowed reader, or Discover set to sit
    below the text). The copy not shown is `display: none`, so screen readers
-   skip it too. */
+   skip it too. With a shared session's livestream (`--live`) there's no
+   side copy: it always sits above the heading. */
 .sb-bible-reader-side-column > .sb-featured-content--side {
   display: none;
 }
@@ -1377,7 +1378,7 @@
           .sb-bible-reader-content--discover-below
         )
     )
-    > .sb-featured-content--top {
+    > .sb-featured-content--top:not(.sb-featured-content--live) {
     display: none;
   }
 

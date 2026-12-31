@@ -3,10 +3,12 @@ import { act } from "preact/test-utils";
 import {
   CustomizationEditPane,
   CustomizationEditPaneActions,
+  CustomizationEditPaneLeading,
 } from "@packages/seed-bible/seed-bible/components/CustomizationEditPane/CustomizationEditPane";
 import type { SeedBibleCustomization } from "@packages/seed-bible/seed-bible/managers/CustomizationsManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import { createCustomizationEditorState } from "../testUtils/customizationEditorState";
+import { editingLiveSession } from "@packages/seed-bible/seed-bible/components/CustomizationEditPane/CustomizationLiveView";
 
 vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
   const actual = await vi.importActual<
@@ -116,6 +118,56 @@ describe("CustomizationEditPane layout", () => {
       expect(container.querySelector(".sb-cz-theme-card")).not.toBeNull();
     });
 
+    it("keeps Live current while a session is set up, and goes back to Live from it", () => {
+      renderEditor({ isMobile: false });
+
+      act(() => state.showCustomizationEditorSection("live-setup"));
+
+      expect(heading()).toBe("Set up a session");
+      expect(
+        sectionList()?.querySelector('[aria-current="page"]')?.textContent
+      ).toContain("Live");
+      expect(container.textContent).toContain("Stream link");
+
+      const header = document.createElement("div");
+      document.body.appendChild(header);
+      act(() => {
+        render(<CustomizationEditPaneLeading state={state} />, header);
+      });
+      click(header.querySelector("button"));
+      expect(state.customizationEditorSection.value).toBe("live");
+      render(null, header);
+      header.remove();
+    });
+
+    it("names the page for editing when it's opened on a running session", () => {
+      editingLiveSession.value = {
+        id: "session-live",
+        customizationId: BRANDING.id,
+        status: "live",
+        sessionId: "session-live",
+        title: "Sunday service",
+        description: null,
+        streamUrl: null,
+        thumbnailUrl: null,
+        createdAt: 1,
+        updatedAt: 1,
+        startedAt: 1,
+        startedBy: "user-1",
+        startedByName: null,
+        endedAt: null,
+      };
+      try {
+        renderEditor({ isMobile: false });
+        act(() => state.showCustomizationEditorSection("live-setup"));
+
+        expect(heading()).toBe("Edit session");
+        expect(container.textContent).toContain("Save changes");
+      } finally {
+        editingLiveSession.value = null;
+      }
+    });
+
     it("keeps the theme list's entry current while a theme is open, with the preview beside it", () => {
       renderEditor({ isMobile: false });
       click(
@@ -134,6 +186,45 @@ describe("CustomizationEditPane layout", () => {
       expect(
         container.querySelector(".sb-cz-variant-preview .sb-cz-live-preview")
       ).not.toBeNull();
+    });
+
+    it("offers a Live color that follows the theme's primary color until it's changed", () => {
+      renderEditor({ isMobile: false });
+      click(
+        Array.from(sectionList()!.querySelectorAll("button")).find((button) =>
+          button.textContent?.includes("Themes")
+        )
+      );
+      click(container.querySelector(".sb-cz-theme-card-open"));
+      const tileValue = (label: string) =>
+        Array.from(container.querySelectorAll(".sb-cz-tile"))
+          .find(
+            (tile) =>
+              tile.querySelector(".sb-cz-tile-label")?.textContent === label
+          )
+          ?.querySelector(".sb-cz-tile-value")?.textContent;
+
+      expect(tileValue("Live")).toBe(tileValue("Primary"));
+      expect(tileValue("Live text")).toBe(tileValue("Primary text"));
+
+      act(() =>
+        state.customizations.setEditingVariantColor(
+          "light-theme",
+          "primaryColor",
+          "#2f5d8a"
+        )
+      );
+      expect(tileValue("Live")).toBe("#2f5d8a");
+
+      act(() =>
+        state.customizations.setEditingVariantColor(
+          "light-theme",
+          "liveColor",
+          "#0a7d3b"
+        )
+      );
+      expect(tileValue("Live")).toBe("#0a7d3b");
+      expect(tileValue("Primary")).toBe("#2f5d8a");
     });
 
     it("keeps the theme's preview above the dimmed page while a color is picked", async () => {
@@ -216,6 +307,7 @@ describe("CustomizationEditPane layout", () => {
         "Extensions",
         "Content library",
         "People",
+        "Live",
         "Analytics",
       ]);
       expect(rows[0]!.querySelector(".sb-cz-row-hint")?.textContent).toBe(
