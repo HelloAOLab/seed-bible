@@ -10,9 +10,8 @@ export type SkeletonShape = "block" | "line" | "circle" | "button";
  * `SkeletonContainer`'s status message, not each block.
  *
  * Sizes are plain CSS length strings applied inline. **Author them in `rem`
- * (or `%` for fluid widths), never `px`**, so the block scales with the app's
- * "UI Size" setting like the rest of the chrome (see `app/styles/base.css` —
- * `1rem` tracks `--sb-ui-scale`). The `shape` prop only supplies sensible
+ * (or `%` for fluid widths), never `px`**, like the rest of the chrome (see
+ * `app/styles/base.inline.css`). The `shape` prop only supplies sensible
  * default height/radius; any explicit `width`/`height`/`radius` wins.
  */
 export function Skeleton(props: {

@@ -19,10 +19,7 @@ import {
 import { PlaylistEditorToolbarStack } from "../PlaylistEditor/PlaylistEditorToolbarStack";
 import { PlaylistStepNoteSheet } from "../PlaylistEditor/PlaylistStepNoteSheet";
 import { QuestionAnswersSheet } from "../QuestionAnswers/QuestionAnswersSheet";
-import {
-  MAX_CUSTOM_HIGHLIGHT_COLORS,
-  UI_SIZE_SCALE_MAP,
-} from "../../managers/SettingsManager";
+import { MAX_CUSTOM_HIGHLIGHT_COLORS } from "../../managers/SettingsManager";
 import { highlightContainsVerse } from "../../managers/HighlightsManager";
 import type { BibleReadingSession } from "../../managers/SessionsManager";
 import type {
@@ -1675,9 +1672,6 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       return latest;
     }, null)
   );
-  const uiScale = useComputed(
-    () => UI_SIZE_SCALE_MAP[settings.settings.value.uiSize]
-  );
   // Verse toolbar highlight picker state (declared early so position clamping
   // can account for the picker's taller fallback height before measure).
   const isHighlightPickerOpen = useSignal(false);
@@ -1749,24 +1743,23 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
   ]);
 
   const floatingX = useComputed(() => {
-    const inset = 84 * uiScale.value;
+    const inset = 84;
     return Math.min(
       Math.max(floatingAnchor.value?.x ?? viewportWidth.value / 2, inset),
       Math.max(inset, viewportWidth.value - inset)
     );
   });
   const floatingY = useComputed(() => {
-    const scale = uiScale.value;
     // Prefer sitting just above the selection anchor.
-    const preferredY = (floatingAnchor.value?.y ?? 0) - 16 * scale;
+    const preferredY = (floatingAnchor.value?.y ?? 0) - 16;
     // Fallback heights before ResizeObserver measures (avoids a clip flash).
     const measured = verseToolbarHeight.value;
-    const fallback = (isHighlightPickerOpen.value ? 200 : 88) * scale;
+    const fallback = isHighlightPickerOpen.value ? 200 : 88;
     const height = measured > 0 ? measured : fallback;
     // Bottom of the toolbar is at `top`; top of toolbar is at `top - height`.
     // Keep a small viewport inset so nothing is flush with the browser chrome.
-    const topInset = 8 * scale;
-    const bottomInset = 8 * scale;
+    const topInset = 8;
+    const bottomInset = 8;
     const minY = topInset + height;
     const maxY = Math.max(minY, viewportHeight.value - bottomInset);
     return Math.min(Math.max(preferredY, minY), maxY);
@@ -1824,11 +1817,10 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
   // Final on-screen position after drag, clamped so the taller picker can't be
   // dragged (or open) past the top/bottom of the viewport either.
   const clampedToolbarTop = useComputed(() => {
-    const scale = uiScale.value;
-    const topInset = 8 * scale;
-    const bottomInset = 8 * scale;
+    const topInset = 8;
+    const bottomInset = 8;
     const measured = verseToolbarHeight.value;
-    const fallback = (isHighlightPickerOpen.value ? 200 : 88) * scale;
+    const fallback = isHighlightPickerOpen.value ? 200 : 88;
     const height = measured > 0 ? measured : fallback;
     const minY = topInset + height;
     const maxY = Math.max(minY, viewportHeight.value - bottomInset);
@@ -1836,7 +1828,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
     return Math.min(Math.max(y, minY), maxY);
   });
   const clampedToolbarLeft = useComputed(() => {
-    const inset = 84 * uiScale.value;
+    const inset = 84;
     const x = floatingX.value + verseToolbarOffset.value.dx;
     return Math.min(
       Math.max(x, inset),
@@ -2214,7 +2206,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
 
   // Keep `--sb-reader-bottom-inset` in sync with the open bottom chrome so
   // chapter content / end-of-chapter controls clear it when the toolbar grows
-  // (mobile verse sheet "More", floating nav appearing, UI scale, etc.).
+  // (mobile verse sheet "More", floating nav appearing, etc.).
   //
   // The observers are built once and only re-pointed when the open chrome
   // changes (see the effect below) — rebuilding them per signal change churned

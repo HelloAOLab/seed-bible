@@ -26,7 +26,6 @@ describe("Skeleton", () => {
     const block = container.querySelector<HTMLDivElement>(".sb-skeleton")!;
     expect(block).not.toBeNull();
     expect(block.classList.contains("sb-skeleton--circle")).toBe(true);
-    // rem (not px) so the block scales with the UI Size setting.
     expect(block.style.width).toBe("2rem");
     expect(block.style.height).toBe("2rem");
   });

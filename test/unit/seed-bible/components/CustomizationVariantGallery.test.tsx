@@ -1,7 +1,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
-import { CustomizationVariantGallery } from "@packages/seed-bible/seed-bible/components/SettingsPage/SettingsPage";
+import { ThemeGallery } from "@packages/seed-bible/seed-bible/components/ThemeGallery/ThemeGallery";
 import {
   buildBibleThemeFromCustomizationTheme,
   createCustomizationsManager,
@@ -73,7 +73,7 @@ function makeCustomization(
   };
 }
 
-describe("CustomizationVariantGallery", () => {
+describe("ThemeGallery with a Custom Branding", () => {
   let container: HTMLDivElement;
 
   beforeEach(() => {
@@ -95,6 +95,7 @@ describe("CustomizationVariantGallery", () => {
     const selectActiveVariant = vi.fn().mockResolvedValue(undefined);
     const state = {
       customizations: {
+        activeCustomization: signal(options.customization),
         activeVariant: signal(
           options.customization.variants.find(
             (v) => v.id === options.activeVariantId
@@ -112,13 +113,7 @@ describe("CustomizationVariantGallery", () => {
     } as unknown as SeedBibleState;
 
     act(() => {
-      render(
-        <CustomizationVariantGallery
-          state={state}
-          customization={options.customization}
-        />,
-        container
-      );
+      render(<ThemeGallery state={state} />, container);
     });
     return { selectActiveVariant };
   }
@@ -272,13 +267,7 @@ function renderWithRealManager(customization: SeedBibleCustomization) {
   const container = document.createElement("div");
   document.body.appendChild(container);
   act(() => {
-    render(
-      <CustomizationVariantGallery
-        state={state}
-        customization={customization}
-      />,
-      container
-    );
+    render(<ThemeGallery state={state} />, container);
   });
   const cards = Array.from(
     container.querySelectorAll<HTMLButtonElement>(".sb-theme-ready-card")
@@ -298,7 +287,7 @@ function renderWithRealManager(customization: SeedBibleCustomization) {
   return { container, cardNamed };
 }
 
-describe("CustomizationVariantGallery theme colors", () => {
+describe("ThemeGallery with a Custom Branding theme colors", () => {
   let cleanup: (() => void) | undefined;
 
   afterEach(() => {
@@ -386,6 +375,41 @@ describe("CustomizationVariantGallery theme colors", () => {
       darkHalf!.querySelector<HTMLElement>(".sb-theme-ready-swatch-a")!.style
         .background
     ).toBe(cssColor(DARK_THEME.variables.primaryColor));
+  });
+
+  it("draws the strip's pages in the branding's own colors, on both halves of System", () => {
+    const state = createState(
+      makeCustomization([
+        makeBareVariant("v-light", "Morning", LIGHT_THEME.id, {
+          readerBackground: "#fff4e0",
+        }),
+        makeBareVariant("v-dark", "Evening", DARK_THEME.id),
+      ])
+    );
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    act(() => {
+      render(<ThemeGallery state={state} layout="strip" />, container);
+    });
+    cleanup = () => {
+      render(null, container);
+      container.remove();
+    };
+    const morning = cssColor("#fff4e0");
+    const evening = cssColor(DARK_THEME.variables.readerBackground);
+
+    expect(
+      [...container.querySelectorAll(".sb-theme-ready-card")].map((card) => [
+        card.querySelector(".sb-theme-ready-label span")?.textContent,
+        [...card.querySelectorAll<HTMLElement>(".sb-theme-skeleton")].map(
+          (page) => page.style.background
+        ),
+      ])
+    ).toEqual([
+      ["Morning", [morning]],
+      ["Evening", [evening]],
+      ["System", [morning, evening]],
+    ]);
   });
 
   it("colors the System card's dark half from the dark default, not the first Dark-based theme", () => {

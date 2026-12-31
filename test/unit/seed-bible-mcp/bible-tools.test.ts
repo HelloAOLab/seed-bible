@@ -801,12 +801,11 @@ describe("getSeedBibleLink", () => {
       await url("John 3", {
         theme: "dark",
         fontSize: "XL",
-        uiSize: "L",
         keepScreenAwake: true,
         settingsView: "display-and-theme",
       })
     ).toBe(
-      "https://seedbible.org/?book=JHN&chapter=3&app.themeId=dark&app.fontSize=XL&app.uiSize=L&app.keepScreenAwake=true&settingsView=display-and-theme"
+      "https://seedbible.org/?book=JHN&chapter=3&app.themeId=dark&app.fontSize=XL&app.keepScreenAwake=true&settingsView=display-and-theme"
     );
   });
 

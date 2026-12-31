@@ -11,6 +11,7 @@ import {
   createSettings,
   type SettingsManager,
 } from "@packages/seed-bible/seed-bible/managers/SettingsManager";
+import { createTheme } from "@packages/seed-bible/seed-bible/managers/ThemeManager";
 
 vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
   const actual = await vi.importActual<
@@ -41,13 +42,16 @@ function makeAnonymousLogin(): LoginManager {
   } as unknown as LoginManager;
 }
 
-function makeState(settings: SettingsManager): SeedBibleState {
+function makeState(
+  settings: SettingsManager,
+  isMobile = false
+): SeedBibleState {
   return {
     settings,
     sidebar: { requestedSettingsView: signal<string>("display-and-theme") },
-    app: { isMobile: signal(false) },
+    app: { isMobile: signal(isMobile) },
     customizations: { activeCustomization: signal(null) },
-    theme: { themes: signal([]) },
+    theme: createTheme(settings),
   } as unknown as SeedBibleState;
 }
 
@@ -73,9 +77,9 @@ describe("Display & Theme settings view", () => {
     document.documentElement.style.removeProperty(FONT_OVERRIDE_VAR);
   });
 
-  function renderView() {
+  function renderView(isMobile = false) {
     act(() => {
-      render(<SettingsPage state={makeState(settings)} />, container);
+      render(<SettingsPage state={makeState(settings, isMobile)} />, container);
     });
   }
 
@@ -95,6 +99,25 @@ describe("Display & Theme settings view", () => {
 
     expect(container.textContent).toContain("Display & Theme");
     expect(container.textContent).not.toContain("All settings");
+  });
+
+  it("no longer offers a UI size", () => {
+    renderView();
+
+    expect(container.textContent).not.toContain("UI size");
+  });
+
+  it("shows themes as reader pages on a phone and as color swatches on a computer", () => {
+    const previews = () => ({
+      pages: container.querySelector(".sb-theme-skeleton") !== null,
+      swatches: container.querySelector(".sb-theme-ready-swatch") !== null,
+    });
+
+    renderView(true);
+    expect(previews()).toEqual({ pages: true, swatches: false });
+
+    renderView(false);
+    expect(previews()).toEqual({ pages: false, swatches: true });
   });
 
   it("offers Default followed by the customization font presets", () => {

@@ -4,8 +4,7 @@
  * PortalComponent.sendMessage and set it on the pattern root to follow the app's
  * theme and the user's color overrides.
  *
- * Units follow base.inline.css: rem for chrome so it tracks --sb-ui-scale, px
- * only for hairlines. */
+ * Units follow base.inline.css: rem for chrome, px only for hairlines. */
 
 .hotl-nav {
   position: fixed;

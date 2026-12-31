@@ -11,11 +11,8 @@ const {
 export const ruleName = "seed-bible/use-design-tokens";
 
 export const messages = ruleMessages(ruleName, {
-  rawValue: (raw, token, scales) =>
-    `"${raw}" has a name: use var(${token}) so it follows the shared scale.` +
-    (scales
-      ? " The token is in rem, so unlike this px value it grows with UI Size."
-      : ""),
+  rawValue: (raw, token) =>
+    `"${raw}" has a name: use var(${token}) so it follows the shared scale.`,
 });
 
 /**
@@ -244,13 +241,12 @@ const rule = (primary) => {
       // The token definitions themselves.
       if (tokenFamily(decl.prop)) return;
       for (const [raw, token] of findRawTokens(kind, decl, lookups)) {
-        const scales = /px$/.test(raw) && /rem$/.test(tokens[token] ?? "");
         report({
           ruleName,
           result,
           node: decl,
           word: raw,
-          message: messages.rawValue(raw, token, scales),
+          message: messages.rawValue(raw, token),
         });
       }
     });

@@ -53,13 +53,6 @@ describe(ruleName, () => {
     expect(warnings[0]).toContain(`var(${token})`);
   });
 
-  it("says when following the warning makes a px value scale", async () => {
-    const [px] = await lint(".a { font-size: 14px; }");
-    const [rem] = await lint(".a { font-size: 0.875rem; }");
-    expect(px).toContain("grows with UI Size");
-    expect(rem).not.toContain("grows with UI Size");
-  });
-
   it("reports each raw corner in a shorthand", async () => {
     const warnings = await lint(".a { border-radius: 0.5rem 0.5rem 0 0; }");
     expect(warnings).toHaveLength(2);

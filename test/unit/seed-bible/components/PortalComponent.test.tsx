@@ -268,7 +268,7 @@ function makePaneState() {
       selectPane: panes.selectPane,
     },
     panes,
-    settings: { settings: signal({ uiSize: "M" }) },
+    settings: { settings: signal({}) },
   } as unknown as SeedBibleState;
   return { state, panes };
 }

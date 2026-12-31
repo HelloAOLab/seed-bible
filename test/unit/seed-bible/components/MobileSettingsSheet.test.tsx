@@ -1,33 +1,55 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { signal } from "@preact/signals";
+import { signal, type Signal } from "@preact/signals";
 import { MobileSettingsSheet } from "@packages/seed-bible/seed-bible/components/MobileSettingsSheet/MobileSettingsSheet";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
-import { DEFAULT_VERSE_LINE_HEIGHT } from "@packages/seed-bible/seed-bible/managers/SettingsManager";
+import {
+  DEFAULT_VERSE_LINE_HEIGHT,
+  type AppSettings,
+  type SettingsManager,
+} from "@packages/seed-bible/seed-bible/managers/SettingsManager";
+import {
+  createTheme,
+  DARK_THEME,
+  LIGHT_THEME,
+} from "@packages/seed-bible/seed-bible/managers/ThemeManager";
 
 vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
   const { mockI18nManager } = await import("../testUtils/mockI18n");
   return mockI18nManager();
 });
 
+/** A CSS color as jsdom serializes it, so hex and rgb() compare equal. */
+function cssColor(value: string): string {
+  const probe = document.createElement("div");
+  probe.style.background = value;
+  return probe.style.background;
+}
+
 function createSheetState(isMinimalEmbed: boolean): SeedBibleState {
+  const current = signal({
+    fontSize: "M",
+    keepScreenAwake: false,
+    verseLineHeight: DEFAULT_VERSE_LINE_HEIGHT,
+    themeId: "light",
+  });
+  const settings = {
+    settings: current,
+    setFontSize: vi.fn(),
+    setFontOverride: vi.fn(),
+    setVerseLineHeight: vi.fn(),
+    setKeepScreenAwake: vi.fn(),
+    setThemeId: (themeId: string) => {
+      current.value = { ...current.value, themeId };
+    },
+  } as unknown as SettingsManager;
   return {
     app: {
       isMinimalEmbed: signal(isMinimalEmbed),
     },
-    settings: {
-      settings: signal({
-        fontSize: "M",
-        uiSize: "M",
-        keepScreenAwake: false,
-        verseLineHeight: DEFAULT_VERSE_LINE_HEIGHT,
-      }),
-      setFontSize: vi.fn(),
-      setFontOverride: vi.fn(),
-      setUISize: vi.fn(),
-      setVerseLineHeight: vi.fn(),
-      setKeepScreenAwake: vi.fn(),
-    },
+    settings,
+    theme: createTheme(settings),
+    customizations: { activeCustomization: signal(null) },
   } as unknown as SeedBibleState;
 }
 
@@ -59,6 +81,21 @@ describe("MobileSettingsSheet — compact embed", () => {
     expect(
       document.querySelector(".sb-mobile-settings-sheet-all-settings")
     ).toBeNull();
+  });
+
+  it("leaves the theme to the site showing the embed", () => {
+    act(() => {
+      render(
+        <MobileSettingsSheet
+          state={createSheetState(true)}
+          onClose={() => {}}
+          onOpenAllSettings={() => {}}
+        />,
+        container
+      );
+    });
+
+    expect(document.querySelector(".sb-theme-ready-card")).toBeNull();
   });
 
   it("keeps Go to all settings on the phone reader", () => {
@@ -123,6 +160,83 @@ describe("MobileSettingsSheet — sheet", () => {
     ).toContain("Theme & text");
     expect(sheet()!.textContent).toContain("Scripture settings");
     expect(sheet()!.textContent).toContain("Keep screen awake");
+  });
+
+  it("has no UI size", () => {
+    renderSheet();
+    expect(sheet()!.textContent).not.toContain("UI size");
+  });
+
+  it("changes the theme and marks the chosen one, without closing", () => {
+    const state = createSheetState(false);
+    const onClose = renderSheet(state);
+    const selected = () =>
+      sheet()!.querySelector(
+        ".sb-theme-ready-card-selected .sb-theme-ready-label span"
+      )?.textContent;
+    expect(selected()).toBe("Light");
+
+    const dark = [
+      ...sheet()!.querySelectorAll<HTMLButtonElement>(".sb-theme-ready-card"),
+    ].find((card) => card.textContent?.includes("Dark"))!;
+    act(() => dark.click());
+
+    expect(state.settings.settings.value.themeId).toBe("dark");
+    expect(selected()).toBe("Dark");
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("draws each theme as a small reader page in that theme's own colors", () => {
+    renderSheet();
+    const pages = (name: string) =>
+      [
+        ...[...sheet()!.querySelectorAll<HTMLElement>(".sb-theme-ready-card")]
+          .find((card) => card.textContent?.includes(name))!
+          .querySelectorAll<HTMLElement>(".sb-theme-skeleton"),
+      ].map((page) => page.style.background);
+    const light = cssColor(LIGHT_THEME.variables.readerBackground);
+    const dark = cssColor(DARK_THEME.variables.readerBackground);
+
+    expect(pages("Light")).toEqual([light]);
+    expect(pages("Dark")).toEqual([dark]);
+    expect(pages("System")).toEqual([light, dark]);
+    expect(sheet()!.querySelector(".sb-theme-ready-swatch")).toBeNull();
+  });
+
+  it("brings a theme into view when it's chosen, and otherwise leaves the row alone", () => {
+    // jsdom has no layout, so lay the cards out 98px apart in a 328px row.
+    const rect = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: HTMLElement) {
+        if (!this.classList.contains("sb-theme-ready-card")) {
+          return new DOMRect(0, 0, 328, 100);
+        }
+        const row = this.parentElement!;
+        const index = [...row.children].indexOf(this);
+        return new DOMRect(index * 98 - row.scrollLeft, 0, 88, 100);
+      });
+    try {
+      const state = createSheetState(false);
+      renderSheet(state);
+      const cards = [
+        ...sheet()!.querySelectorAll<HTMLButtonElement>(".sb-theme-ready-card"),
+      ];
+      const row = cards[0]!.parentElement!;
+      const system = cards.find((c) => c.textContent?.includes("System"))!;
+      row.scrollLeft = 0;
+
+      act(() => system.click());
+      expect(system.getBoundingClientRect().right).toBeLessThanOrEqual(328);
+
+      row.scrollLeft = 10;
+      act(() => {
+        const current = state.settings.settings as Signal<AppSettings>;
+        current.value = { ...current.value, fontSize: "L" };
+      });
+      expect(row.scrollLeft).toBe(10);
+    } finally {
+      rect.mockRestore();
+    }
   });
 
   it("lets the reader pick one font, and go back to the default", () => {
@@ -202,7 +316,7 @@ describe("MobileSettingsSheet — sheet", () => {
     act(() => {
       sheet()!
         .querySelector<HTMLButtonElement>(
-          ".sb-mobile-settings-sheet-size-button"
+          ".sb-mobile-settings-sheet-scripture-button"
         )!
         .click();
     });

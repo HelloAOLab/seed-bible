@@ -3,7 +3,6 @@ import "./PaneLayout.css";
 import { PaneHeader } from "../PaneHeader/PaneHeader";
 import type { Pane, PanesManager } from "../../managers/PanesManager";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
-import { UI_SIZE_SCALE_MAP } from "../../managers/SettingsManager";
 import { durationMs } from "../../app/styles/sharedTokens";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { useSignal } from "@preact/signals";
@@ -50,9 +49,6 @@ function usePaneDrag(state: SeedBibleState) {
   const paneElementMapRef = useRef(new Map<string, HTMLElement>());
   const { panes: panesManager, app } = state;
 
-  const getUiScale = () =>
-    UI_SIZE_SCALE_MAP[state.settings.settings.value.uiSize];
-
   useEffect(() => {
     const handlePointerMove = (event: PointerEvent) => {
       const dragState = dragStateRef.current;
@@ -93,7 +89,7 @@ function usePaneDrag(state: SeedBibleState) {
           (viewportTop - originY) / scaleY
         );
       } else {
-        panesManager.resizePane(dragState.paneId, deltaX, deltaY, getUiScale());
+        panesManager.resizePane(dragState.paneId, deltaX, deltaY);
       }
 
       dragStateRef.current = {

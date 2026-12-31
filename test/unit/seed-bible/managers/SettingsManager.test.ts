@@ -1101,9 +1101,8 @@ describe("SettingsManager with settings applied before first paint", () => {
     document.documentElement.removeAttribute("style");
   });
 
-  it("keeps the early UI size and width until the saved settings arrive, then takes over", () => {
+  it("keeps the early width until the saved settings arrive, then takes over", () => {
     document.documentElement.setAttribute(EARLY_CONFIG_ATTR, "");
-    document.documentElement.style.setProperty("--sb-ui-scale", "1.3");
     document.documentElement.style.setProperty("--sb-scripture-width", "90ch");
     const login = makeFakeLogin(null);
 
@@ -1111,18 +1110,12 @@ describe("SettingsManager with settings applied before first paint", () => {
 
     // Seed defaults must not overwrite what the early script painted.
     expect(
-      document.documentElement.style.getPropertyValue("--sb-ui-scale")
-    ).toBe("1.3");
-    expect(
       document.documentElement.style.getPropertyValue("--sb-scripture-width")
     ).toBe("90ch");
     expect(document.documentElement.hasAttribute(EARLY_CONFIG_ATTR)).toBe(true);
 
-    login.localConfig.value = { uiSize: "XL", scriptureWidth: 90 };
+    login.localConfig.value = { scriptureWidth: 90 };
 
-    expect(
-      document.documentElement.style.getPropertyValue("--sb-ui-scale")
-    ).toBe("1.3");
     expect(
       document.documentElement.style.getPropertyValue("--sb-scripture-width")
     ).toBe("90ch");
@@ -1179,7 +1172,6 @@ describe("SettingsManager with settings applied before first paint", () => {
   it("keeps the early values for a signed-in reader until the profile arrives", () => {
     document.documentElement.setAttribute(EARLY_CONFIG_ATTR, "");
     document.documentElement.style.setProperty("--sb-scripture-width", "40ch");
-    document.documentElement.style.setProperty("--sb-ui-scale", "1.3");
     const login = makeFakeLogin(null);
     login.userId.value = "user-1";
     createSettings(CasualOSManager(), login, navWith());
@@ -1190,16 +1182,14 @@ describe("SettingsManager with settings applied before first paint", () => {
 
     const style = document.documentElement.style;
     expect(style.getPropertyValue("--sb-scripture-width")).toBe("40ch");
-    expect(style.getPropertyValue("--sb-ui-scale")).toBe("1.3");
     expect(document.documentElement.hasAttribute(EARLY_CONFIG_ATTR)).toBe(true);
 
     login.profile.value = {
       name: "Test",
-      config: { scriptureWidth: 40, uiSize: "XL" },
+      config: { scriptureWidth: 40 },
     } as unknown as UserProfile;
 
     expect(style.getPropertyValue("--sb-scripture-width")).toBe("40ch");
-    expect(style.getPropertyValue("--sb-ui-scale")).toBe("1.3");
     expect(document.documentElement.hasAttribute(EARLY_CONFIG_ATTR)).toBe(
       false
     );
@@ -1225,23 +1215,20 @@ describe("SettingsManager with settings applied before first paint", () => {
 
   it("corrects the early values when the real settings differ from them", () => {
     document.documentElement.setAttribute(EARLY_CONFIG_ATTR, "");
-    document.documentElement.style.setProperty("--sb-ui-scale", "1.3");
+    document.documentElement.style.setProperty("--sb-scripture-width", "90ch");
     const login = makeFakeLogin(null);
     createSettings(CasualOSManager(), login, navWith());
 
-    login.localConfig.value = { uiSize: "S" };
+    login.localConfig.value = { scriptureWidth: 40 };
 
     expect(
-      document.documentElement.style.getPropertyValue("--sb-ui-scale")
-    ).toBe("0.85");
+      document.documentElement.style.getPropertyValue("--sb-scripture-width")
+    ).toBe("40ch");
   });
 
   it("writes the defaults straight away when nothing was applied early", () => {
     createSettings(CasualOSManager(), makeFakeLogin(null), navWith());
 
-    expect(
-      document.documentElement.style.getPropertyValue("--sb-ui-scale")
-    ).toBe("1");
     expect(
       document.documentElement.style.getPropertyValue("--sb-scripture-width")
     ).toBe("68ch");
@@ -1262,29 +1249,27 @@ describe("SettingsManager's early-config copy", () => {
   it("does not overwrite the saved copy with the seed defaults on startup", () => {
     localStorage.setItem(
       READER_SETTINGS_MIRROR_KEY,
-      JSON.stringify({ uiSize: "XL" })
+      JSON.stringify({ fontSize: "XL" })
     );
 
     createSettings(CasualOSManager(), makeFakeLogin(null), navWith());
 
-    expect(mirror()).toEqual({ uiSize: "XL" });
+    expect(mirror()).toEqual({ fontSize: "XL" });
   });
 
-  it("copies the five settings when they change, for a signed-out reader", () => {
+  it("copies the four settings when they change, for a signed-out reader", () => {
     const settings = createSettings(
       CasualOSManager(),
       makeFakeLogin(null),
       navWith()
     );
 
-    settings.setUISize("L");
     settings.setScriptureWidth(90);
     settings.setFontSize("XL");
     settings.setVerseLineHeight(2.2);
     settings.setFontOverride("Cormorant Garamond, serif");
 
     expect(mirror()).toEqual({
-      uiSize: "L",
       fontSize: "XL",
       scriptureWidth: 90,
       verseLineHeight: 2.2,
@@ -1299,23 +1284,23 @@ describe("SettingsManager's early-config copy", () => {
     login.userId.value = "user-1";
     login.profile.value = {
       name: "Test",
-      config: { uiSize: "S", scriptureWidth: 40 },
+      config: { fontSize: "S", scriptureWidth: 40 },
     } as unknown as UserProfile;
 
-    expect(mirror()).toMatchObject({ uiSize: "S", scriptureWidth: 40 });
+    expect(mirror()).toMatchObject({ fontSize: "S", scriptureWidth: 40 });
   });
 
   it("holds off while a signed-in account's profile is still loading", () => {
     localStorage.setItem(
       READER_SETTINGS_MIRROR_KEY,
-      JSON.stringify({ uiSize: "XL" })
+      JSON.stringify({ fontSize: "XL" })
     );
     const login = makeFakeLogin(null);
     createSettings(CasualOSManager(), login, navWith());
 
     login.userId.value = "user-1";
 
-    expect(mirror()).toEqual({ uiSize: "XL" });
+    expect(mirror()).toEqual({ fontSize: "XL" });
   });
 
   it("writes the defaults back on reset so none get stuck", () => {
@@ -1324,20 +1309,20 @@ describe("SettingsManager's early-config copy", () => {
       makeFakeLogin(null),
       navWith()
     );
-    settings.setUISize("XL");
+    settings.setFontSize("XL");
     settings.setScriptureWidth(120);
 
     settings.resetToDefaults();
 
-    expect(mirror()).toMatchObject({ uiSize: "M", scriptureWidth: 68 });
+    expect(mirror()).toMatchObject({ fontSize: "M", scriptureWidth: 68 });
   });
 
   it("leaves the copy alone for a link that sets its own app settings", () => {
-    window.history.replaceState({}, "", "/?app.uiSize=XL");
+    window.history.replaceState({}, "", "/?app.fontSize=XL");
     const settings = createSettings(
       CasualOSManager(),
       makeFakeLogin(null),
-      navWith("?app.uiSize=XL")
+      navWith("?app.fontSize=XL")
     );
 
     settings.setScriptureWidth(90);
