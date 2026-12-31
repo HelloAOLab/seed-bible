@@ -22,6 +22,7 @@ import {
   createSeedBibleMark,
   MARK_ANIMATION_CSS,
 } from "./seedBibleMark";
+import { fetchBranding, splitLocator } from "./liveBranding";
 import { ENGLISH_BOOK_NAMES } from "./englishBookNames";
 import {
   aroundName,
@@ -104,6 +105,12 @@ export interface WidgetConfig {
   heading: string | null;
   /** The same, in place of the card's own description. */
   message: string | null;
+  /**
+   * The Custom Branding (`{recordName}.{id}`) whose current name, logo and
+   * colors to show, or null. Those below are then only for when it can't be
+   * loaded.
+   */
+  branding: string | null;
   /** What to call Seed Bible, such as a Custom Branding's name. */
   name: string;
   /** A Custom Branding's logo in place of Seed Bible's icon, or null. */
@@ -312,6 +319,20 @@ function readLogo(data: DOMStringMap): WidgetConfig["logo"] {
     : null;
 }
 
+function readBranding(value: string | undefined): string | null {
+  const locator = value?.trim();
+  if (!locator) {
+    return null;
+  }
+  if (!splitLocator(locator)) {
+    warnAbout(
+      `data-branding '${locator}' isn't a Custom Branding's ID, so it's left out.`
+    );
+    return null;
+  }
+  return locator;
+}
+
 function readPalette(
   attribute: string,
   value: string | undefined
@@ -381,6 +402,7 @@ export function readWidgetConfig(
     passage: link ? passageOfLink(link) : readPassage(data.passage),
     heading: readCustomText("data-heading", data.heading, MAX_HEADING_LENGTH),
     message: readCustomText("data-message", data.message, MAX_MESSAGE_LENGTH),
+    branding: readBranding(data.branding),
     name:
       readCustomText("data-name", data.name, MAX_NAME_LENGTH) ??
       SEED_BIBLE_NAME,
@@ -1615,10 +1637,12 @@ export async function startWidget(
     fetch: typeof fetch;
   }
 ): Promise<HTMLElement | null> {
-  const config = readWidgetConfig(script, env.pageUrl);
+  let config = readWidgetConfig(script, env.pageUrl);
   if (!config || isWidgetDismissed(config, env.storage)) {
     return null;
   }
+  const loadingBranding =
+    config.branding !== null ? fetchBranding(config.branding, env.fetch) : null;
   const info = config.extension
     ? await fetchExtensionInfo(config.extension, {
         ...env,
@@ -1632,7 +1656,19 @@ export async function startWidget(
     config.lang,
     script.closest<HTMLElement>("[lang]")?.lang,
   ]);
-  const bookName = await findBookName(config, language.words, env.fetch);
+  const [bookName, branding] = await Promise.all([
+    findBookName(config, language.words, env.fetch),
+    loadingBranding,
+  ]);
+  if (branding) {
+    const { name, logo, colors } = branding;
+    config = {
+      ...config,
+      name: readCustomText("The branding's name", name, MAX_NAME_LENGTH)!,
+      logo,
+      colors,
+    };
+  }
   // An async script in <head> can run before there's a <body> to add to.
   if (!env.doc.body) {
     await new Promise<void>((resolve) =>

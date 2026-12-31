@@ -1,16 +1,14 @@
 /**
  * How a Custom Branding looks on someone else's website, in the badges and
- * cards that "Add to a website" makes.
+ * cards that "Add to a website" makes. The website widget (`widget/`) uses it
+ * there too, so it imports nothing that would drag in the app.
  */
+import { getContrastRatio, MIN_READABLE_CONTRAST_RATIO } from "./colorContrast";
 import {
-  getContrastRatio,
+  fillSchemeDefaults,
   getCustomizationLogoUrl,
-  MIN_READABLE_CONTRAST_RATIO,
-  type CustomizationThemeVariant,
-  type SeedBibleCustomization,
-} from "./customizationModel";
+} from "./customizationThemes";
 import type { BrandingConfig } from "../app/appConfig";
-import { DARK_THEME, LIGHT_THEME } from "./ThemeManager";
 
 /** Four `#rrggbb` colors. */
 export interface WebsitePalette {
@@ -55,6 +53,26 @@ export function websiteImageUrl(value: string | null | undefined) {
   }
 }
 
+/** The parts of a customization that show on a website. */
+interface WebsiteCustomization {
+  name: string;
+  logoUrl?: string | null;
+  variants: {
+    id: string;
+    baseTheme: string;
+    themes: {
+      background?: unknown;
+      fontColor?: unknown;
+      primaryColor?: unknown;
+      primaryFontColor?: unknown;
+    };
+    logoUrl?: string | null;
+  }[];
+  defaultVariantId: string;
+  defaultLightVariantId?: string;
+  defaultDarkVariantId?: string;
+}
+
 /** `value` as `#rrggbb`, or null when it isn't a plain, solid color. */
 function toHex(value: unknown): string | null {
   if (typeof value !== "string") {
@@ -92,7 +110,7 @@ function readableOn(background: string, color: string): string {
  * Text that would be hard to read becomes black or white.
  */
 function paletteOf(
-  variant: CustomizationThemeVariant | undefined,
+  variant: WebsiteCustomization["variants"][number] | undefined,
   usual: WebsitePalette
 ): WebsitePalette | null {
   const background = toHex(variant?.themes.background);
@@ -116,7 +134,7 @@ function paletteOf(
 
 /** `customization`'s name, logo and colors, as its own readers see them. */
 export function getCustomizationWebsiteBranding(
-  customization: SeedBibleCustomization,
+  customization: WebsiteCustomization,
   locator: string | null
 ): WebsiteBranding {
   const { variants } = customization;
@@ -125,10 +143,8 @@ export function getCustomizationWebsiteBranding(
   const usual = byId(customization.defaultVariantId) ?? variants[0];
   const usualIn = (themeId: string) =>
     usual?.baseTheme === themeId ? usual : undefined;
-  const light =
-    byId(customization.defaultLightVariantId) ?? usualIn(LIGHT_THEME.id);
-  const dark =
-    byId(customization.defaultDarkVariantId) ?? usualIn(DARK_THEME.id);
+  const light = byId(customization.defaultLightVariantId) ?? usualIn("light");
+  const dark = byId(customization.defaultDarkVariantId) ?? usualIn("dark");
 
   const lightColors = paletteOf(light, LIGHT_WEBSITE_PALETTE);
   const darkColors = paletteOf(dark, DARK_WEBSITE_PALETTE);
@@ -138,8 +154,9 @@ export function getCustomizationWebsiteBranding(
     darkColors ??
     (light || dark ? null : paletteOf(usual, LIGHT_WEBSITE_PALETTE));
 
-  const logoOf = (variant: CustomizationThemeVariant | undefined) =>
-    websiteImageUrl(getCustomizationLogoUrl(customization, variant));
+  const logoOf = (
+    variant: WebsiteCustomization["variants"][number] | undefined
+  ) => websiteImageUrl(getCustomizationLogoUrl(customization, variant));
   const lightLogo = logoOf(light ?? dark ?? usual);
   const darkLogo = logoOf(dark ?? light ?? usual);
   const url = lightLogo ?? darkLogo;
@@ -157,6 +174,47 @@ export function getCustomizationWebsiteBranding(
       dark: darkColors ?? (dark ? DARK_WEBSITE_PALETTE : either),
     },
   };
+}
+
+type Json = Record<string, unknown>;
+const isObject = (value: unknown): value is Json =>
+  typeof value === "object" && value !== null;
+const textOf = (value: unknown) =>
+  typeof value === "string" && value.trim() ? value : undefined;
+
+/**
+ * The same from the customization's stored record, for code that can't bring
+ * the app's schema with it. Null when the record isn't one.
+ */
+export function readWebsiteBranding(
+  record: unknown,
+  locator: string
+): WebsiteBranding | null {
+  if (!isObject(record) || !Array.isArray(record.variants)) {
+    return null;
+  }
+  const name = textOf(record.name);
+  const variants = record.variants.filter(isObject).map((variant) => ({
+    id: textOf(variant.id) ?? "",
+    baseTheme: textOf(variant.baseTheme) ?? "light",
+    themes: isObject(variant.themes) ? variant.themes : {},
+    // One that can't be shown is left out, so the main logo is used.
+    logoUrl: websiteImageUrl(textOf(variant.logoUrl)),
+  }));
+  if (!name || variants.length === 0) {
+    return null;
+  }
+  return getCustomizationWebsiteBranding(
+    fillSchemeDefaults({
+      name,
+      logoUrl: textOf(record.logoUrl),
+      variants,
+      defaultVariantId: textOf(record.defaultVariantId) ?? "",
+      defaultLightVariantId: textOf(record.defaultLightVariantId),
+      defaultDarkVariantId: textOf(record.defaultDarkVariantId),
+    }),
+    locator
+  );
 }
 
 /** The same for a white-label deployment, which sets no colors here. */
