@@ -17,6 +17,7 @@ import type {
   ReferenceVerseText,
   VerseReferences,
 } from "./interfaces";
+import { versePlainText } from "./verseText";
 
 const REFERENCES_BASE_URL = "https://vmfnri.helloao.org/api/d/open-cross-ref";
 
@@ -326,26 +327,30 @@ export const loadReferencePassage = async (props: {
   );
 
   const verses: ReferenceVerseText[] = [];
-  chapterData.chapter.content.forEach((content) => {
-    if (
-      content.type === "verse" &&
-      content.number >= reference.verse &&
-      content.number <= (reference.endVerse ?? reference.verse)
-    ) {
-      let verseContent = "";
-      content.content.forEach((verseContentItem) => {
-        if (typeof verseContentItem === "string") {
-          verseContent += verseContentItem;
-        } else if ("text" in verseContentItem) {
-          verseContent += verseContentItem.text;
-        }
-      });
-      const trimmed = verseContent.trim();
-      if (trimmed) {
-        verses.push({ number: content.number, text: trimmed });
-      }
+  let startsParagraph = false;
+  for (const entry of chapterData.chapter.content) {
+    if (entry.type !== "verse") {
+      // A heading isn't quoted, but the reader still breaks the text there.
+      startsParagraph = verses.length > 0;
+      continue;
     }
-  });
+    if (
+      entry.number < reference.verse ||
+      entry.number > (reference.endVerse ?? reference.verse)
+    ) {
+      continue;
+    }
+    const text = versePlainText(entry.content);
+    if (text) {
+      verses.push({
+        number: entry.number,
+        text,
+        content: entry.content,
+        startsParagraph,
+      });
+      startsParagraph = false;
+    }
+  }
 
   return {
     verses,

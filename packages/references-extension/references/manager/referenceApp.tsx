@@ -8,6 +8,7 @@ import {
   type PanePlacement,
   type SeedBibleState,
 } from "@packages/seed-bible/seed-bible/managers";
+import type { AppSettings } from "@packages/seed-bible/seed-bible/managers/SettingsManager";
 import {
   buildBookNames,
   createRefsWithText,
@@ -25,7 +26,7 @@ import type {
   ReferenceSection,
 } from "./interfaces";
 import { signal, useSignal } from "@preact/signals";
-import type { Signal } from "@preact/signals";
+import type { ReadonlySignal, Signal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "preact/hooks";
 import {
   EmptyState,
@@ -221,6 +222,7 @@ interface ReferenceViewProps {
   onShowMore: () => void;
   labelOf: (reference: CrossReference) => string;
   textOf: (reference: CrossReference) => ReferenceText;
+  settings: ReadonlySignal<AppSettings>;
   onGoToChapter: (reference: CrossReference) => void;
   /** Shows the reference's own cross-references in this pane. */
   onOpenReference: (reference: CrossReference) => void;
@@ -490,6 +492,7 @@ const ReferenceApp = (props: {
       },
       labelOf,
       textOf,
+      settings: seedBibleState.settings.settings,
       onGoToChapter: openChapter,
       onOpenReference: openReference,
     };
@@ -535,6 +538,7 @@ function ReferenceAccordion(props: ReferenceViewProps) {
     onShowMore,
     labelOf,
     textOf,
+    settings,
     onGoToChapter,
     onOpenReference,
   } = props;
@@ -686,7 +690,7 @@ function ReferenceAccordion(props: ReferenceViewProps) {
                     className="sb-references-collapsible sb-references-row-body-wrap"
                   >
                     <div className="sb-references-row-body">
-                      <ReferenceBody text={text} />
+                      <ReferenceBody text={text} settings={settings} />
                     </div>
                   </div>
                 </li>
@@ -721,6 +725,7 @@ function ReferenceSplitView(props: ReferenceViewProps) {
     onShowMore,
     labelOf,
     textOf,
+    settings,
     onGoToChapter,
     onOpenReference,
   } = props;
@@ -819,7 +824,7 @@ function ReferenceSplitView(props: ReferenceViewProps) {
                 {labelOf(selected)}
               </button>
             </h3>
-            <ReferenceBody text={textOf(selected)} />
+            <ReferenceBody text={textOf(selected)} settings={settings} />
           </div>
         </div>
 

@@ -1,3 +1,5 @@
+import type { ChapterVerse } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
+
 /** A single cross-reference, as the open-cross-ref API returns it. */
 export interface CrossReference {
   book: string;
@@ -10,7 +12,12 @@ export interface CrossReference {
 /** One verse's text within a cross-reference that may span several verses. */
 export interface ReferenceVerseText {
   number: number;
+  /** The verse as one run of plain text, for a one-line preview. */
   text: string;
+  /** The verse as the Bible API returns it, for laying it out like the reader. */
+  content: ChapterVerse["content"];
+  /** Whether a paragraph or stanza break comes between it and the last verse. */
+  startsParagraph: boolean;
 }
 
 export interface CrossReferenceWithText extends CrossReference {

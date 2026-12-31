@@ -8,8 +8,9 @@ import type {
   Pane,
   SeedBibleState,
 } from "@packages/seed-bible/seed-bible/managers";
+import type { AppSettings } from "@packages/seed-bible/seed-bible/managers/SettingsManager";
 import { useSignal } from "@preact/signals";
-import type { Signal } from "@preact/signals";
+import type { ReadonlySignal, Signal } from "@preact/signals";
 import { useEffect } from "preact/hooks";
 import { useI18n } from "seed-bible/i18n";
 import type { CrossReference } from "./interfaces";
@@ -104,6 +105,7 @@ export function createReferencesDiscoverProvider(deps: {
                   labelOf={labelOf}
                   translationId={translationId}
                   dataManager={context.bibleData}
+                  settings={context.settings.settings}
                   onGo={(reference) =>
                     void context.app.openVerseReference({
                       book: reference.book as BookId,
@@ -150,6 +152,7 @@ function ReferenceDiscoverCard(props: {
   labelOf: (reference: CrossReference) => string;
   translationId: string;
   dataManager: BibleDataManager;
+  settings: ReadonlySignal<AppSettings>;
   onGo: (reference: CrossReference) => void;
   onOpenPane: () => void;
 }) {
@@ -159,6 +162,7 @@ function ReferenceDiscoverCard(props: {
     labelOf,
     translationId,
     dataManager,
+    settings,
     onGo,
     onOpenPane,
   } = props;
@@ -277,6 +281,7 @@ function ReferenceDiscoverCard(props: {
           label={labelOf(selected)}
           translationId={translationId}
           dataManager={dataManager}
+          settings={settings}
           onGo={() => onGo(selected)}
         />
       )}
@@ -290,9 +295,11 @@ function ReferenceQuote(props: {
   label: string;
   translationId: string;
   dataManager: BibleDataManager;
+  settings: ReadonlySignal<AppSettings>;
   onGo: () => void;
 }) {
-  const { reference, label, translationId, dataManager, onGo } = props;
+  const { reference, label, translationId, dataManager, settings, onGo } =
+    props;
   const { t } = useI18n("ext_references");
   const text = useSignal<ReferenceText>({ status: "loading" });
   const translation = useSignal<string | null>(null);
@@ -323,7 +330,11 @@ function ReferenceQuote(props: {
 
   return (
     <figure className="sb-references-quote">
-      <ReferenceBody text={text.value} className="sb-references-quote-text" />
+      <ReferenceBody
+        text={text.value}
+        settings={settings}
+        className="sb-references-quote-text"
+      />
       <figcaption className="sb-references-quote-footer">
         <span className="sb-references-quote-ref">
           {text.value.status === "ready" && translation.value
