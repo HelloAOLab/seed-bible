@@ -6323,6 +6323,68 @@ describe("createPlaylistManager", () => {
         expect(restored.readingState.isExtensionEnabled("playlist")).toBe(true);
       });
 
+      /**
+       * Fails the page's read of the playlist, holds the read that starts
+       * playback until `finishFirstPlayback`, and answers any after those.
+       */
+      const holdFirstPlayback = () => {
+        const found = { success: true, data: twoSteps() };
+        let finishFirstPlayback: () => void = () => {};
+        const reads = [
+          () => Promise.reject(new Error("offline")),
+          () =>
+            new Promise((resolve) => {
+              finishFirstPlayback = () => resolve(found);
+            }),
+        ];
+        getDataMock.mockImplementation(
+          async (_recordName: string, id: string) =>
+            id === "playlist-1"
+              ? (reads.shift()?.() ?? found)
+              : { success: false, errorCode: "data_not_found" }
+        );
+        return { finishFirstPlayback: () => finishFirstPlayback() };
+      };
+
+      it("keeps the reader's place after trying again when the first attempt loads late", async () => {
+        const manager = makeManager(
+          null,
+          undefined,
+          "http://localhost:3000/en/AAB/john/3"
+        );
+        await flush();
+        const { finishFirstPlayback } = holdFirstPlayback();
+        lastNavigation.push("/en/playlist/user-1.playlist-1/my-playlist/1");
+        await flush();
+        expect(manager.playlistPageLoadFailed.value).toBe(true);
+
+        await manager.retryPlaylistPage();
+        await flush();
+        expect(manager.playing.value?.currentIndex.value).toBe(0);
+        await manager.playing.value!.next();
+        finishFirstPlayback();
+        await flush();
+
+        expect(manager.playing.value?.currentIndex.value).toBe(1);
+      });
+
+      it("plays as soon as trying again loads it, though the link's own attempt hangs", async () => {
+        const { finishFirstPlayback } = holdFirstPlayback();
+        const manager = makeManager(null, undefined, STEP_HREF);
+        await manager.initialPlaylistPageLoadPromise;
+        await flush();
+        expect(manager.playlistPageLoadFailed.value).toBe(true);
+
+        void manager.retryPlaylistPage();
+        await flush();
+        expect(manager.playing.value?.currentIndex.value).toBe(1);
+
+        await manager.playing.value!.previous();
+        finishFirstPlayback();
+        await flush();
+        expect(manager.playing.value?.currentIndex.value).toBe(0);
+      });
+
       it("plays after trying again, even when the link's own attempt is still failing", async () => {
         let failFirstPlayback: (error: Error) => void = () => {};
         getDataMock

@@ -3619,10 +3619,15 @@ export function createPlaylistManager(
     });
   };
 
+  /** Numbers each {@link startPlayingLocator}, so the newest one wins. */
+  let latestLocatorStart = 0;
+
   /**
    * Loads a playlist by locator and plays it at `stepIndex` (0-based). Reuses
    * the playlist a playlist page already loaded for the same locator. Resolves
-   * once the reader has moved to that step, so the server can render it.
+   * once the reader has moved to that step, so the server can render it. Does
+   * nothing if a newer call began while this one was loading, so a slow load
+   * can't restart playback the reader has moved on in.
    */
   const startPlayingLocator = async (
     locator: string,
@@ -3634,12 +3639,16 @@ export function createPlaylistManager(
       return;
     }
     const { recordName, address: id } = parsed;
+    const start = ++latestLocatorStart;
     try {
       const loaded = playlistPageLoader.page.peek();
       const playlist =
         loaded?.locator === locator
           ? loaded.item
           : await loadPlaylist(recordName, id);
+      if (start !== latestLocatorStart) {
+        return;
+      }
       const state = startPlayingNow(playlist, stepIndex ?? 0, {
         sharedOpening: true,
       });
@@ -3649,7 +3658,7 @@ export function createPlaylistManager(
     } catch (err) {
       console.error("Failed to load playlist for playback:", err);
       // Nothing plays here any more, so the page loader's failures count again.
-      if (playedLocator.peek() === locator) {
+      if (start === latestLocatorStart && playedLocator.peek() === locator) {
         playedLocator.value = null;
       }
     }
@@ -4645,9 +4654,9 @@ export function createPlaylistManager(
   const retryPlaylistPage = async (): Promise<void> => {
     const locator = playingPathLocator.peek();
     await playlistPageLoader.retry();
-    // The URL's own attempt can still be running, and may yet succeed.
-    await initialPlaybackPromise;
     if (locator && playlistPage.peek()?.locator === locator) {
+      // The URL's own attempt can still be loading; this start replaces it.
+      initialPlaylistLocator.value = null;
       resumePlaybackFromUrl();
     }
   };
