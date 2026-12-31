@@ -377,6 +377,41 @@ describe("ThemeGallery with a Custom Branding theme colors", () => {
     ).toBe(cssColor(DARK_THEME.variables.primaryColor));
   });
 
+  it("draws the strip's pages in the branding's own colors, on both halves of System", () => {
+    const state = createState(
+      makeCustomization([
+        makeBareVariant("v-light", "Morning", LIGHT_THEME.id, {
+          readerBackground: "#fff4e0",
+        }),
+        makeBareVariant("v-dark", "Evening", DARK_THEME.id),
+      ])
+    );
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    act(() => {
+      render(<ThemeGallery state={state} layout="strip" />, container);
+    });
+    cleanup = () => {
+      render(null, container);
+      container.remove();
+    };
+    const morning = cssColor("#fff4e0");
+    const evening = cssColor(DARK_THEME.variables.readerBackground);
+
+    expect(
+      [...container.querySelectorAll(".sb-theme-ready-card")].map((card) => [
+        card.querySelector(".sb-theme-ready-label span")?.textContent,
+        [...card.querySelectorAll<HTMLElement>(".sb-theme-skeleton")].map(
+          (page) => page.style.background
+        ),
+      ])
+    ).toEqual([
+      ["Morning", [morning]],
+      ["Evening", [evening]],
+      ["System", [morning, evening]],
+    ]);
+  });
+
   it("colors the System card's dark half from the dark default, not the first Dark-based theme", () => {
     const { container, cardNamed } = renderWithRealManager({
       ...makeCustomization([

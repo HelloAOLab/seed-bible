@@ -111,6 +111,7 @@ export function MobileSettingsSheet(props: MobileSettingsSheetProps) {
       {!state.app.isMinimalEmbed?.value && (
         <ThemeGallery
           state={state}
+          layout="strip"
           className="sb-mobile-settings-sheet-themes"
           headingClassName="sb-mobile-settings-sheet-section-label"
         />

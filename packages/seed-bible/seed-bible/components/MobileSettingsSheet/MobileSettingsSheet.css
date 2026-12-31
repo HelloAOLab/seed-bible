@@ -10,8 +10,6 @@
 }
 
 .sb-mobile-settings-sheet-themes {
-  --sb-theme-gallery-columns: 3;
-  --sb-theme-preview-aspect-ratio: 1.8;
   margin-bottom: 0.5rem;
 }
 

@@ -7,12 +7,23 @@ import {
   DEFAULT_VERSE_LINE_HEIGHT,
   type SettingsManager,
 } from "@packages/seed-bible/seed-bible/managers/SettingsManager";
-import { createTheme } from "@packages/seed-bible/seed-bible/managers/ThemeManager";
+import {
+  createTheme,
+  DARK_THEME,
+  LIGHT_THEME,
+} from "@packages/seed-bible/seed-bible/managers/ThemeManager";
 
 vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
   const { mockI18nManager } = await import("../testUtils/mockI18n");
   return mockI18nManager();
 });
+
+/** A CSS color as jsdom serializes it, so hex and rgb() compare equal. */
+function cssColor(value: string): string {
+  const probe = document.createElement("div");
+  probe.style.background = value;
+  return probe.style.background;
+}
 
 function createSheetState(isMinimalEmbed: boolean): SeedBibleState {
   const current = signal({
@@ -172,6 +183,23 @@ describe("MobileSettingsSheet — sheet", () => {
     expect(state.settings.settings.value.themeId).toBe("dark");
     expect(selected()).toBe("Dark");
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("draws each theme as a small reader page in that theme's own colors", () => {
+    renderSheet();
+    const pages = (name: string) =>
+      [
+        ...[...sheet()!.querySelectorAll<HTMLElement>(".sb-theme-ready-card")]
+          .find((card) => card.textContent?.includes(name))!
+          .querySelectorAll<HTMLElement>(".sb-theme-skeleton"),
+      ].map((page) => page.style.background);
+    const light = cssColor(LIGHT_THEME.variables.readerBackground);
+    const dark = cssColor(DARK_THEME.variables.readerBackground);
+
+    expect(pages("Light")).toEqual([light]);
+    expect(pages("Dark")).toEqual([dark]);
+    expect(pages("System")).toEqual([light, dark]);
+    expect(sheet()!.querySelector(".sb-theme-ready-swatch")).toBeNull();
   });
 
   it("lets the reader pick one font, and go back to the default", () => {
