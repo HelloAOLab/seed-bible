@@ -41,12 +41,15 @@ export const DARK_WEBSITE_PALETTE: WebsitePalette = {
 };
 
 /** A picture's address, if a page on `https:` can show it. */
-export function websiteImageUrl(value: string | null | undefined) {
+export function websiteImageUrl(
+  value: string | null | undefined,
+  base?: string
+) {
   if (!value) {
     return null;
   }
   try {
-    const url = new URL(value);
+    const url = new URL(value, base);
     return url.protocol === "https:" ? url.href : null;
   } catch {
     return null;
@@ -217,11 +220,15 @@ export function readWebsiteBranding(
   );
 }
 
-/** The same for a white-label deployment, which sets no colors here. */
+/**
+ * The same for a white-label deployment, which sets no colors here. Its logo
+ * can be a path on `siteUrl`, which another website couldn't show as it is.
+ */
 export function getDeploymentWebsiteBranding(
-  branding: BrandingConfig
+  branding: BrandingConfig,
+  siteUrl: string
 ): WebsiteBranding {
-  const url = websiteImageUrl(branding.logo);
+  const url = websiteImageUrl(branding.logo, siteUrl);
   return {
     locator: null,
     name: branding.appName,

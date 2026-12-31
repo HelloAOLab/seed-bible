@@ -145,6 +145,61 @@ describe("WebsiteEmbed", () => {
     expect(chosen("html")).toBe(true);
   });
 
+  it("leaves the script's message to the widget when it would only name the customization", async () => {
+    const messageOf = async (target: WebsiteTarget, url = PLAYLIST_URL) => {
+      await open({ url, target, branding: GRACE });
+      await pick("script");
+      return page().querySelector("script")!.dataset.message;
+    };
+
+    expect(await messageOf(PLAYLIST)).toBe("Seven short readings.");
+    expect(await messageOf({ ...PLAYLIST, description: " " })).toBeUndefined();
+    expect(
+      await messageOf(
+        { kind: "profile", name: "Ada", description: null, imageUrl: null },
+        "https://seedbible.org/?person=ada"
+      )
+    ).toBeUndefined();
+  });
+
+  it("lets a title and description set their own direction in the HTML card", async () => {
+    const title = "رجاء في الشدة";
+    const description = "سبع قراءات قصيرة.";
+    await open({
+      url: PLAYLIST_URL,
+      target: { ...PLAYLIST, name: title, description },
+    });
+    await pick("html");
+
+    const lines = Array.from(page().querySelectorAll('[dir="auto"]'));
+    expect(lines.map((line) => line.textContent)).toEqual([title, description]);
+  });
+
+  it("sends the code from a phone", async () => {
+    const share = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(window.navigator, "share", {
+      configurable: true,
+      value: share,
+    });
+    const width = window.innerWidth;
+    try {
+      window.innerWidth = 390;
+      await act(async () => {
+        window.dispatchEvent(new Event("resize"));
+      });
+      await open();
+      const send = Array.from(container.querySelectorAll("button")).find(
+        (button) => button.textContent?.includes("Send code")
+      );
+      await act(async () => send!.click());
+
+      expect(share).toHaveBeenCalledWith({ text: code() });
+    } finally {
+      window.innerWidth = width;
+      Reflect.deleteProperty(window.navigator, "share");
+    }
+  });
+
   it("starts with the script for a playlist from a customization that isn't on screen", async () => {
     await open({ url: PLAYLIST_URL, target: PLAYLIST });
 

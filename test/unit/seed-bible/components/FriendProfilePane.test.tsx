@@ -938,6 +938,8 @@ describe("the menu in the corner of their card", () => {
 
     act(() => menuItem("Share profile")!.click());
     const sheet = renderModal(state, `share-person-${ADA}`);
+    // It's theirs to put on a website.
+    expect(text(sheet)).not.toContain("Add to a website");
     const shareLink = [...sheet.querySelectorAll("button")].find((b) =>
       b.textContent?.includes("Copy profile link")
     );

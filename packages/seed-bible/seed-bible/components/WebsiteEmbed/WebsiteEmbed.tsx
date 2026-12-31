@@ -286,7 +286,12 @@ export function WebsiteEmbed({ app, url, target, themes }: WebsiteEmbedProps) {
           ? withCustomizationParam(scriptLink(url, target), branding?.locator)
           : href,
         heading: isPassage ? null : words.heading,
-        message: isPassage ? null : words.message,
+        // Our own sentence has the branding's name in it, which goes out of date
+        // when it changes. The widget says one with the current name.
+        message:
+          isPassage || (brandingLocator && !target.description?.trim())
+            ? null
+            : words.message,
         branding,
         brandingLocator,
         picture: pictureOf(target),

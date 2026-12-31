@@ -365,8 +365,8 @@ function buildCard(options: HtmlEmbedOptions): string {
     ...indent(top, 4),
     '    <div style="min-width: 0; overflow-wrap: anywhere">',
     // A link too, because search engines go by a link's own words.
-    `      <a href="${href}" style="color: inherit; font-size: 16px; font-weight: 700; line-height: 1.25; text-decoration: none">${escapeHtml(heading)}</a>`,
-    `      <div${named("message")} style="margin-top: 4px; color: ${muted}">${escapeHtml(message)}</div>`,
+    `      <a href="${href}" dir="auto" style="color: inherit; font-size: 16px; font-weight: 700; line-height: 1.25; text-decoration: none">${escapeHtml(heading)}</a>`,
+    `      <div${named("message")} dir="auto" style="margin-top: 4px; color: ${muted}">${escapeHtml(message)}</div>`,
     // For the slim bar, whose button is too small for the name.
     ...(inCorner && !name.startsWith(heading)
       ? [

@@ -224,5 +224,24 @@ describe("Add to a website from the reader", () => {
     await click("Back");
     expect(dialogTitle()).toBe("Share");
     expect(document.body.textContent).toContain("Copy to clipboard");
+
+    // A window narrowed to a phone's width swaps the dialog for a sheet, which
+    // starts from the list again.
+    await click("Add to a website");
+    const width = window.innerWidth;
+    try {
+      window.innerWidth = 390;
+      await act(async () => {
+        window.dispatchEvent(new Event("resize"));
+      });
+
+      expect(document.body.textContent).toContain("Copy to clipboard");
+      expect(
+        document.querySelector('[role="dialog"]')?.getAttribute("aria-label")
+      ).toBe("Share");
+      expect(document.querySelector('[aria-label="Back"]')).toBeNull();
+    } finally {
+      window.innerWidth = width;
+    }
   });
 });

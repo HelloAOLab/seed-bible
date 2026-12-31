@@ -3366,7 +3366,12 @@ export function createSeedBibleState(
         customizations.activeCustomizationLocator.value
       );
     }
-    return branding ? getDeploymentWebsiteBranding(branding) : null;
+    return branding
+      ? getDeploymentWebsiteBranding(
+          branding,
+          options.config?.publicOrigin ?? window.location.origin
+        )
+      : null;
   });
 
   /** The logo each device scheme shows, before any app icon stands in for it. */

@@ -87,6 +87,18 @@ describe("sharing a reading plan", () => {
     expect(action("Start and share session")).toBeDefined();
   });
 
+  it("offers the plan for websites, by its title", async () => {
+    await openShareSheet();
+    await act(async () => action("Add to a website")!.click());
+
+    expect(document.body.querySelector('[role="dialog"] h2')?.textContent).toBe(
+      "Add this plan to a website"
+    );
+    expect(document.body.querySelector("textarea")!.value).toContain(
+      "Gospels in a month"
+    );
+  });
+
   it("shows a QR code of the reading plan link", async () => {
     await openShareSheet();
     await waitFor(() =>

@@ -51,6 +51,8 @@ export function ProfileMenu(props: {
       website: props.own && {
         kind: "profile",
         name,
+        // Their bio isn't offered: a website's copy would stay up after they
+        // edit or remove it here.
         description: null,
         imageUrl: props.own.pictureUrl,
       },

@@ -1,5 +1,5 @@
 import "./shareModal.css";
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { useI18n } from "../../i18n/I18nManager";
 import type { AppState } from "../../managers/SeedBibleStateManager";
 import type { ModalManager } from "../../managers/ModalManager";
@@ -95,8 +95,7 @@ export const ShareModal = (props: ShareModalProps) => {
   };
 
   const { modalId, modals, website } = props;
-  const showActions = () => {
-    setView("actions");
+  const resetHeader = () => {
     if (modalId) {
       modals.updateModalHeader(modalId, {
         title: { key: "share-sheet-title", defaultValue: "Share" },
@@ -104,6 +103,13 @@ export const ShareModal = (props: ShareModalProps) => {
       });
     }
   };
+  const showActions = () => {
+    setView("actions");
+    resetHeader();
+  };
+  // Crossing the phone width swaps the dialog for a sheet, or back, which
+  // starts this again at the first step while the modal keeps its header.
+  useEffect(() => (view === "website" ? resetHeader : undefined), [view]);
   const showWebsite = (target: WebsiteTarget) => {
     setView("website");
     if (modalId) {
