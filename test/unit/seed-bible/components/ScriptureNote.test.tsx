@@ -36,6 +36,15 @@ const plain: PlaylistItemData = {
   type: "bible-verse",
   ref: { bookId: "GEN", chapter: 1 },
 };
+const video = {
+  url: "https://www.youtube.com/watch?v=abc123",
+  preview: {
+    title: "Creation",
+    imageUrl: "https://i.ytimg.com/vi/abc123/hq.jpg",
+  },
+};
+const videoOnly: PlaylistItemData = { ...plain, video } as PlaylistItemData;
+const notedVideo: PlaylistItemData = { ...noted, video } as PlaylistItemData;
 const text: PlaylistItemData = { type: "html", html: "<p>Pause here</p>" };
 
 function playlist(items: PlaylistItemData[]): SimplePlaylist {
@@ -164,6 +173,28 @@ describe("ScriptureNoteSheet", () => {
     expect(sheet()?.textContent).toContain("Listen for 'and God said'");
     expect(sheet()?.querySelector(".sb-scripture-note-body")).toBeNull();
     expect(sheet()?.querySelector("button")).toBeNull();
+  });
+
+  it("shows a step's video alone when it has no note, and nothing once it plays", () => {
+    const playing = createPlayingState([playlist([videoOnly])]);
+    act(() => {
+      render(
+        <ScriptureNoteSheet
+          playing={playing}
+          resolveBookName={resolveBookName}
+        />,
+        container
+      );
+    });
+    expect(sheet()?.textContent).toContain("Genesis 1");
+    const play = sheet()!.querySelector<HTMLButtonElement>(
+      '[aria-label="Play video: Creation"]'
+    )!;
+
+    act(() => play.click());
+
+    expect(playing.stepVideoInPlayer.value).toBe(true);
+    expect(sheet()).toBeNull();
   });
 
   it("collapses to its title, and opens again on the next noted step", async () => {
@@ -571,6 +602,85 @@ describe("ScriptureNotePopover", () => {
     act(() => button("Hide note")!.click());
     await act(() => playing.next());
     await waitFor(() => !!popover());
+  });
+
+  describe("with a video", () => {
+    const poster = () =>
+      popover()?.querySelector<HTMLButtonElement>(
+        '[aria-label="Play video: Creation"]'
+      );
+
+    it("shows it below the note, and closes when the reader plays it", async () => {
+      layOutReader({ 16: 140, 17: 180 });
+      const playing = createPlayingState([playlist([notedVideo])]);
+      renderPopover(playing);
+      await waitFor(() => !!popover()?.querySelector("strong"));
+
+      const note = popover()!.querySelector("strong")!;
+      expect(
+        note.compareDocumentPosition(poster()!) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+      expect(poster()!.querySelector("img")!.src).toBe(video.preview.imageUrl);
+
+      act(() => poster()!.click());
+
+      expect(playing.stepVideoInPlayer.value).toBe(true);
+      expect(popover()).toBeNull();
+    });
+
+    it("shows just the note while the video is in the player", async () => {
+      layOutReader({ 16: 140, 17: 180 });
+      const playing = createPlayingState([playlist([notedVideo])]);
+      renderPopover(playing);
+      await waitFor(() => !!poster());
+      act(() => poster()!.click());
+
+      act(() => playing.setNoteExpanded(true));
+      await waitFor(() => !!popover()?.querySelector("strong"));
+
+      expect(poster()).toBeFalsy();
+    });
+
+    it("shows it alone when the step has no note", async () => {
+      layOutReader({ 1: 140 });
+      const playing = createPlayingState([playlist([videoOnly])]);
+      renderPopover(playing);
+      await waitFor(() => !!poster());
+
+      expect(popover()!.getAttribute("aria-label")).toBe("Video on Genesis 1");
+      act(() => button("Hide video")!.click());
+      expect(popover()).toBeNull();
+    });
+
+    it("shows a compare step's, leaving its note to the passages", async () => {
+      layOutReader({ 16: 140, 17: 180 });
+      const playing = createPlayingState([
+        playlist([
+          {
+            ...notedVideo,
+            compare: { ref: { bookId: "GEN", chapter: 1 } },
+          } as PlaylistItemData,
+        ]),
+      ]);
+      renderPopover(playing);
+      await waitFor(() => !!poster());
+
+      expect(popover()!.textContent).not.toContain("God so loved");
+    });
+
+    it("names what the toolbar's tab brings back", () => {
+      const playing = createPlayingState([playlist([notedVideo, videoOnly])]);
+      act(() => render(<ScriptureNoteShowTab playing={playing} />, container));
+      expect(container.textContent).toBe("");
+
+      act(() => playing.setNoteExpanded(false));
+      expect(container.textContent).toContain("Show note and video");
+
+      act(() => playing.playStepVideo());
+      expect(container.textContent).toContain("Show note");
+      expect(container.textContent).not.toContain("video");
+    });
   });
 
   it("heads a titled note with its title and the passage it's about", async () => {

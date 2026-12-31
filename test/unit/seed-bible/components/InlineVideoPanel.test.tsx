@@ -65,6 +65,7 @@ describe("a playing scripture step's video in the inline player", () => {
     const play = (tabId: string, url: string) => {
       const step = signal(stepWith(url));
       const visit = signal(1);
+      const inPlayer = signal(false);
       act(() => {
         stops.push(
           startPlaylistStepVideo({
@@ -74,9 +75,10 @@ describe("a playing scripture step's video in the inline player", () => {
             tabId: () => tabId,
             selectedTabId: () => selectedTab.value,
             onScreenTabIds: () => [selectedTab.value],
-            hidden: signal(false),
+            inPlayer,
           })
         );
+        inPlayer.value = true;
       });
       return (nextUrl: string) => {
         act(() => {

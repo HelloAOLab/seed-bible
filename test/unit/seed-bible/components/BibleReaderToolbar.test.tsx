@@ -6372,61 +6372,6 @@ describe("BibleReaderToolbar — compact embed", () => {
     expect(container.querySelector('[aria-label="Stop"]')).toBeNull();
   });
 
-  it("offers a closed step video above the phone's navigation, with or without a note", async () => {
-    const state = await renderToolbar({ width: MOBILE_VIEWPORT_WIDTH });
-    const video = { url: "https://www.youtube.com/watch?v=abc123" };
-    await act(async () => {
-      state.playlists.startPlaying(
-        {
-          id: "p",
-          title: "P",
-          description: null,
-          items: [
-            {
-              type: "bible-verse",
-              ref: { bookId: "GEN", chapter: 1, verse: 1 },
-              video,
-            },
-            {
-              type: "bible-verse",
-              ref: { bookId: "GEN", chapter: 1, verse: 2 },
-              note: "<p>A note</p>",
-              video,
-            },
-          ],
-        },
-        0,
-        { history: false, openItem: true }
-      );
-    });
-    const sheets = () =>
-      container.querySelectorAll(
-        ".sb-reader-floating-nav .sb-scripture-note-sheet"
-      );
-    const showVideo = () =>
-      Array.from(
-        container.querySelectorAll<HTMLButtonElement>(
-          ".sb-scripture-note-sheet button"
-        )
-      ).find((button) => button.textContent?.includes("Show video"));
-    expect(state.discover.inlineVideo.value?.url).toBe(video.url);
-    expect(sheets()).toHaveLength(0);
-
-    act(() => state.discover.closeInlineVideo());
-    act(() => showVideo()!.click());
-    expect(state.discover.inlineVideo.value?.url).toBe(video.url);
-    expect(sheets()).toHaveLength(0);
-
-    await act(() => state.playlists.playing.value!.next());
-    expect(showVideo()).toBeUndefined();
-    act(() => state.discover.closeInlineVideo());
-    // One sheet holds both, so they don't cover each other.
-    expect(sheets()).toHaveLength(1);
-    expect(sheets()[0]!.textContent).toContain("Genesis 1:2");
-    act(() => showVideo()!.click());
-    expect(state.discover.inlineVideo.value?.url).toBe(video.url);
-  });
-
   it("reserves room below the chapter for a playing passage's note sheet", async () => {
     // jsdom does no layout and has no ResizeObserver: stand in for both, with
     // the nav 50px tall and the note sheet above it 300px.
@@ -6852,7 +6797,7 @@ describe("BibleReaderToolbar — a playing passage's hidden note on desktop", ()
     expect(showNote()).toBeNull();
   });
 
-  it("offers Show video on the toolbar once the step's video is closed", async () => {
+  it("offers Show video on the toolbar once the step's video is closed in the player", async () => {
     const state = await createTestSeedBibleState();
     await act(async () => {
       window.dispatchEvent(new Event("resize"));
@@ -6876,7 +6821,6 @@ describe("BibleReaderToolbar — a playing passage's hidden note on desktop", ()
             {
               type: "bible-verse",
               ref: { bookId: "GEN", chapter: 1, verse: 1 },
-              note: "<p>A note</p>",
               video: { url },
             },
           ],
@@ -6885,22 +6829,22 @@ describe("BibleReaderToolbar — a playing passage's hidden note on desktop", ()
         { history: false }
       );
     });
-    const tabs = () =>
-      Array.from(
-        container.querySelectorAll<HTMLButtonElement>(
-          ".sb-reader-toolbar .sb-scripture-note-show-tab"
-        )
+    const playing = state.playlists.playing.value!;
+    const tab = () =>
+      container.querySelector<HTMLButtonElement>(
+        ".sb-reader-toolbar .sb-scripture-note-show-tab"
       );
+
+    act(() => playing.playStepVideo());
     expect(state.discover.inlineVideo.value?.url).toBe(url);
-    expect(tabs()).toHaveLength(0);
+    expect(tab()).toBeNull();
 
     act(() => state.discover.closeInlineVideo());
-    expect(tabs()).toHaveLength(1);
-    expect(tabs()[0]!.textContent).toContain("Show video");
+    expect(tab()?.textContent).toContain("Show video");
 
-    act(() => tabs()[0]!.click());
-    expect(state.discover.inlineVideo.value?.url).toBe(url);
-    expect(tabs()).toHaveLength(0);
+    act(() => tab()!.click());
+    expect(playing.noteExpanded.value).toBe(true);
+    expect(tab()).toBeNull();
   });
 
   it("carries a playlist scripture step's note and bars on the toolbar, and hides on the editor's other pages", async () => {

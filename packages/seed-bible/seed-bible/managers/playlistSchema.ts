@@ -54,7 +54,7 @@ export const BibleVersePlaylistItem = z.object({
   /** Optional plain-text heading for the note, shown above it. */
   noteTitle: z.string().optional(),
   /**
-   * A video shown with the passage while it plays, in the reader's inline
+   * A video shown with the passage's note, which plays in the reader's inline
    * player. Its preview is fetched when it's saved, as a link item's is.
    */
   video: z

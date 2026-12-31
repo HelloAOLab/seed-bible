@@ -11,6 +11,7 @@ import {
 import { PlaylistHtmlContent } from "../PlaylistHtmlContent/PlaylistHtmlContent";
 import { playlistItemLabel } from "../playlistItemLabel";
 import { MaterialIcon } from "../icons";
+import { safeImageUrl } from "../../managers/safeImageUrl";
 import { computePopover, type Rect } from "../Tutorial/Tutorial";
 import {
   findScrollContainer,
@@ -30,6 +31,77 @@ export function currentScriptureNoteItem(
 ): ScriptureItem | null {
   const item = playing?.currentItem.value ?? null;
   return hasScriptureNote(item) && !item.compare ? item : null;
+}
+
+interface StepPopup {
+  item: ScriptureItem;
+  /** False for a video alone; a compare step's note is below its passages. */
+  hasNote: boolean;
+  /** The step's video, unless it's in the reader's player. */
+  video: ScriptureItem["video"];
+}
+
+/** What the playing step's popup holds, or null when it has nothing to show. */
+function currentStepPopup(playing: PlayingState): StepPopup | null {
+  const item = playing.currentItem.value;
+  if (item?.type !== "bible-verse") return null;
+  const hasNote = !!currentScriptureNoteItem(playing);
+  const video = playing.stepVideoInPlayer.value ? undefined : item.video;
+  return hasNote || video ? { item, hasNote, video } : null;
+}
+
+/**
+ * A step's video before it plays: its picture under a play button, and its
+ * title. Pressing it closes the popup and plays the video in the reader's
+ * player.
+ */
+function StepVideoPoster(props: {
+  video: NonNullable<ScriptureItem["video"]>;
+  playing: PlayingState;
+}) {
+  const { video, playing } = props;
+  const { t } = useI18n();
+  const title = video.preview?.title || video.url;
+  const image = safeImageUrl(video.preview?.imageUrl);
+  return (
+    <button
+      type="button"
+      className="sb-step-video-poster"
+      aria-label={t("playlist-scripture-video-play", {
+        defaultValue: "Play video: {{title}}",
+        title,
+      })}
+      onClick={playing.playStepVideo}
+    >
+      <span className="sb-step-video-poster-frame">
+        {image ? <img src={image} alt="" /> : null}
+        <MaterialIcon className="sb-step-video-poster-play">
+          play_arrow
+        </MaterialIcon>
+      </span>
+      <span className="sb-step-video-poster-title" dir="auto">
+        {title}
+      </span>
+    </button>
+  );
+}
+
+/** The scrolling part of a step's popup: its note, then its video. */
+function StepPopupBody(props: { popup: StepPopup; playing: PlayingState }) {
+  const { popup, playing } = props;
+  const { item, hasNote, video } = popup;
+  return (
+    <div className="sb-scripture-note-body">
+      {hasNote && item.note?.trim() ? (
+        <PlaylistHtmlContent
+          html={item.note}
+          onReferenceClick={(ref) => void playing.visitReference(ref)}
+          onStepClick={(index) => void playing.jumpTo(index)}
+        />
+      ) : null}
+      {video ? <StepVideoPoster video={video} playing={playing} /> : null}
+    </div>
+  );
 }
 
 /**
@@ -71,6 +143,8 @@ const DOCK_INSET = 16;
  * scrolls inside it; with less room than this it docks in the corner instead.
  */
 const MIN_UNDERNEATH_HEIGHT = 160;
+/** The same with a video in the popover, whose picture needs to be in view. */
+const MIN_UNDERNEATH_HEIGHT_WITH_VIDEO = 260;
 /**
  * The least height, in rem, a note can be squeezed to by a player above the
  * text: its heading, its buttons and about two lines between them.
@@ -208,7 +282,8 @@ function placePopover(
   root: HTMLElement,
   item: ScriptureItem,
   measured: { w: number; h: number } | null,
-  pointAtPassage: boolean
+  pointAtPassage: boolean,
+  minUnderneath: number
 ): Placement | null {
   const visibleFrame = visibleReaderBox(root);
   if (!visibleFrame) return null;
@@ -300,7 +375,7 @@ function placePopover(
     // Underneath, capped to the room left below the passage so a long note
     // scrolls there rather than giving up the spot.
     const room = size.h - (rect.top + rect.height) - POPOVER_GAP - DOCK_INSET;
-    if (room >= MIN_UNDERNEATH_HEIGHT) {
+    if (room >= minUnderneath) {
       const height = Math.min(measured?.h || room, room);
       const under = computePopover(
         rect,
@@ -362,7 +437,7 @@ function sameJson(a: unknown, b: unknown): boolean {
 }
 
 /**
- * Desktop: the playing scripture item's note in a coachmark-style popover that
+ * Desktop: the playing scripture item's note and video in a coachmark-style popover that
  * points at the passage in this reader, with previous/next to step through the
  * playlist. Unlike the tutorial it has no backdrop — the reader stays usable —
  * and it can be hidden for the current step, which lets the passage's
@@ -374,13 +449,13 @@ export function ScriptureNotePopover(props: {
   resolveBookName: (bookId: string) => string;
 }) {
   const { playing, readerRef, resolveBookName } = props;
-  const item = currentScriptureNoteItem(playing);
+  const popup = currentStepPopup(playing);
   const step = playing.currentIndex.value;
   // Keyed on the step so each note is placed afresh.
-  return item ? (
+  return popup ? (
     <ScriptureNotePopoverBody
       key={step}
-      item={item}
+      popup={popup}
       playing={playing}
       readerRef={readerRef}
       resolveBookName={resolveBookName}
@@ -389,12 +464,16 @@ export function ScriptureNotePopover(props: {
 }
 
 function ScriptureNotePopoverBody(props: {
-  item: ScriptureItem;
+  popup: StepPopup;
   playing: PlayingState;
   readerRef: RefObject<HTMLElement>;
   resolveBookName: (bookId: string) => string;
 }) {
-  const { item, playing, readerRef, resolveBookName } = props;
+  const { popup, playing, readerRef, resolveBookName } = props;
+  const { item, hasNote, video } = popup;
+  const minUnderneath = video
+    ? MIN_UNDERNEATH_HEIGHT_WITH_VIDEO
+    : MIN_UNDERNEATH_HEIGHT;
   const { t, isRtl } = useI18n();
   const hidden = !playing.noteExpanded.value;
   const away = playing.awayFromStep.value;
@@ -402,10 +481,10 @@ function ScriptureNotePopoverBody(props: {
    * Whether the reader shows the step's passage, so there's something to
    * point at. Not while it's away at a passage the note links to, nor once
    * its chapter has been left some other way (the step's verse numbers would
-   * match the wrong verses there).
+   * match the wrong verses there), nor beside a compare step's passages.
    */
   const pointAtPassage = (): boolean => {
-    if (playing.awayFromStep.peek()) return false;
+    if (item.compare || playing.awayFromStep.peek()) return false;
     const loaded = playing.tab?.readingState.chapterData.peek();
     return (
       !loaded ||
@@ -440,7 +519,13 @@ function ScriptureNotePopoverBody(props: {
         }
       }
       const next = root
-        ? placePopover(root, item, measuredRef.current, pointAtPassage())
+        ? placePopover(
+            root,
+            item,
+            measuredRef.current,
+            pointAtPassage(),
+            minUnderneath
+          )
         : null;
       setPlacement((prev) => (sameJson(prev, next) ? prev : next));
     };
@@ -492,7 +577,7 @@ function ScriptureNotePopoverBody(props: {
       window.removeEventListener("scroll", schedule, true);
       if (frameRequest) cancelAnimationFrame(frameRequest);
     };
-  }, [hidden, away, item, readerRef]);
+  }, [hidden, away, item, readerRef, minUnderneath]);
 
   // The first placement uses a guessed height; re-place once the real one is
   // known so a tall note doesn't run past the reader.
@@ -508,7 +593,8 @@ function ScriptureNotePopoverBody(props: {
         root,
         item,
         measuredRef.current,
-        pointAtPassage()
+        pointAtPassage(),
+        minUnderneath
       );
       setPlacement((current) => (sameJson(current, next) ? current : next));
     }
@@ -541,10 +627,17 @@ function ScriptureNotePopoverBody(props: {
         }`}
         style={placement.style}
         role="dialog"
-        aria-label={t("playlist-scripture-note-aria", {
-          defaultValue: "Note on {{passage}}",
-          passage: label,
-        })}
+        aria-label={
+          hasNote
+            ? t("playlist-scripture-note-aria", {
+                defaultValue: "Note on {{passage}}",
+                passage: label,
+              })
+            : t("playlist-scripture-video-aria", {
+                defaultValue: "Video on {{passage}}",
+                passage: label,
+              })
+        }
       >
         {placement.side ? (
           <span
@@ -554,23 +647,27 @@ function ScriptureNotePopoverBody(props: {
           />
         ) : null}
         <div className="sb-scripture-note-header">
-          <NoteHeading title={item.noteTitle} passage={label} as="h3" />
+          <NoteHeading
+            title={hasNote ? item.noteTitle : undefined}
+            passage={label}
+            as="h3"
+          />
           <CloseButton
             size="sm"
-            label={t("playlist-scripture-note-hide", {
-              defaultValue: "Hide note",
-            })}
+            label={
+              hasNote
+                ? t("playlist-scripture-note-hide", {
+                    defaultValue: "Hide note",
+                  })
+                : t("playlist-scripture-video-hide", {
+                    defaultValue: "Hide video",
+                  })
+            }
             onClose={() => playing.setNoteExpanded(false)}
           />
         </div>
-        {item.note?.trim() ? (
-          <div className="sb-scripture-note-body">
-            <PlaylistHtmlContent
-              html={item.note}
-              onReferenceClick={(ref) => void playing.visitReference(ref)}
-              onStepClick={(index) => void playing.jumpTo(index)}
-            />
-          </div>
+        {video || item.note?.trim() ? (
+          <StepPopupBody popup={popup} playing={playing} />
         ) : null}
         {away ? <ReturnToStepButton playing={playing} /> : null}
         <div className="sb-scripture-note-actions">
@@ -611,15 +708,16 @@ function ScriptureNotePopoverBody(props: {
 }
 
 /**
- * Desktop: brings back a note hidden with `ScriptureNotePopover`'s close
- * button. A tab on the reader toolbar's top edge (a child of it, at
+ * Desktop: brings back a note or video hidden with `ScriptureNotePopover`'s
+ * close button, or a video closed in the reader's player. A tab on the reader toolbar's top edge (a child of it, at
  * `bottom: 100%`), so it stays with the toolbar rather than wherever the note
  * was, and never drifts over another pane.
  */
 export function ScriptureNoteShowTab(props: { playing: PlayingState }) {
   const { playing } = props;
   const { t, isRtl } = useI18n();
-  if (!currentScriptureNoteItem(playing) || playing.noteExpanded.value) {
+  const popup = currentStepPopup(playing);
+  if (!popup || playing.noteExpanded.value) {
     return null;
   }
   return (
@@ -631,102 +729,36 @@ export function ScriptureNoteShowTab(props: { playing: PlayingState }) {
       dir={isRtl ? "rtl" : "ltr"}
       onClick={() => playing.setNoteExpanded(true)}
     >
-      {t("playlist-scripture-note-show", { defaultValue: "Show note" })}
+      {!popup.video
+        ? t("playlist-scripture-note-show", { defaultValue: "Show note" })
+        : popup.hasNote
+          ? t("playlist-scripture-note-and-video-show", {
+              defaultValue: "Show note and video",
+            })
+          : t("playlist-scripture-video-show", { defaultValue: "Show video" })}
       <MaterialIcon>keyboard_arrow_up</MaterialIcon>
     </button>
   );
 }
 
 /**
- * Desktop: brings back the step's video once the reader has closed it, the way
- * `ScriptureNoteShowTab` does its note.
- */
-export function StepVideoShowTab(props: { playing: PlayingState }) {
-  const { playing } = props;
-  const { t, isRtl } = useI18n();
-  if (!playing.stepVideoHidden.value) {
-    return null;
-  }
-  return (
-    <button
-      type="button"
-      className="sb-scripture-note-show-tab"
-      dir={isRtl ? "rtl" : "ltr"}
-      onClick={() => {
-        playing.stepVideoHidden.value = false;
-      }}
-    >
-      {t("playlist-scripture-video-show", { defaultValue: "Show video" })}
-      <MaterialIcon>keyboard_arrow_up</MaterialIcon>
-    </button>
-  );
-}
-
-/** Mobile: `StepVideoShowTab` as a row of the note sheet. */
-function StepVideoShowRow(props: { playing: PlayingState }) {
-  const { playing } = props;
-  const { t } = useI18n();
-  if (!playing.stepVideoHidden.value) {
-    return null;
-  }
-  return (
-    <div className="sb-scripture-note-sheet-bar">
-      <button
-        type="button"
-        className="sb-scripture-note-sheet-header"
-        onClick={() => {
-          playing.stepVideoHidden.value = false;
-        }}
-      >
-        <MaterialIcon className="sb-scripture-note-sheet-icon">
-          smart_display
-        </MaterialIcon>
-        <span className="sb-scripture-note-title">
-          {t("playlist-scripture-video-show", { defaultValue: "Show video" })}
-        </span>
-        <MaterialIcon className="sb-scripture-note-sheet-chevron">
-          expand_less
-        </MaterialIcon>
-      </button>
-    </div>
-  );
-}
-
-/**
- * Mobile: the playing scripture item's note in a sheet that sits directly on
+ * Mobile: the playing scripture item's note and video in a sheet that sits directly on
  * top of the floating chapter navigation, so the playlist's previous/next stay
  * reachable underneath. It can be collapsed to its title bar for the current
  * step, which lets the passage's highlight fade (see
- * `PlayingState.setNoteExpanded`). A step video the reader closed adds a row
- * that brings it back, on its own when the step has no note.
+ * `PlayingState.setNoteExpanded`).
  */
 export function ScriptureNoteSheet(props: {
   playing: PlayingState;
   resolveBookName: (bookId: string) => string;
 }) {
   const { playing, resolveBookName } = props;
-  const { t, isRtl } = useI18n();
-  const item = currentScriptureNoteItem(playing);
+  const popup = currentStepPopup(playing);
   const step = playing.currentIndex.value;
-  const current = playing.currentItem.value;
-  if (!item && current && playing.stepVideoHidden.value) {
-    return (
-      <section
-        dir={isRtl ? "rtl" : "ltr"}
-        className="sb-scripture-note-sheet"
-        aria-label={t("playlist-scripture-video-aria", {
-          defaultValue: "Video on {{passage}}",
-          passage: playlistItemLabel(current, t, resolveBookName),
-        })}
-      >
-        <StepVideoShowRow playing={playing} />
-      </section>
-    );
-  }
-  return item ? (
+  return popup ? (
     <ScriptureNoteSheetBody
       key={step}
-      item={item}
+      popup={popup}
       playing={playing}
       resolveBookName={resolveBookName}
     />
@@ -734,18 +766,26 @@ export function ScriptureNoteSheet(props: {
 }
 
 function ScriptureNoteSheetBody(props: {
-  item: ScriptureItem;
+  popup: StepPopup;
   playing: PlayingState;
   resolveBookName: (bookId: string) => string;
 }) {
-  const { item, playing, resolveBookName } = props;
+  const { popup, playing, resolveBookName } = props;
+  const { item, hasNote, video } = popup;
   const { t, isRtl } = useI18n();
   const collapsed = !playing.noteExpanded.value;
   const label = playlistItemLabel(item, t, resolveBookName);
-  const hasBody = !!item.note?.trim();
+  const hasBody = !!video || !!item.note?.trim();
+  const heading = (
+    <NoteHeading
+      title={hasNote ? item.noteTitle : undefined}
+      passage={label}
+      as="span"
+    />
+  );
   const icon = (
     <MaterialIcon className="sb-scripture-note-sheet-icon">
-      sticky_note_2
+      {hasNote ? "sticky_note_2" : "smart_display"}
     </MaterialIcon>
   );
 
@@ -757,12 +797,18 @@ function ScriptureNoteSheetBody(props: {
       className={`sb-scripture-note-sheet${
         collapsed ? " sb-scripture-note-sheet--collapsed" : ""
       }`}
-      aria-label={t("playlist-scripture-note-aria", {
-        defaultValue: "Note on {{passage}}",
-        passage: label,
-      })}
+      aria-label={
+        hasNote
+          ? t("playlist-scripture-note-aria", {
+              defaultValue: "Note on {{passage}}",
+              passage: label,
+            })
+          : t("playlist-scripture-video-aria", {
+              defaultValue: "Video on {{passage}}",
+              passage: label,
+            })
+      }
     >
-      <StepVideoShowRow playing={playing} />
       <div className="sb-scripture-note-sheet-bar">
         {hasBody ? (
           <button
@@ -772,7 +818,7 @@ function ScriptureNoteSheetBody(props: {
             onClick={() => playing.setNoteExpanded(collapsed)}
           >
             {icon}
-            <NoteHeading title={item.noteTitle} passage={label} as="span" />
+            {heading}
             <MaterialIcon className="sb-scripture-note-sheet-chevron">
               {collapsed ? "expand_less" : "expand_more"}
             </MaterialIcon>
@@ -781,7 +827,7 @@ function ScriptureNoteSheetBody(props: {
           // A title-only note is all header, with nothing to collapse.
           <div className="sb-scripture-note-sheet-header">
             {icon}
-            <NoteHeading title={item.noteTitle} passage={label} as="span" />
+            {heading}
           </div>
         )}
         {/* Beside the header rather than in the body, so it's there even with
@@ -791,13 +837,7 @@ function ScriptureNoteSheetBody(props: {
         ) : null}
       </div>
       {hasBody && !collapsed ? (
-        <div className="sb-scripture-note-body">
-          <PlaylistHtmlContent
-            html={item.note!}
-            onReferenceClick={(ref) => void playing.visitReference(ref)}
-            onStepClick={(index) => void playing.jumpTo(index)}
-          />
-        </div>
+        <StepPopupBody popup={popup} playing={playing} />
       ) : null}
     </section>
   );

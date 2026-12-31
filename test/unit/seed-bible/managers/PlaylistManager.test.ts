@@ -4001,17 +4001,24 @@ describe("createPlaylistManager", () => {
       video: { url },
     });
 
-    it("is shown paused in the playlist's tab, and goes when playback stops", async () => {
+    it("plays in the playlist's tab once asked for, and goes when playback stops", async () => {
       const manager = makeManager("user-1");
       await flush();
 
       manager.startPlaying(makePlaylist({ items: [videoStep(VIDEO_URL)] }));
+      const playing = manager.playing.value!;
+      expect(lastDiscover.inlineVideo.value).toBeNull();
+      expect(playing.noteExpanded.value).toBe(true);
 
+      playing.playStepVideo();
+
+      // Its popup makes way for the player.
+      expect(playing.noteExpanded.value).toBe(false);
       expect(lastDiscover.inlineVideo.value).toMatchObject({
         url: VIDEO_URL,
         fromPlaylist: true,
       });
-      expect(lastDiscover.inlineVideoPaused.value).toBe(true);
+      expect(lastDiscover.inlineVideoPaused.value).toBe(false);
       expect(lastDiscover.inlineVideoTabId.value).toBe("tab-1");
 
       manager.stopPlaying();
@@ -4030,6 +4037,7 @@ describe("createPlaylistManager", () => {
           ],
         })
       );
+      manager.playing.value!.playStepVideo();
       expect(lastDiscover.inlineVideo.value?.url).toBe(VIDEO_URL);
 
       await manager.playing.value!.next();
@@ -4060,8 +4068,10 @@ describe("createPlaylistManager", () => {
       );
       const playing = manager.playing.value!;
       await playing.next();
+      playing.playStepVideo();
       expect(lastDiscover.inlineVideo.value?.url).toBe(VIDEO_URL);
       lastDiscover.closeInlineVideo();
+      expect(playing.noteExpanded.value).toBe(false);
       return playing;
     }
 
@@ -4083,21 +4093,43 @@ describe("createPlaylistManager", () => {
       expect(lastDiscover.inlineVideo.value).toBeNull();
     });
 
-    it("comes back when the reader leaves its step and returns", async () => {
+    it("is offered in the open popup again when the reader leaves its step and returns", async () => {
       const playing = await closeOnSecondStep();
 
       await playing.next();
       await playing.previous();
 
-      expect(lastDiscover.inlineVideo.value?.url).toBe(VIDEO_URL);
+      expect(playing.noteExpanded.value).toBe(true);
+      expect(playing.stepVideoInPlayer.value).toBe(false);
+      expect(lastDiscover.inlineVideo.value).toBeNull();
     });
 
-    it("comes back on the next step when that step is the same", async () => {
+    it("is offered in the next step's open popup when that step is the same", async () => {
       const playing = await closeOnSecondStep(videoStep(VIDEO_URL, 2));
 
       await playing.next();
 
+      expect(playing.noteExpanded.value).toBe(true);
+      expect(lastDiscover.inlineVideo.value).toBeNull();
+    });
+
+    it("doesn't open a popup in the reader's face when they close a video that carried on into this step", async () => {
+      const manager = makeManager("user-1");
+      await flush();
+      manager.startPlaying(
+        makePlaylist({
+          items: [videoStep(VIDEO_URL, 1), videoStep(VIDEO_URL, 2)],
+        })
+      );
+      const playing = manager.playing.value!;
+      playing.playStepVideo();
+      await playing.next();
       expect(lastDiscover.inlineVideo.value?.url).toBe(VIDEO_URL);
+
+      lastDiscover.closeInlineVideo();
+
+      expect(playing.stepVideoInPlayer.value).toBe(false);
+      expect(playing.noteExpanded.value).toBe(false);
     });
 
     it("comes back to a tab's playlist when that tab is selected again", async () => {
@@ -4111,10 +4143,12 @@ describe("createPlaylistManager", () => {
       manager.startPlaying(
         makePlaylist({ id: "a", items: [videoStep(VIDEO_URL)] })
       );
+      manager.playing.value!.playStepVideo();
       tabsManager.selectedTabId.value = "tab-2";
       manager.startPlaying(
         makePlaylist({ id: "b", items: [videoStep(OTHER_VIDEO_URL)] })
       );
+      manager.playing.value!.playStepVideo();
       expect(lastDiscover.inlineVideo.value?.url).toBe(OTHER_VIDEO_URL);
       expect(lastDiscover.inlineVideoTabId.value).toBe("tab-2");
 

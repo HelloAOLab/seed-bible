@@ -1,4 +1,4 @@
-import { batch, signal } from "@preact/signals";
+import { batch, signal, type Signal } from "@preact/signals";
 import { afterEach, describe, expect, it } from "vitest";
 import { createDiscoverManager } from "@packages/seed-bible/seed-bible/managers/DiscoverManager";
 import { startDiscoverVideoReturn } from "@packages/seed-bible/seed-bible/managers/discoverVideoReturn";
@@ -25,7 +25,7 @@ afterEach(() => {
   for (const stop of stops.splice(0)) stop();
 });
 
-/** Playlists play in the tabs given, each on a step with a video. */
+/** Playlists play in the tabs given, each on a step whose video was played. */
 function setup(playlistTabs = ["tab-a"]) {
   const selected = signal("tab-a");
   const onScreen = signal(["tab-a"]);
@@ -34,6 +34,7 @@ function setup(playlistTabs = ["tab-a"]) {
     modals: createModalManager(),
     selectedTabId: () => selected.peek(),
   });
+  const played = new Map<string, Signal<boolean>>();
   const playlists = new Map(
     playlistTabs.map((tabId) => {
       const item = signal<PlaylistItemData | null>({
@@ -41,6 +42,7 @@ function setup(playlistTabs = ["tab-a"]) {
         ref: { bookId: "GEN", chapter: 1 },
         video: { url: STEP_VIDEO_URL },
       });
+      const inPlayer = signal(false);
       stops.push(
         startPlaylistStepVideo({
           discover,
@@ -49,9 +51,11 @@ function setup(playlistTabs = ["tab-a"]) {
           tabId: () => tabId,
           selectedTabId: () => selected.value,
           onScreenTabIds: () => onScreen.value,
-          hidden: signal(false),
+          inPlayer,
         })
       );
+      inPlayer.value = true;
+      played.set(tabId, inPlayer);
       return [tabId, item] as const;
     })
   );
@@ -76,7 +80,18 @@ function setup(playlistTabs = ["tab-a"]) {
     expect(discover.inlineVideo.value?.url).toBe(STEP_VIDEO_URL);
     expect(discover.inlineVideoTabId.value).toBe(tabId);
   };
-  return { discover, playlists, select, closeTab, expectStepVideoIn };
+  /** The reader plays the video of the step a tab's playlist is on. */
+  const playStepVideo = (tabId: string) => {
+    played.get(tabId)!.value = true;
+  };
+  return {
+    discover,
+    playlists,
+    playStepVideo,
+    select,
+    closeTab,
+    expectStepVideoIn,
+  };
 }
 
 describe("a Discover video replaced by a playlist in another tab", () => {
@@ -212,7 +227,7 @@ describe("a Discover video replaced by a playlist in another tab", () => {
   });
 
   it("isn't brought back when the playlist playing in its own tab replaced it", () => {
-    const { discover, playlists, select } = setup();
+    const { discover, playlists, playStepVideo, select } = setup();
     playlists.get("tab-a")!.value = null;
     discover.playInline(picked);
 
@@ -221,6 +236,7 @@ describe("a Discover video replaced by a playlist in another tab", () => {
       ref: { bookId: "GEN", chapter: 2 },
       video: { url: STEP_VIDEO_URL },
     };
+    playStepVideo("tab-a");
     expect(discover.inlineVideo.value?.url).toBe(STEP_VIDEO_URL);
     playlists.get("tab-a")!.value = null;
     select("tab-b");

@@ -6211,7 +6211,9 @@ describe("a Discover video and a playlist step's video in different tabs", () =>
         },
       ],
     });
-    await waitFor(() => state.discover.inlineVideo.value?.url === stepVideoUrl);
+    await waitFor(() => state.playlists.playing.value !== null);
+    state.playlists.playing.value!.playStepVideo();
+    expect(state.discover.inlineVideo.value?.url).toBe(stepVideoUrl);
     state.app.selectTab("tab-2");
     state.discover.playInline(picked);
 

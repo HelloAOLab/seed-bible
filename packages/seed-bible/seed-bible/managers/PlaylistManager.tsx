@@ -856,8 +856,8 @@ export function createPlayingState(
    */
   const finishPromptShown = signal(false);
   /**
-   * Whether the current step's note is open: the desktop popover shown, or the
-   * mobile sheet expanded. Every step starts with it open. While it is, the
+   * Whether the current step's popup, with its note and video, is open: the
+   * desktop popover shown, or the mobile sheet expanded. Every step starts with it open. While it is, the
    * passage stays highlighted; see `setNoteExpanded`.
    */
   const noteExpanded = signal(true);
@@ -868,8 +868,8 @@ export function createPlayingState(
    * comes back with each visit.
    */
   const stepVisit = signal(0);
-  /** See `PlaylistStepVideoOptions.hidden`. */
-  const stepVideoHidden = signal(false);
+  /** See `PlaylistStepVideoOptions.inPlayer`. */
+  const stepVideoInPlayer = signal(false);
   /**
    * The passage a note's link took the reader to, while it's showing that
    * rather than the step's own (see `visitReference`), else null. Playback
@@ -1012,6 +1012,14 @@ export function createPlayingState(
         }
       }, NOTE_CLOSED_HIGHLIGHT_MS);
     }
+  };
+
+  /** Moves the step's video from its popup, which closes, to the player. */
+  const playStepVideo = (): void => {
+    batch(() => {
+      setNoteExpanded(false);
+      stepVideoInPlayer.value = true;
+    });
   };
 
   /**
@@ -1418,7 +1426,8 @@ export function createPlayingState(
     noteExpanded: noteExpanded as ReadonlySignal<boolean>,
     setNoteExpanded,
     stepVisit: stepVisit as ReadonlySignal<number>,
-    stepVideoHidden,
+    stepVideoInPlayer,
+    playStepVideo,
     awayFromStep: awayFromStep as ReadonlySignal<boolean>,
     compareReadingStates: compareReadingStates as ReadonlySignal<
       readonly BibleReadingState[]
@@ -4064,7 +4073,15 @@ export function createPlaylistManager(
         discover,
         currentItem: playingState.currentItem,
         stepVisit: playingState.stepVisit,
-        hidden: playingState.stepVideoHidden,
+        inPlayer: playingState.stepVideoInPlayer,
+        onDismissed: () => {
+          // A popup holding only the video would open the moment the reader
+          // closed it, on a step the video carried on into.
+          const item = playingState.currentItem.peek();
+          if (!hasScriptureNote(item) || item.compare) {
+            playingState.setNoteExpanded(false);
+          }
+        },
         tabId: () => findTab()?.id ?? null,
         selectedTabId: () => tabs.selectedTabId.value,
         onScreenTabIds:
