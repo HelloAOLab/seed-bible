@@ -3268,10 +3268,12 @@ export function createSeedBibleState(
     readingState: BibleReadingState
   ): string => {
     // Not `shortSubTitle`, which playback replaces with what's playing.
-    const abbreviation =
-      readingState.translation.value?.shortName ??
-      readingState.chapterData.value?.translation.shortName;
-    return [passage, abbreviation].filter(Boolean).join(" ");
+    const translation =
+      readingState.translation.value ??
+      readingState.chapterData.value?.translation;
+    return translation
+      ? `${passage} ${translationShortLabel(translation)}`.trim()
+      : passage;
   };
 
   /** "Genesis 1 BSB" for a reader, with whatever part is known so far. */

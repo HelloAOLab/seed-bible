@@ -10,6 +10,7 @@ import type {
   Translation,
   TranslationBook,
 } from "./FreeUseBibleAPI";
+import { translationCode } from "./translationGrouping";
 import type { SearchManager } from "./SearchManager";
 import type { OfflineTranslationsManager } from "./OfflineTranslationsManager";
 import { SandboxBrokerError } from "./ExtensionSandboxErrors";
@@ -78,7 +79,7 @@ export function createSandboxBible(
     id: value.id,
     name: value.name,
     englishName: value.englishName,
-    shortName: value.shortName || value.id,
+    shortName: translationCode(value),
     language: value.language,
     languageName: value.languageName ?? null,
     languageEnglishName: value.languageEnglishName ?? null,

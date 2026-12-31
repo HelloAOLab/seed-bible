@@ -3,7 +3,7 @@ import type { SeedBibleState, Translation } from "seed-bible/managers";
 import {
   filterTranslationGroups,
   groupTranslationsByLanguage,
-  translationShortLabel,
+  translationCode,
 } from "seed-bible/managers";
 import {
   Button,
@@ -72,7 +72,7 @@ function SelectedTranslations(props: {
               onClick={() => onToggle(translation)}
             >
               <span className="sb-compare-block-abbreviation" dir="auto">
-                {translationShortLabel(translation)}
+                {translationCode(translation)}
               </span>
               {removable && (
                 <MaterialIcon aria-hidden="true">close</MaterialIcon>

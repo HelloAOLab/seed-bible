@@ -6,7 +6,10 @@ import {
   type TranslationBookChapter,
   type ChapterVerse,
 } from "../../managers/FreeUseBibleAPI";
-import { translationShortLabel } from "../../managers/translationGrouping";
+import {
+  translationCode,
+  translationShortLabel,
+} from "../../managers/translationGrouping";
 import {
   Fragment,
   type ComponentChild,
@@ -3907,7 +3910,7 @@ export function BibleReader(props: BibleReaderProps) {
   // The translation chip, in both the desktop and the mobile header: the short
   // name to read, the full name to announce.
   const translationLabel = translation.value
-    ? translationShortLabel(translation.value)
+    ? translationCode(translation.value)
     : (translationId.value ?? "");
   const changeTranslationLabel = t("change-translation", {
     defaultValue: "Change translation ({{name}})",

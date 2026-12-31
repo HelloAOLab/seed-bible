@@ -166,8 +166,24 @@ describe("a translation with no short name", () => {
     expect(note).not.toContain("undefined");
   });
 
-  it("can be suggested as the closest match to an unavailable one", () => {
-    expect(suggestionUnavailableLabel(UNABBREVIATED, "NBV")).toBe("NBV");
+  it("is suggested to the reader by name, not by its id", async () => {
+    const showTranslationSuggestion = vi.fn();
+    const suggest = createTranslationAgentTools({
+      loadCatalog: async () => catalog,
+      showTranslationSuggestion,
+    }).find((tool) => tool.name === "suggestTranslation")!;
+
+    await suggest.function({ id: "nld_", unavailable: "NBV" });
+
+    expect(showTranslationSuggestion.mock.lastCall?.[0]).toEqual({
+      id: "nld_",
+      label: "Dutch Bible 1917",
+      shortName: "De Heilige Schrift 1917",
+      unavailable: "NBV",
+    });
+  });
+
+  it("is not called unavailable when it is what the reader asked for", () => {
     expect(
       suggestionUnavailableLabel(UNABBREVIATED, "Dutch Bible 1917")
     ).toBeNull();

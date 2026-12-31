@@ -18,6 +18,7 @@ import {
 } from "../../components/icons";
 import type { Translation } from "../../managers/FreeUseBibleAPI";
 import {
+  translationCode,
   translationFullLabel,
   translationShortLabel,
 } from "../../managers/translationGrouping";
@@ -551,9 +552,6 @@ const SearchBar = (props: {
   const apocryphaAvailable = bibleSelectorState.apocryphaAvailable;
   const selectingTranslation = bibleSelectorState.selectingTranslation;
   const isMobile = app.isMobile;
-  const selectedTranslationLabel = selectedTranslation.value
-    ? translationShortLabel(selectedTranslation.value)
-    : "";
   const selectedTestamentData = bibleSelectorState.selectedTestamentData;
   const handleEnter = bibleSelectorState.handleEnter;
   const setOpen = bibleSelectorState.setOpen;
@@ -591,7 +589,7 @@ const SearchBar = (props: {
                   aria-expanded={selectingTranslation.value}
                   aria-label={t("change-translation", {
                     defaultValue: "Change translation ({{name}})",
-                    name: selectedTranslationLabel,
+                    name: selectedTranslation.value?.name ?? "",
                   })}
                   style={
                     tourStepId === "selector-translation"
@@ -604,7 +602,8 @@ const SearchBar = (props: {
                   }}
                 >
                   <span class="sidebar-selected-title flex-align-center">
-                    {selectedTranslationLabel}
+                    {selectedTranslation.value &&
+                      translationCode(selectedTranslation.value)}
                   </span>
                   <span
                     style={{

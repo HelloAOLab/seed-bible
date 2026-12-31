@@ -49,7 +49,7 @@ export interface Translation {
 
   /**
    * The short name for the translation, like "BSB".
-   * Left out when the translation has none; show it with
+   * Left out when the translation has none; show it with `translationCode`,
    * `translationShortLabel` or `translationFullLabel`, which cover that.
    */
   shortName?: string;

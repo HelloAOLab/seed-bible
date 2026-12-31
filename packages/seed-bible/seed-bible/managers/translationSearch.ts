@@ -6,7 +6,7 @@ import {
   type BibleReadingState,
 } from "./BibleReadingManager";
 import type { Translation, TranslationBooks } from "./FreeUseBibleAPI";
-import { translationShortLabel } from "./translationGrouping";
+import { translationCode, translationShortLabel } from "./translationGrouping";
 import { z } from "zod";
 
 /** How many translations a search returns unless the agent asks for more. */
@@ -144,7 +144,7 @@ function toSearchHit(translation: Translation): TranslationSearchHit {
     id: translation.id,
     name: translation.name,
     englishName: translation.englishName,
-    shortName: translation.shortName || translation.id,
+    shortName: translationCode(translation),
     language: translation.language,
     languageName: translation.languageName ?? null,
     languageEnglishName: translation.languageEnglishName ?? null,
@@ -281,7 +281,10 @@ export function resolveSuggestedTranslations(
 /** Banner name: "Louis Segond (LSG)". The short name alone when it is the name. */
 export function translationSuggestionLabel(translation: Translation): string {
   const title = translation.englishName || translation.name || translation.id;
-  const shortName = translation.shortName || translation.id;
+  const { shortName } = translation;
+  if (!shortName) {
+    return title;
+  }
   if (title.toLowerCase() === shortName.toLowerCase()) {
     return shortName;
   }
@@ -562,7 +565,7 @@ export function createTranslationAgentTools(deps: {
       const suggestion: ShownTranslationSuggestion = {
         id: translation.id,
         label: translationSuggestionLabel(translation),
-        shortName: translation.shortName || translation.id,
+        shortName: translationShortLabel(translation),
         unavailable: suggestionUnavailableLabel(translation, args.unavailable),
       };
       try {

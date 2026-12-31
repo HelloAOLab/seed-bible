@@ -8,7 +8,7 @@ import {
   type TranslationBookChapter,
   type TranslationBooks,
 } from "../managers/FreeUseBibleAPI";
-import { translationShortLabel } from "./translationGrouping";
+import { translationCode } from "./translationGrouping";
 import {
   type BibleDataManager,
   type VerseRef,
@@ -1664,7 +1664,7 @@ export function createBibleReadingState(
   // "AAB"). Empty while it is not yet resolvable.
   const baseShortSubTitle = computed<string>(() => {
     const current = translation.value ?? chapterData.value?.translation;
-    return current ? translationShortLabel(current) : "";
+    return current ? translationCode(current) : "";
   });
 
   // Folds a base string through each enabled extension's transform hook in

@@ -38,7 +38,20 @@ export function translationLanguageLabel(translation: Translation): string {
   );
 }
 
-/** "BSB", or the full name for a translation that has no short name. */
+/**
+ * "BSB", or the id for a translation that has no short name. For spots with
+ * only room for a code, like a tab; in a sentence use `translationShortLabel`.
+ */
+export function translationCode(
+  translation: Pick<Translation, "id" | "shortName">
+): string {
+  return translation.shortName || translation.id;
+}
+
+/**
+ * "BSB", or the full name for a translation that has no short name. For
+ * sentences and citations, where an id would mean nothing to a reader.
+ */
 export function translationShortLabel(
   translation: Pick<Translation, "name" | "shortName">
 ): string {
