@@ -393,6 +393,27 @@ describe("Chapter and Verse Guessing Game", () => {
     expect(state.fiveVerses.getGame(TODAY).guesses).toHaveLength(0);
   });
 
+  it("moves keyboard focus for a book opened the moment the shelf appears", async () => {
+    const shelfAppears = new Promise<void>((resolve) => {
+      const observer = new MutationObserver(() => {
+        if (!button("Book PSA")) return;
+        observer.disconnect();
+        resolve();
+      });
+      observer.observe(container, { childList: true, subtree: true });
+    });
+    await open({ query: `five-verses=${TODAY}` });
+    await shelfAppears;
+    button("Book PSA")!.focus();
+    act(() => {
+      document.activeElement!.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
+      );
+    });
+    press("Book PSA");
+    expect(document.activeElement).toBe(button("1"));
+  });
+
   it("recovers the shelf and the draft after a transient book-list failure", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     await open({ query: `five-verses=${TODAY}` });

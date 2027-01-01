@@ -378,11 +378,15 @@ function VerseRound(props: {
         verse ?? returnChapter.current ?? (chapter === null ? 1 : middleVerse);
       returnChapter.current = null;
       const tile = tiles[target - 1];
-      if (keyboard.current) tile?.focus({ preventScroll: true });
+      const byKeyboard = keyboard.current;
+      // Only once it's used: this also runs when the shelf first appears, which
+      // can be just after the key that opens a book.
+      keyboard.current = false;
+      if (byKeyboard) tile?.focus({ preventScroll: true });
       const screen = (pane?.clientHeight ?? 0) - pinned;
       if (panel.offsetHeight < screen) {
         panel.scrollIntoView?.(scrollTo("nearest"));
-      } else if (chapter === null && !keyboard.current) {
+      } else if (chapter === null && !byKeyboard) {
         // Too tall to show whole, so from its top, under the shelf.
         panel.scrollIntoView?.(scrollTo("start"));
       } else {
@@ -396,7 +400,6 @@ function VerseRound(props: {
       book?.focus({ preventScroll: true });
       book?.scrollIntoView?.(scrollTo("nearest"));
     }
-    keyboard.current = false;
   }, [ready, bookId, chapter, !!guess]);
   useEffect(() => {
     if (!guess || !ready) return;
