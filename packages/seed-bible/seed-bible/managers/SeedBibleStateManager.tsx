@@ -297,6 +297,11 @@ import {
   type PushNotificationsManager,
 } from "./PushNotificationsManager";
 import {
+  createSessionInvitesManager,
+  type JoinInvitedSessionResult,
+  type SessionInvitesManager,
+} from "./SessionInvitesManager";
+import {
   createFriendContentManager,
   type FriendContentManager,
 } from "./FriendContentManager";
@@ -456,6 +461,12 @@ export interface AppToast extends ToastOptions {
   message: string;
 }
 
+/**
+ * How long joining from an invite waits for the host to show up among the
+ * people in the session: 5 seconds. Only reached when they aren't there.
+ */
+const HOST_ARRIVAL_WAIT_MS = 5000;
+
 export interface AppState {
   /** True when multi-slot tab layouts are enabled by config. */
   panelsEnabled: ReadonlySignal<boolean>;
@@ -596,6 +607,16 @@ export interface AppState {
   createSharedSession: () => Promise<BibleReadingSession>;
   /** Joins an existing shared session and opens it in a new tab. */
   joinSharedSession: (id: string) => Promise<BibleReadingSession>;
+  /**
+   * Joins a session the user was invited to and shows it, over whatever is on
+   * screen. Opens nothing when the session has ended or its host isn't there.
+   */
+  joinInvitedSession: (sessionId: string) => Promise<JoinInvitedSessionResult>;
+  /** Inviting friends to a shared session, for the share sheet. */
+  sessionInvites: Pick<
+    SessionInvitesManager,
+    "inviteableFriends" | "sentInviteStatus" | "invite"
+  >;
   /** True while one or more shared sessions are being joined. */
   isJoiningSession: ReadonlySignal<boolean>;
 
@@ -2911,6 +2932,7 @@ export function createSeedBibleState(
         // (or in a showcase page) and saves nothing of the visitor's.
         if (!isMinimalEmbed.peek()) {
           notifications.hydrateStoredState();
+          sessionInvites.startChecking();
           pushNotifications.hydrate();
         }
         // Unblocks the persistence effect above, which now sees the restored tab
@@ -4122,10 +4144,24 @@ export function createSeedBibleState(
     }, remaining);
   });
 
+  const sessionInvites = createSessionInvitesManager({
+    os,
+    login,
+    friends,
+    openSessionIds: computed(
+      () =>
+        new Set(
+          tabs.tabs.value.flatMap((tab) =>
+            tab.sharedSession ? [tab.sharedSession.id] : []
+          )
+        )
+    ),
+  });
   const notifications = createNotificationsManager({
     os,
     login,
     friends,
+    sessionInvites,
     toast,
     // A showcase page takes the whole app's place and draws no toasts.
     canShowToasts: computed(() => showcase.value === null),
@@ -4208,7 +4244,8 @@ export function createSeedBibleState(
         (user) => !user.isSelf && isConnectedUserHost(options, user)
       );
 
-      if (isHost && !anotherHostStillConnected && options.endedAt === null) {
+      const isEnding = isHost && !anotherHostStillConnected;
+      if (isEnding && options.endedAt === null) {
         try {
           session.updateOptions({ endedAt: Date.now() });
         } catch {
@@ -4218,6 +4255,9 @@ export function createSeedBibleState(
 
       locallyHostedSessionIds.delete(session.id);
       void invitations.unpublishSession(session.id);
+      if (isEnding || options.endedAt !== null) {
+        void sessionInvites.withdrawInvites(session.id);
+      }
       originalDispose();
     };
     return session;
@@ -4592,6 +4632,17 @@ export function createSeedBibleState(
     return session;
   };
 
+  const showJoinedSession = (session: BibleReadingSession) => {
+    captureEvent("join_session", {
+      sessionId: session.id,
+    });
+
+    wrapSessionLifecycle(session);
+
+    const tab = tabs.addTab(session);
+    tabsLayout.setSelectedSlotTab(tab.id);
+  };
+
   const handleJoinSharedSession = async (
     id: string,
     startPosition?: SessionStartPosition
@@ -4602,17 +4653,59 @@ export function createSeedBibleState(
       closeSidebarAndSettings();
 
       const session = await sessions.joinSession(id, startPosition);
-
-      captureEvent("join_session", {
-        sessionId: session.id,
-      });
-
-      wrapSessionLifecycle(session);
-
-      const tab = tabs.addTab(session);
-      tabsLayout.setSelectedSlotTab(tab.id);
-
+      showJoinedSession(session);
       return session;
+    } finally {
+      joinsInProgress.value--;
+    }
+  };
+
+  /**
+   * Whether the host of a session just joined is missing from it. A host who
+   * closed the browser never marks the session ended, and joining it would
+   * open an empty one. People already there take a moment to show up, so this
+   * waits for the host, and says no when the list can't be relied on.
+   */
+  const isHostAway = async (session: BibleReadingSession): Promise<boolean> => {
+    const isSettled = () =>
+      sessionHostIsConnected(session) || session.options.value.endedAt !== null;
+    if (!isSettled()) {
+      await new Promise<void>((resolve) => {
+        const finish = () => {
+          clearTimeout(timer);
+          stop();
+          resolve();
+        };
+        const timer = setTimeout(finish, HOST_ARRIVAL_WAIT_MS);
+        const stop = computed(isSettled).subscribe((settled) => {
+          if (settled) finish();
+        });
+      });
+    }
+    return !isSettled() && sessionPresenceIsTrustworthy(session);
+  };
+
+  const handleJoinInvitedSession = async (
+    sessionId: string
+  ): Promise<JoinInvitedSessionResult> => {
+    joinsInProgress.value++;
+    try {
+      const session = await sessions.joinSession(sessionId);
+      const hostAway = await isHostAway(session);
+      const ended = session.options.peek().endedAt !== null;
+      if (ended || hostAway) {
+        session.dispose();
+        return ended ? "ended" : "host-away";
+      }
+      navigation.batchWrites(() => {
+        notifications.closeFeed();
+        closeSidebarAndSettings();
+        // Today, where the notifications list is opened from, fills the screen
+        // and would cover the session.
+        panes.closeFullscreenPanes();
+        showJoinedSession(session);
+      });
+      return "joined";
     } finally {
       joinsInProgress.value--;
     }
@@ -5571,10 +5664,13 @@ export function createSeedBibleState(
       disposeLayoutAttribute();
       disposeBrandingListForNotes();
       disposeInlineVideoAutoPause();
+      sessionInvites.dispose();
     },
     app: {
       createSharedSession: handleCreateSharedSession,
       joinSharedSession: handleJoinSharedSession,
+      joinInvitedSession: handleJoinInvitedSession,
+      sessionInvites,
       isJoiningSession,
       panelsEnabled,
       selectedTab,

@@ -19,6 +19,7 @@ export * from "./FriendsManager";
 export * from "./NotificationsManager";
 export * from "./FreeUseBibleAPI";
 export * from "./InvitationsManager";
+export * from "./SessionInvitesManager";
 export * from "./LoginManager";
 export * from "./ModalManager";
 export * from "./NavigationManager";

@@ -14,6 +14,10 @@ import {
   NOTIFICATION_STATE_ADDRESS,
   type NotificationState,
 } from "@packages/seed-bible/seed-bible/managers/NotificationState";
+import {
+  createSessionInvitesManager,
+  sessionInvitePermission,
+} from "@packages/seed-bible/seed-bible/managers/SessionInvitesManager";
 import type { SharedPermission } from "@casual-simulation/aux-records";
 import { CasualOSManager } from "@packages/seed-bible/seed-bible/managers/OsManager";
 import { signal, type Signal } from "@preact/signals";
@@ -44,6 +48,9 @@ describe("NotificationsManager", () => {
     typeof vi.fn<CreateNotificationsManagerOptions["toast"]>
   >;
 
+  /** The sessions open in the window's tabs. */
+  let openSessionIds: Signal<ReadonlySet<string>>;
+
   const names: Record<string, string> = { ada: "Ada", bob: "Bob" };
 
   const disposers: (() => void)[] = [];
@@ -55,10 +62,19 @@ describe("NotificationsManager", () => {
   const create = (
     overrides: Partial<CreateNotificationsManagerOptions> = {}
   ): NotificationsManager => {
+    const friends = overrides.friends ?? createFriends();
+    const sessionInvites = createSessionInvitesManager({
+      os,
+      login,
+      friends,
+      openSessionIds,
+    });
+    disposers.push(sessionInvites.dispose);
     const notifications = createNotificationsManager({
       os,
       login,
-      friends: overrides.friends ?? createFriends(),
+      friends,
+      sessionInvites,
       toast,
       i18n: { t: mockTranslate },
       appVersion: "1.18.0",
@@ -78,6 +94,7 @@ describe("NotificationsManager", () => {
   };
 
   beforeEach(() => {
+    openSessionIds = signal<ReadonlySet<string>>(new Set());
     localStorage.clear();
     os = CasualOSManager();
     userId = signal<string | null>(ME);
@@ -928,5 +945,53 @@ describe("NotificationsManager", () => {
         ).toBeNull();
       }
     );
+  });
+
+  it("lists and announces a session invite from a friend", async () => {
+    server.friendsWith("ada");
+    const invite = server.requestFrom("ada", {
+      permissions: [sessionInvitePermission("session-1")],
+    });
+    const notifications = start();
+    await vi.waitFor(() => expect(toast).toHaveBeenCalled());
+
+    expect(ids(notifications)).toEqual([`session-invite:${invite.id}`]);
+    expect(toast.mock.calls[0]![0]).toBe("Ada invited you to a shared session");
+  });
+
+  it("doesn't bring an invite back after leaving the session it was for", async () => {
+    server.friendsWith("ada");
+    server.requestFrom("ada", {
+      permissions: [sessionInvitePermission("session-1")],
+    });
+    const notifications = start();
+    await vi.waitFor(() => expect(ids(notifications)).toHaveLength(1));
+
+    // Joined some other way, such as a link, then closed.
+    openSessionIds.value = new Set(["session-1"]);
+    openSessionIds.value = new Set();
+    expect(ids(notifications)).toEqual([]);
+
+    // Being invited again is news.
+    const again = server.requestFrom("ada", {
+      permissions: [sessionInvitePermission("session-1")],
+    });
+    await notifications.refresh();
+    expect(ids(notifications)).toEqual([`session-invite:${again.id}`]);
+  });
+
+  it("dismisses every friend's invite to the same session together", async () => {
+    server.friendsWith("ada");
+    server.friendsWith("bob");
+    for (const from of ["ada", "bob"]) {
+      server.requestFrom(from, {
+        permissions: [sessionInvitePermission("session-1")],
+      });
+    }
+    const notifications = start();
+    await vi.waitFor(() => expect(ids(notifications)).toHaveLength(1));
+
+    notifications.dismiss(ids(notifications)[0]!);
+    expect(ids(notifications)).toEqual([]);
   });
 });

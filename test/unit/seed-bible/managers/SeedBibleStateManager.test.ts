@@ -800,6 +800,85 @@ describe("createSeedBibleState", () => {
       delete (globalThis as any).posthog;
     }
   });
+  it("joinInvitedSession(id) shows the session in place of Today and the notifications list", async () => {
+    const state = await createStateWithTwoTabs();
+    state.app.openTodayScreen();
+    state.notifications.openFeed();
+    const session = createMockSharedSession("session-invited");
+    session.options.value = { ...session.options.value, hostUserId: "ada" };
+    session.connectedUsers.value = [{ userId: "ada", isSelf: false }];
+    mockSessionsManager.joinSession.mockResolvedValue(session);
+
+    await expect(state.app.joinInvitedSession("session-invited")).resolves.toBe(
+      "joined"
+    );
+
+    expect(state.app.selectedTab.value?.sharedSession).toBe(session);
+    expect(state.today.isOpen.value).toBe(false);
+    expect(state.notifications.isFeedOpen.value).toBe(false);
+  });
+
+  it("joinInvitedSession(id) opens nothing when the session has ended", async () => {
+    const state = await createStateWithTwoTabs();
+    const tabsBefore = state.tabs.tabs.value;
+    const session = createMockSharedSession("session-over");
+    session.options.value = { ...session.options.value, endedAt: 1 };
+    mockSessionsManager.joinSession.mockResolvedValue(session);
+
+    await expect(state.app.joinInvitedSession("session-over")).resolves.toBe(
+      "ended"
+    );
+
+    expect(state.tabs.tabs.value).toBe(tabsBefore);
+    expect(session.dispose).toHaveBeenCalled();
+  });
+
+  describe("joinInvitedSession(id) when the host isn't listed at first", () => {
+    const joinHostless = async (connectedUsers: unknown[]) => {
+      const state = await createStateWithTwoTabs();
+      const session = createMockSharedSession("session-hostless");
+      session.options.value = { ...session.options.value, hostUserId: "ada" };
+      session.connectedUsers.value = connectedUsers;
+      mockSessionsManager.joinSession.mockResolvedValue(session);
+      vi.useFakeTimers();
+      return {
+        state,
+        session,
+        joining: state.app.joinInvitedSession("session-hostless"),
+      };
+    };
+    const me = { userId: "me", isSelf: true };
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("joins once they show up", async () => {
+      const { state, session, joining } = await joinHostless([me]);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(state.app.selectedTab.value?.sharedSession).not.toBe(session);
+
+      session.connectedUsers.value = [me, { userId: "ada", isSelf: false }];
+      await expect(joining).resolves.toBe("joined");
+      expect(state.app.selectedTab.value?.sharedSession).toBe(session);
+    });
+
+    it("opens nothing when they never do", async () => {
+      const { state, session, joining } = await joinHostless([me]);
+      await vi.advanceTimersByTimeAsync(5000);
+      await expect(joining).resolves.toBe("host-away");
+      expect(
+        state.tabs.tabs.value.some((tab) => tab.sharedSession === session)
+      ).toBe(false);
+      expect(session.dispose).toHaveBeenCalled();
+    });
+
+    it("joins anyway when the list of people doesn't work", async () => {
+      const { joining } = await joinHostless([]);
+      await vi.advanceTimersByTimeAsync(5000);
+      await expect(joining).resolves.toBe("joined");
+    });
+  });
+
   it("sets isJoiningSession while a shared session is joining", async () => {
     const session = createMockSharedSession("session-joining");
 
