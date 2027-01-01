@@ -123,7 +123,9 @@ export function LoginModal({
       return;
     }
 
-    const address = email.value.trim();
+    // Some password managers fill the field without firing an input event.
+    const address = emailInputRef.current?.value.trim() ?? "";
+    email.value = address;
     if (!address) {
       error.value = t("login-error-email-required", {
         defaultValue: "Please enter your email address.",
@@ -387,13 +389,14 @@ export function LoginModal({
               <TextField
                 inputRef={emailInputRef}
                 id="sb-login-email"
+                name="email"
                 label={t("login-email-title", {
                   defaultValue: "Enter your email address",
                 })}
                 hideLabel
                 type="email"
                 autoComplete="email"
-                value={email.value}
+                defaultValue={email.value}
                 disabled={isSubmitting.value}
                 placeholder={t("login-email-title", {
                   defaultValue: "Enter your email address",

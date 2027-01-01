@@ -162,6 +162,31 @@ describe("LoginModal backdrop", () => {
     expect(document.activeElement).toBe(emailInput);
   });
 
+  it("submits an autofilled login email even without an input event", async () => {
+    const { state, emailInput } = await renderOpenLogin();
+    const box = emailInput as HTMLInputElement;
+    expect(box.name).toBe("email");
+    expect(box.autocomplete).toBe("email");
+    const request = vi
+      .spyOn(state.login, "requestLoginByEmail")
+      .mockResolvedValue({
+        success: false,
+        errorCode: "server_error",
+        errorMessage: "Try again",
+      });
+
+    box.value = "reader@example.com";
+    act(() =>
+      container.querySelector<HTMLInputElement>("input[type=checkbox]")!.click()
+    );
+    await act(async () => {
+      box.form!.dispatchEvent(
+        new Event("submit", { bubbles: true, cancelable: true })
+      );
+    });
+    expect(request).toHaveBeenCalledWith("reader@example.com");
+  });
+
   it("names the email box for screen readers, not only by its placeholder", async () => {
     const { emailInput } = await renderOpenLogin();
 
