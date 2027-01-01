@@ -51,7 +51,10 @@ import type {
 import type { BibleSelectorState } from "../../managers/BibleSelectorManager";
 import { CURRENT_PLAYLIST_TOOL_ID } from "../../managers/BibleToolsManager";
 import type { TabSlot } from "../../managers/TabsLayoutManager";
-import type { VerseSelectionEffects } from "../../managers/SettingsManager";
+import {
+  DEFAULT_FONT_SIZE,
+  type VerseSelectionEffects,
+} from "../../managers/SettingsManager";
 import { getReadableWordsOfJesusColor } from "../../managers/CustomizationsManager";
 import type { ScriptureElementsBehavior } from "../../managers/SettingsManager";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
@@ -3817,7 +3820,7 @@ export function BibleReader(props: BibleReaderProps) {
   // root) keeps `.sb-chapter-content { font-size: 1em }` and reader-`em` spacing
   // tied to the reader setting, while chrome inherits the UI scale from `html`.
   const readerFontSizeClass = `sb-reader-font-size-${(
-    state?.settings?.settings.value.fontSize ?? "M"
+    state?.settings?.settings.value.fontSize ?? DEFAULT_FONT_SIZE
   ).toLowerCase()}`;
 
   // Hard-gated off under SSR, which is what keeps both the dimming and the
@@ -4053,15 +4056,15 @@ export function BibleReader(props: BibleReaderProps) {
 
   // Only the current panel's title opens the selector; the side panels are
   // non-interactive previews for the swipe transition.
-  const renderMobileChapterTitle = (
+  const renderChapterTitle = (
     bookName: string,
     chapter: number | string,
     interactive = false
   ) => (
     <h2
-      className={`sb-bible-reader-mobile-content-title${
-        interactive ? " sb-bible-reader-mobile-content-title-tappable" : ""
-      }`}
+      className={`sb-bible-reader-content-title${
+        isCompactReader ? "" : " sb-bible-reader-title"
+      }${interactive ? " sb-bible-reader-content-title-tappable" : ""}`}
       {...(interactive ? flingSafeTapHandlers(openBookSelector) : {})}
     >
       <span className="sb-bible-reader-book">{bookName}</span>
@@ -4471,12 +4474,13 @@ export function BibleReader(props: BibleReaderProps) {
           <ReturnToStepButton playing={playbackHere} />
         ) : null}
         {isCompactReader && renderFeatured("compact")}
-        {isCompactReader &&
-          renderMobileChapterTitle(
-            currentBookName.value ?? bookId.value ?? "",
-            chapterNumber.value ?? "",
-            true
-          )}
+        {renderChapterTitle(
+          currentBookName.value ??
+            bookId.value ??
+            (isCompactReader ? "" : "Select a book"),
+          chapterNumber.value ?? "",
+          true
+        )}
 
         {bookNotFound.value && (
           <div className="sb-reader-not-found">
@@ -4785,6 +4789,12 @@ export function BibleReader(props: BibleReaderProps) {
     },
     [readerRoomRef]
   );
+  // A playlist step's own page and a comparison are titled in the desktop
+  // header; a chapter's title sits over its text instead.
+  const headsOwnPage = !!stepPage || !!comparePageTitle;
+  const pageHeading = stepPage
+    ? playlistStepPageTitle(stepPage, t)
+    : comparePageTitle;
   const discoverBelow =
     readingState.discoverContentPanelInline.value === false || compareStepShown;
 
@@ -5034,7 +5044,7 @@ export function BibleReader(props: BibleReaderProps) {
                   aria-hidden="true"
                 >
                   {mobileChrome?.prevChapterPreview &&
-                    renderMobileChapterTitle(
+                    renderChapterTitle(
                       mobileChrome.prevChapterPreview.book.name,
                       mobileChrome.prevChapterPreview.chapter.number
                     )}
@@ -5057,7 +5067,7 @@ export function BibleReader(props: BibleReaderProps) {
                   aria-hidden="true"
                 >
                   {mobileChrome?.nextChapterPreview &&
-                    renderMobileChapterTitle(
+                    renderChapterTitle(
                       mobileChrome.nextChapterPreview.book.name,
                       mobileChrome.nextChapterPreview.chapter.number
                     )}
@@ -5084,93 +5094,72 @@ export function BibleReader(props: BibleReaderProps) {
         <Fragment key="desktop">
           {renderFeatured("top")}
           <div className="sb-bible-reader-header">
-            <div className="sb-bible-reader-heading">
-              {stepPage || comparePageTitle ? (
-                <h2
-                  className="sb-bible-reader-title sb-playlist-step-page-heading"
-                  dir="auto"
-                >
-                  {stepPage
-                    ? playlistStepPageTitle(stepPage, t)
-                    : comparePageTitle}
+            {pageHeading ? (
+              <div className="sb-bible-reader-heading">
+                <h2 className="sb-playlist-step-page-heading" dir="auto">
+                  {pageHeading}
                 </h2>
+              </div>
+            ) : null}
+            <div className="sb-bible-reader-actions">
+              {editingPlaylistHere ? (
+                <PlaylistReaderHint />
               ) : (
-                <>
-                  <h2
-                    {...flingSafeTapHandlers(openBookSelector)}
-                    className="sb-bible-reader-title"
-                  >
-                    <span className="sb-bible-reader-book">
-                      {currentBookName.value ?? bookId.value ?? "Select a book"}
-                    </span>
-                    <span
-                      className="sb-bible-reader-title-sep"
-                      aria-hidden="true"
-                    >
-                      {" "}
-                    </span>
-                    <span className="sb-bible-reader-chapter">
-                      {chapterNumber.value}
-                    </span>
-                  </h2>
-                  <button
-                    type="button"
-                    className="sb-bible-reader-translation"
-                    aria-label={changeTranslationLabel}
-                    onClick={() => {
-                      void openTranslationSelector();
-                    }}
-                  >
-                    {translationLabel}
-                  </button>
-                </>
+                state && (
+                  <>
+                    {/* Chapter actions lead, extension quick tools follow — the
+                      same order as the mobile header cluster above, so Save
+                      doesn't swap sides with Share between breakpoints. */}
+                    {!state.playlists.playing.value && (
+                      <>
+                        <ReaderSaveButton
+                          state={state}
+                          translationId={translationId.value}
+                          bookId={bookId.value}
+                          chapterNumber={chapterNumber.value}
+                        />
+                        <ReaderBookmarkButton
+                          state={state}
+                          translationId={translationId.value}
+                          bookId={bookId.value}
+                          chapterNumber={chapterNumber.value}
+                        />
+                      </>
+                    )}
+                    <QuickToolbar
+                      toolsManager={state.tools}
+                      readingState={readingState}
+                      playlists={state.playlists}
+                      annotations={state.annotations}
+                      features={state.features}
+                      settings={state.settings}
+                      sharedSession={sharedSession ?? null}
+                      readingPlans={state.readingPlans}
+                      toast={state.app.toast}
+                      modals={state.modals}
+                      app={state.app}
+                      embedThemes={state.theme?.themes}
+                      customizationLocator={
+                        state.customizations?.activeCustomizationLocator
+                      }
+                      className="sb-quick-toolbar-reader"
+                    />
+                  </>
+                )
+              )}
+              {headsOwnPage ? null : (
+                <button
+                  type="button"
+                  className="sb-bible-reader-translation"
+                  aria-label={changeTranslationLabel}
+                  onClick={() => {
+                    void openTranslationSelector();
+                  }}
+                >
+                  {translationLabel}
+                </button>
               )}
             </div>
-            {editingPlaylistHere ? (
-              <PlaylistReaderHint />
-            ) : (
-              state && (
-                <div className="sb-bible-reader-actions">
-                  {/* Chapter actions lead, extension quick tools follow — the
-                    same order as the mobile header cluster below, so Save
-                    doesn't swap sides with Share between breakpoints. */}
-                  {!state.playlists.playing.value && (
-                    <>
-                      <ReaderSaveButton
-                        state={state}
-                        translationId={translationId.value}
-                        bookId={bookId.value}
-                        chapterNumber={chapterNumber.value}
-                      />
-                      <ReaderBookmarkButton
-                        state={state}
-                        translationId={translationId.value}
-                        bookId={bookId.value}
-                        chapterNumber={chapterNumber.value}
-                      />
-                    </>
-                  )}
-                  <QuickToolbar
-                    toolsManager={state.tools}
-                    readingState={readingState}
-                    playlists={state.playlists}
-                    annotations={state.annotations}
-                    features={state.features}
-                    settings={state.settings}
-                    sharedSession={sharedSession ?? null}
-                    readingPlans={state.readingPlans}
-                    toast={state.app.toast}
-                    modals={state.modals}
-                    app={state.app}
-                    embedThemes={state.theme?.themes}
-                    customizationLocator={
-                      state.customizations?.activeCustomizationLocator
-                    }
-                    className="sb-quick-toolbar-reader"
-                  />
-                </div>
-              )
-            )}
           </div>
           <div
             className={`sb-bible-reader-content${

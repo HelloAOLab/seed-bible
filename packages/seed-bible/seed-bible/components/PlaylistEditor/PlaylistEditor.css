@@ -529,9 +529,12 @@
 }
 
 /* The editor's header replaces the reader's own on a phone, chapter title
-   included. */
+   included. On a tablet the reader inside is the desktop one, whose title
+   stays: it is what opens the book list. */
 .sb-pe-workspace--mobile .sb-bible-reader-mobile-header,
-.sb-pe-workspace--mobile .sb-bible-reader-mobile-content-title {
+.sb-pe-workspace--mobile
+  .sb-bible-reader-mobile
+  .sb-bible-reader-content-title {
   display: none;
 }
 
@@ -1128,7 +1131,7 @@
 
 /* On desktop the step's passage is also set larger than the chapter around
    it; a phone keeps one size and only dims the rest. The reader's header
-   takes the editor's size, with the hint on the right. */
+   has the hint on the right, before the translation. */
 .sb-pe-workspace:not(.sb-pe-workspace--mobile) {
   & .sb-playlist-editor-step-chapter {
     & .sb-verse:not(:has(.sb-playlist-editor-step-verse)),
@@ -1143,24 +1146,16 @@
 
   & .sb-bible-reader-header {
     align-items: center;
-    margin-bottom: 26px;
-    padding-bottom: 16px;
   }
 
-  & .sb-bible-reader-title {
-    font-weight: 700;
-    font-size: 28px;
-    line-height: 36px;
-  }
-
-  & .sb-bible-reader-title-sep {
-    margin: 0 0.1em;
+  & .sb-bible-reader-actions {
+    gap: 12px;
   }
 
   & .sb-bible-reader-translation {
     padding: 3px 10px;
     border-radius: 20px;
-    font-family: var(--sb-verse-font-family, "Plus Jakarta Sans", sans-serif);
+    font-family: var(--pe-font-list);
     font-weight: 400;
     font-size: 13px;
     line-height: 1.3;

@@ -23,6 +23,8 @@ export type TextSize = "XS" | "S" | "M" | "L" | "XL" | "XXL";
 
 export type SettingsPresetId = "minimal" | "full";
 
+export const DEFAULT_FONT_SIZE: TextSize = "XL";
+
 interface FontSizePanelsPreset {
   fontSize: TextSize;
   disablePanels: boolean;
@@ -30,12 +32,12 @@ interface FontSizePanelsPreset {
 
 const FULL_CONFIG: FontSizePanelsPreset = {
   disablePanels: false,
-  fontSize: "M",
+  fontSize: DEFAULT_FONT_SIZE,
 };
 
 const MINIMAL_CONFIG: FontSizePanelsPreset = {
   disablePanels: true,
-  fontSize: "M",
+  fontSize: DEFAULT_FONT_SIZE,
 };
 
 const DEFAULT_CONFIG_PRESETS: Record<SettingsPresetId, FontSizePanelsPreset> = {
@@ -106,8 +108,19 @@ export interface DiscoveredContentBehavior {
   sharedSessionHintSeen: boolean;
 }
 
-export const VERSE_LINE_HEIGHT_OPTIONS: number[] = [1.5, 1.7, 2, 2.5];
-export const DEFAULT_VERSE_LINE_HEIGHT = 1.7;
+export const VERSE_LINE_HEIGHT_OPTIONS: number[] = [1.5, 1.8, 2, 2.5];
+export const DEFAULT_VERSE_LINE_HEIGHT = 1.8;
+
+/**
+ * Index in `VERSE_LINE_HEIGHT_OPTIONS` of the choice nearest to `lineHeight`.
+ * A saved value may not be a choice itself, such as 1.7, the former default.
+ */
+export function nearestVerseLineHeightIndex(lineHeight: number): number {
+  const distances = VERSE_LINE_HEIGHT_OPTIONS.map((option) =>
+    Math.abs(option - lineHeight)
+  );
+  return distances.indexOf(Math.min(...distances));
+}
 
 export type VerseSelectionEffects = "default" | "enabled" | "disabled";
 
@@ -182,8 +195,13 @@ export const EARLY_CONFIG_ATTR = "data-sb-early-config";
  * paints before first paint. The anonymous local config can't serve: it is
  * emptied once someone signs in, and signed-in readers are the ones most
  * likely to have customised these.
+ *
+ * The copy also holds defaults the reader never chose, so when one of those
+ * five defaults changes, rename this key (here, in `app/localStorage.ts` and
+ * in `index.html`). Otherwise returning readers see the old default first,
+ * then a jump to the new one.
  */
-export const READER_SETTINGS_MIRROR_KEY = "sb-reader-settings-early";
+export const READER_SETTINGS_MIRROR_KEY = "sb-reader-settings-early-2";
 
 const TAG_FONT_SIZE = "app.fontSize";
 const TAG_DISABLE_PANELS = "app.disablePanels";
@@ -247,7 +265,7 @@ const DEFAULT_DISCOVERED_CONTENT: DiscoveredContentBehavior = {
 };
 
 const DEFAULT_SETTINGS: AppSettings = {
-  fontSize: "M",
+  fontSize: DEFAULT_FONT_SIZE,
   disablePanels: false,
   bookOrientation: "traditional",
   uiSize: "M",

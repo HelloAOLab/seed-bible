@@ -1,5 +1,5 @@
 /**
- * Metric-matched stand-ins for the two web fonts the first paint depends on.
+ * Metric-matched stand-ins for the web fonts the first paint depends on.
  * `base.inline.css` declares faces such as `Plus Jakarta Sans Fallback` (a
  * local system font stretched to the web font's width and line metrics), so
  * the text is laid out at nearly the final size while the real font
@@ -14,18 +14,20 @@
  * not recalled, on 2026-11 in Chromium (Playwright, iPhone 12 Pro emulation):
  *
  * - `sizeAdjust` is real width / base width of the same text, rendered as
- *   single unwrapped spans at 16px: whole chapters (John 3, Genesis 1,
- *   Romans 8, Psalm 119; English and Spanish) for Plus Jakarta Sans at weight
- *   500 (what verse text uses), and 66 book names plus chapter headings for
+ *   single unwrapped spans at 16px (20px for Source Serif 4): whole chapters (John 3, Genesis 1,
+ *   Romans 8, Psalm 119; English and Spanish) for Plus Jakarta Sans
+ *   and Source Serif 4 at weight 500 (what verse text uses), and 66 book names plus chapter headings for
  *   Newsreader at 400/700 and 20/32px. Averages: PJS/Arial-metrics 1.052
  *   (range 1.049-1.062), PJS/Roboto 1.061, Newsreader/Times-metrics 1.05,
- *   Newsreader/Noto Serif 0.90. Spaces are much narrower in the web font
+ *   Newsreader/Noto Serif 0.90, Source Serif 4/Georgia 1.079
+ *   (range 1.075-1.081), Source Serif 4/Noto Serif 0.998. Spaces are much narrower in Plus Jakarta Sans
  *   (0.17em vs Arial's 0.28em), so no single factor lines up every line;
  *   the best one gave about 3% of lines a different break on a chapter
  *   instead of ~40% with the earlier guessed 108.5%.
  * - `ascent`/`descent` are the web font's hhea values (PJS 1.038/0.222, upm
- *   1000; Newsreader 0.735/0.265, upm 2000) divided by `sizeAdjust`, because
- *   Chromium scales the overrides by size-adjust. Line gap is 0 for both.
+ *   1000; Newsreader 0.735/0.265, upm 2000; Source Serif 4 1.036/0.335, upm
+ *   1000) divided by `sizeAdjust`, because
+ *   Chromium scales the overrides by size-adjust. Line gap is 0 for all.
  *   Chromium rounds ascent and descent to whole pixels; at 16px the fallback
  *   then gives the same 17+4 / 12+4 px content area as the real font.
  * - The Arial entries match `local()` names for metric-compatible fonts only
@@ -71,6 +73,22 @@ export const FALLBACK_FACES = [
     sizeAdjust: 90,
     ascent: 81.7,
     descent: 29.4,
+  },
+  {
+    family: "Source Serif 4 Fallback",
+    web: "source serif 4",
+    local: ["Georgia"],
+    sizeAdjust: 107.9,
+    ascent: 96,
+    descent: 31,
+  },
+  {
+    family: "Source Serif 4 Fallback Noto Serif",
+    web: "source serif 4",
+    local: ["Noto Serif"],
+    sizeAdjust: 99.8,
+    ascent: 103.8,
+    descent: 33.6,
   },
 ] as const;
 

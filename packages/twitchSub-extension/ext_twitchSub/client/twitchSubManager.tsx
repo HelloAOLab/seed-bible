@@ -477,7 +477,7 @@ export async function addTwitchIcon({
   isMobile: boolean;
 }) {
   const container = !isMobile
-    ? document.getElementsByClassName("sb-bible-reader-title")[0]
+    ? document.getElementsByClassName("sb-bible-reader-actions")[0]
     : document.getElementsByClassName("sb-bible-reader-mobile-header-title")[0];
   if (!container) {
     console.error("Could not find container to add Twitch icon to");

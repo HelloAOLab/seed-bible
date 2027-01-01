@@ -13,6 +13,7 @@ import {
 } from "@packages/seed-bible/seed-bible/managers/LoginManager";
 import {
   DEFAULT_SCRIPTURE_WIDTH,
+  DEFAULT_FONT_SIZE,
   DEFAULT_VERSE_LINE_HEIGHT,
   MAX_SCRIPTURE_WIDTH,
   MIN_SCRIPTURE_WIDTH,
@@ -228,6 +229,48 @@ describe("index.html early config script: signed-in readers", () => {
   });
 });
 
+describe("index.html early config script: settings copy from before the defaults changed", () => {
+  // What a reader who never changed a setting has under the former key.
+  const saveFormerCopy = () =>
+    localStorage.setItem(
+      "sb-reader-settings-early",
+      JSON.stringify({
+        uiSize: "M",
+        fontSize: "M",
+        scriptureWidth: 68,
+        verseLineHeight: 1.7,
+      })
+    );
+
+  afterEach(() => {
+    localStorage.clear();
+    document.documentElement.removeAttribute("style");
+    document.documentElement.removeAttribute("data-sb-early-config");
+  });
+
+  it("does not paint the former defaults", () => {
+    saveFormerCopy();
+    new Function(earlyConfigScript())();
+
+    const html = document.documentElement;
+    expect(html.style.length).toBe(0);
+    expect(html.hasAttribute("data-sb-early-config")).toBe(false);
+  });
+
+  it("still paints a text size the reader chose", () => {
+    saveFormerCopy();
+    localStorage.setItem(
+      "sb-profile-config-local",
+      JSON.stringify({ fontSize: "M" })
+    );
+    new Function(earlyConfigScript())();
+
+    const style = document.documentElement.style;
+    expect(style.getPropertyValue("--sb-early-font-size")).toBe("16px");
+    expect(style.getPropertyValue("--text-verse-line-height")).toBe("");
+  });
+});
+
 describe("index.html early config script: signed-in reader's cached profile", () => {
   afterEach(() => {
     localStorage.clear();
@@ -332,6 +375,10 @@ describe("index.html early config script: limits and tables", () => {
       cssSizes[m[1]!.toUpperCase()] = Number(m[2]);
     }
     expect(table("fontSizes")).toEqual(cssSizes);
+    // Used when other settings were saved but the text size wasn't.
+    expect(baseCss).toContain(
+      `var(--sb-early-font-size, ${cssSizes[DEFAULT_FONT_SIZE]}px)`
+    );
 
     expect(script).toContain(`width >= ${MIN_SCRIPTURE_WIDTH}`);
     expect(script).toContain(`width <= ${MAX_SCRIPTURE_WIDTH}`);
@@ -654,6 +701,7 @@ describe("index.html font loading", () => {
 
     expect(firstPaint).toContain("Newsreader");
     expect(firstPaint).toContain("Plus+Jakarta+Sans");
+    expect(firstPaint).toContain("Source+Serif+4");
     expect(firstPaint).not.toContain("Roboto");
     expect(firstPaint).toContain("display=swap");
   });
@@ -665,7 +713,11 @@ describe("index.html font loading", () => {
     );
 
     expect(preloads).toHaveLength(1);
-    expect(preloads[0]).toContain("fonts.gstatic.com/s/plusjakartasans/");
+    // Google names a different file per platform. This is the one iPhones, Macs
+    // and Android get; the Windows and Linux one ends in "kDXr4.woff2".
+    expect(preloads[0]).toContain(
+      'href="https://fonts.gstatic.com/s/sourceserif4/v15/vEFF2_tTDB4M7-auWDN0ahZJW3IX2ih5nk3AucvUHf6kDXr4Y3qwzQ.woff2"'
+    );
     expect(preloads[0]).toContain('type="font/woff2"');
     expect(preloads[0]).toContain("crossorigin");
   });
@@ -725,6 +777,7 @@ describe("metric-matched fallback fonts", () => {
     const webMetrics: Record<string, { ascent: number; descent: number }> = {
       "plus jakarta sans": { ascent: 103.8, descent: 22.2 },
       newsreader: { ascent: 73.5, descent: 26.5 },
+      "source serif 4": { ascent: 103.6, descent: 33.5 },
     };
     for (const face of FALLBACK_FACES) {
       const real = webMetrics[face.web]!;
@@ -749,12 +802,12 @@ describe("metric-matched fallback fonts", () => {
 
   it("puts the fallback in the first-paint font defaults and theme output", () => {
     expect(baseCss.replace(/\s+/g, " ")).toContain(
-      `--text-verse-font: "Plus Jakarta Sans", "Plus Jakarta Sans Fallback", "Plus Jakarta Sans Fallback Roboto", sans-serif;`
+      `--text-verse-font: "Source Serif 4", "Source Serif 4 Fallback", "Source Serif 4 Fallback Noto Serif", Georgia, serif;`
     );
     for (const theme of [LIGHT_THEME, DARK_THEME]) {
       const css = generateThemeCssVariables(theme);
       expect(css).toContain(
-        `--sb-verse-font-family: Plus Jakarta Sans, "Plus Jakarta Sans Fallback", "Plus Jakarta Sans Fallback Roboto", sans-serif;`
+        `--sb-verse-font-family: 'Source Serif 4', "Source Serif 4 Fallback", "Source Serif 4 Fallback Noto Serif", Georgia, serif;`
       );
       expect(css).toContain(
         `--sb-book-title-font-family: Newsreader, "Newsreader Fallback", "Newsreader Fallback Noto Serif", serif;`

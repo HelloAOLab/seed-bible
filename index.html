@@ -284,7 +284,7 @@
           };
           var saved = null;
           try {
-            saved = read("sb-reader-settings-early", 2000);
+            saved = read("sb-reader-settings-early-2", 2000);
           } catch (e) {}
           var legacy = null;
           if (!saved) {
@@ -364,6 +364,8 @@
             "Cormorant Garamond, serif": "Cormorant Garamond, serif",
             "Plus Jakarta Sans, sans-serif":
               'Plus Jakarta Sans, "Plus Jakarta Sans Fallback", "Plus Jakarta Sans Fallback Roboto", sans-serif',
+            "'Source Serif 4', Georgia, serif":
+              '\'Source Serif 4\', "Source Serif 4 Fallback", "Source Serif 4 Fallback Noto Serif", Georgia, serif',
             "Lexend, sans-serif": "Lexend, sans-serif",
           };
           if (scriptureFonts.hasOwnProperty(config.fontOverride)) {
@@ -458,19 +460,21 @@
         };
       })(window, document);
     </script>
-    <!-- The reading font's latin file (27 KB; Google serves it from a
+    <!-- The reading font's latin file (51 KB; Google serves it from a
          versioned, immutable URL), fetched alongside the stylesheet that names
          it instead of after it, so on a decent connection it is in before the
          first layout and the chapter never re-wraps. If Google ever moves the
          file this 404s harmlessly and the calibrated fallback face carries
          the first paint, as it does on a slow connection. Newsreader's
-         132 KB file is deliberately not preloaded; it only sets titles. -->
+         132 KB file is deliberately not preloaded; it only sets titles.
+         Google names a different file per platform: this is the one iPhones,
+         Macs and Android get, so Windows and Linux fetch it for nothing. -->
     <link
       rel="preload"
       as="font"
       type="font/woff2"
       crossorigin="anonymous"
-      href="https://fonts.gstatic.com/s/plusjakartasans/v12/LDIoaomQNQcsA88c7O9yZ4KMCoOg4Ko20yygg_vb.woff2"
+      href="https://fonts.gstatic.com/s/sourceserif4/v15/vEFF2_tTDB4M7-auWDN0ahZJW3IX2ih5nk3AucvUHf6kDXr4Y3qwzQ.woff2"
     />
     <!-- Fonts load without blocking first paint. The two stylesheets below
          are rewritten at build time into non-blocking preloads (see
@@ -480,7 +484,7 @@
          STATIC_FONT_STYLESHEETS in app/fontStylesheets.ts (a test checks). -->
     <link
       rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,200..800;1,6..72,200..800&family=Plus+Jakarta+Sans:ital,wght@0,200..800;1,200..800&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,200..800;1,6..72,200..800&family=Plus+Jakarta+Sans:ital,wght@0,200..800;1,200..800&family=Source+Serif+4:ital,wght@0,200..900;1,200..900&display=swap"
     />
     <link
       rel="stylesheet"

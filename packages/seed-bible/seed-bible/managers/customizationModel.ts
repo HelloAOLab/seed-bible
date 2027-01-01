@@ -1581,6 +1581,8 @@ export const CUSTOMIZATION_FONT_PRESETS: CustomizationFontPreset[] = [
   { name: "Playfair Display", value: "Playfair Display, serif" },
   { name: "Cormorant Garamond", value: "Cormorant Garamond, serif" },
   { name: "Plus Jakarta Sans", value: "Plus Jakarta Sans, sans-serif" },
+  // Quoted because an unquoted CSS name can't have a part starting with a digit.
+  { name: "Source Serif 4", value: "'Source Serif 4', Georgia, serif" },
   // Designed to be easier to read, for people with dyslexia among others.
   { name: "Lexend", value: "Lexend, sans-serif" },
 ];
