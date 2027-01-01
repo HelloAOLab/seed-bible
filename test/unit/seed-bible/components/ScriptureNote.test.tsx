@@ -503,6 +503,31 @@ describe("ScriptureNotePopover", () => {
       expect(popoverBox().top).toBeGreaterThanOrEqual(300);
     });
 
+    it("keeps a long note below a player above a text column that runs off the pane", async () => {
+      // Taller than the 418px left under the player.
+      const realRect = Element.prototype.getBoundingClientRect;
+      const spy = vi
+        .spyOn(Element.prototype, "getBoundingClientRect")
+        .mockImplementation(function (this: Element) {
+          return this.classList.contains("sb-scripture-note-popover")
+            ? rect(0, 0, 300, 500)
+            : realRect.call(this);
+        });
+      try {
+        layOutReader(
+          { 16: 140, 17: 180 },
+          { column: { left: 40, width: 1100 } }
+        );
+        openPlayer(rect(0, 0, 1024, 350));
+        renderPopover(createPlayingState([playlist([noted])]));
+
+        await waitFor(() => !!popover());
+        expect(popoverBox().top).toBeGreaterThanOrEqual(350);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
     it("doesn't point at verses scrolled under a player above the text", async () => {
       layOutReader({ 16: 140, 17: 180 });
       openPlayer(rect(0, 0, 1024, 300));

@@ -297,12 +297,21 @@ function placePopover(
     ?.getBoundingClientRect();
 
   const player = videoPlayerBox(root, visibleFrame);
+  // The player's box is clipped to the pane, so the column's sides are too: in
+  // a narrow pane the column can run past the edge. Not its top and bottom,
+  // which move as the chapter scrolls.
+  const shownColumn =
+    column &&
+    intersect(toBox(column), {
+      ...visibleFrame,
+      top: -Infinity,
+      bottom: Infinity,
+    });
   const playerAbove =
     !!player &&
-    !!column &&
-    column.width > 0 &&
-    player.left <= column.left &&
-    player.right >= column.right &&
+    !!shownColumn &&
+    player.left <= shownColumn.left &&
+    player.right >= shownColumn.right &&
     player.bottom < visibleFrame.bottom;
   const crampedByPlayer =
     playerAbove && visibleFrame.bottom - player.bottom < minNoteRoom();
