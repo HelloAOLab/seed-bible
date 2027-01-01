@@ -6789,6 +6789,68 @@ describe("BibleReaderToolbar — a playing passage's hidden note on desktop", ()
     expect(showNote()).toBeNull();
   });
 
+  it("hides Show note while a pane covers the reader, and brings it back when the pane closes", async () => {
+    const state = await createTestSeedBibleState();
+    await act(async () => {
+      window.dispatchEvent(new Event("resize"));
+    });
+    await act(async () => {
+      render(
+        <TestHost state={state}>
+          <BibleReaderToolbar state={state} />
+        </TestHost>,
+        container
+      );
+    });
+    await act(async () => {
+      state.playlists.startPlaying(
+        {
+          id: "p",
+          title: "P",
+          description: null,
+          items: [
+            {
+              type: "bible-verse",
+              ref: { bookId: "GEN", chapter: 1, verse: 1 },
+              note: "<p>A note</p>",
+            },
+          ],
+        },
+        0,
+        { history: false }
+      );
+    });
+    act(() => state.playlists.playing.value!.setNoteExpanded(false));
+    const showNote = () =>
+      container.querySelector(".sb-reader-toolbar .sb-scripture-note-show-tab");
+    expect(showNote()).not.toBeNull();
+
+    const openPane = async (placement: "side" | "fullscreen") => {
+      let pane!: { id: string };
+      await act(async () => {
+        pane = state.panes.openPane({
+          placement,
+          title: "Profile",
+          component: () => <div />,
+        });
+      });
+      return pane;
+    };
+
+    const fullscreen = await openPane("fullscreen");
+    expect(container.querySelector(".sb-reader-toolbar")).not.toBeNull();
+    expect(showNote()).toBeNull();
+
+    await act(async () => {
+      state.panes.closePane(fullscreen.id, "user");
+    });
+    expect(showNote()).not.toBeNull();
+
+    // A side pane leaves the reader, and so the note, in view.
+    await openPane("side");
+    expect(showNote()).not.toBeNull();
+  });
+
   it("carries a playlist scripture step's note and bars on the toolbar, and hides on the editor's other pages", async () => {
     const state = await createTestSeedBibleState();
     await act(async () => {
