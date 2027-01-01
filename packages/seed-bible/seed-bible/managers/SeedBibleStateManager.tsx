@@ -2562,18 +2562,15 @@ export function createSeedBibleState(
     }
   });
 
-  // New visitors on desktop — signed in or not — start with the rail
-  // collapsed, so the welcome screen isn't competing with an open sidebar.
-  // A saved choice wins, and it is applied after mount (via
-  // `hydrateFromStorage`) so the first render still matches the expanded rail
-  // the server painted. The local tour flags are enough to decide; waiting
-  // on the account profile left signed-in visitors on the open rail until
-  // that request returned.
+  // The desktop sidebar starts collapsed to its rail, so scripture gets the
+  // space; docking it open is the user's choice. A saved choice wins, and it
+  // is applied after mount (via `hydrateFromStorage`) so the first render
+  // still matches the expanded sidebar the server painted.
   //
   // Left unarmed until then on purpose: reading `localStorage` at construction
   // would collapse the client tree and not the SSR HTML. The default itself
   // is not stored — only a toggle is — and a phone visit doesn't mark the
-  // decision done, so resizing up to desktop still gets the new-user collapse.
+  // decision done, so resizing up to desktop still gets the collapsed rail.
   let sidebarCollapsedArmed = false;
   let sidebarCollapsedHydrated = false;
   const armSidebarCollapsed = () => {
@@ -2593,13 +2590,7 @@ export function createSeedBibleState(
       const storedApplied = sidebar.hydrateStoredCollapsed();
       const mobile = isMobile.value;
 
-      if (
-        !storedApplied &&
-        !mobile &&
-        !openedViaContentLink.peek() &&
-        !tutorial.completed.value &&
-        !tutorial.optedOut.value
-      ) {
+      if (!storedApplied && !mobile) {
         // The signal only. Writing it would turn the default into a saved
         // choice, so a later change to that default would never reach a
         // visitor who never toggled the rail.
@@ -2924,12 +2915,12 @@ export function createSeedBibleState(
     // Restoring can replace the tab a playing playlist's URL started playback
     // on; start it again on whichever tab is active now.
     playlists.resumePlaybackFromUrl();
+    // Before the tutorial, which a `?tutorial=` link can start right away: the
+    // tour docks the collapsed sidebar, and collapsing it later would undo that.
+    armSidebarCollapsed();
     // Deliberately outside the batch: this can set `promptVisible`, and it must
     // observe the settled reader state rather than a half-applied one.
     tutorial.armAutoStart();
-    // After the tutorial flags, so "new user" sees the stored seen/opted-out
-    // state rather than the empty SSR seed.
-    armSidebarCollapsed();
   };
 
   /**

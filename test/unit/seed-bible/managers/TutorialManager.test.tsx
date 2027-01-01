@@ -61,9 +61,10 @@ function createSidebar(collapsed = false): SidebarManager {
     closeSettings: vi.fn(),
     closeSidebar: vi.fn(),
     isSidebarCollapsed,
-    setSidebarCollapsed: vi.fn((value: boolean) => {
-      isSidebarCollapsed.value = value;
+    expandForTour: vi.fn(() => {
+      isSidebarCollapsed.value = false;
     }),
+    restoreAfterTour: vi.fn(),
   } as unknown as SidebarManager;
 }
 
@@ -966,7 +967,6 @@ describe("createTutorialManager — onboarding start", () => {
 
     tutorial.start();
 
-    expect(sidebar.setSidebarCollapsed).toHaveBeenCalledWith(false);
     expect(sidebar.isSidebarCollapsed.value).toBe(false);
     expect(tutorial.running.value).toBe(true);
   });
@@ -984,7 +984,6 @@ describe("createTutorialManager — onboarding start", () => {
 
     tutorial.start();
 
-    expect(sidebar.setSidebarCollapsed).not.toHaveBeenCalled();
     expect(sidebar.isSidebarCollapsed.value).toBe(true);
   });
 

@@ -15,7 +15,10 @@
 }
 
 .sb-tabs-sidebar {
-  width: 20rem;
+  --sb-sidebar-width: 20rem;
+  --sb-sidebar-rail-width: 4.1rem;
+
+  width: var(--sb-sidebar-width);
   padding: 0.875rem 1rem 1rem;
   display: flex;
   flex-direction: column;
@@ -42,6 +45,7 @@
   :where(html:not([data-sb-app-layout="mobile"])) .sb-tabs-sidebar-resizing {
     transition:
       width var(--sb-duration-slow) ease,
+      margin var(--sb-duration-slow) ease,
       padding var(--sb-duration-slow) ease,
       opacity var(--sb-duration-slow) ease;
     overflow: hidden;
@@ -58,7 +62,7 @@
 }
 
 .sb-tabs-sidebar-collapsed {
-  width: 4.1rem;
+  width: var(--sb-sidebar-rail-width);
   padding: 0.625rem 0.5rem 1rem;
 
   .sb-sidebar-top-row {
@@ -82,15 +86,39 @@
   }
 }
 
+/* The mouse is on the collapsed sidebar: it shows its full contents over the
+   reader. The negative margin leaves it taking only the rail's width in the
+   row, so nothing beside it moves. The two always add up to the rail's width,
+   also while they animate together. */
+.sb-tabs-sidebar-peeking {
+  margin-inline-end: calc(
+    var(--sb-sidebar-rail-width) - var(--sb-sidebar-width)
+  );
+}
+
+/* Over the reader there's text behind the sidebar, so it paints both its own
+   background and the page's; see the compact overlay below. */
+.sb-tabs-sidebar-floating {
+  z-index: calc(var(--sb-layer-chrome) + 21);
+  box-shadow: 0 0 24px rgba(0, 0, 0, 0.18);
+  background:
+    linear-gradient(var(--sb-sidebar-background), var(--sb-sidebar-background)),
+    var(--sb-background);
+}
+
 /* Compact desktop (just above the mobile breakpoint): the row is too narrow
    to dock a 320px sidebar beside the reader without squashing it. So the
    *expanded* sidebar floats over the reader (fixed, full-height, anchored to
    the inline-start edge) instead of taking layout space. The collapsed rail
-   stays in flow so the expand button remains reachable. Mirrors the
-   SIDEBAR_OVERLAY_MAX_WIDTH band in SeedBibleStateManager. */
+   stays in flow so the expand button remains reachable, and so does a peek,
+   which already floats (`:where` keeps the early-rail rule below able to
+   override this one). Mirrors the SIDEBAR_OVERLAY_MAX_WIDTH band in
+   SeedBibleStateManager. */
 @media (max-width: 768px) {
   :where(html:not([data-sb-app-layout="mobile"]))
-    .sb-tabs-sidebar:not(.sb-tabs-sidebar-collapsed) {
+    .sb-tabs-sidebar:not(.sb-tabs-sidebar-collapsed):where(
+      :not(.sb-tabs-sidebar-peeking)
+    ) {
     position: fixed;
     inset-block: 0;
     inset-inline-start: 0;
@@ -118,7 +146,7 @@
 :where(html[data-sb-early-sidebar="collapsed"])
   .sb-tabs-sidebar:not(.sb-tabs-sidebar-collapsed) {
   position: relative;
-  width: 4.1rem;
+  width: var(--sb-sidebar-rail-width);
   height: auto;
   padding: 0.625rem 0.5rem 1rem;
   overflow: hidden;

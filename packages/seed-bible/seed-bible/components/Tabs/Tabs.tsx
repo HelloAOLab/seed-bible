@@ -88,6 +88,7 @@ import {
   openSessionParticipantsModal,
 } from "../FollowReading/ParticipantFollowButton";
 import { openReaderLocation } from "./openReaderLocation";
+import { useSidebarPeek } from "./useSidebarPeek";
 import { openConfirmDeleteModal } from "../ConfirmDeleteModal/ConfirmDeleteModal";
 import { useScrollEdgeFadeRef } from "../useScrollEdgeFade";
 import { durationMs } from "../../app/styles/sharedTokens";
@@ -1025,6 +1026,7 @@ export function TabsHeader(props: TabsHeaderProps) {
   } = props;
   const { branding } = useAppConfig();
   const { sidebar, settings, customizations } = state;
+  const isCollapsed = sidebar.isSidebarCollapsed.value;
   const isAwake = settings.settings.value.keepScreenAwake;
   const activeCustomization = customizations.activeCustomization.value;
   const activeLogoUrl = customizations.activeLogoUrl.value;
@@ -1039,12 +1041,22 @@ export function TabsHeader(props: TabsHeaderProps) {
         <IconButton
           onClick={sidebar.toggleSidebarCollapsed}
           className="sb-sidebar-collapse-button"
-          label={effectivelyCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+          // Collapsed covers both the rail and the full sidebar shown while
+          // the mouse is on it; either way the button docks it.
+          label={
+            isCollapsed
+              ? t("keep-sidebar-open", { defaultValue: "Keep sidebar open" })
+              : t("collapse-sidebar", { defaultValue: "Collapse sidebar" })
+          }
           icon={
-            // Mirrored in RTL, where the sidebar is on the right.
-            <span className="material-symbols-outlined rtl-mirror">
-              {effectivelyCollapsed ? "left_panel_open" : "left_panel_close"}
-            </span>
+            isCollapsed && !effectivelyCollapsed ? (
+              "keep"
+            ) : (
+              // Mirrored in RTL, where the sidebar is on the right.
+              <span className="material-symbols-outlined rtl-mirror">
+                {isCollapsed ? "left_panel_open" : "left_panel_close"}
+              </span>
+            )
           }
         />
 
@@ -3250,6 +3262,13 @@ function SelfAvatarButton(props: { state: SeedBibleState }) {
 /** How long the sidebar's width transition runs (the CSS uses the same token). */
 const SIDEBAR_RESIZE_MS = durationMs("--sb-duration-slow");
 
+/**
+ * How the sidebar is showing: collapsed to its rail, collapsed but showing its
+ * full contents over the reader while the mouse is on it, or open in its own
+ * space beside the reader.
+ */
+type SidebarMode = "rail" | "peek" | "docked";
+
 export function Sidebar(props: SidebarProps) {
   const { state } = props;
   const { app, tabsLayout, sidebar } = state;
@@ -3260,10 +3279,17 @@ export function Sidebar(props: SidebarProps) {
   const isSettingsOpen = sidebar.isSettingsOpen.value;
   const isCollapsed = sidebar.isSidebarCollapsed.value;
   const isMobileOpen = sidebar.isMobileOpen.value;
-  const effectivelyCollapsed = isCollapsed && !isMobileOpen && !isSettingsOpen;
+  const isUndocked = isCollapsed && !isMobileOpen && !isSettingsOpen;
+  const mode: SidebarMode = !isUndocked
+    ? "docked"
+    : sidebar.isSidebarPeeking.value && !app.isMobile.value
+      ? "peek"
+      : "rail";
+  const effectivelyCollapsed = mode === "rail";
   const isLayoutMenuOpen = useSignal(false);
+  const peekHandlers = useSidebarPeek(state);
 
-  // Only an expand or collapse the user asked for animates (see
+  // Only a change of mode the user asked for animates (see
   // `isUserResize`); the rest snap. While it animates the sidebar clips its
   // contents (see Tabs.css), and only then, so nothing is cut off the rest of
   // the time. A timer rather than
@@ -3272,28 +3298,40 @@ export function Sidebar(props: SidebarProps) {
   // render that flips it, so the very first frame is already clipped; an
   // effect alone lands a frame late, after the expanded list has been painted
   // squeezed into the rail.
-  const isResizing = useSignal(false);
-  const previousCollapsed = useRef(effectivelyCollapsed);
-  const animateToggle =
-    previousCollapsed.current !== effectivelyCollapsed &&
-    sidebar.isUserResize();
+  const resizingFrom = useSignal<SidebarMode | null>(null);
+  const previousMode = useRef(mode);
+  const animateToggle = previousMode.current !== mode && sidebar.isUserResize();
   useEffect(() => {
-    if (previousCollapsed.current === effectivelyCollapsed) return;
-    previousCollapsed.current = effectivelyCollapsed;
-    if (!animateToggle) return;
-    isResizing.value = true;
+    if (previousMode.current === mode) return;
+    const from = previousMode.current;
+    previousMode.current = mode;
+    if (!animateToggle) {
+      resizingFrom.value = null;
+      return;
+    }
+    resizingFrom.value = from;
     const timer = setTimeout(() => {
-      isResizing.value = false;
+      resizingFrom.value = null;
     }, SIDEBAR_RESIZE_MS);
     return () => clearTimeout(timer);
-  }, [effectivelyCollapsed]);
-  const resizing = animateToggle || isResizing.value;
+  }, [mode]);
+  // Read on every render, including the one that starts the animation: a render
+  // that skips it isn't subscribed, and wouldn't hear the timer end it.
+  const storedResizingFrom = resizingFrom.value;
+  const animatingFrom = animateToggle
+    ? previousMode.current
+    : storedResizingFrom;
+  const resizing = animatingFrom !== null;
+  // Still drawn over the reader while it slides back to the rail or into its
+  // docked place, or the reader's text would show through it on the way.
+  const isFloating = mode === "peek" || animatingFrom === "peek";
 
-  // In the compact-desktop band an expanded sidebar floats over the reader as
+  // In the compact-desktop band a docked sidebar floats over the reader as
   // an overlay (see Tabs.css). When it does, we render a scrim behind it so
   // that (a) input to the reader below is blocked while the overlay is up and
   // (b) clicking anywhere outside the sidebar collapses it back to the rail.
-  const isOverlay = app.isCompactDesktop.value && !effectivelyCollapsed;
+  // Not for a peek, which goes away by itself when the mouse leaves it.
+  const isOverlay = app.isCompactDesktop.value && mode === "docked";
 
   // The guided tour opens the pane-layout menu while its step is active so the
   // layout options are visible behind the coachmark.
@@ -3317,7 +3355,8 @@ export function Sidebar(props: SidebarProps) {
         />
       )}
       <aside
-        className={`sb-tabs-sidebar${effectivelyCollapsed ? " sb-tabs-sidebar-collapsed" : ""}${isMobileOpen ? " sb-tabs-sidebar-mobile-open" : ""}${resizing ? " sb-tabs-sidebar-resizing" : ""}`}
+        {...peekHandlers}
+        className={`sb-tabs-sidebar${effectivelyCollapsed ? " sb-tabs-sidebar-collapsed" : ""}${mode === "peek" ? " sb-tabs-sidebar-peeking" : ""}${isFloating ? " sb-tabs-sidebar-floating" : ""}${isMobileOpen ? " sb-tabs-sidebar-mobile-open" : ""}${resizing ? " sb-tabs-sidebar-resizing" : ""}`}
       >
         {!isSettingsOpen && (
           <TabsHeader

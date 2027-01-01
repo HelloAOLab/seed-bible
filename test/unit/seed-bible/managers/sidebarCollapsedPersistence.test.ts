@@ -3,13 +3,13 @@ import { DEFAULT_APP_CONFIG } from "@packages/seed-bible/seed-bible/app/appConfi
 import { SIDEBAR_COLLAPSED_STORAGE_KEY } from "@packages/seed-bible/seed-bible/managers/SidebarManager";
 import { createTestSeedBibleState } from "../testUtils/createTestSeedBibleState";
 
-describe("desktop sidebar collapse for new visitors", () => {
+describe("desktop sidebar collapsed by default", () => {
   beforeEach(() => {
     window.localStorage.clear();
     window.history.replaceState(null, "", window.location.pathname);
   });
 
-  it("starts collapsed without recording a choice, when a new visitor has no saved choice", async () => {
+  it("starts collapsed without recording a choice, when a visitor has no saved choice", async () => {
     const state = await createTestSeedBibleState({
       sidebarCollapsed: "unset",
     });
@@ -40,26 +40,17 @@ describe("desktop sidebar collapse for new visitors", () => {
     );
   });
 
-  it("stays expanded for a visitor who already finished or opted out of the tour", async () => {
-    window.localStorage.setItem("sb-tutorial-seen", "true");
-    const seen = await createTestSeedBibleState({
-      sidebarCollapsed: "unset",
-    });
-    expect(seen.sidebar.isSidebarCollapsed.value).toBe(false);
-    expect(window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY)).toBe(
-      null
-    );
+  it.each(["sb-tutorial-seen", "sb-tutorial-opted-out"])(
+    "starts collapsed for a returning visitor with %s and no saved choice",
+    async (flag) => {
+      window.localStorage.setItem(flag, "true");
+      const state = await createTestSeedBibleState({
+        sidebarCollapsed: "unset",
+      });
 
-    window.localStorage.clear();
-    window.localStorage.setItem("sb-tutorial-opted-out", "true");
-    const optedOut = await createTestSeedBibleState({
-      sidebarCollapsed: "unset",
-    });
-    expect(optedOut.sidebar.isSidebarCollapsed.value).toBe(false);
-    expect(window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY)).toBe(
-      null
-    );
-  });
+      expect(state.sidebar.isSidebarCollapsed.value).toBe(true);
+    }
+  );
 
   it("restores the choice on the next visit after the visitor expands the rail", async () => {
     const first = await createTestSeedBibleState({
@@ -89,7 +80,7 @@ describe("desktop sidebar collapse for new visitors", () => {
     );
   });
 
-  it("opens the sidebar when the tour starts, and keeps Today from offering the tour until it closes", async () => {
+  it("docks the sidebar only while the tour runs, without recording a choice", async () => {
     const state = await createTestSeedBibleState({
       sidebarCollapsed: "unset",
       todayOpen: true,
@@ -104,8 +95,42 @@ describe("desktop sidebar collapse for new visitors", () => {
     expect(state.tutorial.running.value).toBe(true);
     expect(state.today.isOpen.value).toBe(false);
     expect(state.sidebar.isSidebarCollapsed.value).toBe(false);
+
+    state.tutorial.finish();
+
+    expect(state.sidebar.isSidebarCollapsed.value).toBe(true);
     expect(window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY)).toBe(
-      "false"
+      null
     );
+  });
+
+  it("keeps the sidebar docked after the tour when it already was", async () => {
+    const state = await createTestSeedBibleState({ sidebarCollapsed: false });
+
+    state.tutorial.start();
+    state.tutorial.finish();
+
+    expect(state.sidebar.isSidebarCollapsed.value).toBe(false);
+  });
+
+  it("keeps the sidebar docked when the visitor docks it during the tour", async () => {
+    const state = await createTestSeedBibleState({ sidebarCollapsed: "unset" });
+
+    state.tutorial.start();
+    state.sidebar.toggleSidebarCollapsed();
+    state.sidebar.toggleSidebarCollapsed();
+    state.tutorial.finish();
+
+    expect(state.sidebar.isSidebarCollapsed.value).toBe(false);
+  });
+
+  it("docks the sidebar for a linked pane-layout tour", async () => {
+    const state = await createTestSeedBibleState({ sidebarCollapsed: "unset" });
+
+    state.tutorial.startTutorial("pane-layout");
+    expect(state.sidebar.isSidebarCollapsed.value).toBe(false);
+
+    state.tutorial.finish();
+    expect(state.sidebar.isSidebarCollapsed.value).toBe(true);
   });
 });

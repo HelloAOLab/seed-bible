@@ -44,6 +44,7 @@ onClick={() => {
 | ------------------ | ------------------------------------------------------------------ |
 | `mobile-settings`  | Opening the phone's settings sheet (`TabsLayout.tsx`)              |
 | `pane-layout`      | Opening the pane layout menu (`Tabs.tsx`)                          |
+| `dock-sidebar`     | Opening the collapsed sidebar by hovering (`useSidebarPeek.ts`)    |
 | `add-tab`          | Nothing in the app yet; only a `?tutorial=add-tab` link            |
 | `offline-download` | The Books selector's offline download button (`BibleSelector.tsx`) |
 | `search`           | Nothing in the app yet; only a `?tutorial=search` link             |

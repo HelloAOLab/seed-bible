@@ -227,6 +227,249 @@ describe("Sidebar collapsed layout", () => {
   });
 });
 
+describe("Sidebar opening on hover", () => {
+  let container: HTMLDivElement;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    container = document.createElement("div");
+    document.body.appendChild(container);
+  });
+
+  afterEach(() => {
+    act(() => render(null, container));
+    container.remove();
+    vi.useRealTimers();
+  });
+
+  async function renderSidebar(options?: CreateTestSeedBibleStateOptions) {
+    const state = await createTestSeedBibleState({
+      sidebarCollapsed: true,
+      ...options,
+    });
+    state.settings.setDisablePanels(false);
+    act(() => {
+      render(
+        <TestHost state={state}>
+          <Sidebar state={state} />
+        </TestHost>,
+        container
+      );
+    });
+    return state;
+  }
+
+  const aside = () => container.querySelector<HTMLElement>(".sb-tabs-sidebar")!;
+  const isRail = () =>
+    aside().classList.contains("sb-tabs-sidebar-collapsed") &&
+    container.querySelector(".sb-sidebar-tabs-header") === null;
+  const isPeeking = () =>
+    aside().classList.contains("sb-tabs-sidebar-peeking") &&
+    container.querySelector(".sb-sidebar-tabs-header") !== null;
+  const point = (type: string, init: PointerEventInit = {}) =>
+    act(() => {
+      aside().dispatchEvent(
+        new PointerEvent(type, { pointerType: "mouse", ...init })
+      );
+    });
+  const wait = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+  const button = (label: string) =>
+    container.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`);
+
+  it("opens over the reader while the mouse is on it, and collapses after it leaves", async () => {
+    const state = await renderSidebar();
+    expect(isRail()).toBe(true);
+
+    point("pointerenter");
+    wait(1000);
+    expect(isPeeking()).toBe(true);
+    // Still collapsed as far as the layout and the saved choice go.
+    expect(state.sidebar.isSidebarCollapsed.value).toBe(true);
+
+    point("pointerleave");
+    wait(1000);
+    expect(isRail()).toBe(true);
+  });
+
+  it("stops clipping its contents once each animation is over", async () => {
+    await renderSidebar();
+    const isResizing = () =>
+      aside().classList.contains("sb-tabs-sidebar-resizing");
+
+    point("pointerenter");
+    wait(130);
+    expect(isResizing()).toBe(true);
+    wait(1000);
+    expect(isResizing()).toBe(false);
+
+    point("pointerleave");
+    wait(310);
+    expect(isRail()).toBe(true);
+    expect(isResizing()).toBe(true);
+    wait(1000);
+    expect(isResizing()).toBe(false);
+    expect(aside().classList.contains("sb-tabs-sidebar-floating")).toBe(false);
+  });
+
+  it("stays a rail when the mouse only crosses it", async () => {
+    await renderSidebar();
+
+    point("pointerenter");
+    wait(20);
+    point("pointerleave");
+    wait(1000);
+
+    expect(isRail()).toBe(true);
+  });
+
+  it("stays open when the mouse slips off and comes straight back", async () => {
+    await renderSidebar();
+    point("pointerenter");
+    wait(1000);
+
+    point("pointerleave");
+    wait(50);
+    point("pointerenter");
+    wait(1000);
+
+    expect(isPeeking()).toBe(true);
+  });
+
+  it.each([
+    ["a finger", { pointerType: "touch" }],
+    ["a drag that started elsewhere", { buttons: 1 }],
+  ])("doesn't open for %s", async (_name, init) => {
+    await renderSidebar();
+
+    point("pointerenter", init);
+    wait(1000);
+
+    expect(isRail()).toBe(true);
+  });
+
+  it("doesn't open under a press on the rail", async () => {
+    await renderSidebar();
+
+    point("pointerenter");
+    wait(20);
+    point("pointerdown");
+    wait(1000);
+
+    expect(isRail()).toBe(true);
+  });
+
+  it("stays open while a menu opened from it is up, then collapses", async () => {
+    await renderSidebar();
+    point("pointerenter");
+    wait(1000);
+    act(() => button("More")!.click());
+    expect(document.querySelector('[role="menu"]')).not.toBeNull();
+
+    point("pointerleave");
+    wait(5000);
+    expect(isPeeking()).toBe(true);
+
+    act(() => button("More")!.click());
+    wait(1000);
+    expect(isRail()).toBe(true);
+  });
+
+  it("docks from its button, stays after the mouse leaves, and is remembered", async () => {
+    const state = await renderSidebar();
+    point("pointerenter");
+    wait(1000);
+
+    act(() => button("Keep sidebar open")!.click());
+    point("pointerleave");
+    wait(1000);
+
+    expect(isRail()).toBe(false);
+    expect(isPeeking()).toBe(false);
+    expect(state.sidebar.isSidebarCollapsed.value).toBe(false);
+    expect(window.localStorage.getItem("sb-sidebar-collapsed")).toBe("false");
+  });
+
+  describe("the tip about keeping it open", () => {
+    const hoverOnce = () => {
+      point("pointerenter");
+      wait(1000);
+      point("pointerleave");
+      wait(1000);
+    };
+
+    beforeEach(() => {
+      window.localStorage.clear();
+      // Past the introduction tour, whose offer the tip waits out.
+      window.localStorage.setItem("sb-tutorial-seen", "true");
+    });
+
+    it("shows on the third hover, holds the sidebar open, and doesn't come back", async () => {
+      const { tutorial } = await renderSidebar({ sidebarCollapsed: "unset" });
+      hoverOnce();
+      hoverOnce();
+      expect(tutorial.running.value).toBe(false);
+
+      hoverOnce();
+      expect(tutorial.activeTutorialId.value).toBe("dock-sidebar");
+      expect(isPeeking()).toBe(true);
+      expect(container.querySelector(tutorial.currentStep.value!.target)).toBe(
+        button("Keep sidebar open")
+      );
+
+      act(() => tutorial.next());
+      // Time to reach the button the tip pointed at.
+      wait(2000);
+      expect(isPeeking()).toBe(true);
+      wait(3000);
+      expect(isRail()).toBe(true);
+
+      hoverOnce();
+      expect(tutorial.running.value).toBe(false);
+    });
+
+    it("counts hovers from earlier visits", async () => {
+      await renderSidebar({ sidebarCollapsed: "unset" });
+      hoverOnce();
+      hoverOnce();
+      act(() => render(null, container));
+
+      const { tutorial } = await renderSidebar({ sidebarCollapsed: "unset" });
+      hoverOnce();
+      expect(tutorial.activeTutorialId.value).toBe("dock-sidebar");
+    });
+
+    it("never shows to someone who has used the button", async () => {
+      const { tutorial } = await renderSidebar({ sidebarCollapsed: true });
+      for (let i = 0; i < 5; i++) hoverOnce();
+      expect(tutorial.running.value).toBe(false);
+    });
+
+    it("waits while settings are open in the sidebar", async () => {
+      const { tutorial, sidebar } = await renderSidebar({
+        sidebarCollapsed: "unset",
+      });
+      act(() => sidebar.openSettings());
+      for (let i = 0; i < 4; i++) hoverOnce();
+      expect(tutorial.running.value).toBe(false);
+
+      act(() => sidebar.closeSettings());
+      hoverOnce();
+      expect(tutorial.activeTutorialId.value).toBe("dock-sidebar");
+    });
+  });
+
+  it("collapses from its button at once, though the mouse is still on it", async () => {
+    await renderSidebar({ sidebarCollapsed: false });
+    point("pointerenter");
+    wait(1000);
+
+    act(() => button("Collapse sidebar")!.click());
+    wait(1000);
+
+    expect(isRail()).toBe(true);
+  });
+});
+
 function findShareSheet(
   state: Awaited<ReturnType<typeof createTestSeedBibleState>>
 ) {
