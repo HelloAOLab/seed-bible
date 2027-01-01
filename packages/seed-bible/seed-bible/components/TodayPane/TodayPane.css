@@ -621,12 +621,47 @@
 /* A note carries a quote under its sentence, so its row is top-aligned. Its
    time takes the sentence's line height, so it sits level with the sentence
    at the far end like every other row's, not halfway down the quote. */
-.sb-today-container .sb-today-feed-row.sb-today-feed-row-note {
+.sb-today-container .sb-today-feed-row.sb-today-feed-row-note,
+.sb-today-container .sb-today-feed-row.sb-today-feed-row-game {
   align-items: flex-start;
 }
 
-.sb-today-container .sb-today-feed-row-note > .sb-today-feed-time {
+.sb-today-container .sb-today-feed-row-note > .sb-today-feed-time,
+.sb-today-container .sb-today-feed-row-game > .sb-today-feed-time {
   line-height: calc(0.95rem * 1.4);
+}
+
+/* Everyone's scores, under the sentence about who is ahead. */
+.sb-today-container .sb-today-feed-scores-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.125rem;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--sb-secondary-font-color);
+  font: inherit;
+  font-size: var(--sb-font-size-13);
+}
+
+.sb-today-container .sb-today-feed-scores-toggle .material-symbols-outlined {
+  font-size: 1.25rem;
+  transition: rotate var(--sb-duration-base) ease;
+}
+
+.sb-today-container
+  .sb-today-feed-scores-toggle[aria-expanded="true"]
+  .material-symbols-outlined {
+  rotate: 180deg;
+}
+
+.sb-today-container .sb-today-feed-row-game {
+  flex-wrap: wrap;
+}
+
+/* On a line of its own, so a phone has room for the names. */
+.sb-today-container .sb-today-feed-scores {
+  flex-basis: 100%;
 }
 
 .sb-today-container .sb-today-feed-row-body {

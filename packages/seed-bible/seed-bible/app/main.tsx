@@ -52,6 +52,7 @@ import { OfflineDownloadPrompt } from "../components/OfflineDownloadPrompt/Offli
 import { OfflineUpdatePrompt } from "../components/OfflineDownloadPrompt/OfflineUpdatePrompt";
 import { OfflineRecoveryToast } from "../components/OfflineDownloadPrompt/OfflineRecoveryToast";
 import { SampleClaim } from "../components/SampleClaim/SampleClaim";
+import { FiveVersesReturn } from "../components/FiveVerses/FiveVersesTab";
 import { ShowcasePage } from "../components/ShowcasePage/ShowcasePage";
 import { customFontStylesheet } from "./fontStylesheets";
 import { JoiningSessionModal } from "../components/JoinSessionModal/JoinSessionModal";
@@ -372,6 +373,10 @@ function MainContent(props: {
 
         <FloatingReaderPanels state={state} />
 
+        {state.app.isMobile.value && !fullscreenPane && (
+          <FiveVersesReturn state={state} />
+        )}
+
         <SharedSessionsToasts state={state} />
 
         <ModalHost manager={state.modals} isMobile={state.app.isMobile} />
@@ -416,15 +421,18 @@ function MainContent(props: {
           className={`${webkitClass}`}
         />
 
-        <TutorialPrompt
-          tutorial={state.tutorial}
-          className={`${webkitClass}`}
-          customizationName={
-            state.customizations.activeCustomization.value?.name
-          }
-        />
+        {/* A game has the screen to itself; these wait until it's closed. */}
+        {!fullscreenPane?.hidesToolbar && (
+          <TutorialPrompt
+            tutorial={state.tutorial}
+            className={`${webkitClass}`}
+            customizationName={
+              state.customizations.activeCustomization.value?.name
+            }
+          />
+        )}
 
-        {!isMinimalEmbed && (
+        {!isMinimalEmbed && !fullscreenPane?.hidesToolbar && (
           <ChristmasThemePrompt
             theme={theme}
             tutorial={state.tutorial}

@@ -34,6 +34,8 @@ export interface ShareModalProps {
    * clipboard" on its own.
    */
   copyTitle?: string;
+  /** Shown over the ways to share, such as what the link gives away. */
+  note?: string;
   /** Open the device's native share sheet. */
   onShareVia?: () => void;
   app: AppState;
@@ -296,6 +298,7 @@ export const ShareModal = (props: ShareModalProps) => {
 
   return (
     <div className="sb-share">
+      {props.note && <p className="sb-share-note">{props.note}</p>}
       <div className="sb-share-actions">
         {primaryActions.map(renderAction)}
         {embedAction && !isMobile && renderAction(embedAction)}

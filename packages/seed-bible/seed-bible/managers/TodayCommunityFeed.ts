@@ -1,9 +1,15 @@
 import type { ReadingEvent } from "./ReadingHistoryManager";
 import { annotationVerseNumbers, type Annotation } from "./AnnotationsManager";
 import type { Timespan } from "./TodayReadingHistory";
+import {
+  dayClosesAt,
+  playedOnTheDay,
+  scoreOf,
+  type GameResults,
+} from "./fiveVerses/game";
 
 /** Which kinds of activity the community feed is filtered to. */
-export type CommunityFeedKind = "all" | "notes" | "reading";
+export type CommunityFeedKind = "all" | "notes" | "reading" | "games";
 
 /** A note someone wrote on a passage. */
 export interface NoteFeedItem {
@@ -48,7 +54,25 @@ export interface ReadingFeedItem {
   time: number;
 }
 
+/** A day of the Chapter and Verse Guessing Game, with everyone who played. */
+export interface GameFeedItem {
+  type: "game";
+  id: string;
+  /** The day the verses were for, `YYYY-MM-DD`. */
+  date: string;
+  /** Best first; `points` are for each verse, see `GameResult`. */
+  scores: { userId: string; points: number[] }[];
+  /** Whether the day is over, so whoever is ahead has won. */
+  isOver: boolean;
+  /**
+   * Unix seconds. Once a day that several people played is over, when it
+   * closed, so that who won is news. Otherwise, when the last of them finished.
+   */
+  time: number;
+}
+
 export type CommunityFeedItem =
+  | GameFeedItem
   | NoteFeedItem
   | CrossedPathsFeedItem
   | ReadingFeedItem;
@@ -290,6 +314,50 @@ export function noteFeedItems(
 }
 
 /**
+ * The game's days that fall inside `span`, newest first. Only those who played
+ * on the day itself are in it: someone who catches up on an old one later
+ * isn't in the running.
+ */
+export function gameFeedItems(
+  gamesByUser: ReadonlyMap<string, GameResults>,
+  span: Timespan,
+  nowMs: number
+): GameFeedItem[] {
+  const days = new Map<string, GameFeedItem>();
+  for (const [userId, results] of gamesByUser) {
+    for (const [date, result] of Object.entries(results)) {
+      if (!playedOnTheDay(date, result)) continue;
+      const finished = Math.floor(result.completedAtMs / 1000);
+      const day = days.get(date);
+      if (day) {
+        day.scores.push({ userId, points: result.points });
+        day.time = Math.max(day.time, finished);
+      } else {
+        days.set(date, {
+          type: "game",
+          id: `game:${date}`,
+          date,
+          scores: [{ userId, points: result.points }],
+          isOver: nowMs >= dayClosesAt(date),
+          time: finished,
+        });
+      }
+    }
+  }
+  for (const day of days.values()) {
+    day.scores.sort((a, b) => scoreOf(b.points) - scoreOf(a.points));
+    if (day.isOver && day.scores.length > 1) {
+      day.time = dayClosesAt(day.date) / 1000;
+    }
+  }
+  return sortByTimeDesc(
+    [...days.values()].filter(
+      ({ time }) => time >= span.from && time <= span.to
+    )
+  );
+}
+
+/**
  * The whole feed for one window, newest first.
  *
  * Reading is shown two ways, per #1848: chapters that several readers share
@@ -304,9 +372,12 @@ export function noteFeedItems(
 export function buildCommunityFeed(input: {
   eventsByReader: ReadonlyMap<string, readonly ReadingEvent[]>;
   notesByUser: ReadonlyMap<string, readonly Annotation[]>;
+  gamesByUser?: ReadonlyMap<string, GameResults>;
   span: Timespan;
   crossedPaths: boolean;
   minDurationSeconds?: number;
+  /** Which day of the game is still being played; a parameter for tests. */
+  nowMs?: number;
 }): CommunityFeedItem[] {
   const minDuration = input.minDurationSeconds ?? MIN_FEED_EVENT_SECONDS;
 
@@ -336,6 +407,11 @@ export function buildCommunityFeed(input: {
 
   return sortByTimeDesc<CommunityFeedItem>([
     ...noteFeedItems(input.notesByUser, input.span),
+    ...gameFeedItems(
+      input.gamesByUser ?? new Map(),
+      input.span,
+      input.nowMs ?? Date.now()
+    ),
     ...crossed,
     ...daily,
   ]);

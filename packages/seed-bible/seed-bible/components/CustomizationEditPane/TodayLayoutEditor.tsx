@@ -79,6 +79,10 @@ export function personalSectionName(
       return t("today-section-verse-of-the-day", {
         defaultValue: "Verse of the day",
       });
+    case "fiveVerses":
+      return t("five-verses", {
+        defaultValue: "Chapter and Verse Guessing Game",
+      });
     case "bookmarks":
       return t("today-section-bookmarks", { defaultValue: "Bookmarks" });
     case "search":

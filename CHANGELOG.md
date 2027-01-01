@@ -4,6 +4,15 @@
 
 ### ✨ Added
 
+- Play the Chapter and Verse Guessing Game from Today: five verses a day, one guess at each, with up to 200 points for how close you get and a 20-point bonus for each exact verse. ([#2517](https://github.com/HelloAOLab/seed-bible/pull/2517))
+  - Play in the AAB, the BSB or any other translation, or practice with as many extra rounds as you like.
+  - Friends' scores show in Today's community feed on their own, one row a day that opens to everyone's, and the next morning it says who won. You can stop sharing yours.
+  - Play it all, and copy your result to share, without signing in. Sign in later and your streak comes with you.
+  - The toolbar steps out of the way while you play. Close the game to bring it back.
+  - Challenge anyone with a link to the same verses and your score to beat.
+  - The game has a tab of its own beside your chapters, so you can look something up and come back to it.
+  - The gear at the top holds the game's translation, book order, book sizes and sharing.
+  - Line the books up in the Contemporary or the Tanakh order (Torah, Prophets, Writings). Settings now calls the first one Contemporary too. The order never changes your score.
 - Lay out the Today screen for a Custom Branding: a new Today screen section in the editor shows the real Today screen, where each section can be picked, dragged into place, hidden or removed. The church's own sections sit together in a group, which can be dragged around the built-in sections as a whole.
   - Add the church's own sections: an announcement (with an optional button and the days it shows), recent sermons and videos from the content library, and a featured reading plan with each person's progress.
   - The church's sections sit together under a heading ("From {name}" unless you write one), which visitors can fold away; visitors can also dismiss an announcement.

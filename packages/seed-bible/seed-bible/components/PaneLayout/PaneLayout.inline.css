@@ -130,8 +130,10 @@
 
 /* A compact embed hides that bottom bar, so the same inset would leave a
    strip of the reader showing under a fullscreen pane (Compare, and any
-   other pane). Sit flush with the viewport instead. */
-.sb-embed-minimal .sb-pane-shell-detached[data-placement="fullscreen"] {
+   other pane). Sit flush with the viewport instead. So does a pane that takes
+   the bar away itself. */
+.sb-embed-minimal .sb-pane-shell-detached[data-placement="fullscreen"],
+.sb-pane-shell-detached[data-placement="fullscreen"][data-hides-toolbar] {
   bottom: 0;
 }
 

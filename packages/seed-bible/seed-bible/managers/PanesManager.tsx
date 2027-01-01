@@ -91,6 +91,8 @@ export interface Pane {
   showHeader: boolean;
   /** Extra class on a side pane's shell. See PaneOpenOptions.shellClassName. */
   shellClassName?: string;
+  /** Whether the reader toolbar is away while it's open. See PaneOpenOptions.hidesToolbar. */
+  hidesToolbar?: boolean;
 }
 
 export interface PaneOpenOptions {
@@ -170,6 +172,13 @@ export interface PaneOpenOptions {
    * calls for a different frame (the playlist editor's floating card, say).
    */
   shellClassName?: string;
+  /**
+   * Takes the reader toolbar (the phone's tab bar) off the screen while this
+   * fullscreen pane is open, for one that wants the reader's whole attention,
+   * such as a game. The pane's close button is then the way out, so one
+   * with `showHeader: false` must have its own.
+   */
+  hidesToolbar?: boolean;
   /**
    * When true, opening (or reusing) this pane closes every other pane —
    * including fullscreen ones — so it is the only pane left open, the same
@@ -350,6 +359,7 @@ export function createPanes(isMobile?: ReadonlySignal<boolean>): PanesManager {
           confirmClose: options.confirmClose,
           showHeader: options.showHeader ?? true,
           shellClassName: options.shellClassName,
+          hidesToolbar: options.hidesToolbar,
         };
         syncPaneState(
           closesOthers

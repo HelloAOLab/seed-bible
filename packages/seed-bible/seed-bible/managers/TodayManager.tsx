@@ -53,6 +53,11 @@ import {
 } from "./TodayReadingHistory";
 import { PERSON_PARAM } from "../components/FriendsPane/friendLinks";
 import { buildSharedPagePath } from "./SharedPagePath";
+import {
+  FIVE_VERSES_PARAM,
+  type FiveVersesManager,
+} from "./fiveVerses/FiveVersesManager";
+import type { GameResults } from "./fiveVerses/game";
 import type { ContentFeaturedEntry } from "./customContent/schema";
 
 /**
@@ -117,8 +122,9 @@ const READING_ONLY_PARAMS = [
  * (`open` lands on Today, anything else stays put), and with no param only a
  * URL that points nowhere in particular lands there: not a reading position,
  * a static page such as "/en/about", a shared playlist page, a
- * shared-session invite, or a shared profile (`?person=`), which opens over
- * the reader and would otherwise leave Today behind it in the history.
+ * shared-session invite, or a shared profile (`?person=`) or game
+ * (`?five-verses=`), which opens over the reader and would otherwise leave
+ * Today behind it in the history.
  *
  * Shared by the server (which answers with a redirect) and the client (which
  * rewrites the address before the app is built, for a page the service
@@ -139,7 +145,8 @@ export function shouldRedirectToTodayPage(url: URL, basePath: string): boolean {
     url.searchParams.has("book") ||
     isNonReadingPagePath(url.pathname, basePath) ||
     url.searchParams.has("sessionId") ||
-    url.searchParams.has(PERSON_PARAM)
+    url.searchParams.has(PERSON_PARAM) ||
+    url.searchParams.has(FIVE_VERSES_PARAM)
   );
 }
 
@@ -284,6 +291,8 @@ export function createTodayManager(options: {
   bibleData: BibleDataManager;
   /** The limit shared with every other reader of friends' content. */
   friendReads?: FriendReadLimiter;
+  /** Where the community feed gets finished games; without it, it has none. */
+  fiveVerses?: Pick<FiveVersesManager, "getResults">;
   /** UI language used to pick a default translation when nothing is loaded. */
   defaultLanguage: string;
   /** The live UI language, which names the Today page's path. */
@@ -406,8 +415,15 @@ export function createTodayManager(options: {
     // feed.
     const eventsByReader = new Map<string, ReadingEvent[]>();
     const notesByUser = new Map<string, Annotation[]>();
+    const gamesByUser = new Map<string, GameResults>();
     const build = () =>
-      buildCommunityFeed({ eventsByReader, notesByUser, span, crossedPaths });
+      buildCommunityFeed({
+        eventsByReader,
+        notesByUser,
+        gamesByUser,
+        span,
+        crossedPaths,
+      });
     // Once the feed has failed, members still on their way report nothing:
     // a partial feed arriving late would replace whatever was shown since.
     let failed = false;
@@ -453,6 +469,12 @@ export function createTodayManager(options: {
             arrived(last.length);
           })
       ),
+      ...members.map(async (memberId) => {
+        const games = await options.fiveVerses?.getResults(memberId);
+        if (!games) return;
+        gamesByUser.set(memberId, games);
+        arrived(Object.keys(games).length);
+      }),
     ]);
     try {
       await reads;

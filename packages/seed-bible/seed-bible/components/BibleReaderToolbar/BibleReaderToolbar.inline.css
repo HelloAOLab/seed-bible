@@ -21,6 +21,10 @@
   user-select: none;
 }
 
+.sb-reader-toolbar-wrap[hidden] {
+  display: none;
+}
+
 .sb-reader-toolbar-wrap {
   position: static;
   transition: transform var(--sb-duration-slow) ease;

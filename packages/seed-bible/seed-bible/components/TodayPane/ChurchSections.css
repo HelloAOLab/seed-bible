@@ -5,6 +5,11 @@
   margin-top: 1.5rem;
 }
 
+.sb-today-welcome-game {
+  width: 90%;
+  max-width: 32rem;
+}
+
 .sb-today-welcome-church:empty {
   display: none;
 }

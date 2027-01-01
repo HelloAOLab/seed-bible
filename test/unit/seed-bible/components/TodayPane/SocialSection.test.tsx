@@ -133,6 +133,20 @@ function noteItem(
   };
 }
 
+function gameItem(
+  overrides: Partial<Extract<CommunityFeedItem, { type: "game" }>> = {}
+): CommunityFeedItem {
+  return {
+    type: "game",
+    id: "game:1",
+    date: "2026-05-17",
+    scores: [{ userId: JONAH, points: [100, 100, 200, 250, 300] }],
+    isOver: false,
+    time: NOW_SECONDS - HOUR,
+    ...overrides,
+  };
+}
+
 function crossedPathsItem(
   overrides: Partial<Extract<CommunityFeedItem, { type: "crossed-paths" }>> = {}
 ): CommunityFeedItem {
@@ -182,6 +196,7 @@ describe("SocialSection", () => {
   let friendReaders: Signal<Friend[]>;
   let onOpenPassage: Mock;
   let onOpenProfile: Mock;
+  let onOpenFiveVerses: Mock;
   let bookNames: Signal<Map<string, string>>;
 
   beforeEach(() => {
@@ -195,6 +210,7 @@ describe("SocialSection", () => {
     friendReaders = signal([friend(), friend({ userId: RUTH, name: "Ruth" })]);
     onOpenPassage = vi.fn();
     onOpenProfile = vi.fn();
+    onOpenFiveVerses = vi.fn();
     bookNames = signal(
       new Map([
         ["COL", "Colossians"],
@@ -269,6 +285,7 @@ describe("SocialSection", () => {
             theme={signal({ variables: {} } as unknown as BibleTheme)}
             onOpenPassage={onOpenPassage}
             onOpenProfile={onOpenProfile}
+            onOpenFiveVerses={onOpenFiveVerses}
           />
         </TimeProvider>,
         container
@@ -371,12 +388,13 @@ describe("SocialSection", () => {
   // ─── kind filter ───────────────────────────────────────────────────────────
 
   describe("kind filter", () => {
-    it("renders All, Notes and Reading, with All selected", () => {
+    it("renders All, Notes, Reading and Games, with All selected", () => {
       setup();
       expect(kindButtons().map((b) => b.textContent)).toEqual([
         "All",
         "Notes",
         "Reading",
+        "Games",
       ]);
       expect(selectedKind()).toBe("All");
       expect(kindButtons()[0]!.getAttribute("aria-selected")).toBe("true");
@@ -416,6 +434,96 @@ describe("SocialSection", () => {
 
       expect(rows()).toHaveLength(2);
       expect(q(".sb-today-feed-row-note")).toBeNull();
+    });
+
+    it("shows a friend's game with their score, under Games, and opens that day", async () => {
+      communityMembers.value = [ME, JONAH];
+      getCommunityFeed.mockResolvedValue([
+        noteItem(),
+        gameItem(),
+        readingItem(),
+      ]);
+      setup();
+      await flush();
+
+      selectKind("Games");
+
+      expect(rows()).toHaveLength(1);
+      expect(rows()[0]!.textContent).toContain(
+        "Jonah scored 950 of 1000 in the Chapter and Verse Guessing Game, with 100 in bonuses"
+      );
+      const link = Array.from(rows()[0]!.querySelectorAll("button")).find(
+        (button) => button.textContent === "Chapter and Verse Guessing Game"
+      )!;
+      act(() => link.click());
+      expect(onOpenFiveVerses).toHaveBeenCalledWith("2026-05-17");
+    });
+
+    it("names a day's winner, and opens to everyone's score", async () => {
+      communityMembers.value = [ME, JONAH];
+      const day = gameItem({
+        isOver: true,
+        scores: [
+          { userId: JONAH, points: [100, 100, 200, 250, 300] },
+          { userId: ME, points: [100, 50, 0, 0, 0] },
+        ],
+      });
+      getCommunityFeed.mockResolvedValue([day]);
+      setup();
+      await flush();
+
+      expect(rows()[0]!.textContent).toContain(
+        "Jonah won May 17 with 950 in the Chapter and Verse Guessing Game"
+      );
+      const toggle =
+        rows()[0]!.querySelector<HTMLButtonElement>("[aria-expanded]")!;
+      const list = document.getElementById(
+        toggle.getAttribute("aria-controls")!
+      )!;
+      expect(list.hidden).toBe(true);
+
+      act(() => toggle.click());
+      expect(list.hidden).toBe(false);
+      expect(
+        Array.from(list.querySelectorAll("li")).map((row) => row.textContent)
+      ).toEqual([
+        expect.stringMatching(/Jonah950$/),
+        expect.stringMatching(/You150$/),
+      ]);
+
+      act(() => toggle.click());
+      expect(list.hidden).toBe(true);
+    });
+
+    it("names everyone who is level at the top while a day is still on", async () => {
+      communityMembers.value = [ME, JONAH];
+      const points = [100, 100, 200, 250, 300];
+      getCommunityFeed.mockResolvedValue([
+        gameItem({
+          scores: [
+            { userId: ME, points },
+            { userId: JONAH, points },
+          ],
+        }),
+      ]);
+      setup();
+      await flush();
+
+      expect(rows()[0]!.textContent).toContain(
+        "Best score so far: You and Jonah, with 950 in the Chapter and Verse Guessing Game"
+      );
+    });
+
+    it("says so when nobody has played", async () => {
+      getCommunityFeed.mockResolvedValue([noteItem()]);
+      setup();
+      await flush();
+
+      selectKind("Games");
+
+      expect(container.textContent).toContain(
+        "No games in this time frame yet."
+      );
     });
 
     it("filters without asking the manager again", async () => {

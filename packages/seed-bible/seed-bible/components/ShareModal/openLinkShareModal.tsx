@@ -2,6 +2,8 @@ import type { ModalManager } from "../../managers/ModalManager";
 import type { AppState } from "../../managers/SeedBibleStateManager";
 import type { BibleReadingSession } from "../../managers/SessionsManager";
 import type { QRCodeKind } from "../SessionQRCode/SessionQRCode";
+import { copyText } from "../../app/copyText";
+import { CopyByHand } from "./CopyByHand";
 import { ShareModal } from "./shareModal";
 
 /**
@@ -16,10 +18,18 @@ export function openLinkShareModal(options: {
   url: string;
   /** Title handed to the device share sheet. */
   title: string;
+  /**
+   * A message that goes with the link, both when copied and when shared. The
+   * two are always handed over as one text: apps given them separately may
+   * keep only the link.
+   */
+  text?: string;
   kind: QRCodeKind;
   /** Names what Copy puts on the clipboard, such as "Copy playlist link". */
   copyTitle: string;
   copiedMessage: string;
+  /** Shown over the ways to share, such as what the link gives away. */
+  note?: string;
   copyFailedMessage: string;
   /** Runs once a session started from the sheet exists and is selected. */
   onSessionStarted?: (session: BibleReadingSession) => void;
@@ -28,17 +38,24 @@ export function openLinkShareModal(options: {
 }) {
   const { id, modals, app, url } = options;
   const close = () => modals.closeModal(id);
+  const message = options.text ? `${options.text}\n\n${url}` : null;
 
   const copyLink = async () => {
-    try {
-      await navigator.clipboard.writeText(url);
-    } catch (error) {
-      // Also covers no clipboard at all (an insecure origin, some webviews).
-      console.error("Failed to copy the share link.", error);
-      app.toast(options.copyFailedMessage);
+    const text = message ?? url;
+    if (await copyText(text)) {
+      app.toast(options.copiedMessage);
       return;
     }
-    app.toast(options.copiedMessage);
+    app.toast(options.copyFailedMessage);
+    modals.openModal({
+      id: `${id}-by-hand`,
+      title: {
+        key: "share-copy-by-hand-title",
+        defaultValue: "Copy it from here",
+      },
+      mobileSheet: true,
+      content: () => <CopyByHand text={text} />,
+    });
   };
 
   modals.openModal({
@@ -56,6 +73,7 @@ export function openLinkShareModal(options: {
         onSessionStarted={options.onSessionStarted}
         hideSession={options.hideSession}
         copyTitle={options.copyTitle}
+        note={options.note}
         onClose={close}
         onShareLink={() => {
           close();
@@ -64,7 +82,10 @@ export function openLinkShareModal(options: {
         onShareVia={() => {
           close();
           void navigator
-            .share?.({ title: options.title, url })
+            .share?.({
+              title: options.title,
+              ...(message ? { text: message } : { url }),
+            })
             .catch((error: unknown) => {
               if ((error as Error)?.name === "AbortError") return;
               console.error("Failed to open the share sheet.", error);

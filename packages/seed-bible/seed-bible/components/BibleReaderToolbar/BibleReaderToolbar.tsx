@@ -1276,6 +1276,9 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       (pane) => pane.placement === "fullscreen" || isSmallScreen.value
     )
   );
+  const isHiddenByPane = useComputed(() =>
+    panes.panes.value.some((pane) => pane.hidesToolbar)
+  );
   // The verse toolbar belongs to the reader, so it's suspended (not dismissed)
   // while a pane covers the reader — otherwise it floats on top of the pane and
   // hides most of it. The selection itself is kept, so the toolbar comes back
@@ -2280,6 +2283,8 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
     const measure = () => {
       const verse = verseToolbarRef.current;
       const wrap = toolbarWrapRef.current;
+      // The reader behind the pane keeps its layout for when the toolbar is back.
+      if (wrap?.hidden) return;
       const toolbar = wrap?.querySelector(".sb-reader-toolbar");
       const nav = wrap?.querySelector(".sb-reader-floating-nav");
       const navHeightPx = nav instanceof HTMLElement ? navHeight(nav) : 0;
@@ -2973,6 +2978,8 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       {!shouldReplaceDefaultToolbar.value && (
         <div
           ref={toolbarWrapRef}
+          // Hidden rather than unmounted, so it comes back as it was.
+          hidden={isHiddenByPane.value}
           className={`sb-reader-toolbar-wrap${
             isCompactEmbed.value ? " sb-reader-toolbar-wrap-embed" : ""
           }`}

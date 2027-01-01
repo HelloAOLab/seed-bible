@@ -4,8 +4,11 @@ import {
   groupDailyReading,
   noteFeedItems,
   startOfLocalDay,
+  gameFeedItems,
+  type GameFeedItem,
 } from "@packages/seed-bible/seed-bible/managers/TodayCommunityFeed";
 import type { ReadingEvent } from "@packages/seed-bible/seed-bible/managers/ReadingHistoryManager";
+import type { GameResults } from "@packages/seed-bible/seed-bible/managers/fiveVerses/game";
 import type { Annotation } from "@packages/seed-bible/seed-bible/managers/AnnotationsManager";
 
 /** Noon local time on a fixed day, so no event straddles midnight by accident. */
@@ -338,6 +341,90 @@ describe("buildCommunityFeed", () => {
     ).toEqual([]);
   });
 
+  describe("the guessing game", () => {
+    /** Someone's day, finished at an hour of the day `offset` from the fixed one. */
+    const played = (points: number[], offset: number, hour: number) => ({
+      points,
+      completedAtMs: (dayAt(offset) + hour * HOUR) * 1000,
+    });
+    const GOOD = [200, 200, 200, 200, 200];
+    const FAIR = [200, 80, 30, 0, 0];
+    const games = (nowOffset: number, span = WIDE_SPAN) =>
+      buildCommunityFeed({
+        eventsByReader: new Map(),
+        notesByUser: new Map(),
+        gamesByUser: new Map<string, GameResults>([
+          [
+            "me",
+            {
+              "2026-05-17": played(FAIR, 0, 9),
+              "2026-05-10": played(GOOD, -7, 9),
+            },
+          ],
+          ["jonah", { "2026-05-17": played(GOOD, 0, 7) }],
+          // Two days late.
+          ["ruth", { "2026-05-17": played(GOOD, 2, 12) }],
+        ]),
+        span,
+        crossedPaths: true,
+        nowMs: (dayAt(nowOffset) + 13 * HOUR) * 1000,
+      }) as GameFeedItem[];
+
+    it("is one row a day, with everyone who played that day, best first", () => {
+      const [today, weekAgo] = games(0);
+      expect(today).toMatchObject({
+        date: "2026-05-17",
+        isOver: false,
+        time: dayAt(0) + 9 * HOUR,
+        scores: [
+          { userId: "jonah", points: GOOD },
+          { userId: "me", points: FAIR },
+        ],
+      });
+      expect(weekAgo).toMatchObject({
+        date: "2026-05-10",
+        scores: [{ userId: "me", points: GOOD }],
+        time: dayAt(-7) + 9 * HOUR,
+      });
+    });
+
+    it("names a winner only once the day is over everywhere", () => {
+      const closes = Date.parse("2026-05-18T12:00:00Z");
+      const on = "2026-05-17";
+      const rowAt = (nowMs: number, results: Record<string, number>) =>
+        gameFeedItems(
+          new Map(
+            Object.entries(results).map(([userId, completedAtMs]) => [
+              userId,
+              {
+                [on]: { points: userId === "cal" ? GOOD : FAIR, completedAtMs },
+              },
+            ])
+          ),
+          { from: 0, to: nowMs / 1000 },
+          nowMs
+        )[0]!;
+      const ann = { ann: closes - 20 * 3600_000, ben: closes - 19 * 3600_000 };
+
+      // Past midnight for most, but Cal, further west, still has time.
+      expect(rowAt(closes - 5 * 3600_000, ann).isOver).toBe(false);
+      const withCal = { ...ann, cal: closes - 3600_000 };
+      const settled = rowAt(closes, withCal);
+      expect(settled).toMatchObject({ isOver: true, time: closes / 1000 });
+      expect(settled.scores[0]!.userId).toBe("cal");
+      // Too late to take it.
+      expect(rowAt(closes + 1, { ...ann, cal: closes }).scores).toHaveLength(2);
+    });
+
+    it("is in only one stretch of the feed", () => {
+      const closes = Date.parse("2026-05-18T12:00:00Z") / 1000;
+      const older = { from: dayAt(-30), to: closes - 1 };
+      const newer = { from: closes, to: dayAt(3) };
+      expect(games(2, older).map(({ date }) => date)).toEqual(["2026-05-10"]);
+      expect(games(2, newer).map(({ date }) => date)).toEqual(["2026-05-17"]);
+    });
+  });
+
   it("interleaves notes, crossed paths and reading newest first", () => {
     const items = buildCommunityFeed({
       eventsByReader: new Map([
@@ -404,7 +491,7 @@ describe("buildCommunityFeed", () => {
     expect(
       items.map((item) => [
         item.type,
-        item.bookId,
+        "bookId" in item && item.bookId,
         "chapters" in item && item.chapters,
       ])
     ).toEqual([

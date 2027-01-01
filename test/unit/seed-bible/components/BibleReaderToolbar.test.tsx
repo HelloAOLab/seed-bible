@@ -117,6 +117,32 @@ describe("BibleReaderToolbar — verse toolbar vs. fullscreen panes", () => {
     });
   }
 
+  it("is away while the guessing game is open, and back when it closes", async () => {
+    await renderToolbar();
+    const isShown = () =>
+      container.querySelector(".sb-reader-toolbar")!.closest("[hidden]") ===
+      null;
+    expect(isShown()).toBe(true);
+
+    await act(async () =>
+      state.navigation.updateQueryParams({ "five-verses": "2026-12-26" })
+    );
+    expect(isShown()).toBe(false);
+
+    await act(async () => state.panes.closeAll());
+    expect(isShown()).toBe(true);
+
+    // Other panes that fill the screen keep it.
+    await act(async () => {
+      state.panes.openPane({
+        placement: "fullscreen",
+        title: "Notes",
+        component: () => null,
+      });
+    });
+    expect(isShown()).toBe(true);
+  });
+
   it("acts on a compare step's second passage while its verses are selected", async () => {
     const tab = state.app.currentReadingState.value!.tab;
     const chapter = tab.readingState.chapterData.value!;

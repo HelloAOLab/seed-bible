@@ -1,0 +1,1088 @@
+.sb-five-verses {
+  height: 100%;
+  container-type: inline-size;
+  overflow-y: auto;
+  box-sizing: border-box;
+  background: var(--sb-reader-background);
+  color: var(--sb-font-color);
+  font-family: var(--sb-font-family);
+
+  --sb-five-verses-surface: color-mix(
+    in srgb,
+    var(--sb-font-color),
+    transparent 95%
+  );
+  --sb-five-verses-muted: color-mix(
+    in srgb,
+    var(--sb-font-color),
+    transparent 35%
+  );
+  /* Clear of a phone's home indicator, with no toolbar below the game. */
+  --sb-five-verses-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.sb-five-verses-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  max-width: 50rem;
+  margin: 0 auto;
+  padding: 1rem 1rem calc(var(--sb-five-verses-bottom) + 1rem);
+}
+
+.sb-five-verses-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.sb-five-verses-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  /* Lines the × itself up with the column, not the space around it. */
+  margin-inline-end: -0.5rem;
+}
+
+.sb-five-verses h3 {
+  margin: 0;
+  font-size: var(--sb-font-size-18);
+  font-weight: 600;
+}
+
+/* The scoring link drops below the question when it doesn't fit beside it. */
+.sb-five-verses-question {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+}
+
+.sb-five-verses-scoring {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.375rem 0;
+  border: none;
+  border-radius: var(--sb-radius-sm);
+  background: none;
+  color: var(--sb-five-verses-muted);
+  font: inherit;
+  font-size: var(--sb-font-size-14);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.sb-five-verses-scoring .material-symbols-outlined {
+  font-size: 1.125rem;
+}
+
+.sb-five-verses-scoring:hover,
+.sb-five-verses-scoring[aria-expanded="true"] {
+  color: var(--sb-font-color);
+}
+
+.sb-five-verses-scoring:focus-visible {
+  outline: 2px solid var(--sb-primary-color);
+  outline-offset: 4px;
+}
+
+.sb-five-verses-scoring-guide {
+  max-width: min(22rem, calc(100vw - 2rem));
+  padding: 0.875rem 1rem;
+  border: 1px solid var(--sb-divider-color);
+  border-radius: var(--sb-radius-md);
+  background: var(--sb-menu-background);
+  color: var(--sb-menu-font-color);
+  box-shadow: var(--sb-shadow-popover);
+  font-family: var(--sb-font-family);
+  font-size: var(--sb-font-size-14);
+  line-height: 1.5;
+}
+
+.sb-five-verses-scoring-guide p {
+  margin: 0 0 0.625rem;
+  font-weight: 600;
+}
+
+.sb-five-verses-scoring-guide ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sb-five-verses-scoring-guide li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-block: 0.375rem;
+  border-top: 1px solid var(--sb-divider-color);
+}
+
+.sb-five-verses-scoring-guide strong {
+  font-weight: 500;
+}
+
+.sb-five-verses-scoring-guide small {
+  display: block;
+  font-size: var(--sb-font-size-12);
+  opacity: 0.75;
+}
+
+.sb-five-verses-scoring-points {
+  flex-shrink: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.sb-five-verses-hint {
+  margin: -0.65rem 0 0;
+  text-wrap: balance;
+  line-height: 1.5;
+  font-size: var(--sb-font-size-14);
+  color: var(--sb-five-verses-muted);
+}
+
+/* The sidebar's settings icon, at the size it has there. */
+.sb-icon-button.sb-five-verses-settings-button {
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- icon size, not a text size */
+  --sb-icon-button-icon-size: 1.5rem;
+}
+
+.sb-five-verses-settings-button path {
+  stroke: currentColor;
+}
+
+.sb-five-verses-settings .sb-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.sb-five-verses-settings-order {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.375rem;
+}
+
+.sb-five-verses-settings-label {
+  font-size: var(--sb-font-size-14);
+  font-weight: 500;
+}
+
+.sb-five-verses-settings-order p {
+  margin: 0;
+  font-size: var(--sb-font-size-12);
+  color: color-mix(in srgb, var(--sb-font-color), transparent 45%);
+}
+
+.sb-five-verses-settings .sb-setting-row {
+  --sb-setting-row-padding: 0;
+}
+
+/* The list opens in the dialog's own flow: floating, it would be cut off by
+   the dialog's scroll area. */
+.sb-five-verses-settings .sb-language-picker .sb-language-picker-menu {
+  position: relative;
+  inset: auto;
+  margin-top: 0.25rem;
+  max-height: 16rem;
+}
+
+.sb-five-verses-settings .sb-language-picker .sb-language-picker-overlay {
+  background: none;
+}
+
+.sb-five-verses-challenge {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  border-radius: var(--sb-radius-lg);
+  background: var(--sb-secondary-color);
+  color: var(--sb-secondary-font-color);
+  font-size: var(--sb-font-size-15);
+}
+
+/* Progress */
+
+.sb-five-verses-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.sb-five-verses-progress-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--sb-font-size-14);
+  font-weight: 600;
+}
+
+.sb-five-verses-progress-label > span {
+  font-weight: 500;
+  color: var(--sb-five-verses-muted);
+}
+
+.sb-five-verses-progress-bar {
+  display: flex;
+  gap: 0.375rem;
+}
+
+.sb-five-verses-progress-bar > span {
+  flex: 1;
+  height: 0.375rem;
+  border-radius: var(--sb-radius-full);
+  background: var(--sb-divider-color);
+  transition: background-color var(--sb-duration-slow) ease;
+}
+
+.sb-five-verses-progress-bar > [data-state="done"] {
+  background: var(--sb-primary-color);
+}
+
+.sb-five-verses-progress-bar > [data-state="current"] {
+  background: color-mix(in srgb, var(--sb-primary-color), transparent 55%);
+}
+
+/* A verse being played */
+
+.sb-five-verses-round {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  animation: sb-five-verses-in var(--sb-duration-slow) ease-out;
+}
+
+@keyframes sb-five-verses-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* Pinned while picking, so the verse is there to reread beside a tall grid.
+   The strip above and below it hides the books passing behind. */
+@media (min-height: 32rem) {
+  .sb-five-verses-clue[data-pinned] {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    margin-block: -0.5rem;
+    padding-block: 0.5rem;
+    background: var(--sb-reader-background);
+  }
+
+  .sb-five-verses-clue[data-pinned] > .sb-five-verses-verse {
+    max-height: 35vh;
+    overflow-y: auto;
+  }
+}
+
+.sb-five-verses-verse {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 1.5rem;
+  border-radius: var(--sb-radius-xl);
+  background: var(--sb-five-verses-surface);
+  font-family: var(--sb-scripture-font-override, var(--sb-verse-font-family));
+  font-size: var(--sb-font-size-20);
+  line-height: 1.5;
+}
+
+/* The sections of the Bible take the theme's highlight colours, so they can
+   be changed with the rest of a theme and suit light and dark. */
+.sb-five-verses [data-section] {
+  --sb-five-verses-section: var(--sb-highlight-gray-color);
+}
+
+.sb-five-verses [data-section="law"] {
+  --sb-five-verses-section: var(--sb-highlight-orange-color);
+}
+
+.sb-five-verses [data-section="history"] {
+  --sb-five-verses-section: var(--sb-highlight-green-color);
+}
+
+.sb-five-verses [data-section="wisdom"] {
+  --sb-five-verses-section: var(--sb-highlight-pink-color);
+}
+
+.sb-five-verses [data-section="major-prophets"] {
+  --sb-five-verses-section: var(--sb-highlight-blue-color);
+}
+
+.sb-five-verses [data-section="gospels"] {
+  --sb-five-verses-section: var(--sb-highlight-yellow-color);
+}
+
+.sb-five-verses [data-section="acts"] {
+  --sb-five-verses-section: var(--sb-highlight-red-color);
+}
+
+.sb-five-verses [data-section="pauls-letters"] {
+  --sb-five-verses-section: var(--sb-highlight-cyan-color);
+}
+
+.sb-five-verses [data-section="minor-prophets"] {
+  --sb-five-verses-section: var(--sb-highlight-tan-color);
+}
+
+.sb-five-verses [data-section="revelation"] {
+  --sb-five-verses-section: var(--sb-highlight-purple-color);
+}
+
+.sb-five-verses-tab-icon {
+  flex-shrink: 0;
+  display: inline-flex;
+}
+
+/* The shelves */
+
+.sb-five-verses-shelves {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+/* Every row of books stands on a board of its own, drawn under each row by
+   repeating it once per row height. */
+.sb-five-verses-books {
+  --sb-five-verses-row: 9.75rem;
+  --sb-five-verses-board: 0.375rem;
+
+  display: flex;
+  align-items: flex-end;
+  column-gap: 0.125rem;
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0 calc(var(--sb-five-verses-row) - var(--sb-five-verses-board)),
+    var(--sb-highlight-tan-color)
+      calc(var(--sb-five-verses-row) - var(--sb-five-verses-board))
+      var(--sb-five-verses-row)
+  );
+}
+
+/* The button fills the row, so the space above a short book still picks it,
+   and lifting the spine never moves the pointer off its own button. It's as
+   wide as the book is long, on top of a width that keeps the shortest easy to
+   see and press. */
+.sb-five-verses-book {
+  display: flex;
+  align-items: flex-end;
+  flex: calc(1 + 3.2 * var(--sb-five-verses-book-length, 0)) 1 0;
+  min-width: 0;
+  height: var(--sb-five-verses-row);
+  padding: 0 0 var(--sb-five-verses-board);
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+
+/* Books all the same size. As many columns as the New Testament, the fullest
+   shelf, has books, so that a book is the same width on every shelf. */
+.sb-five-verses-shelves:not([data-sized-by-length]) .sb-five-verses-books {
+  --sb-five-verses-row: 8.5rem;
+  /* Tall enough for the longest name. */
+  --sb-five-verses-book-length: 0.34;
+
+  display: grid;
+  grid-template-columns: repeat(27, minmax(0, 1fr));
+}
+
+.sb-five-verses-key > p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+/* Wide enough for a thumb, wrapping onto more boards. A row may stretch a
+   little to fill its board, but not so far that a short book looks long. */
+@container (max-width: 44rem) {
+  .sb-five-verses-books {
+    flex-wrap: wrap;
+  }
+  .sb-five-verses-book {
+    --sb-five-verses-book-width: calc(
+      1.75rem * (1 + 0.9 * var(--sb-five-verses-book-length, 0))
+    );
+
+    flex-basis: var(--sb-five-verses-book-width);
+    max-width: calc(1.2 * var(--sb-five-verses-book-width));
+  }
+  .sb-five-verses-shelves:not([data-sized-by-length]) .sb-five-verses-books {
+    grid-template-columns: repeat(auto-fill, minmax(1.875rem, 1fr));
+  }
+  .sb-five-verses-shelves:not([data-sized-by-length]) .sb-five-verses-book {
+    max-width: none;
+  }
+}
+
+@container (max-width: 35rem) {
+  .sb-five-verses-verse {
+    padding: 1rem;
+  }
+  .sb-five-verses-header .sb-filter-pills {
+    --sb-filter-pills-padding: 0.375rem 0.625rem;
+    --sb-filter-pills-gap: 0.25rem;
+  }
+  .sb-five-verses-answers button {
+    gap: 0.5rem;
+    padding-inline: 0;
+  }
+}
+
+@container (max-width: 22rem) {
+  .sb-five-verses-answers .sb-five-verses-answers-emoji {
+    display: none;
+  }
+}
+
+.sb-five-verses-book-name {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  box-sizing: border-box;
+  width: 100%;
+  height: calc(7rem + 1.5rem * var(--sb-five-verses-book-length, 0));
+  padding: 0.5rem 0;
+  overflow: hidden;
+  writing-mode: vertical-rl;
+  /* Turned to read upwards, so its top edge is the bottom border here. */
+  transform: rotate(180deg);
+  border-bottom: 0.3125rem solid var(--sb-five-verses-section);
+  border-radius: 0 0 var(--sb-radius-xs) var(--sb-radius-xs);
+  background: color-mix(
+    in srgb,
+    var(--sb-five-verses-section),
+    var(--sb-reader-background) 45%
+  );
+  color: var(--sb-font-color);
+  font-family: var(--sb-font-family);
+  font-size: var(--sb-font-size-12);
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    translate var(--sb-duration-base) ease,
+    background-color var(--sb-duration-base) ease,
+    opacity var(--sb-duration-slow) ease;
+}
+
+/* Read downwards, so not turned: the top edge is the top border. */
+.sb-five-verses-book-name[data-upright] {
+  transform: none;
+  border-top: 0.3125rem solid var(--sb-five-verses-section);
+  border-bottom: none;
+  border-radius: var(--sb-radius-xs) var(--sb-radius-xs) 0 0;
+}
+
+/* A hover can never shorten the lift of a selected spine. */
+@media (hover: hover) and (pointer: fine) {
+  .sb-five-verses-book:enabled[aria-pressed="false"]:hover
+    > .sb-five-verses-book-name {
+    translate: 0 -0.375rem;
+    background: color-mix(
+      in srgb,
+      var(--sb-five-verses-section),
+      var(--sb-reader-background) 22%
+    );
+  }
+
+  .sb-five-verses-number[aria-pressed="false"]:hover {
+    border-color: var(--sb-primary-color);
+    background: color-mix(
+      in srgb,
+      var(--sb-five-verses-section),
+      var(--sb-reader-background) 70%
+    );
+  }
+}
+
+.sb-five-verses-book:enabled:active > .sb-five-verses-book-name {
+  outline: 2px solid var(--sb-font-color);
+  outline-offset: -2px;
+}
+
+.sb-five-verses-book[aria-pressed="true"] > .sb-five-verses-book-name {
+  translate: 0 -0.75rem;
+  border-color: var(--sb-primary-color);
+  background: var(--sb-primary-color);
+  color: var(--sb-primary-font-color);
+}
+
+.sb-five-verses-book:disabled {
+  cursor: default;
+}
+
+.sb-five-verses-book:disabled:not([data-mark]) > .sb-five-verses-book-name {
+  opacity: 0.45;
+}
+
+/* The answer is the theme's own colour here, on the bar and in its key; the
+   guess is the text's, and broken or hollow, since some themes have one colour
+   for both. */
+.sb-five-verses [data-mark="answer"] {
+  --sb-five-verses-mark: var(--sb-primary-color);
+}
+
+.sb-five-verses [data-mark="guess"] {
+  --sb-five-verses-mark: var(--sb-font-color);
+}
+
+.sb-five-verses-book[data-mark] > .sb-five-verses-book-name {
+  outline: 3px solid var(--sb-five-verses-mark);
+  outline-offset: -1px;
+}
+
+.sb-five-verses-book[data-mark="guess"] > .sb-five-verses-book-name {
+  outline-style: dashed;
+}
+
+.sb-five-verses-slider input:focus-visible,
+.sb-five-verses-book:focus-visible,
+.sb-five-verses-number:focus-visible,
+.sb-five-verses-answers button:focus-visible {
+  outline: 2px solid var(--sb-primary-color);
+  outline-offset: 2px;
+}
+
+.sb-five-verses-key,
+.sb-five-verses-bar-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.875rem;
+  font-size: var(--sb-font-size-12);
+  color: var(--sb-five-verses-muted);
+}
+
+.sb-five-verses-key > span,
+.sb-five-verses-bar-key > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.sb-five-verses-key > span::before,
+.sb-five-verses-bar-key > span::before {
+  width: 0.625rem;
+  height: 0.625rem;
+  box-sizing: border-box;
+  border-radius: 2px;
+  background: var(--sb-five-verses-section, var(--sb-five-verses-mark));
+  content: "";
+}
+
+/* Chapters and verses */
+
+/* Each picker sits directly under its shelf. */
+.sb-five-verses-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0.625rem 0;
+  border-bottom: 1px solid var(--sb-divider-color);
+  /* Leaves a row of the shelf in sight above. */
+  scroll-margin-top: 10.5rem;
+}
+
+/* Every bit of a phone's height goes to the grid instead. */
+@container (max-width: 35rem) {
+  .sb-five-verses-picker {
+    scroll-margin-top: 0;
+  }
+}
+
+.sb-five-verses-trail > span {
+  margin-inline-start: auto;
+  color: var(--sb-five-verses-muted);
+  font-family: var(--sb-font-family);
+  font-size: var(--sb-font-size-14);
+}
+.sb-five-verses-trail strong {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.sb-five-verses-trail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  font-family: var(--sb-book-title-font-family);
+  font-size: var(--sb-font-size-20);
+}
+
+.sb-five-verses-numbers {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(2.75rem, 1fr));
+  gap: 0.375rem;
+  animation: sb-five-verses-in var(--sb-duration-slow) ease-out;
+}
+
+.sb-five-verses-number {
+  scroll-margin-block: 5rem;
+  height: 2.75rem;
+  border: 1px solid var(--sb-divider-color);
+  border-inline-start: 0.25rem solid var(--sb-five-verses-section);
+  border-radius: var(--sb-radius-md);
+  background: var(--sb-five-verses-surface);
+  color: var(--sb-font-color);
+  font-family: inherit;
+  font-size: var(--sb-font-size-15);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition:
+    background-color var(--sb-duration-fast) ease,
+    border-color var(--sb-duration-fast) ease,
+    color var(--sb-duration-fast) ease;
+}
+
+.sb-five-verses-number:active {
+  box-shadow: inset 0 0 0 2px currentColor;
+}
+
+.sb-five-verses-number[aria-pressed="true"] {
+  font-weight: 700;
+  border-color: var(--sb-primary-color);
+  background: var(--sb-primary-color);
+  color: var(--sb-primary-font-color);
+}
+
+/* In reach at the bottom however long the grid is, with a solid back so that
+   no number shows through or is half covered. */
+.sb-five-verses-confirm {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-bottom: -0.625rem;
+  padding-block: 0.625rem calc(var(--sb-five-verses-bottom) + 0.625rem);
+  border-top: 1px solid var(--sb-divider-color);
+  background: var(--sb-reader-background);
+}
+
+.sb-five-verses-confirm > .sb-button-primary {
+  flex: 0 1 20rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sb-five-verses-slider .sb-button {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+}
+
+.sb-five-verses-slider {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.sb-five-verses-slider > input {
+  flex: 1;
+  min-width: 0;
+  height: 2.75rem;
+  cursor: pointer;
+  accent-color: var(--sb-primary-color);
+}
+
+/* It rests in the middle, but nothing is picked yet. */
+.sb-five-verses-slider > input[data-empty] {
+  opacity: 0.45;
+}
+
+/* How the guess turned out */
+
+.sb-five-verses-outcome {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 1.5rem;
+  border-radius: var(--sb-radius-xl);
+  background: var(--sb-five-verses-surface);
+  text-align: center;
+  scroll-margin-bottom: calc(var(--sb-five-verses-bottom) + 1rem);
+  animation: sb-five-verses-in var(--sb-duration-slow) ease-out;
+}
+
+.sb-five-verses-outcome > p {
+  margin: 0;
+  color: var(--sb-five-verses-muted);
+}
+
+.sb-five-verses-outcome-points > strong {
+  color: var(--sb-font-color);
+  font-family: var(--sb-book-title-font-family);
+  font-size: 3rem;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.sb-five-verses-outcome > .sb-five-verses-outcome-bonus {
+  padding: 0.375rem 1rem;
+  border-radius: var(--sb-radius-full);
+  background: var(--sb-primary-color);
+  color: var(--sb-primary-font-color);
+  font-weight: 600;
+  animation: sb-five-verses-bonus-in 0.5s cubic-bezier(0.3, 1.6, 0.6, 1) 0.25s
+    both;
+}
+
+@keyframes sb-five-verses-bonus-in {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+
+.sb-five-verses-outcome-reference {
+  font-family: var(--sb-book-title-font-family);
+  font-size: var(--sb-font-size-24);
+  font-weight: 500;
+}
+
+.sb-five-verses-outcome > .sb-button {
+  margin-top: 0.75rem;
+}
+
+.sb-five-verses-bar {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.sb-five-verses-bar-track {
+  position: relative;
+  display: flex;
+  height: 1.25rem;
+}
+
+.sb-five-verses-bar-track > span {
+  background: var(--sb-five-verses-section);
+}
+
+.sb-five-verses-bar-track > [data-mark] {
+  position: absolute;
+  inset-block: -0.25rem;
+  width: 0.25rem;
+  margin-inline-start: -0.125rem;
+  border-radius: 2px;
+  background: var(--sb-five-verses-mark);
+  box-shadow: 0 0 0 2px var(--sb-reader-background);
+}
+
+.sb-five-verses-bar-track > [data-mark="guess"] {
+  box-sizing: border-box;
+  width: 0.5rem;
+  margin-inline-start: -0.25rem;
+}
+
+.sb-five-verses-bar-track > [data-mark="guess"],
+.sb-five-verses-bar-key > [data-mark="guess"]::before {
+  border: 2px solid var(--sb-five-verses-mark);
+  background: var(--sb-reader-background);
+}
+
+.sb-five-verses-notice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 1.25rem;
+  border-radius: var(--sb-radius-lg);
+  background: var(--sb-five-verses-surface);
+  text-align: center;
+}
+
+.sb-five-verses-notice > p {
+  margin: 0;
+  font-size: var(--sb-font-size-15);
+}
+
+/* Results */
+
+.sb-five-verses-results {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  animation: sb-five-verses-in var(--sb-duration-slow) ease-out;
+}
+
+.sb-five-verses-read-on {
+  margin: 0;
+  color: var(--sb-secondary-font-color);
+  font-size: var(--sb-font-size-14);
+}
+
+.sb-five-verses-total {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 1rem 0;
+}
+
+.sb-five-verses-total > strong {
+  font-family: var(--sb-book-title-font-family);
+  /* Larger than any step of the text scale: the one number the page is about. */
+  font-size: 4.5rem;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.sb-five-verses-bonus-note {
+  color: var(--sb-secondary-font-color);
+  font-size: var(--sb-font-size-14);
+}
+
+.sb-five-verses-total > .sb-button {
+  margin-top: 1rem;
+}
+
+.sb-five-verses-streak {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: var(--sb-font-size-14);
+  font-weight: 600;
+  color: var(--sb-link-color);
+}
+
+.sb-five-verses-streak > .material-symbols-outlined {
+  font-size: 1.125rem;
+}
+
+.sb-five-verses-answers,
+.sb-five-verses-scores {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sb-five-verses-answers > li + li,
+.sb-five-verses-scores li + li {
+  border-top: 1px solid var(--sb-divider-color);
+}
+
+.sb-five-verses-answers button {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.75rem 0.5rem;
+  border: none;
+  border-radius: var(--sb-radius-md);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: var(--sb-font-size-16);
+  text-align: start;
+  cursor: pointer;
+  transition: background-color var(--sb-duration-fast) ease;
+}
+
+.sb-five-verses-answers button:hover {
+  background: var(--sb-five-verses-surface);
+}
+
+.sb-five-verses-answers-reference {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sb-five-verses-scores-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sb-five-verses-answers-emoji {
+  font-size: var(--sb-font-size-20);
+}
+
+.sb-five-verses-answers small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--sb-font-size-13);
+  font-weight: 400;
+  color: var(--sb-five-verses-muted);
+}
+
+.sb-five-verses-answers-score {
+  flex-shrink: 0;
+  text-align: end;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.sb-five-verses-answers .material-symbols-outlined {
+  font-size: 1.25rem;
+  color: var(--sb-five-verses-muted);
+}
+
+.sb-five-verses-board {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.sb-five-verses-scores li {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 0.5rem;
+}
+
+.sb-five-verses-scores li[data-self="true"] > .sb-five-verses-scores-name {
+  font-weight: 600;
+}
+
+.sb-five-verses-scores li > strong {
+  min-width: 2.25rem;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.sb-five-verses-end {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  padding-top: 0.5rem;
+  font-size: var(--sb-font-size-14);
+}
+
+.sb-five-verses-end p {
+  margin: 0;
+  color: var(--sb-five-verses-muted);
+}
+
+/* A bar for each verse, filled by its points */
+
+.sb-five-verses-marks {
+  display: inline-flex;
+  gap: 0.1875rem;
+}
+
+.sb-five-verses-mark {
+  display: flex;
+  align-items: flex-end;
+  position: relative;
+  width: 0.625rem;
+  height: 1rem;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--sb-primary-color), transparent 80%);
+}
+
+/* The bonus on an exact verse, over a bar that is already full. */
+.sb-five-verses-mark[data-bonus]::before {
+  position: absolute;
+  bottom: calc(100% + 0.125rem);
+  left: 50%;
+  width: 0.25rem;
+  height: 0.25rem;
+  border-radius: 50%;
+  background: var(--sb-primary-color);
+  transform: translateX(-50%);
+  content: "";
+}
+
+.sb-five-verses-mark > span {
+  width: 100%;
+  border-radius: inherit;
+  background: var(--sb-primary-color);
+}
+
+/* Today's card */
+
+.sb-five-verses-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 1.25rem;
+  border: 1px solid var(--sb-divider-color);
+  border-radius: var(--sb-radius-xl);
+  color: var(--sb-font-color);
+}
+
+.sb-five-verses-card-text {
+  display: flex;
+  flex: 1 1 14rem;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.375rem;
+}
+
+.sb-five-verses-card-title {
+  font-family: var(--sb-book-title-font-family);
+  font-size: var(--sb-font-size-22);
+  font-weight: 500;
+}
+
+.sb-five-verses-card-hint {
+  font-size: var(--sb-font-size-14);
+  line-height: 1.4;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sb-five-verses-round,
+  .sb-five-verses-numbers,
+  .sb-five-verses-outcome,
+  .sb-five-verses-outcome > .sb-five-verses-outcome-bonus,
+  .sb-five-verses-results {
+    animation: none;
+  }
+
+  .sb-five-verses-book-name,
+  .sb-five-verses-number,
+  .sb-five-verses-progress-bar > span {
+    transition: none;
+  }
+}
+
+.sb-five-verses-sharing-notice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  border-radius: var(--sb-radius-lg);
+  background: var(--sb-five-verses-surface);
+}
+
+.sb-five-verses-sharing-notice > :first-child {
+  align-self: stretch;
+}
+
+/* Over the reader, clear of whatever is open at the bottom of it. */
+.sb-five-verses-return {
+  position: fixed;
+  inset-inline: 0;
+  bottom: calc(var(--sb-reader-bottom-inset) + 0.5rem);
+  z-index: calc(var(--sb-layer-chrome) - 2);
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  width: fit-content;
+  margin-inline: auto;
+  padding: 0.25rem;
+  border: 1px solid var(--sb-divider-color);
+  border-radius: var(--sb-radius-full);
+  background: var(--sb-reader-background);
+  box-shadow: var(--sb-shadow-popover);
+}

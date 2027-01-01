@@ -18,6 +18,8 @@ import { BookmarksSection, type BookmarkStripItem } from "./BookmarksSection";
 import { SearchSection } from "./SearchSection";
 import { SocialSection } from "./SocialSection";
 import { VerseOfTheDaySection } from "./VerseOfTheDaySection";
+import { FiveVersesSection } from "../FiveVerses/FiveVersesSection";
+import type { FiveVersesManager } from "../../managers/fiveVerses/FiveVersesManager";
 import { useI18n } from "../../i18n";
 import {
   ChurchGroupSection,
@@ -90,6 +92,10 @@ export interface TodayScreenProps {
   onClaimSample?: () => void;
   /** What the active branding's own sections read and open. */
   church: TodayChurchSources;
+  /** The daily game. Without it and its action, Today has no card for it. */
+  fiveVerses?: FiveVersesManager;
+  /** Opens a day's game, `YYYY-MM-DD`, over the reader. */
+  onOpenFiveVerses?: (date: string) => void;
 }
 
 /** What Today reads of the signed-in reader. */
@@ -186,6 +192,7 @@ function TodayContainer(props: TodayScreenProps) {
               onOpenPassage={props.onOpenPassage}
               onTakeTour={props.onTakeTour}
             />
+            {mounted.value && <WelcomeGame {...props} />}
             {/* After mounting: what a visitor dismissed or folded away is in
                 this browser's storage, which the server render can't see. */}
             {mounted.value && <WelcomeChurchSections {...props} />}
@@ -290,6 +297,25 @@ export function TodayLayoutSections(props: { props: TodayScreenProps }) {
 }
 
 /**
+ * The day's game on the Welcome screen, for visitors who have yet to read
+ * anything here. Follows the Custom Branding's choice to hide it.
+ */
+function WelcomeGame(props: TodayScreenProps) {
+  if (props.customizationPending.value) {
+    return null;
+  }
+  const layout = resolveTodayLayout(props.customization.value?.todayLayout);
+  const isShown = layout.some(
+    (entry) => entry.type === "fiveVerses" && !entry.hidden
+  );
+  return isShown ? (
+    <div className="sb-today-welcome-game">
+      <PersonalTodaySectionView type="fiveVerses" props={props} mode="view" />
+    </div>
+  ) : null;
+}
+
+/**
  * The church's sections on the Welcome screen, so a first-time visitor
  * arriving through the church's link sees them too. Built-in sections stay
  * on the layout they're part of.
@@ -369,6 +395,13 @@ export function PersonalTodaySectionView(props: {
           onOpenPassage={screen.onOpenPassage}
         />
       ) : null;
+    case "fiveVerses":
+      return screen.fiveVerses && screen.onOpenFiveVerses ? (
+        <FiveVersesSection
+          fiveVerses={screen.fiveVerses}
+          onOpen={screen.onOpenFiveVerses}
+        />
+      ) : null;
     case "bookmarks":
       if (screen.bookmarks.value.length > 0) {
         return (
@@ -407,6 +440,7 @@ export function PersonalTodaySectionView(props: {
             theme={screen.theme}
             onOpenPassage={screen.onOpenPassage}
             onOpenProfile={screen.onOpenProfile}
+            onOpenFiveVerses={screen.onOpenFiveVerses}
           />
         </>
       );

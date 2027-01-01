@@ -6,7 +6,7 @@ import {
   useSignalEffect,
   type ReadonlySignal,
 } from "@preact/signals";
-import { useMemo, useEffect, useCallback } from "preact/hooks";
+import { useMemo, useEffect, useCallback, useId } from "preact/hooks";
 import { Fragment, type ComponentChildren } from "preact";
 import {
   SocialSectionProvider,
@@ -20,6 +20,8 @@ import {
   type TimelineTooltipContent,
 } from "./useReadingHistoryTimeline";
 import { Avatar } from "../Avatar/Avatar";
+import { ResultMarks } from "../FiveVerses/ResultMarks";
+import { ScoreList } from "../FiveVerses/ScoreList";
 import { ReadingHistoryTimeline } from "../ReadingHistoryTimeline/ReadingHistoryTimeline";
 import { FilterPills } from "../FilterPills/FilterPills";
 import { useTimeContext } from "./TimeContext";
@@ -33,6 +35,7 @@ import type {
   CommunityFeedItem,
   CommunityFeedKind,
   CrossedPathsFeedItem,
+  GameFeedItem,
   NoteFeedItem,
   ReadingFeedItem,
 } from "../../managers/TodayCommunityFeed";
@@ -44,13 +47,21 @@ import type {
   TodayManager,
   TodayPassageTarget,
 } from "../../managers/TodayManager";
+import {
+  formatGameDate,
+  bonusIn,
+  fullScore,
+  scoreOf,
+  scoringOf,
+} from "../../managers/fiveVerses/game";
 import { displayNameOf, trimmedOrNull } from "../../managers/Utils";
 import { htmlToPlainText } from "../CreateAnnotationForm/PlainTextAnnotationEditor";
+import { MaterialIcon } from "../icons";
 import { IconButton } from "../IconButton/IconButton";
 import { useTranslationShortName } from "../useTranslationShortName";
 import { formatListParts } from "../../i18n/I18nContext";
 
-const FEED_KINDS = ["all", "notes", "reading"] as const;
+const FEED_KINDS = ["all", "notes", "reading", "games"] as const;
 
 /** How many avatars a crossed-paths row shows before collapsing to "+N". */
 const MAX_AVATARS = 4;
@@ -73,6 +84,8 @@ export const SocialSection = (props: {
    * Left out, names and pictures open nothing.
    */
   onOpenProfile?: (userId: string) => void;
+  /** Opens a day's game, from a result in the feed. Left out, it isn't a link. */
+  onOpenFiveVerses?: (date: string) => void;
 }) => {
   const { communityMembers } = props.today;
   const { t } = useI18n();
@@ -260,6 +273,7 @@ export const SocialSection = (props: {
           }
           onOpenPassage={props.onOpenPassage}
           onOpenProfile={props.onOpenProfile}
+          onOpenFiveVerses={props.onOpenFiveVerses}
         />
       </TitledSection>
     </SocialSectionProvider>
@@ -271,7 +285,10 @@ function kindFilter(
   kind: CommunityFeedKind
 ): (item: CommunityFeedItem) => boolean {
   if (kind === "notes") return (item) => item.type === "note";
-  if (kind === "reading") return (item) => item.type !== "note";
+  if (kind === "games") return (item) => item.type === "game";
+  if (kind === "reading") {
+    return (item) => item.type === "reading" || item.type === "crossed-paths";
+  }
   return () => true;
 }
 
@@ -291,6 +308,7 @@ function FeedCard(props: {
   seeMore?: { busy: boolean; onClick: () => void };
   onOpenPassage: (target: TodayPassageTarget) => void;
   onOpenProfile?: (userId: string) => void;
+  onOpenFiveVerses?: (date: string) => void;
 }) {
   const { t, language } = useI18n();
   const { timespan } = useSocialSectionContext();
@@ -299,6 +317,7 @@ function FeedCard(props: {
     all: t("all", { defaultValue: "All" }),
     notes: t("notes", { defaultValue: "Notes" }),
     reading: t("feed-reading", { defaultValue: "Reading" }),
+    games: t("feed-games", { defaultValue: "Games" }),
   };
   const historyLabel = t("feed-history", { defaultValue: "History" });
 
@@ -361,6 +380,7 @@ function FeedCard(props: {
               today={props.today}
               onOpenPassage={props.onOpenPassage}
               onOpenProfile={props.onOpenProfile}
+              onOpenFiveVerses={props.onOpenFiveVerses}
             />
           ))}
         </ul>
@@ -374,9 +394,13 @@ function FeedCard(props: {
               ? t("feed-empty-reading", {
                   defaultValue: "No reading in this time frame yet.",
                 })
-              : t("feed-empty", {
-                  defaultValue: "No activity in this time frame yet.",
-                })}
+              : props.kind === "games"
+                ? t("feed-empty-games", {
+                    defaultValue: "No games in this time frame yet.",
+                  })
+                : t("feed-empty", {
+                    defaultValue: "No activity in this time frame yet.",
+                  })}
         </EmptyState>
       ) : (
         <FeedSkeleton />
@@ -462,9 +486,12 @@ function FeedRow(props: {
   today: TodayManager;
   onOpenPassage: (target: TodayPassageTarget) => void;
   onOpenProfile?: (userId: string) => void;
+  onOpenFiveVerses?: (date: string) => void;
 }) {
   const { item } = props;
   switch (item.type) {
+    case "game":
+      return <GameRow {...props} item={item} />;
     case "note":
       return <NoteRow {...props} item={item} />;
     case "crossed-paths":
@@ -641,6 +668,133 @@ function ReadingRow(props: {
         />
       </div>
       <FeedTime seconds={item.time} />
+    </li>
+  );
+}
+
+/**
+ * One day of the game: who's ahead, or who won, over a list of everyone's
+ * scores that opens and closes.
+ */
+function GameRow(props: {
+  item: GameFeedItem;
+  selfUserId: string | null;
+  onOpenProfile?: (userId: string) => void;
+  onOpenFiveVerses?: (date: string) => void;
+}) {
+  const { item, selfUserId, onOpenFiveVerses } = props;
+  const { t, language } = useI18n();
+  const { userProfileMap } = useSocialSectionContext();
+  const isOpen = useSignal(false);
+  const listId = useId();
+  const [best] = item.scores;
+  if (!best) return null;
+
+  const scoring = scoringOf(item.date);
+  const score = scoreOf(best.points);
+  const bonus = bonusIn(best.points, scoring);
+  // Everyone level at the top shares it.
+  const leaders = item.scores
+    .filter(({ points }) => scoreOf(points) === score)
+    .map(({ userId }) => userId);
+  const isAlone = item.scores.length === 1;
+  const placeholders = {
+    names: NAME_PLACEHOLDER,
+    game: REFERENCE_PLACEHOLDER,
+    score,
+  };
+  const sentence = isAlone
+    ? bonus
+      ? t("feed-played-bonus", {
+          name: NAME_PLACEHOLDER,
+          game: REFERENCE_PLACEHOLDER,
+          score,
+          max: fullScore(scoring),
+          bonus,
+          defaultValue:
+            "{{name}} scored {{score}} of {{max}} in the {{game}}, with {{bonus}} in bonuses",
+        })
+      : t("feed-played", {
+          name: NAME_PLACEHOLDER,
+          game: REFERENCE_PLACEHOLDER,
+          score,
+          max: fullScore(scoring),
+          defaultValue: "{{name}} scored {{score}} of {{max}} in the {{game}}",
+        })
+    : item.isOver
+      ? t("feed-game-won", {
+          ...placeholders,
+          date: formatGameDate(item.date, language),
+          defaultValue: "{{names}} won {{date}} with {{score}} in the {{game}}",
+        })
+      : t("feed-game-leading", {
+          ...placeholders,
+          defaultValue:
+            "Best score so far: {{names}}, with {{score}} in the {{game}}",
+        });
+
+  return (
+    <li className="sb-today-feed-row sb-today-feed-row-game">
+      <FeedAvatars
+        userIds={
+          isAlone || item.isOver
+            ? leaders
+            : item.scores.map((each) => each.userId)
+        }
+        selfUserId={selfUserId}
+        onOpenProfile={props.onOpenProfile}
+      />
+      <div className="sb-today-feed-row-body">
+        <FeedSentence
+          sentence={sentence}
+          userIds={leaders}
+          selfUserId={selfUserId}
+          onOpenProfile={props.onOpenProfile}
+          reference={t("five-verses", {
+            defaultValue: "Chapter and Verse Guessing Game",
+          })}
+          onOpenReference={() => onOpenFiveVerses?.(item.date)}
+        />
+        {isAlone ? (
+          <ResultMarks points={best.points} scoring={scoring} />
+        ) : (
+          <button
+            type="button"
+            className="sb-today-feed-scores-toggle sb-today-clickable"
+            aria-expanded={isOpen.value}
+            aria-controls={listId}
+            onClick={() => (isOpen.value = !isOpen.value)}
+          >
+            {t("feed-game-scores", {
+              count: item.scores.length,
+              defaultValue: "See all {{count}} scores",
+            })}
+            <MaterialIcon aria-hidden="true">expand_more</MaterialIcon>
+          </button>
+        )}
+      </div>
+      <FeedTime seconds={item.time} />
+      {!isAlone && (
+        <div
+          id={listId}
+          className="sb-today-feed-scores"
+          hidden={!isOpen.value}
+        >
+          <ScoreList
+            scoring={scoring}
+            selfUserId={selfUserId}
+            scores={item.scores.map(({ userId, points }) => {
+              const profile = userProfileMap.get(userId);
+              return {
+                userId,
+                points,
+                name: displayName(userId, selfUserId, profile, t),
+                pictureUrl: profile?.pictureUrl ?? null,
+              };
+            })}
+          />
+        </div>
+      )}
     </li>
   );
 }
