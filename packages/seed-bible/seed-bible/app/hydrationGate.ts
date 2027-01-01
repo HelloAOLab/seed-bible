@@ -1,6 +1,7 @@
 import type { AppConfig } from "./appConfig";
 import { stripBasePath } from "../managers/ReadingUrlPath";
 import type { NavigationManager } from "../managers/NavigationManager";
+import type { PlaylistManager } from "../managers/PlaylistManager";
 
 export interface HydrationGateContext {
   config: AppConfig;
@@ -19,6 +20,12 @@ export interface HydrationGateContext {
    * omitted means skip the language check.
    */
   clientLanguage?: string;
+  /**
+   * Whether the playlist editor is already open for the client's first paint,
+   * as when a reload restores a draft kept in this browser. The server can't
+   * see drafts and never opens the editor, so its markup can't match.
+   */
+  playlistEditorOpen?: boolean;
   /** The element `hydrate()`/`render()` will target (e.g. `#app`). */
   container: Element;
   /**
@@ -39,6 +46,7 @@ export type HydrationDeclineReason =
   | "chapter-load-incomplete"
   | "chapter-load-timed-out"
   | "url-mismatch"
+  | "editor-open"
   | "language-mismatch"
   | "build-mismatch";
 
@@ -121,6 +129,10 @@ export function decideHydration(ctx: HydrationGateContext): HydrationDecision {
     return { hydrate: false, reason: "url-mismatch" };
   }
 
+  if (ctx.playlistEditorOpen) {
+    return { hydrate: false, reason: "editor-open" };
+  }
+
   // The language never appears in the URL on a bare `/`, so a server/client
   // disagreement there would otherwise hydrate silently into wrong-language
   // markup. A page without the marker can't be checked.
@@ -138,19 +150,22 @@ export function decideHydration(ctx: HydrationGateContext): HydrationDecision {
 /**
  * The startup call to `decideHydration`. Reads the arrival URL from
  * `navigation.initialUrl` (not `location`, which creating the app state has
- * already rewritten) and the language the client settled on.
+ * already rewritten), the language the client settled on, and whether the
+ * playlist editor is already open.
  */
 export function decideStartupHydration(ctx: {
   config: AppConfig;
   navigation: Pick<NavigationManager, "initialUrl">;
+  playlists: Pick<PlaylistManager, "editingPlaylist">;
   container: Element;
   clientCommit: string;
   clientLanguage?: string;
 }): HydrationDecision {
-  const { navigation, ...rest } = ctx;
+  const { navigation, playlists, ...rest } = ctx;
   return decideHydration({
     ...rest,
     pathname: navigation.initialUrl.pathname,
     search: navigation.initialUrl.search,
+    playlistEditorOpen: playlists.editingPlaylist.peek() !== null,
   });
 }

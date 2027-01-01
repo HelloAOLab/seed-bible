@@ -157,6 +157,7 @@ void Promise.all([state.i18n.ready, waitForThisPagesChapterLoads()]).then(
         : decideStartupHydration({
             config,
             navigation: state.navigation,
+            playlists: state.playlists,
             container,
             clientCommit: __GIT_COMMIT__,
             clientLanguage: state.i18n.language.peek(),
