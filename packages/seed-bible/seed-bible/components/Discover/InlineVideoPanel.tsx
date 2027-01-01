@@ -5,6 +5,7 @@ import type { DiscoverInlineVideo } from "../../managers/DiscoverManager";
 import { isPlayableVideo } from "../../managers/resolveLinkMedia";
 import { CloseButton } from "../CloseButton/CloseButton";
 import { PlaylistLinkContent } from "../PlaylistLinkContent/PlaylistLinkContent";
+import { useWatchTime } from "./useWatchTime";
 
 /**
  * How far into each playing video the reader got. The player is rebuilt when
@@ -40,6 +41,7 @@ export function InlineVideoPanel(props: {
   const [startAt] = useState(() => resumePositions.get(video));
   const [autoplay] = useState(() => !paused);
   const isVideo = isPlayableVideo(video.url);
+  const countWatched = useWatchTime(video.onWatched);
 
   return (
     <section className="sb-inline-video" aria-label={video.title}>
@@ -66,7 +68,10 @@ export function InlineVideoPanel(props: {
           title={video.title}
           autoplay={autoplay}
           startAt={startAt}
-          onTimeUpdate={(seconds) => resumePositions.set(video, seconds)}
+          onTimeUpdate={(seconds) => {
+            resumePositions.set(video, seconds);
+            countWatched(seconds);
+          }}
           paused={paused}
           pauseRequest={pauses}
           onPlay={onPlay}

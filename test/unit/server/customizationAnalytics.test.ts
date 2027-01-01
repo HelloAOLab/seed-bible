@@ -54,6 +54,14 @@ interface FakeWorld {
   posthog: { rows: unknown[][]; hasMore?: boolean } | number;
   /** The endpoint's columns, as `customization_analytics` defines them. */
   posthogColumns: string[];
+  /** The reading endpoint's rows (`[kind, id, amount]`), or a status to fail with. */
+  reading: unknown[][] | number;
+  /** The content endpoint's rows, or a status to fail with. */
+  content: unknown[][] | number;
+  /** The customizations the content endpoint was asked about, per request. */
+  contentRequests: string[][];
+  /** The customizations the reading endpoint was asked about, per request. */
+  readingRequests: string[][];
   posthogRequests: {
     locators: string[];
     days: number;
@@ -82,7 +90,14 @@ function fakeWorld(overrides: Partial<FakeWorld> = {}): FakeWorld {
       "sessions",
       "average_session_seconds",
     ],
+    reading: [
+      ["translation", "BSB", 5],
+      ["book", "JHN", 5400.4],
+    ],
     posthogRequests: [],
+    readingRequests: [],
+    content: [["item_1", "The Good Shepherd", "video", 12, 20, 5, 5400.4]],
+    contentRequests: [],
     ...overrides,
   };
 }
@@ -126,9 +141,13 @@ function fakeFetch(world: FakeWorld): typeof fetch {
           : json(200, { success: true, data });
       }
     }
+    const endpoint = url.match(
+      /^https:\/\/posthog\.test\/api\/environments\/123\/endpoints\/(\w+)\/run$/
+    )?.[1];
     if (
-      url ===
-      `${CONFIG.posthogHost}/api/environments/123/endpoints/customization_analytics/run`
+      endpoint === "customization_analytics" ||
+      endpoint === "customization_reading" ||
+      endpoint === "customization_content"
     ) {
       const variables = body.variables ?? {};
       // Like the real endpoint, every variable must be given.
@@ -139,6 +158,44 @@ function fakeFetch(world: FakeWorld): typeof fetch {
         typeof variables.time_zone !== "string"
       ) {
         return json(400, { detail: "Missing variables" });
+      }
+      if (endpoint === "customization_content") {
+        world.contentRequests.push(
+          [
+            variables.customization_id,
+            variables.previous_customization_id,
+          ].filter(Boolean)
+        );
+        return typeof world.content === "number"
+          ? json(world.content, { detail: "nope" })
+          : json(200, {
+              columns: [
+                "id",
+                "title",
+                "kind",
+                "opened_by",
+                "opens",
+                "watched_by",
+                "watched_seconds",
+              ],
+              results: world.content,
+              hasMore: false,
+            });
+      }
+      if (endpoint === "customization_reading") {
+        world.readingRequests.push(
+          [
+            variables.customization_id,
+            variables.previous_customization_id,
+          ].filter(Boolean)
+        );
+        return typeof world.reading === "number"
+          ? json(world.reading, { detail: "nope" })
+          : json(200, {
+              columns: ["kind", "id", "amount"],
+              results: world.reading,
+              hasMore: false,
+            });
       }
       world.posthogRequests.push({
         locators: [
@@ -218,6 +275,121 @@ describe("customization analytics service", () => {
     ]);
   });
 
+  it("says which book took the most time and which translation is the favorite", async () => {
+    const world = fakeWorld();
+    const service = createCustomizationAnalyticsService(CONFIG, {
+      fetch: fakeFetch(world),
+      now: () => NOW,
+    });
+
+    const result = await service.get({
+      sessionKey: sessionKeyFor(OWNER),
+      recordName: OWNER,
+      id: ID,
+      days: 30,
+      timeZone: "UTC",
+    });
+
+    expect(result.success && result.analytics.reading).toEqual({
+      topBook: { bookId: "JHN", seconds: 5400 },
+      favoriteTranslation: { translationId: "BSB", readers: 5 },
+    });
+    expect(world.readingRequests).toEqual([[`${OWNER}.${ID}`]]);
+  });
+
+  it("gives the favorite translation while no reading time is recorded yet", async () => {
+    const service = createCustomizationAnalyticsService(CONFIG, {
+      fetch: fakeFetch(fakeWorld({ reading: [["translation", "BSB", 5]] })),
+      now: () => NOW,
+    });
+
+    const result = await service.get({
+      sessionKey: sessionKeyFor(OWNER),
+      recordName: OWNER,
+      id: ID,
+      days: 30,
+      timeZone: "UTC",
+    });
+
+    expect(result.success && result.analytics.reading).toEqual({
+      topBook: null,
+      favoriteTranslation: { translationId: "BSB", readers: 5 },
+    });
+  });
+
+  it("lists the library items visitors opened and watched", async () => {
+    const world = fakeWorld();
+    const service = createCustomizationAnalyticsService(CONFIG, {
+      fetch: fakeFetch(world),
+      now: () => NOW,
+    });
+
+    const result = await service.get({
+      sessionKey: sessionKeyFor(OWNER),
+      recordName: OWNER,
+      id: ID,
+      days: 30,
+      timeZone: "UTC",
+    });
+
+    expect(result.success && result.analytics.topContent).toEqual([
+      {
+        itemId: "item_1",
+        title: "The Good Shepherd",
+        kind: "video",
+        openedBy: 12,
+        opens: 20,
+        watchedBy: 5,
+        watchedSeconds: 5400,
+      },
+    ]);
+    expect(world.contentRequests).toEqual([[`${OWNER}.${ID}`]]);
+  });
+
+  it("still gives the visitor numbers when the content endpoint is missing", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const service = createCustomizationAnalyticsService(CONFIG, {
+      fetch: fakeFetch(fakeWorld({ content: 404 })),
+      now: () => NOW,
+    });
+
+    const result = await service.get({
+      sessionKey: sessionKeyFor(OWNER),
+      recordName: OWNER,
+      id: ID,
+      days: 30,
+      timeZone: "UTC",
+    });
+
+    expect(result.success && result.analytics).toMatchObject({
+      pageViews: 42,
+      topContent: null,
+    });
+    warn.mockRestore();
+  });
+
+  it("still gives the visitor numbers when the reading endpoint is missing", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const service = createCustomizationAnalyticsService(CONFIG, {
+      fetch: fakeFetch(fakeWorld({ reading: 404 })),
+      now: () => NOW,
+    });
+
+    const result = await service.get({
+      sessionKey: sessionKeyFor(OWNER),
+      recordName: OWNER,
+      id: ID,
+      days: 30,
+      timeZone: "UTC",
+    });
+
+    expect(result.success && result.analytics).toMatchObject({
+      pageViews: 42,
+      reading: null,
+    });
+    warn.mockRestore();
+  });
+
   it("lets a studio member see the studio's customization", async () => {
     const memberKey = sessionKeyFor("user-2");
     const world = fakeWorld({
@@ -257,6 +429,8 @@ describe("customization analytics service", () => {
 
     expect(result).toEqual({ success: false, errorCode: "not_authorized" });
     expect(world.posthogRequests).toEqual([]);
+    expect(world.readingRequests).toEqual([]);
+    expect(world.contentRequests).toEqual([]);
   });
 
   it("refuses a missing, malformed or rejected session key", async () => {
@@ -360,6 +534,7 @@ describe("customization analytics service", () => {
     });
 
     expect(world.posthogRequests[0]?.locators).toEqual([`${STUDIO}.${ID}`]);
+    expect(world.readingRequests).toEqual([[`${STUDIO}.${ID}`]]);
   });
 
   it("reports no average when nobody visited", async () => {

@@ -29,7 +29,7 @@ import {
  *
  * For a video, `autoplay` and `startAt` (seconds) control how it starts, and
  * `onTimeUpdate` reports its position while it plays: always for a video
- * file, for YouTube when YouTube answers, and not for Vimeo. Setting `paused`
+ * file, and for YouTube and Vimeo when they answer. Setting `paused`
  * pauses it where it is (YouTube and Vimeo when they answer), and changing
  * `pauseRequest` while paused sends the pause again, for a player started
  * since without the page hearing of it. `onPlay` runs whenever it starts or

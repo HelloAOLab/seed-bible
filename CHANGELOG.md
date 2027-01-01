@@ -24,6 +24,8 @@
   - When Seed Bible is updated, a notice links to what's new in that version.
   - Turn on push notifications to get friend requests on your phone or computer even when Seed Bible is closed. On iPhone and iPad this needs Seed Bible added to the Home Screen.
 - Let the MCP server create, edit, publish and delete reading plans, in your account or a Custom Branding's content library. ([#2509](https://github.com/HelloAOLab/seed-bible/pull/2509))
+- See what a Custom Branding's visitors read under Analytics in its editor: the book they spent the most time in, and their favorite translation (the one the most people read in). Reading time is only counted from this release on.
+  - A Top content list shows the content library items the most people opened, and how long their videos were watched. It counts from this release on too.
 
 ### 🔧 Changed
 

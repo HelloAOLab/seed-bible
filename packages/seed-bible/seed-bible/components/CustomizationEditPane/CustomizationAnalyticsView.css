@@ -55,6 +55,12 @@
   font-weight: 600;
 }
 
+.sb-cz-analytics-stat .sb-cz-analytics-stat-detail {
+  font-size: var(--sb-font-size-13);
+  font-weight: normal;
+  color: color-mix(in srgb, var(--sb-font-color), transparent 25%);
+}
+
 .sb-cz-analytics-stat .sb-trend {
   margin-top: 0.5rem;
 }
@@ -92,6 +98,31 @@
 
 .sb-cz-analytics-table tbody th {
   font-weight: normal;
+}
+
+.sb-cz-analytics-content {
+  align-self: stretch;
+}
+
+.sb-cz-analytics-content h3 {
+  margin: 0 0 0.5rem;
+  font-size: var(--sb-font-size-16);
+}
+
+.sb-cz-analytics-content-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sb-cz-analytics-content-item {
+  display: flex;
+  gap: 0.75rem;
+  padding: 0.5rem 0;
+}
+
+.sb-cz-analytics-content-title {
+  overflow-wrap: anywhere;
 }
 
 .sb-cz-analytics-skeleton {

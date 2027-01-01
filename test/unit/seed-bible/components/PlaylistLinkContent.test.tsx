@@ -187,6 +187,7 @@ describe("PlaylistLinkContent", () => {
       paused?: boolean;
       onPlay?: () => void;
       onPause?: () => void;
+      onTimeUpdate?: (seconds: number) => void;
     } = {}
   ) {
     act(() => {
@@ -350,6 +351,26 @@ describe("PlaylistLinkContent", () => {
 
     sendFrom(iframe, vimeo, { event: "pause" });
     expect(onPause).toHaveBeenCalledOnce();
+  });
+
+  it("reports a Vimeo video's position once it's listened for it", () => {
+    const onTimeUpdate = vi.fn();
+    renderPlayer("https://vimeo.com/12345", { onTimeUpdate });
+    const iframe = container.querySelector("iframe")!;
+    const post = vi.spyOn(iframe.contentWindow!, "postMessage");
+    const vimeo = "https://player.vimeo.com";
+
+    sendFrom(iframe, vimeo, { event: "ready" });
+    expect(messagesSentTo(post)).toContainEqual({
+      method: "addEventListener",
+      value: "timeupdate",
+    });
+
+    sendFrom(iframe, vimeo, {
+      event: "timeupdate",
+      data: { duration: 60, percent: 0.2, seconds: 12.5 },
+    });
+    expect(onTimeUpdate.mock.calls).toEqual([[12.5]]);
   });
 
   it("reports a video file being paused, but not when it has simply ended", () => {

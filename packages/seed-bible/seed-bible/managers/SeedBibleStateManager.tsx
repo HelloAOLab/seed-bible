@@ -1123,6 +1123,7 @@ import {
 import { z } from "zod";
 import { getDefaultTranslationForLanguage } from "./BibleReadingManager";
 import { captureEvent } from "./Utils";
+import { trackContentOpened } from "./customContent/contentAnalytics";
 import {
   createFriendLinkPreviewLoader,
   type FriendLinkPreviewLoader,
@@ -3840,6 +3841,25 @@ export function createSeedBibleState(
     // the screen off is recorded separately, by whatever is playing the audio.
     let creditedThroughMs = Date.now();
     let readingTicker: ReturnType<typeof setInterval> | null = null;
+    let unreportedMs = 0;
+
+    const reportReadingTime = (options?: { leavingPage?: boolean }) => {
+      const seconds = Math.round(unreportedMs / 1000);
+      unreportedMs = 0;
+      if (seconds <= 0) {
+        return;
+      }
+      captureEvent(
+        "user_reading_time",
+        {
+          translationId: chapter.translation.id,
+          bookId: chapter.book.id,
+          chapter: String(chapter.chapter.number),
+          seconds,
+        },
+        options
+      );
+    };
 
     const creditTimeOnScreen = () => {
       const now = Date.now();
@@ -3848,6 +3868,7 @@ export function createSeedBibleState(
         now - READING_MAX_TICK_CREDIT_MS
       );
       creditedThroughMs = now;
+      unreportedMs += now - from;
       readingHistory.saveReadingSpan(
         chapter.book.id,
         chapter.chapter.number,
@@ -3888,6 +3909,10 @@ export function createSeedBibleState(
       } else {
         stopCrediting();
       }
+      // A hidden page may never run again, so this can be the last chance.
+      if (!tabVisible) {
+        reportReadingTime({ leavingPage: true });
+      }
     };
 
     if (canWatchVisibility) {
@@ -3911,6 +3936,7 @@ export function createSeedBibleState(
       }
       stopWatchingReader();
       stopCrediting();
+      reportReadingTime();
       clearTimeout(posthogTimeoutId);
     };
   });
@@ -5809,6 +5835,7 @@ export function createSeedBibleState(
       );
     },
     onOpenFeatured: (entry) => openTodayFeatured(state, today, entry),
+    onRecentLinkOpened: (entry) => trackContentOpened(entry, "today_recent"),
   };
   const todayScreenProps: TodayScreenProps = {
     today,

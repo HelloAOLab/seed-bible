@@ -135,6 +135,30 @@ two. The server fills days without visits with zeros. Version 1 of the endpoint
 (totals only) is kept for servers deployed before the daily numbers. PostHog
 caches each result for 15 minutes, and the server keeps it for another 5.
 
+A second PostHog endpoint, `customization_reading`, says what visitors read. It
+takes the same variables, is pinned the same way
+(`POSTHOG_READING_ENDPOINT_VERSION`), and returns up to two rows with columns
+`kind`, `id` and `amount`:
+
+- `book`: the book visitors spent the most time in, and its total seconds. The
+  app sends a `user_reading_time` event with the `seconds` a chapter was on
+  screen each time a reader leaves the chapter or the page. The query counts at
+  most an hour of any one event, so a chapter left open doesn't win.
+- `translation`: the translation the most people read a chapter in for 30
+  seconds or more (`user_chapter_read`), and how many people that is. It counts
+  people rather than chapters so that one keen reader doesn't decide it.
+
+A third, `customization_content`, lists the 10 library items the most people
+opened, with columns `id`, `title`, `kind`, `opened_by`, `opens`, `watched_by`
+and `watched_seconds`. It reads two events: `content_opened`, sent when a visitor
+opens an item from Discover, the reader's featured block or Today, and
+`content_watched`, sent with the `seconds` a video really played when its player
+closes or the page is hidden. An item that opens another website counts as
+opened; what happens there can't be seen.
+
+If either of these endpoints is missing or fails, the server logs a warning and
+the Analytics screen shows the other numbers without its part.
+
 | Variable                   | Default                      | Description                                                                                                                                               |
 | -------------------------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `POSTHOG_PERSONAL_API_KEY` | `""`                         | PostHog personal API key with the `endpoint:read` scope. **Until it and the project ID are set, the endpoint answers 503.**                               |

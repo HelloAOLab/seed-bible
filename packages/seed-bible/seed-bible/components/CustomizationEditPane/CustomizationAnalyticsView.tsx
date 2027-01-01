@@ -8,10 +8,13 @@ import {
   type CustomizationAnalytics,
   type CustomizationAnalyticsDay,
   type CustomizationAnalyticsRange,
+  type CustomizationContentItem,
+  type CustomizationReading,
 } from "../../managers/CustomizationsManager";
 import { useI18n } from "../../i18n/I18nManager";
 import { Button } from "../Button/Button";
 import { FilterPills } from "../FilterPills/FilterPills";
+import { MaterialIcon } from "../icons";
 import { Skeleton, SkeletonContainer } from "../Skeleton/Skeleton";
 import { AnalyticsTrendChart, type TrendPoint } from "./AnalyticsTrendChart";
 
@@ -174,6 +177,7 @@ export function CustomizationAnalyticsView(props: { state: SeedBibleState }) {
           </div>
         ) : analytics.value ? (
           <AnalyticsResults
+            state={state}
             analytics={analytics.value}
             dimmed={loading.value}
             showTable={showTable.value}
@@ -228,7 +232,160 @@ function trend(
   return daily.map((day) => ({ date: day.date, value: day[key] }));
 }
 
+/**
+ * The book visitors spent the most time in and the translation most of them
+ * read, as two more cards in the list of numbers.
+ */
+function ReadingStats(props: {
+  state: SeedBibleState;
+  reading: CustomizationReading;
+  formatCount: (value: number) => string;
+  formatDuration: (seconds: number) => string;
+}) {
+  const { t } = useI18n();
+  const { bibleData, today } = props.state;
+  const { topBook, favoriteTranslation } = props.reading;
+  const translationId = favoriteTranslation?.translationId;
+
+  useEffect(() => {
+    if (translationId) {
+      // Also brings in the translation's name, which the app only knows for
+      // translations it has opened. Until then, or if it fails, the ID shows.
+      bibleData.getTranslationBooks(translationId).catch(() => undefined);
+    }
+  }, [translationId]);
+
+  const bookId = topBook?.bookId;
+  // The editor's own translation names the book in their language; the
+  // visitors' one covers a book theirs doesn't have.
+  const bookName =
+    bookId &&
+    (today.bookNames.value.get(bookId) ??
+      bibleData.translationBooks.value
+        .get(translationId ?? "")
+        ?.books.find((book) => book.id === bookId)?.name ??
+      bookId);
+  const translationName =
+    translationId &&
+    (bibleData.availableTranslations.value.find(
+      (translation) => translation.id === translationId
+    )?.name ??
+      translationId);
+
+  return (
+    <>
+      <div className="sb-cz-analytics-stat">
+        <dt>
+          {t("customization-analytics-top-book", {
+            defaultValue: "Most time spent in",
+          })}
+        </dt>
+        <dd>{bookName ?? "—"}</dd>
+        {topBook && (
+          <dd className="sb-cz-analytics-stat-detail">
+            {t("customization-analytics-top-book-time", {
+              duration: props.formatDuration(topBook.seconds),
+              defaultValue: "{{duration}} of reading",
+            })}
+          </dd>
+        )}
+      </div>
+      <div className="sb-cz-analytics-stat">
+        <dt>
+          {t("customization-analytics-favorite-translation", {
+            defaultValue: "Favorite translation",
+          })}
+        </dt>
+        <dd>{translationName ?? "—"}</dd>
+        {favoriteTranslation && (
+          <dd className="sb-cz-analytics-stat-detail">
+            {t("customization-analytics-favorite-translation-readers", {
+              count: favoriteTranslation.readers,
+              formattedCount: props.formatCount(favoriteTranslation.readers),
+              defaultValue_one: "Read by {{formattedCount}} person",
+              defaultValue_other: "Read by {{formattedCount}} people",
+            })}
+          </dd>
+        )}
+      </div>
+    </>
+  );
+}
+
+const CONTENT_ICONS: Record<string, string> = {
+  video: "play_circle",
+  playlist: "collections_bookmark",
+  readingPlan: "collections_bookmark",
+};
+
+/** The library items the most people opened, and how long videos were watched. */
+function TopContent(props: {
+  items: CustomizationContentItem[];
+  formatCount: (value: number) => string;
+  formatDuration: (seconds: number) => string;
+}) {
+  const { t } = useI18n();
+  const { items, formatCount, formatDuration } = props;
+  return (
+    <section className="sb-cz-analytics-content">
+      <h3>
+        {t("customization-analytics-top-content", {
+          defaultValue: "Top content",
+        })}
+      </h3>
+      {items.length === 0 ? (
+        <p className="sb-cz-analytics-note">
+          {t("customization-analytics-top-content-empty", {
+            defaultValue:
+              "Nothing from your content library has been opened in this time.",
+          })}
+        </p>
+      ) : (
+        <ol className="sb-cz-analytics-content-list">
+          {items.map((item) => (
+            <li key={item.itemId} className="sb-cz-analytics-content-item">
+              <MaterialIcon>
+                {CONTENT_ICONS[item.kind] ?? "article"}
+              </MaterialIcon>
+              <div>
+                <div className="sb-cz-analytics-content-title" dir="auto">
+                  {item.title ||
+                    t("customization-analytics-untitled-content", {
+                      defaultValue: "Untitled",
+                    })}
+                </div>
+                <div className="sb-cz-analytics-note">
+                  {t("customization-analytics-content-opened", {
+                    count: item.openedBy,
+                    formattedCount: formatCount(item.openedBy),
+                    defaultValue_one: "Opened by {{formattedCount}} person",
+                    defaultValue_other: "Opened by {{formattedCount}} people",
+                  })}
+                </div>
+                {item.watchedSeconds > 0 && (
+                  <div className="sb-cz-analytics-note">
+                    {t("customization-analytics-content-watched", {
+                      count: item.watchedBy,
+                      formattedCount: formatCount(item.watchedBy),
+                      duration: formatDuration(item.watchedSeconds),
+                      defaultValue_one:
+                        "Watched for {{duration}} by {{formattedCount}} person",
+                      defaultValue_other:
+                        "Watched for {{duration}} by {{formattedCount}} people",
+                    })}
+                  </div>
+                )}
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}
+
 function AnalyticsResults(props: {
+  state: SeedBibleState;
   analytics: CustomizationAnalytics;
   dimmed: boolean;
   showTable: boolean;
@@ -316,6 +473,14 @@ function AnalyticsResults(props: {
             )}
           </div>
         ))}
+        {analytics.reading && (
+          <ReadingStats
+            state={props.state}
+            reading={analytics.reading}
+            formatCount={formatCount}
+            formatDuration={formatDuration}
+          />
+        )}
       </dl>
       {daily.length > 0 && (
         <>
@@ -369,6 +534,13 @@ function AnalyticsResults(props: {
             </div>
           )}
         </>
+      )}
+      {analytics.topContent && (
+        <TopContent
+          items={analytics.topContent}
+          formatCount={formatCount}
+          formatDuration={formatDuration}
+        />
       )}
     </div>
   );

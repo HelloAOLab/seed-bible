@@ -74,7 +74,14 @@ interface AnalyticsRequest {
 async function renderAnalytics(
   customization: SeedBibleCustomization,
   respond: (request: AnalyticsRequest) => { status: number; body: unknown },
-  options: { studios?: string[]; signedIn?: boolean } = {}
+  options: {
+    studios?: string[];
+    signedIn?: boolean;
+    /** Translations the Bible API can be asked about, by ID. */
+    translations?: Record<string, { name: string; books: [string, string][] }>;
+    /** Book names in the translation the editor reads. */
+    bookNames?: [string, string][];
+  } = {}
 ) {
   const os = CasualOSManager();
   if (options.signedIn !== false) {
@@ -134,7 +141,28 @@ async function renderAnalytics(
   );
   await customizations.load();
   customizations.startEditing(customization.id);
+  const availableTranslations = signal<{ id: string; name: string }[]>([]);
+  const translationBooks = signal(new Map<string, unknown>());
   const state = {
+    today: { bookNames: signal(new Map(options.bookNames ?? [])) },
+    bibleData: {
+      availableTranslations,
+      translationBooks,
+      // Like the real one, asking for a translation's books also makes its
+      // name known.
+      getTranslationBooks: async (id: string) => {
+        const translation = options.translations?.[id];
+        if (!translation) {
+          throw new Error("Translation not found");
+        }
+        const books = translation.books.map(([bookId, name]) => ({
+          id: bookId,
+          name,
+        }));
+        translationBooks.value = new Map([[id, { books }]]);
+        availableTranslations.value = [{ id, name: translation.name }];
+      },
+    },
     customizations,
     login,
     i18n: { language: signal("en") },
@@ -154,6 +182,10 @@ async function renderAnalytics(
       Array.from(container.querySelectorAll(".sb-cz-analytics-stat"))
         .find((stat) => stat.querySelector("dt")?.textContent === label)
         ?.querySelector("dd")?.textContent,
+    statDetail: (label: string) =>
+      Array.from(container.querySelectorAll(".sb-cz-analytics-stat"))
+        .find((stat) => stat.querySelector("dt")?.textContent === label)
+        ?.querySelectorAll("dd")[1]?.textContent,
     buttonNamed: (name: string) =>
       Array.from(container.querySelectorAll("button")).find((button) =>
         button.textContent?.includes(name)
@@ -238,6 +270,153 @@ describe("CustomizationAnalyticsView", () => {
         },
       },
     ]);
+  });
+
+  function withReading(reading: unknown) {
+    return () => ({
+      status: 200,
+      body: { ...NUMBERS, analytics: { ...NUMBERS.analytics, reading } },
+    });
+  }
+  const BSB = {
+    name: "Berean Standard Bible",
+    books: [
+      ["JHN", "John"],
+      ["TOB", "Tobit"],
+    ] as [string, string][],
+  };
+
+  it("names the book visitors spent the most time in and their favorite translation", async () => {
+    const view = await renderAnalytics(
+      makeCustomization(),
+      withReading({
+        topBook: { bookId: "JHN", seconds: 5400 },
+        favoriteTranslation: { translationId: "BSB", readers: 1234 },
+      }),
+      { translations: { BSB }, bookNames: [["JHN", "Juan"]] }
+    );
+    cleanup = view.cleanup;
+
+    // The book is named as the editor's own Bible names it.
+    expect(view.statValue("Most time spent in")).toBe("Juan");
+    expect(view.statDetail("Most time spent in")).toBe("1h 30m of reading");
+    expect(view.statValue("Favorite translation")).toBe(
+      "Berean Standard Bible"
+    );
+    expect(view.statDetail("Favorite translation")).toBe(
+      "Read by 1,234 people"
+    );
+  });
+
+  it("names a book the editor's own translation doesn't have", async () => {
+    const view = await renderAnalytics(
+      makeCustomization(),
+      withReading({
+        topBook: { bookId: "TOB", seconds: 60 },
+        favoriteTranslation: { translationId: "BSB", readers: 1 },
+      }),
+      { translations: { BSB }, bookNames: [["JHN", "John"]] }
+    );
+    cleanup = view.cleanup;
+
+    expect(view.statValue("Most time spent in")).toBe("Tobit");
+  });
+
+  it("falls back to IDs when a translation can't be looked up", async () => {
+    const view = await renderAnalytics(
+      makeCustomization(),
+      withReading({
+        topBook: { bookId: "JHN", seconds: 60 },
+        favoriteTranslation: { translationId: "GONE", readers: 2 },
+      })
+    );
+    cleanup = view.cleanup;
+
+    expect(view.statValue("Most time spent in")).toBe("JHN");
+    expect(view.statValue("Favorite translation")).toBe("GONE");
+  });
+
+  it("shows dashes when nobody has read anything yet", async () => {
+    const view = await renderAnalytics(
+      makeCustomization(),
+      withReading({ topBook: null, favoriteTranslation: null })
+    );
+    cleanup = view.cleanup;
+
+    expect(view.statValue("Most time spent in")).toBe("—");
+    expect(view.statDetail("Most time spent in")).toBeUndefined();
+    expect(view.statValue("Favorite translation")).toBe("—");
+  });
+
+  it("leaves the reading cards out when the server couldn't work them out", async () => {
+    const view = await renderAnalytics(makeCustomization(), withReading(null));
+    cleanup = view.cleanup;
+
+    expect(view.statValue("Page views")).toBe("1,234");
+    expect(view.statValue("Most time spent in")).toBeUndefined();
+    expect(view.statValue("Favorite translation")).toBeUndefined();
+  });
+
+  function withTopContent(topContent: unknown) {
+    return () => ({
+      status: 200,
+      body: { ...NUMBERS, analytics: { ...NUMBERS.analytics, topContent } },
+    });
+  }
+
+  it("lists the most opened content, with watch time for what was watched", async () => {
+    const view = await renderAnalytics(
+      makeCustomization(),
+      withTopContent([
+        {
+          itemId: "a",
+          title: "The Good Shepherd",
+          kind: "video",
+          openedBy: 1200,
+          opens: 1500,
+          watchedBy: 5,
+          watchedSeconds: 5400,
+        },
+        {
+          itemId: "b",
+          title: "Advent article",
+          kind: "link",
+          openedBy: 1,
+          opens: 1,
+          watchedBy: 0,
+          watchedSeconds: 0,
+        },
+      ])
+    );
+    cleanup = view.cleanup;
+
+    const rows = Array.from(
+      view.container.querySelectorAll(".sb-cz-analytics-content-item")
+    ).map((row) => row.textContent);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toContain("The Good Shepherd");
+    expect(rows[0]).toContain("Opened by 1,200 people");
+    expect(rows[0]).toContain("Watched for 1h 30m by 5 people");
+    expect(rows[1]).toContain("Opened by 1 person");
+    expect(rows[1]).not.toContain("Watched");
+  });
+
+  it("says so when no content has been opened, and nothing when the server couldn't tell", async () => {
+    const empty = await renderAnalytics(
+      makeCustomization(),
+      withTopContent([])
+    );
+    expect(empty.container.textContent).toContain(
+      "Nothing from your content library has been opened in this time."
+    );
+    empty.cleanup();
+
+    const unknown = await renderAnalytics(
+      makeCustomization(),
+      withTopContent(null)
+    );
+    cleanup = unknown.cleanup;
+    expect(unknown.container.textContent).not.toContain("Top content");
   });
 
   it("asks again for the range picked", async () => {

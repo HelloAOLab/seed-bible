@@ -2,6 +2,7 @@ import { effect } from "@preact/signals";
 import {
   createDiscoverManager,
   type DiscoverContext,
+  type DiscoverMedia,
   type DiscoverProvider,
   type DiscoverProviderResults,
   type DiscoverProviderSearchResults,
@@ -892,7 +893,7 @@ describe("discovered media", () => {
   }
 
   function mediaResult(
-    media: { url: string; playInline?: boolean },
+    media: DiscoverMedia,
     onClick?: () => void
   ): DiscoverResult {
     return {
@@ -938,6 +939,18 @@ describe("discovered media", () => {
     expect(modals.modals.value.map((modal) => modal.title)).toEqual([
       "Genesis Overview",
     ]);
+  });
+
+  it.each([
+    ["in the reader", "https://youtu.be/abc123"],
+    ["in a pop-up", "https://example.com/article"],
+  ])("tells the source its media was opened %s", async (_, url) => {
+    const onOpen = vi.fn();
+    const manager = createDiscoverManager({ modals: createModalManager() });
+
+    await clickOnlyResult(manager, mediaResult({ url, onOpen }));
+
+    expect(onOpen).toHaveBeenCalledOnce();
   });
 
   it("opens a link that isn't a video in a pop-up, even when it's marked to play inline", async () => {

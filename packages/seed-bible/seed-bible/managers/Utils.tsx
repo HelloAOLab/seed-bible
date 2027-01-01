@@ -94,12 +94,27 @@ export function isApplePlatform(): boolean {
   return typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
 }
 
-/** Sends a PostHog event, no-op when `posthog` isn't present (SSR, tests). */
+/**
+ * Sends a PostHog event, no-op when `posthog` isn't present (SSR, tests).
+ *
+ * `leavingPage` sends it at once in a way that outlives the page. PostHog
+ * otherwise holds events for a few seconds to send together, and empties that
+ * queue before the page's last `visibilitychange`, so one captured there would
+ * be lost.
+ */
 export function captureEvent(
   eventName: string,
-  properties?: Record<string, unknown>
+  properties?: Record<string, unknown>,
+  options?: { leavingPage?: boolean }
 ): void {
   if (typeof posthog === "undefined" || !posthog) {
+    return;
+  }
+  if (options?.leavingPage) {
+    posthog.capture(eventName, properties, {
+      send_instantly: true,
+      transport: "sendBeacon",
+    });
     return;
   }
   posthog.capture(eventName, properties);
