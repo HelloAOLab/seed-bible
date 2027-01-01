@@ -27,7 +27,7 @@ const KEYS = [
   "sb-chat-panel-expanded",
   "sb-tab-participants-expanded",
   "sb-session-close-confirm-dismissed",
-  "sb-reader-settings-early",
+  "sb-reader-settings-early-2",
   "sb-install-dismissed",
   "sb-christmas-theme-prompt",
   "sb-tutorial-seen",

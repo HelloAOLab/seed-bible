@@ -229,6 +229,48 @@ describe("index.html early config script: signed-in readers", () => {
   });
 });
 
+describe("index.html early config script: settings copy from before the defaults changed", () => {
+  // What a reader who never changed a setting has under the former key.
+  const saveFormerCopy = () =>
+    localStorage.setItem(
+      "sb-reader-settings-early",
+      JSON.stringify({
+        uiSize: "M",
+        fontSize: "M",
+        scriptureWidth: 68,
+        verseLineHeight: 1.7,
+      })
+    );
+
+  afterEach(() => {
+    localStorage.clear();
+    document.documentElement.removeAttribute("style");
+    document.documentElement.removeAttribute("data-sb-early-config");
+  });
+
+  it("does not paint the former defaults", () => {
+    saveFormerCopy();
+    new Function(earlyConfigScript())();
+
+    const html = document.documentElement;
+    expect(html.style.length).toBe(0);
+    expect(html.hasAttribute("data-sb-early-config")).toBe(false);
+  });
+
+  it("still paints a text size the reader chose", () => {
+    saveFormerCopy();
+    localStorage.setItem(
+      "sb-profile-config-local",
+      JSON.stringify({ fontSize: "M" })
+    );
+    new Function(earlyConfigScript())();
+
+    const style = document.documentElement.style;
+    expect(style.getPropertyValue("--sb-early-font-size")).toBe("16px");
+    expect(style.getPropertyValue("--text-verse-line-height")).toBe("");
+  });
+});
+
 describe("index.html early config script: signed-in reader's cached profile", () => {
   afterEach(() => {
     localStorage.clear();

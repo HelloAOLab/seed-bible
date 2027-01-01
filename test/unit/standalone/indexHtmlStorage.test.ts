@@ -157,7 +157,7 @@ describe("index.html's inline scripts and localStorage", () => {
         "sessionKey",
         "sb-sidebar-collapsed",
         "sb-profile-cache-",
-        "sb-reader-settings-early",
+        "sb-reader-settings-early-2",
       ])
     );
     expect(keys.filter((key) => !isKnownKey(key))).toEqual([]);
