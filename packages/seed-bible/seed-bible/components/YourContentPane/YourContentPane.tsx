@@ -73,6 +73,7 @@ import {
 } from "./ContentParts";
 import { useTranslationShortName } from "../useTranslationShortName";
 import { Select } from "../Select/Select";
+import { PrivatePhotosFailed } from "../UserPhoto/PrivatePhotosFailed";
 import { UserImagesGrid } from "./UserImages";
 import {
   PublishedExtensionsList,
@@ -891,6 +892,7 @@ export function YourContentPane(props: YourContentScreenProps) {
   useEffect(() => {
     if (userId) {
       void gallery.syncPhotos();
+      void gallery.syncPrivatePhotos();
       void customizations.load();
       void publishedExtensions.load();
     }
@@ -1009,7 +1011,9 @@ export function YourContentPane(props: YourContentScreenProps) {
   // An image has no words to search, so any search hides them all.
   const visibleImages =
     userId && needle.length === 0
-      ? [...gallery.photos.value].sort((a, b) => b.createdAtMs - a.createdAtMs)
+      ? [...gallery.photos.value, ...gallery.privatePhotos.value].sort(
+          (a, b) => b.createdAtMs - a.createdAtMs
+        )
       : [];
 
   const visibleExtensions = userId
@@ -1086,6 +1090,22 @@ export function YourContentPane(props: YourContentScreenProps) {
         Object.values(sectionCounts).every((count) => count === 0)));
   const extensionsFailed = extensionsShown && extensionsStatus === "error";
 
+  // Private images are waited on the same way, and a failed list is reported.
+  const imagesStatus = gallery.privatePhotosStatus.value;
+  const imagesShown =
+    !!userId &&
+    needle.length === 0 &&
+    (filter === "images" || filter === "all") &&
+    gallery.privatePhotos.value.length === 0;
+  const imagesPending =
+    imagesShown &&
+    imagesStatus === "loading" &&
+    (filter === "images"
+      ? sectionCounts.images === 0
+      : status === "ready" &&
+        Object.values(sectionCounts).every((count) => count === 0));
+  const imagesFailed = imagesShown && imagesStatus === "failed";
+
   // A list that couldn't be read while the other could is reported under
   // "all" and its own section, or its empty section would read as none.
   const failedLists = yourContent.failedLists.value;
@@ -1104,6 +1124,8 @@ export function YourContentPane(props: YourContentScreenProps) {
     !needsAccount &&
     !extensionsPending &&
     !extensionsFailed &&
+    !imagesPending &&
+    !imagesFailed &&
     !annotationsFailed &&
     !highlightsFailed &&
     (filter === "all"
@@ -1164,7 +1186,7 @@ export function YourContentPane(props: YourContentScreenProps) {
       case "images":
         return t("your-images-empty", {
           defaultValue:
-            "Images you upload as covers for playlists and reading plans will show up here.",
+            "Images you save, and covers you upload for playlists and reading plans, will show up here.",
         });
       case "extensions":
         return t("your-content-empty-extensions", {
@@ -1370,7 +1392,8 @@ export function YourContentPane(props: YourContentScreenProps) {
         {status === "loading" ||
         stillSearching ||
         bookmarksPending ||
-        extensionsPending ? (
+        extensionsPending ||
+        imagesPending ? (
           <LoadingStatus size="pill" className="sb-content-loading">
             {t("loading-your-content", {
               defaultValue: "Gathering your content…",
@@ -1393,6 +1416,12 @@ export function YourContentPane(props: YourContentScreenProps) {
               {t("try-again", { defaultValue: "Try again" })}
             </Button>
           </div>
+        ) : null}
+
+        {imagesFailed ? (
+          <PrivatePhotosFailed
+            onRetry={() => void gallery.syncPrivatePhotos()}
+          />
         ) : null}
 
         {bookmarksFailed ? (

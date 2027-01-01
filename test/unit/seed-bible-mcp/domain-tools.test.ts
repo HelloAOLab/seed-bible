@@ -44,7 +44,11 @@ async function connect(target: string | undefined = TARGET) {
       fetch: records.fetch,
       customDomainTarget: target,
     },
-    { userId: USER, sessionKey: records.createSession(USER) }
+    {
+      userId: USER,
+      sessionKey: records.createSession(USER),
+      canUseImages: true,
+    }
   );
   const [clientTransport, serverTransport] =
     InMemoryTransport.createLinkedPair();

@@ -581,6 +581,7 @@
 
 /* Positioned so the delete button can sit in the tile's corner. */
 .sb-images-item {
+  position: relative;
   min-width: 0;
 }
 
@@ -608,6 +609,19 @@
   margin-top: 4px;
   color: var(--sb-content-muted);
   font-size: var(--sb-font-size-12);
+}
+
+.sb-images-visibility {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--sb-content-muted);
+  font-size: var(--sb-font-size-12);
+}
+
+.sb-images-visibility .material-symbols-outlined {
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- icon size */
+  font-size: 14px;
 }
 
 /*
@@ -672,20 +686,6 @@
   margin: 0 auto;
   border-radius: var(--sb-radius-lg);
   object-fit: contain;
-}
-
-.sb-images-confirm-thumb {
-  display: block;
-  width: 96px;
-  height: 96px;
-  margin: 0 auto 12px;
-  border-radius: var(--sb-radius-lg);
-  object-fit: cover;
-}
-
-.sb-images-usage-list {
-  margin: 0 0 12px;
-  padding-inline-start: 20px;
 }
 
 /* ------------------------------------------------------ published extensions */

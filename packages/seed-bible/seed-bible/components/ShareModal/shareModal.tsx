@@ -20,6 +20,7 @@ import {
   type BibleReadingSession,
 } from "../../managers/SessionsManager";
 import { Button } from "../Button/Button";
+import { Spinner } from "../Spinner/Spinner";
 import { TextInput } from "../TextField/TextField";
 import { SelectField } from "../Select/Select";
 
@@ -36,6 +37,11 @@ export interface ShareModalProps {
   copyTitle?: string;
   /** Open the device's native share sheet. */
   onShareVia?: () => void;
+  /**
+   * Set the verses over a picture. Absent when there's no verse text. The
+   * action shows a spinner until the returned promise settles.
+   */
+  onShareAsImage?: () => Promise<void>;
   app: AppState;
   /** Used to open the large QR code view for a shared session. */
   modals: ModalManager;
@@ -71,6 +77,7 @@ export const ShareModal = (props: ShareModalProps) => {
   const [view, setView] = useState<"actions" | "embed">("actions");
   const [themeId, setThemeId] = useState(SYSTEM_THEME_ID);
   const [showMore, setShowMore] = useState(false);
+  const [openingImage, setOpeningImage] = useState(false);
   const isMobile = props.app.isMobile.value;
 
   const sessionActive = props.session !== null;
@@ -156,6 +163,26 @@ export const ShareModal = (props: ShareModalProps) => {
           onClick: () => props.onShareVia?.(),
         }
       : null,
+    props.onShareAsImage
+      ? {
+          key: "image",
+          icon: "image",
+          title: t("share-as-image", { defaultValue: "Share as image" }),
+          subtitle: t("share-as-image-subtitle", {
+            defaultValue: "Put these words on a picture",
+          }),
+          busy: openingImage,
+          onClick: async () => {
+            if (openingImage) return;
+            setOpeningImage(true);
+            try {
+              await props.onShareAsImage?.();
+            } finally {
+              setOpeningImage(false);
+            }
+          },
+        }
+      : null,
     sessionActive
       ? {
           key: "session",
@@ -218,6 +245,7 @@ export const ShareModal = (props: ShareModalProps) => {
       key={action.key}
       type="button"
       className="sb-share-action"
+      aria-busy={"busy" in action && action.busy ? true : undefined}
       onClick={action.onClick}
     >
       <span className="sb-share-action-icon material-symbols-outlined">
@@ -229,9 +257,13 @@ export const ShareModal = (props: ShareModalProps) => {
           <span className="sb-share-action-subtitle">{action.subtitle}</span>
         ) : null}
       </span>
-      <span className="sb-share-action-chevron material-symbols-outlined rtl-mirror">
-        chevron_right
-      </span>
+      {"busy" in action && action.busy ? (
+        <Spinner className="sb-share-action-chevron" size="1.375rem" />
+      ) : (
+        <span className="sb-share-action-chevron material-symbols-outlined rtl-mirror">
+          chevron_right
+        </span>
+      )}
     </button>
   );
 

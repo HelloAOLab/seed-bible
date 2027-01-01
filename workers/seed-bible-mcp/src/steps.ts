@@ -12,21 +12,24 @@ import {
 } from "../../../packages/seed-bible/seed-bible/managers/customContent/passages";
 import { toLinkPreview } from "../../../packages/seed-bible/seed-bible/managers/linkPreview";
 import { BrandingEditError } from "./branding";
-import { unwrap, type BrandingService } from "./branding-service";
+import type { BrandingService } from "./branding-service";
 import { linkOnlyTranslation, resolveTranslationId } from "./bible";
+import {
+  IMAGE_ID_PATTERN,
+  MAX_IMAGE_BYTES,
+  PHOTO_MIME_TYPES,
+  type ImageLibrary,
+  type UploadedCover,
+} from "./image-library";
 import { loadImage } from "./images";
 import escapeHtml from "escape-html";
 
 export const MAX_TITLE_LENGTH = 200;
 export const MAX_DESCRIPTION_LENGTH = 2000;
 export const MAX_NOTE_LENGTH = 10_000;
-const MAX_COVER_BYTES = 5 * 1024 * 1024;
-const COVER_MIME_TYPES = [
-  "image/png",
-  "image/jpeg",
-  "image/webp",
-  "image/gif",
-] as const;
+
+/** The playlist or reading plan asked for isn't there. */
+export class CollectionNotFoundError extends BrandingEditError {}
 
 /**
  * A note's plain text as the HTML the app stores: a paragraph for each
@@ -133,10 +136,12 @@ export const stepInput = z.discriminatedUnion("type", [
 export type StepInput = z.infer<typeof stepInput>;
 
 export const coverParam = z
-  .url({ protocol: /^https?$/ })
-  .max(2048)
+  .union([
+    z.url({ protocol: /^https?$/ }).max(2048),
+    z.string().regex(IMAGE_ID_PATTERN),
+  ])
   .describe(
-    "A public link to the cover image (PNG, JPEG, WebP or GIF, up to 5 MB; 4:3 looks best), such as the series’ artwork. It’s copied into Seed Bible, so the cover stays if the original moves."
+    "The cover image (PNG, JPEG, WebP or GIF, up to 5 MB; 4:3 looks best): a public link, such as to the series’ artwork, or the id of one of the user’s saved images from listMyImages. A link’s image is copied into Seed Bible, so the cover stays if the original moves. A private image is copied too, without the camera’s hidden details, and the copy is public: only use one when the user chose it as the cover. A new cover is listed in listMyImages."
   );
 
 export type StepKind = "passage" | "compare" | "link" | "note" | "question";
@@ -270,14 +275,16 @@ const UPDATABLE: Record<StepKind, readonly (keyof StepFields)[]> = {
   question: ["title", "text"],
 };
 
-/** Builds, changes and stores steps with the signed-in user's account. */
+/** Builds and changes steps, and saves covers, with the signed-in user's account. */
 export function createStepBuilder(options: {
   apiBase: string;
   brandings: BrandingService;
+  images: ImageLibrary;
+  /** Whether the user agreed to share their saved images. */
+  canUseImages: boolean;
   fetchImpl?: typeof fetch;
 }) {
-  const { brandings } = options;
-  const client = brandings.client;
+  const { client } = options.brandings;
 
   const translationFor = async (requested: string): Promise<string> => {
     const id =
@@ -363,22 +370,58 @@ export function createStepBuilder(options: {
     }
   };
 
-  /** Copies a cover image into the user's own files, as the editor uploads one. */
-  const uploadCover = async (url: string): Promise<string> => {
-    const image = await loadImage(
-      { url },
-      {
-        maxBytes: MAX_COVER_BYTES,
-        allowedTypes: COVER_MIME_TYPES,
-        fetchImpl: options.fetchImpl,
+  /**
+   * Copies a cover image into the user's own files, as the editor uploads
+   * one, so anyone who opens what it's on can see it.
+   */
+  const uploadCover = async (cover: string): Promise<UploadedCover> => {
+    if (IMAGE_ID_PATTERN.test(cover)) {
+      if (!options.canUseImages) {
+        throw new BrandingEditError(
+          "This app was connected before Seed Bible asked permission to share the user’s saved images, so it can’t use one as a cover. They can disconnect Seed Bible in this app and connect it again, or give a public link to the image."
+        );
       }
+      const saved = await options.images.get(cover);
+      return saved.visibility === "private"
+        ? options.images.publicCopy(saved)
+        : { url: saved.url };
+    }
+    return options.images.addCover(
+      await loadImage(
+        { url: cover },
+        {
+          maxBytes: MAX_IMAGE_BYTES,
+          allowedTypes: PHOTO_MIME_TYPES,
+          fetchImpl: options.fetchImpl,
+        }
+      )
     );
-    return unwrap(
-      await client.uploadFile(brandings.userId, image.bytes, image.mimeType, [
-        "publicRead",
-      ]),
-      "upload the cover image"
-    ).url;
+  };
+
+  /**
+   * Uploads `cover` and hands its link to `save`. Call it only once everything
+   * else about the change is known to be right: the upload is public. If the
+   * playlist or plan then isn't saved, the upload is taken back. `read` gets
+   * it as it's saved now, throwing CollectionNotFoundError if it isn't there.
+   */
+  const savingCover = async <T extends { heroImageUrl?: string | null }>(
+    cover: string,
+    read: () => Promise<T>,
+    save: (url: string) => Promise<T>
+  ): Promise<T> => {
+    const uploaded = await uploadCover(cover);
+    try {
+      return await save(uploaded.url);
+    } catch (error) {
+      // A save can go through although its answer was lost, and then what was
+      // saved needs the cover.
+      const isUnused = await read().then(
+        (saved) => saved.heroImageUrl !== uploaded.url,
+        (readError) => readError instanceof CollectionNotFoundError
+      );
+      if (isUnused) await options.images.discardCover(uploaded);
+      throw error;
+    }
   };
 
   /** `item` with `fields` changed; what isn't passed stays, null removes. */
@@ -462,7 +505,7 @@ export function createStepBuilder(options: {
     }
   };
 
-  return { toItem, updatedItem, uploadCover };
+  return { toItem, updatedItem, savingCover };
 }
 
 /** Where something added or moved goes; the end when neither is given. */

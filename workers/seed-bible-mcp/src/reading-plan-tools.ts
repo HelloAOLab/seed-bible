@@ -41,9 +41,11 @@ import { withCustomizationParam } from "../../../packages/seed-bible/seed-bible/
 import { BrandingEditError, SEED_BIBLE_ORIGIN } from "./branding";
 import { fail } from "./branding-service";
 import type { ContentService } from "./content-service";
+import type { ImageLibrary } from "./image-library";
 import { sharedLocatorFrom } from "./showcase-tools";
 import { runStructured } from "./branding-tools";
 import {
+  CollectionNotFoundError,
   coverParam,
   createStepBuilder,
   MAX_DESCRIPTION_LENGTH,
@@ -379,13 +381,16 @@ export function registerReadingPlanTools(
   options: {
     apiBase: string;
     service: ContentService;
+    images: ImageLibrary;
+    /** Whether the user agreed to share their saved images. */
+    canUseImages: boolean;
     fetchImpl?: typeof fetch;
   }
 ) {
   const { service } = options;
   const brandings = service.brandings;
   const client = brandings.client;
-  const { toItem, updatedItem, uploadCover } = createStepBuilder({
+  const { toItem, updatedItem, savingCover } = createStepBuilder({
     ...options,
     brandings,
   });
@@ -431,7 +436,7 @@ export function registerReadingPlanTools(
         result.errorCode === "data_not_found" ||
         result.errorCode === "record_not_found"
       ) {
-        throw new BrandingEditError(
+        throw new CollectionNotFoundError(
           "That reading plan couldn’t be found. It may have been deleted; listReadingPlans shows the ones there are."
         );
       }
@@ -567,36 +572,40 @@ export function registerReadingPlanTools(
         const library = input.brandingId
           ? await service.open(input.brandingId)
           : null;
-        const [sessions, heroImageUrl] = await Promise.all([
-          toSessions(newSessions),
-          input.coverImage ? uploadCover(input.coverImage) : null,
-        ]);
-        const plan = createReadingPlan(
-          library?.recordName ?? brandings.userId,
-          brandings.userId,
-          brandings.generateId("plan"),
-          brandings.timestamp(),
-          {
-            title: input.title,
-            description: input.description?.trim() || null,
-            heroImageUrl,
-            cadenceOptions: cadenceOptionsFor(
-              input.paces ?? [CADENCE_ONCE_DAILY]
-            ),
-            // A plan with nothing to read can't be finished, as in the editor.
-            status: library || sessions.length === 0 ? "draft" : "complete",
-            sessions,
-          }
-        );
+        const sessions = await toSessions(newSessions);
+        const plan: ReadingPlan = {
+          ...createReadingPlan(
+            library?.recordName ?? brandings.userId,
+            brandings.userId,
+            brandings.generateId("plan"),
+            brandings.timestamp(),
+            {
+              title: input.title,
+              description: input.description?.trim() || null,
+              cadenceOptions: cadenceOptionsFor(
+                input.paces ?? [CADENCE_ONCE_DAILY]
+              ),
+              // A plan with nothing to read can't be finished, as in the editor.
+              status: library || sessions.length === 0 ? "draft" : "complete",
+              sessions,
+            }
+          ),
+          ...(library
+            ? {
+                customizationLocator: `${library.located.recordName}.${library.located.customization.id}`,
+              }
+            : {}),
+        };
+        const saveWith = (heroImageUrl: string | null) =>
+          save({ ...plan, heroImageUrl });
         return describePlan(
-          await save({
-            ...plan,
-            ...(library
-              ? {
-                  customizationLocator: `${library.located.recordName}.${library.located.customization.id}`,
-                }
-              : {}),
-          })
+          input.coverImage
+            ? await savingCover(
+                input.coverImage,
+                () => read(locatorOf(plan)),
+                saveWith
+              )
+            : await saveWith(null)
         );
       })
   );
@@ -814,43 +823,50 @@ export function registerReadingPlanTools(
             "That would leave a published plan with nothing to read, so nothing was changed. Keep at least one reading, or delete the plan with deleteReadingPlan."
           );
         }
-        const heroImageUrl =
-          input.coverImage === undefined
-            ? current.heroImageUrl
-            : input.coverImage === null
-              ? null
-              : await uploadCover(input.coverImage);
-        // Fetching previews and the cover can take seconds; a save made
-        // meanwhile would be overwritten. The records server can't write
-        // only-if-unchanged, so this narrows the gap to the moment between
-        // this read and the write.
-        const latest = await read(input.readingPlan);
-        if (latest.updatedAtMs !== current.updatedAtMs) {
-          throw new BrandingEditError(
-            `The reading plan was saved by someone else while these changes were being made (at ${new Date(latest.updatedAtMs).toISOString()}), so nothing was changed. Read it again with getReadingPlan, then send the changes against its current sessions.`
-          );
-        }
         const cadenceOptions = input.paces
           ? cadenceOptionsFor(input.paces)
           : null;
-        const now = brandings.timestamp();
-        const next: ReadingPlan = {
-          ...current,
-          ...(input.title !== undefined ? { title: input.title } : {}),
-          ...(input.description !== undefined
-            ? { description: input.description?.trim() || null }
-            : {}),
-          ...(cadenceOptions
-            ? { cadenceOptions, defaultCadenceId: cadenceOptions[0]!.id }
-            : {}),
-          heroImageUrl,
-          sessions,
-          updatedAtMs: now,
+        const saveWith = async (
+          heroImageUrl: ReadingPlan["heroImageUrl"]
+        ): Promise<ReadingPlan> => {
+          // Fetching previews and the cover can take seconds; a save made
+          // meanwhile would be overwritten. The records server can't write
+          // only-if-unchanged, so this narrows the gap to the moment between
+          // this read and the write.
+          const latest = await read(input.readingPlan);
+          if (latest.updatedAtMs !== current.updatedAtMs) {
+            throw new BrandingEditError(
+              `The reading plan was saved by someone else while these changes were being made (at ${new Date(latest.updatedAtMs).toISOString()}), so nothing was changed. Read it again with getReadingPlan, then send the changes against its current sessions.`
+            );
+          }
+          const now = brandings.timestamp();
+          const next: ReadingPlan = {
+            ...current,
+            ...(input.title !== undefined ? { title: input.title } : {}),
+            ...(input.description !== undefined
+              ? { description: input.description?.trim() || null }
+              : {}),
+            ...(cadenceOptions
+              ? { cadenceOptions, defaultCadenceId: cadenceOptions[0]!.id }
+              : {}),
+            heroImageUrl,
+            sessions,
+            updatedAtMs: now,
+          };
+          return save(
+            next.status === "complete" ? finishedReadingPlan(next, now) : next
+          );
         };
         return describePlan(
-          await save(
-            next.status === "complete" ? finishedReadingPlan(next, now) : next
-          )
+          input.coverImage
+            ? await savingCover(
+                input.coverImage,
+                () => read(input.readingPlan),
+                saveWith
+              )
+            : await saveWith(
+                input.coverImage === null ? null : current.heroImageUrl
+              )
         );
       })
   );

@@ -2,6 +2,7 @@
 // (CasualOS, at https://auth.seedbible.org). It speaks the same
 // `/api/v3/callProcedure` protocol as `@casual-simulation/aux-records`'s
 // RecordsClient, using only web-standard APIs.
+import { readLimited } from "./images";
 import type {
   CustomDomainDnsRecord,
   StudioCustomDomain,
@@ -362,7 +363,7 @@ export class RecordsClient {
     bytes: Uint8Array<ArrayBuffer>,
     mimeType: string,
     markers: string[]
-  ): Promise<ProcedureResult<{ url: string }>> {
+  ): Promise<ProcedureResult<{ url: string; alreadyStored?: true }>> {
     const hash = await sha256Hex(bytes);
     const recorded = await this.call<{
       uploadUrl: string;
@@ -378,14 +379,18 @@ export class RecordsClient {
     if (!recorded.success) {
       if (recorded.errorCode === "file_already_exists") {
         if (recorded.existingFileUrl) {
-          return { success: true, url: recorded.existingFileUrl };
+          return {
+            success: true,
+            url: recorded.existingFileUrl,
+            alreadyStored: true,
+          };
         }
       }
       return recorded;
     }
     const headers: Record<string, string> = {};
     for (const [name, value] of Object.entries(recorded.uploadHeaders)) {
-      if (!UNSAFE_UPLOAD_HEADERS.has(name.toLowerCase())) {
+      if (!UNSAFE_FILE_HEADERS.has(name.toLowerCase())) {
         headers[name] = value;
       }
     }
@@ -412,10 +417,59 @@ export class RecordsClient {
     }
     return { success: true, url: recorded.uploadUrl };
   }
+
+  eraseFile(recordKey: string, fileUrl: string) {
+    return this.call("eraseFile", { recordKey, fileUrl });
+  }
+
+  /**
+   * Reads a stored file as the signed-in user, which is the only way to open
+   * a private one: its URL refuses everyone.
+   */
+  async readFile(
+    fileUrl: string,
+    maxBytes: number
+  ): Promise<ProcedureResult<{ bytes: Uint8Array<ArrayBuffer> }>> {
+    const file = await this.call<{
+      requestUrl: string;
+      requestMethod: string;
+      requestHeaders: Record<string, string>;
+    }>("getFile", { fileUrl });
+    if (!file.success) return file;
+    const headers: Record<string, string> = {};
+    for (const [name, value] of Object.entries(file.requestHeaders)) {
+      if (!UNSAFE_FILE_HEADERS.has(name.toLowerCase())) {
+        headers[name] = value;
+      }
+    }
+    try {
+      const response = await this.fetchImpl(file.requestUrl, {
+        method: file.requestMethod,
+        headers,
+      });
+      if (!response.ok) {
+        return {
+          success: false,
+          errorCode: "download_failed",
+          errorMessage: `Reading the file failed (HTTP ${response.status}).`,
+        };
+      }
+      return {
+        success: true,
+        bytes: await readLimited(response, maxBytes, "file"),
+      };
+    } catch (err) {
+      return {
+        success: false,
+        errorCode: "network_error",
+        errorMessage: `Couldn't read the file: ${err instanceof Error ? err.message : String(err)}`,
+      };
+    }
+  }
 }
 
-/** Headers the upload instructions may name that a fetch must not set itself. */
-const UNSAFE_UPLOAD_HEADERS = new Set([
+/** Headers the server's instructions may name that a fetch must not set itself. */
+const UNSAFE_FILE_HEADERS = new Set([
   "accept-encoding",
   "referer",
   "sec-fetch-dest",

@@ -79,7 +79,11 @@ export async function runStructured(
   }));
 }
 
-async function runWith<T, R>(body: () => Promise<T>, respond: (value: T) => R) {
+/** Runs a tool that answers with something other than JSON. */
+export async function runWith<T, R>(
+  body: () => Promise<T>,
+  respond: (value: T) => R
+) {
   try {
     return respond(await body());
   } catch (err) {

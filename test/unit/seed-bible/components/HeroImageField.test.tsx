@@ -1,5 +1,6 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import { signal } from "@preact/signals";
 import {
   HeroImageBanner,
   HeroImageField,
@@ -270,5 +271,69 @@ describe("HeroImageField", () => {
 
     render(null, modalContainer);
     modalContainer.remove();
+  });
+
+  it("closes the crop window when the person signs out, since the photo may be private", async () => {
+    // jsdom has no canvas, which the picture editor can't open without.
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
+      new Proxy({}, { get: () => () => {}, set: () => true }) as never
+    );
+    const modals = createModalManager();
+    const userId = signal<string | null>("user-1");
+    const windows = document.createElement("div");
+    document.body.appendChild(windows);
+    const showWindow = () =>
+      act(async () => {
+        render(
+          modals.modals.value[0]!.content({
+            t: (key, options) => (options?.defaultValue as string) ?? key,
+          }),
+          windows
+        );
+      });
+    act(() => {
+      render(
+        <HeroImageField
+          imageUrl={null}
+          onUpload={vi.fn()}
+          onRemove={vi.fn()}
+          gallery={{
+            userId,
+            photos: signal([]),
+            rememberPhoto: vi.fn(async () => null),
+          }}
+          modals={modals}
+        />,
+        container
+      );
+    });
+    act(() => {
+      container
+        .querySelector<HTMLButtonElement>(".sb-hero-field-placeholder")!
+        .click();
+    });
+    await showWindow();
+    const input =
+      windows.querySelector<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(input, "files", {
+      value: [new File(["x"], "family.png", { type: "image/png" })],
+    });
+    await act(async () => {
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    render(null, windows);
+    await showWindow();
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(windows.textContent).toContain("Set cover image");
+    });
+    expect(modals.modals.value).toHaveLength(1);
+
+    // Straight after it's drawn, before it has had time to settle.
+    userId.value = null;
+
+    await vi.waitFor(() => expect(modals.modals.value).toHaveLength(0));
+    render(null, windows);
+    windows.remove();
   });
 });

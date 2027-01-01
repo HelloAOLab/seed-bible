@@ -11,6 +11,7 @@ import {
   unauthorized,
   type OAuthOptions,
 } from "./oauth";
+import { createImageUploadLink, handleImageUpload } from "./image-upload";
 import { renderWebsite } from "./website";
 
 export interface HandlerOptions extends BibleMcpOptions {
@@ -59,6 +60,23 @@ function withCors(res: Response): Response {
 }
 
 /**
+ * The request as the client made it. A tunnel to a local server (ngrok,
+ * cloudflared) takes https and passes on http. The addresses this server hands
+ * out are built from the request's own, and ChatGPT won't sign in at an http one.
+ */
+function asClientSentIt(request: Request): Request {
+  const url = new URL(request.url);
+  if (
+    url.protocol !== "http:" ||
+    request.headers.get("X-Forwarded-Proto") !== "https"
+  ) {
+    return request;
+  }
+  url.protocol = "https:";
+  return new Request(url, request);
+}
+
+/**
  * Handle a single HTTP request.
  *
  * The server runs in stateless mode: every request gets a fresh MCP server and
@@ -67,9 +85,10 @@ function withCors(res: Response): Response {
  * isolate.
  */
 export async function handleRequest(
-  request: Request,
+  received: Request,
   options: HandlerOptions = {}
 ): Promise<Response> {
+  const request = asClientSentIt(received);
   const endpoint = options.endpoint ?? "/mcp";
   const accountEndpoint = options.accountEndpoint ?? "/account/mcp";
   const url = new URL(request.url);
@@ -114,7 +133,7 @@ export async function handleRequest(
     );
   }
 
-  let account: SignedInAccount | undefined;
+  let signedIn: SignedInAccount | undefined;
   if (url.pathname === accountEndpoint) {
     if (!oauth) {
       return withCors(
@@ -148,14 +167,25 @@ export async function handleRequest(
         )
       );
     }
-    account = session;
+    signedIn = session;
   } else if (url.pathname !== endpoint) {
-    const handled = oauth ? await handleOAuthRequest(request, oauth) : null;
+    const handled = oauth
+      ? ((await handleImageUpload(request, oauth)) ??
+        (await handleOAuthRequest(request, oauth)))
+      : null;
     return withCors(handled ?? new Response("Not Found", { status: 404 }));
   }
 
+  const account = signedIn;
   const server = createBibleMcpServer(
-    { ...options, accountEndpointUrl },
+    {
+      ...options,
+      accountEndpointUrl,
+      createImageUploadLink:
+        oauth && account
+          ? (email) => createImageUploadLink(url.origin, account, oauth, email)
+          : undefined,
+    },
     account
   );
   const transport = new WebStandardStreamableHTTPServerTransport({

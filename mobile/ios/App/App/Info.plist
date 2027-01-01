@@ -26,6 +26,10 @@
 	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Takes photos to use as your profile picture or behind a verse.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Saves the verse images you make to your photos.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

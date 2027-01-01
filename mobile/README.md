@@ -196,6 +196,15 @@ Two limits:
 - Only `seedbible.org` is claimed, not `www.seedbible.org` or other subdomains.
 - Branch deployments (`/b/...`) stay in the browser on iOS. Android can't exclude a path, so there they open in the app, which shows its not-found page.
 
+## Sharing and saving images
+
+The apps' web views can't hand a file to the phone the way a browser does, so verse images go through Capacitor's Share and Filesystem plugins (`standalone/nativeFiles.ts`, only in the app build):
+
+- **Share** writes the image to the app's cache and opens the phone's share sheet with it. Each image gets its own folder, and folders older than a day are deleted the next time something is shared.
+- **Download** on Android 11 and newer saves to `Documents/Seed Bible`. On older Android versions that would need a storage permission, so it opens the share sheet instead. On iOS it opens the share sheet, which has Save Image and Save to Files.
+
+On iOS, Save Image needs the `NSPhotoLibraryAddUsageDescription` text in `Info.plist` (without it, iOS closes the app). Choosing a photo of your own also offers Take Photo, which needs `NSCameraUsageDescription` for the same reason. Apple requires `PrivacyInfo.xcprivacy` to say why the Filesystem plugin reads file dates.
+
 ## App icons and splash screens
 
 Both apps' icons and splash screens are generated from the icon's shape in `packages/seed-bible/seed-bible/components/seedBibleIconShape.ts`, which the web app's icon uses too. After changing the icon or its intro animation, regenerate both from `mobile/`:

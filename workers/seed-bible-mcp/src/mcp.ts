@@ -43,6 +43,9 @@ import { RecordsClient } from "./seed-bible-records";
 import { registerContentTools } from "./content-tools";
 import { registerNoteTools } from "./note-tools";
 import { registerPreviewTool } from "./preview";
+import { ImageLibrary } from "./image-library";
+import { registerImageTools } from "./image-tools";
+import type { ImageUploadLink } from "./image-upload";
 import { registerPlaylistTools } from "./playlist-tools";
 import { registerReadingPlanTools } from "./reading-plan-tools";
 import { registerSamplePrompt, SAMPLE_GUIDANCE } from "./sample-prompt";
@@ -74,11 +77,18 @@ export interface BibleMcpOptions {
    * connection that isn't signed in. Leave it out when signing in is off.
    */
   accountEndpointUrl?: string;
+  /**
+   * Makes a link to the page where the signed-in user picks an image, which
+   * names the account by `email`. Without it, there's no tool for one.
+   */
+  createImageUploadLink?: (email: string | null) => Promise<ImageUploadLink>;
 }
 
 export interface SignedInAccount {
   userId: string;
   sessionKey: string;
+  /** Whether they agreed to share the images saved in their account. */
+  canUseImages: boolean;
 }
 
 const BIBLE_INSTRUCTIONS =
@@ -102,7 +112,13 @@ function signInInstructions(accountEndpointUrl: string): string {
   );
 }
 
-const ACCOUNT_INSTRUCTIONS =
+const IMAGE_INSTRUCTIONS =
+  "listMyImages() lists the images saved in the user’s own account, viewMyImage() shows one to you and to them, and addMyImage() saves one, which only the user can open. When the user attached a picture to the chat and you can’t pass it to addMyImage(), getImageUploadLink() gives them a page to add it themselves. An image’s id works as a playlist’s or reading plan’s coverImage; that makes a copy everyone can see, so only do it when the user picked the image for that. ";
+
+const NO_IMAGES_INSTRUCTIONS =
+  "The images saved in the user’s account aren’t available, because this app was connected before Seed Bible asked permission to share them. If the user wants to see, add or use one, tell them to disconnect Seed Bible in this app and connect it again. ";
+
+const accountInstructions = (canUseImages: boolean) =>
   " This connection is signed in to the user’s Seed Bible account. " +
   "A Custom Branding gives a ministry or church its own Seed Bible: its name, logo, navigation icons, theme colors and fonts, and default translation. " +
   "Use listCustomBrandings() to find the user’s brandings and their ids, and getCustomBranding() for one’s details. " +
@@ -118,6 +134,7 @@ const ACCOUNT_INSTRUCTIONS =
   "A playlist is a series readers go through step by step: passages with notes, links and videos, and notes of their own. createPlaylist() makes one (with brandingId, in that branding’s content library, as a draft), updatePlaylist() changes its title, description and cover and applies a list of step changes (add, update, move, delete) in one save, with step numbers from before the call and ifUnchangedSince to refuse it if the playlist changed since you read it; send all the changes you mean to make in one call, publishPlaylist() publishes a library’s draft, and listPlaylists() and getPlaylist() show them with their share links. " +
   "To feature a ministry’s sermon series on a sample’s showcase, make it a playlist in the sample’s library, publish it, and pass its shareLink as the showcase’s playlist; a published reading plan goes in as its readingPlan, with a playlist or on its own. " +
   "A reading plan is read over days, with each reader’s progress kept: sessions (one sitting’s reading each) made of the same kinds of steps as a playlist. createReadingPlan() makes one (with brandingId, in that branding’s content library, as a draft), updateReadingPlan() changes its details, paces, sessions and readings in one save, publishReadingPlan() publishes a draft, deleteReadingPlan() deletes one for good, only with confirm: true after the user agrees, and listReadingPlans() and getReadingPlan() show them with their share links. " +
+  (canUseImages ? IMAGE_INSTRUCTIONS : NO_IMAGES_INSTRUCTIONS) +
   "Share a branding’s link (from listCustomBrandings) so people can open Seed Bible with it applied. " +
   "A shared branding’s Managers can give it its own domain, such as bible.church.org: getCustomBrandingDomain() shows how its setup stands and the DNS records to add at the domain’s DNS provider, setCustomBrandingDomain() adds, changes or removes it, and checkCustomBrandingDomain() asks for its DNS records to be checked now. " +
   "A branding can have a content library: links (sermons, videos, articles) tied to Bible passages, which readers find beside those passages. " +
@@ -220,7 +237,7 @@ export function createBibleMcpServer(
     },
     {
       instructions: account
-        ? BIBLE_INSTRUCTIONS + ACCOUNT_INSTRUCTIONS
+        ? BIBLE_INSTRUCTIONS + accountInstructions(account.canUseImages)
         : options.accountEndpointUrl
           ? BIBLE_INSTRUCTIONS + signInInstructions(options.accountEndpointUrl)
           : BIBLE_INSTRUCTIONS,
@@ -710,14 +727,30 @@ export function createBibleMcpServer(
     registerContentTools(server, { service: content });
     registerNoteTools(server, { service: content });
     registerPreviewTool(server, { service: content });
+    const images = new ImageLibrary(brandings, options.fetch);
+    const { createImageUploadLink } = options;
+    if (account.canUseImages) {
+      registerImageTools(server, {
+        images,
+        fetchImpl: options.fetch,
+        createUploadLink:
+          createImageUploadLink &&
+          (async () =>
+            createImageUploadLink((await brandings.getAccount()).email)),
+      });
+    }
     registerPlaylistTools(server, {
       apiBase,
       service: content,
+      images,
+      canUseImages: account.canUseImages,
       fetchImpl: options.fetch,
     });
     registerReadingPlanTools(server, {
       apiBase,
       service: content,
+      images,
+      canUseImages: account.canUseImages,
       fetchImpl: options.fetch,
     });
     registerShowcaseTools(server, {

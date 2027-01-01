@@ -183,12 +183,37 @@ const CONTENT_TOOLS: { name: string; description: string }[] = [
   },
 ];
 
+const IMAGE_TOOLS: { name: string; description: string }[] = [
+  {
+    name: "listMyImages",
+    description: "Lists the images saved in your account.",
+  },
+  {
+    name: "viewMyImage",
+    description: "Looks at one of your images.",
+  },
+  {
+    name: "addMyImage",
+    description:
+      "Saves an image to your account, from a link or a file. Only you can open it.",
+  },
+  {
+    name: "getImageUploadLink",
+    description:
+      "Gives you a page to add a photo from your device, for apps that can’t pass on one you attach.",
+  },
+];
+
 function accountSection(accountEndpointUrl: string): string {
   const tools = ACCOUNT_TOOLS.map(
     (t) =>
       `<li><code>${t.name}</code><span>${escapeHtml(t.description)}</span></li>`
   ).join("");
   const contentTools = CONTENT_TOOLS.map(
+    (t) =>
+      `<li><code>${t.name}</code><span>${escapeHtml(t.description)}</span></li>`
+  ).join("");
+  const imageTools = IMAGE_TOOLS.map(
     (t) =>
       `<li><code>${t.name}</code><span>${escapeHtml(t.description)}</span></li>`
   ).join("");
@@ -204,7 +229,11 @@ function accountSection(accountEndpointUrl: string): string {
   <h3 id="content-library">Share your sermons and videos</h3>
   <p>A branding’s content library puts your sermons, videos and articles beside the passages they’re about, so readers find them as they read. Your assistant can fill it from links or a YouTube playlist, and you check and publish what it adds.</p>
   <p>Try: “Add the videos from our Gospel of Mark playlist (https://www.youtube.com/playlist?list=…) to Grace Fellowship’s library, show me which passages you matched, then publish them.”</p>
-  <ul class="tools">${contentTools}</ul>`;
+  <ul class="tools">${contentTools}</ul>
+  <h3 id="your-images">Use your own images</h3>
+  <p>Photos you save in Seed Bible are private, but an assistant you’ve connected to your account can open them for you. It can also make one the cover of a playlist, which gives everyone who opens the playlist a copy.</p>
+  <p>Try: “Use the beach photo I saved last week as the cover of my Psalms playlist.”</p>
+  <ul class="tools">${imageTools}</ul>`;
 }
 
 const EXAMPLE_PROMPTS = [

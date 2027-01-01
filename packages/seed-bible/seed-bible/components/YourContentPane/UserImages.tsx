@@ -1,176 +1,22 @@
 import { useSignal } from "@preact/signals";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import type { ModalManager } from "../../managers/ModalManager";
-import type { CasualOSManager } from "../../managers/OsManager";
-import type { GalleryPhoto } from "../../managers/UserGalleryManager";
+import type {
+  GalleryPhoto,
+  UserGalleryManager,
+} from "../../managers/UserGalleryManager";
 import { useI18n } from "../../i18n";
 import { download } from "../../app/utils";
 import "./YourContentPane.css";
 import { Button } from "../Button/Button";
-
-/** The parts of the app a delete touches: the gallery and the two cover users. */
-type DeleteState = Pick<
-  SeedBibleState,
-  "gallery" | "playlists" | "readingPlans"
->;
-
-/** Titles of the playlists and reading plans showing a photo as their cover. */
-export interface PhotoUsage {
-  playlists: (string | null)[];
-  readingPlans: (string | null)[];
-}
-
-export function findPhotoUsage(
-  state: Pick<SeedBibleState, "playlists" | "readingPlans">,
-  url: string
-): PhotoUsage {
-  return {
-    playlists: state.playlists.userPlaylists.value
-      .filter((playlist) => playlist.heroImageUrl === url)
-      .map((playlist) => playlist.title),
-    readingPlans: state.readingPlans.userReadingPlans.value
-      .filter((plan) => plan.heroImageUrl === url)
-      .map((plan) => plan.title),
-  };
-}
-
-/** The titles of the covers using a photo, with stand-ins for untitled ones. */
-function useCoverTitles(
-  state: Pick<SeedBibleState, "playlists" | "readingPlans">,
-  url: string
-): string[] {
-  const { t } = useI18n();
-  const usage = findPhotoUsage(state, url);
-  return [
-    ...usage.playlists.map(
-      (title) =>
-        title ?? t("untitled-playlist", { defaultValue: "Untitled playlist" })
-    ),
-    ...usage.readingPlans.map(
-      (title) =>
-        title ?? t("untitled-reading-plan", { defaultValue: "Untitled plan" })
-    ),
-  ];
-}
-
-/**
- * Deletes a gallery photo everywhere it appears. The covers go first, so
- * nothing is left pointing at a file that is about to disappear; a cover that
- * cannot be cleared stops the delete, and the photo stays in the gallery.
- */
-export async function deleteGalleryPhotoEverywhere(
-  state: DeleteState,
-  photo: GalleryPhoto
-): Promise<void> {
-  await Promise.all([
-    state.playlists.clearHeroImage(photo.url),
-    state.readingPlans.clearHeroImage(photo.url),
-  ]);
-  await state.gallery.deletePhoto(photo);
-}
-
-function ConfirmDeleteImageModalContent(props: {
-  state: DeleteState;
-  photo: GalleryPhoto;
-  toast: (message: string) => void;
-  onClose: () => void;
-}) {
-  const { state, photo, toast, onClose } = props;
-  const { t } = useI18n();
-  const isDeleting = useSignal(false);
-  const usedBy = useCoverTitles(state, photo.url);
-
-  const confirm = async () => {
-    isDeleting.value = true;
-    try {
-      await deleteGalleryPhotoEverywhere(state, photo);
-      onClose();
-    } catch (error) {
-      console.error("Failed to delete image:", error);
-      isDeleting.value = false;
-      toast(
-        t("delete-image-failed", { defaultValue: "Couldn't delete the image." })
-      );
-    }
-  };
-
-  return (
-    <div className="sb-confirm-delete">
-      <img className="sb-images-confirm-thumb" src={photo.url} alt="" />
-      <p className="sb-confirm-delete-message">
-        {t("delete-image-confirm-message", {
-          defaultValue: "Delete this image? This can't be undone.",
-        })}
-      </p>
-      <p className="sb-confirm-delete-message">
-        {t("delete-image-usage-warning", {
-          defaultValue:
-            "If you've used it as the cover of a playlist or reading plan, it will be removed from there too.",
-        })}
-      </p>
-      {usedBy.length > 0 ? (
-        <>
-          <p className="sb-confirm-delete-message">
-            {t("delete-image-used-by", {
-              defaultValue: "It's currently the cover of:",
-            })}
-          </p>
-          <ul className="sb-images-usage-list">
-            {usedBy.map((title, index) => (
-              <li key={index}>{title}</li>
-            ))}
-          </ul>
-        </>
-      ) : null}
-      <div className="sb-confirm-delete-actions">
-        <Button
-          className="sb-session-settings-cancel"
-          onClick={onClose}
-          disabled={isDeleting.value}
-        >
-          {t("cancel", { defaultValue: "Cancel" })}
-        </Button>
-        <Button
-          variant="primary"
-          tone="danger"
-          icon="delete"
-          className="sb-session-settings-end sb-delete-button"
-          onClick={() => void confirm()}
-          loading={isDeleting.value}
-        >
-          {t("delete", { defaultValue: "Delete" })}
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-/** Opens the delete-image confirmation, with the warning about covers. */
-export function openDeleteImageConfirm(
-  modals: ModalManager,
-  state: DeleteState,
-  photo: GalleryPhoto,
-  toast: (message: string) => void
-): string {
-  const modalId = `delete-image-confirm-${photo.id}`;
-  modals.openModal({
-    id: modalId,
-    title: {
-      key: "delete-image-confirm-title",
-      defaultValue: "Delete image?",
-    },
-    mobileSheet: true,
-    content: () => (
-      <ConfirmDeleteImageModalContent
-        state={state}
-        photo={photo}
-        toast={toast}
-        onClose={() => modals.closeModal(modalId)}
-      />
-    ),
-  });
-  return modalId;
-}
+import { MaterialIcon } from "../icons";
+import { UserPhoto } from "../UserPhoto/UserPhoto";
+import { useOnAccountChange } from "../UserPhoto/useOnAccountChange";
+import {
+  DeletePhotoButton,
+  openDeleteImageConfirm,
+  useCoverTitles,
+} from "../DeletePhotoModal/DeletePhotoModal";
 
 /** The last part of a URL's path ("a photo.jpg"), decoded, if it has one. */
 function urlFileName(url: string): string | null {
@@ -201,16 +47,6 @@ function photoFileName(url: string, type: string): string {
   return extension ? `seed-bible-image.${extension}` : "seed-bible-image";
 }
 
-/** Fetches an image hosted somewhere other than the records server. */
-async function fetchImage(url: string): Promise<Blob> {
-  // Skips the cache for the same reason `CasualOSManager.readFile` does.
-  const response = await fetch(url, { cache: "no-store" });
-  if (!response.ok) {
-    throw new Error(`HTTP ${response.status}`);
-  }
-  return response.blob();
-}
-
 /**
  * Saves the full-size image to disk. It's read rather than linked because a
  * link's `download` attribute is ignored for another origin's file. If it
@@ -219,15 +55,19 @@ async function fetchImage(url: string): Promise<Blob> {
  * it; `onFailed` then lets the user know nothing happened.
  */
 async function downloadPhoto(
-  os: Pick<CasualOSManager, "readFile">,
+  readPhoto: UserGalleryManager["readPhoto"],
   photo: GalleryPhoto,
   onFailed: () => void
 ): Promise<void> {
   try {
-    const blob =
-      (await os.readFile(photo.url)) ?? (await fetchImage(photo.url));
+    const blob = await readPhoto(photo);
     download(blob, photoFileName(photo.url, blob.type));
   } catch (error) {
+    if (photo.visibility === "private") {
+      console.error("Couldn't download a private image.", error);
+      onFailed();
+      return;
+    }
     console.warn("Couldn't download the image; opening it instead.", error);
     // Not "noopener": with it, `window.open` returns null even when the tab
     // opens, so a blocked tab couldn't be told apart.
@@ -290,31 +130,49 @@ function ImagePreviewDetails(props: {
         </div>
       ) : null}
       <div>
-        <dt>{t("image-details-cover-of", { defaultValue: "Cover of" })}</dt>
+        <dt>
+          {t("image-details-visibility", { defaultValue: "Who can see it" })}
+        </dt>
         <dd>
-          {coverOf.length > 0
-            ? coverOf.join(", ")
-            : t("image-details-not-a-cover", {
-                defaultValue: "Not used as a cover",
+          {photo.visibility === "private"
+            ? t("image-details-only-you", { defaultValue: "Only you" })
+            : t("image-details-anyone", {
+                defaultValue: "Anyone with the link",
               })}
         </dd>
       </div>
+      {photo.visibility !== "private" ? (
+        <div>
+          <dt>{t("image-details-cover-of", { defaultValue: "Cover of" })}</dt>
+          <dd>
+            {coverOf.length > 0
+              ? coverOf.join(", ")
+              : t("image-details-not-a-cover", {
+                  defaultValue: "Not used as a cover",
+                })}
+          </dd>
+        </div>
+      ) : null}
     </dl>
   );
 }
 
 function ImagePreviewModalContent(props: {
-  state: Pick<SeedBibleState, "playlists" | "readingPlans">;
+  state: Pick<SeedBibleState, "gallery" | "playlists" | "readingPlans">;
   photo: GalleryPhoto;
+  onClose: () => void;
 }) {
   const { t } = useI18n();
+  useOnAccountChange(props.state.gallery.userId, props.onClose);
   // Read off the image once it has loaded, so it costs no extra request.
   const size = useSignal<{ width: number; height: number } | null>(null);
   return (
     <div className="sb-images-preview">
-      <img
+      <UserPhoto
         className="sb-images-preview-img"
-        src={props.photo.url}
+        photo={props.photo}
+        readPhoto={props.state.gallery.readPhoto}
+        fullSize
         alt={t("uploaded-image", { defaultValue: "Uploaded image" })}
         onLoad={(event) => {
           const img = event.currentTarget as HTMLImageElement;
@@ -337,7 +195,7 @@ function ImagePreviewModalContent(props: {
  * area, so a tall image and its details can't push them out of view.
  */
 function ImagePreviewActions(props: {
-  os: Pick<CasualOSManager, "readFile">;
+  readPhoto: UserGalleryManager["readPhoto"];
   toast: (message: string) => void;
   photo: GalleryPhoto;
   onDelete: () => void;
@@ -354,7 +212,7 @@ function ImagePreviewActions(props: {
         onClick={async () => {
           isDownloading.value = true;
           try {
-            await downloadPhoto(props.os, props.photo, () =>
+            await downloadPhoto(props.readPhoto, props.photo, () =>
               props.toast(
                 t("download-image-failed", {
                   defaultValue: "Couldn't download the image.",
@@ -390,24 +248,27 @@ function ImagePreviewActions(props: {
  */
 export function openImagePreview(
   modals: ModalManager,
-  state: Pick<SeedBibleState, "app" | "os" | "playlists" | "readingPlans">,
+  state: Pick<SeedBibleState, "app" | "gallery" | "playlists" | "readingPlans">,
   photo: GalleryPhoto,
   onDelete: () => void
 ): string {
   const modalId = `image-preview-${photo.id}`;
+  const close = () => modals.closeModal(modalId);
   modals.openModal({
     id: modalId,
     title: { key: "uploaded-image", defaultValue: "Uploaded image" },
     mobileSheet: true,
-    content: () => <ImagePreviewModalContent state={state} photo={photo} />,
+    content: () => (
+      <ImagePreviewModalContent state={state} photo={photo} onClose={close} />
+    ),
     footer: () => (
       <ImagePreviewActions
-        os={state.os}
+        readPhoto={state.gallery.readPhoto}
         toast={state.app.toast}
         photo={photo}
-        onClose={() => modals.closeModal(modalId)}
+        onClose={close}
         onDelete={() => {
-          modals.closeModal(modalId);
+          close();
           onDelete();
         }}
       />
@@ -467,10 +328,19 @@ export function UserImagesGrid(props: {
             }
             aria-label={t("view-image", { defaultValue: "View image" })}
           >
-            <img src={photo.url} alt="" loading="lazy" />
+            <UserPhoto photo={photo} readPhoto={state.gallery.readPhoto} />
           </button>
+          <DeletePhotoButton photo={photo} onDelete={requestDelete} />
           <span className="sb-images-date">
             {formatUploadDate(photo.createdAtMs, language)}
+          </span>
+          <span className="sb-images-visibility">
+            <MaterialIcon aria-hidden="true">
+              {photo.visibility === "private" ? "lock" : "public"}
+            </MaterialIcon>
+            {photo.visibility === "private"
+              ? t("image-private", { defaultValue: "Private" })
+              : t("image-public", { defaultValue: "Public" })}
           </span>
         </li>
       ))}

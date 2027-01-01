@@ -12,6 +12,7 @@ import {
   createBibleToolsManager,
   getReaderShareLink,
   getShareUrl,
+  getVerseImagePassage,
   openShareModal,
   readingPlanDayPlaylist,
   type BibleToolContext,
@@ -34,6 +35,7 @@ import {
 } from "@packages/seed-bible/seed-bible/managers/PlaylistManager";
 import type { BrandingConfig } from "@packages/seed-bible/seed-bible/app/appConfig";
 import { extractContentText } from "@packages/seed-bible/seed-bible/managers/ChapterText";
+import { createModalManager } from "@packages/seed-bible/seed-bible/managers/ModalManager";
 import { injectNativeAppConfig } from "../testUtils/nativeAppConfig";
 
 const CUSTOM_TOOL_ID = "test-toolbar-tool";
@@ -769,6 +771,175 @@ describe("createBibleToolsManager", () => {
     );
   });
 
+  describe("getVerseImagePassage", () => {
+    const verse = (
+      number: number,
+      text: string,
+      chapterNumber = 23,
+      title?: string
+    ) => ({
+      bookId: "PSA",
+      chapterNumber,
+      translationId: "BSB",
+      verse: {
+        type: "verse" as const,
+        number,
+        content: [...(title ? [{ text: title, descriptive: true }] : []), text],
+      },
+    });
+
+    function passageOf(
+      verses: ReturnType<typeof verse>[],
+      translation: Record<string, unknown> | null = {
+        id: "BSB",
+        name: "Berean Standard Bible",
+        shortName: "BSB",
+        textDirection: "ltr",
+        license: { attribution: "not-required", publicDomain: true },
+      },
+      /** The translation as the reader has it; null until its books load. */
+      loadedTranslation: Record<string, unknown> | null = translation
+    ) {
+      return getVerseImagePassage({
+        chapterData: signal({
+          book: { id: "PSA", name: "Psalms" },
+          translation,
+        }),
+        translation: signal(loadedTranslation),
+        selectedVerses: signal(verses),
+      } as unknown as BibleReadingState);
+    }
+
+    it("has the text, reference and translation of one verse", () => {
+      expect(passageOf([verse(1, "The LORD is my shepherd;")])).toEqual({
+        text: "The LORD is my shepherd;",
+        reference: "Psalms 23:1 BSB",
+        textDirection: "ltr",
+        credit: null,
+        fileName: "PSA-23-1",
+      });
+    });
+
+    it("joins verses in a row, whatever order they were picked in", () => {
+      expect(passageOf([verse(2, "Two."), verse(1, "One.")])).toMatchObject({
+        text: "One. Two.",
+        reference: "Psalms 23:1-2 BSB",
+        fileName: "PSA-23-1-2",
+      });
+    });
+
+    it("marks where verses were skipped", () => {
+      expect(
+        passageOf([verse(1, "One."), verse(2, "Two."), verse(4, "Four.")])
+      ).toMatchObject({
+        text: "One. Two. … Four.",
+        reference: "Psalms 23:1-2, 4 BSB",
+      });
+    });
+
+    it("names both chapters when the verses are in two", () => {
+      expect(
+        // Numbered as if one followed the other.
+        passageOf([verse(2, "Next.", 24), verse(1, "Last.")])
+      ).toMatchObject({
+        text: "Last. … Next.",
+        reference: "Psalms 23:1; 24:2 BSB",
+      });
+    });
+
+    it("leaves a psalm's title out of its first verse", () => {
+      expect(
+        passageOf([
+          verse(1, "The LORD is my shepherd;", 23, "A Psalm of David."),
+        ])
+      ).toMatchObject({
+        text: "The LORD is my shepherd;",
+        reference: "Psalms 23:1 BSB",
+      });
+    });
+
+    it("keeps a title that is numbered as a verse of its own", () => {
+      const title = verse(1, "", 51, "Dem Vorsänger. Ein Psalm Davids.");
+
+      expect(passageOf([title])?.text).toBe("Dem Vorsänger. Ein Psalm Davids.");
+      expect(
+        passageOf([title, verse(2, "Sei mir gnädig, o Gott.", 51)])?.text
+      ).toBe("Dem Vorsänger. Ein Psalm Davids. Sei mir gnädig, o Gott.");
+    });
+
+    it("doesn't put spaces between Chinese verses", () => {
+      expect(
+        passageOf([verse(1, "耶和華是我的牧者。"), verse(2, "他使我躺臥。")])
+          ?.text
+      ).toBe("耶和華是我的牧者。他使我躺臥。");
+    });
+
+    it("credits a translation whose license asks for it", () => {
+      const translation = {
+        name: "الترجمة العربية المشتركة",
+        shortName: "GNA2025",
+        textDirection: "rtl",
+        license: { attribution: "required", publicDomain: false },
+      };
+
+      expect(
+        passageOf([verse(1, "الرب راعي")], {
+          ...translation,
+          licenseNotice: " Bible Society in Lebanon ",
+        })
+      ).toMatchObject({
+        credit: "Bible Society in Lebanon",
+        textDirection: "rtl",
+      });
+      expect(passageOf([verse(1, "الرب راعي")], translation)?.credit).toBe(
+        "الترجمة العربية المشتركة"
+      );
+    });
+
+    it("credits a translation whose license isn't known", () => {
+      expect(
+        passageOf([verse(1, "One.")], { name: "NET Bible", shortName: "NETB" })
+          ?.credit
+      ).toBe("NET Bible");
+    });
+
+    it("has the credit, name and direction before the translation's books have loaded", () => {
+      const translation = {
+        name: "كتاب الحياة",
+        shortName: "NAV",
+        textDirection: "rtl",
+        license: { attribution: "required", publicDomain: false },
+      };
+
+      expect(
+        passageOf([verse(1, "الرب راعي")], translation, null)
+      ).toMatchObject({
+        reference: "Psalms 23:1 NAV",
+        credit: "كتاب الحياة",
+        textDirection: "rtl",
+      });
+    });
+
+    it("credits the translation on screen while another one is loading", () => {
+      expect(
+        passageOf(
+          [verse(1, "One.")],
+          { name: "NET Bible", shortName: "NETB" },
+          {
+            name: "Berean Standard Bible",
+            shortName: "BSB",
+            license: { attribution: "not-required", publicDomain: true },
+          }
+        )
+      ).toMatchObject({ reference: "Psalms 23:1 NETB", credit: "NET Bible" });
+    });
+
+    it("is null with nothing selected, or no words in what is", () => {
+      expect(passageOf([])).toBeNull();
+      expect(passageOf([verse(1, "")])).toBeNull();
+    });
+  });
+
   describe("share-verse sheet", () => {
     function createVerseContext(
       overrides?: Partial<BibleReadingState>
@@ -846,6 +1017,67 @@ describe("createBibleToolsManager", () => {
       expect(context.toast).toHaveBeenCalledWith("Copied");
       expect((context.modals as any).closeModal).toHaveBeenCalledWith(
         "modal-1"
+      );
+    });
+
+    it("opens the image editor with the selected verses, though the toolbar has cleared them", async () => {
+      const modals = createModalManager();
+      const context = { ...createVerseContext(), modals };
+      createBibleToolsManager(testBranding)
+        .getVerseToolbarTools(context)
+        .find((t) => t.id === "share-verse")
+        ?.onSelect();
+      const sheet = modals.modals.value[0]!.content({} as never) as any;
+      context.readingState.selectedVerses.value = [];
+
+      await sheet.props.onShareAsImage();
+
+      expect(modals.modals.value).toHaveLength(1);
+      const editor = modals.modals.value[0]!.content({} as never) as any;
+      expect(editor.props.passage).toMatchObject({
+        text: "The kings of the earth take their stand and the rulers gather together, against the LORD and against His Anointed One:",
+        reference: "Psalms 2:2",
+      });
+    });
+
+    it("gives the image editor the person's images, and a way to delete them", async () => {
+      const modals = createModalManager();
+      const gallery = {
+        userId: signal("user-1"),
+        photos: signal([]),
+        savePhoto: vi.fn(),
+        rememberPhoto: vi.fn(),
+        readPhoto: vi.fn(),
+        deletePhoto: vi.fn(),
+      };
+      const covers = { clearHeroImage: vi.fn() };
+      const context = {
+        ...createVerseContext(),
+        modals,
+        gallery,
+        playlists: {
+          ...covers,
+          userPlaylists: signal([]),
+          editingPlaylist: signal(null),
+        } as never,
+        readingPlans: {
+          ...covers,
+          userReadingPlans: signal([]),
+          editingReadingPlan: signal(null),
+        } as never,
+      };
+      createBibleToolsManager(testBranding)
+        .getVerseToolbarTools(context)
+        .find((t) => t.id === "share-verse")
+        ?.onSelect();
+      const sheet = modals.modals.value[0]!.content({} as never) as any;
+      await sheet.props.onShareAsImage();
+
+      const editor = modals.modals.value[0]!.content({} as never) as any;
+      expect(editor.props.library).toBe(gallery);
+      editor.props.onDeletePhoto({ id: "photo_1", url: "u", createdAtMs: 1 });
+      expect(modals.modals.value.at(-1)!.id).toBe(
+        "delete-image-confirm-photo_1"
       );
     });
 
@@ -1496,6 +1728,20 @@ describe("createBibleToolsManager", () => {
       expect(formatSelectedVerses(state)).toBe(
         "This is the account of the heavens and the earth when they were created. (Genesis 2:4 NIV)\n\nAnd the LORD God planted a garden in Eden, in the east, where He placed the man He had formed. (Genesis 2:8 NIV)"
       );
+    });
+
+    it("gives verses from two chapters a reference each, even when their numbers follow on", () => {
+      const verse = (chapterNumber: number, number: number, text: string) => ({
+        bookId: "GEN",
+        chapterNumber,
+        verse: { type: "verse" as const, number, content: [text] },
+      });
+
+      expect(
+        formatSelectedVerses(
+          createReadingState([verse(2, 1, "One."), verse(3, 2, "Two.")])
+        )
+      ).toBe("One. (Genesis 2:1 NIV)\n\nTwo. (Genesis 3:2 NIV)");
     });
 
     it("formats poem lines like regular text", () => {

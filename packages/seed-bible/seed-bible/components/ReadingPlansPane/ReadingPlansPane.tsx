@@ -31,7 +31,10 @@ import { getUserAnimalVisual } from "../../managers/SessionsManager";
 import { Avatar } from "../Avatar/Avatar";
 import type { CasualOSManager } from "../../managers/OsManager";
 import type { LoginManager } from "../../managers/LoginManager";
-import type { UserGalleryManager } from "../../managers/UserGalleryManager";
+import type {
+  GalleryPhoto,
+  PhotoLibrary,
+} from "../../managers/UserGalleryManager";
 import { displayNameOf } from "../../managers/Utils";
 import { readingLabel } from "./readingLabel";
 import { ReadingPlanEditor } from "./ReadingPlanEditor";
@@ -57,7 +60,9 @@ interface ReadingPlansPaneProps {
   loadChapter?: ScriptureChapterLoader;
   os?: Pick<CasualOSManager, "recordFile" | "recordData">;
   login?: Pick<LoginManager, "userId" | "login">;
-  gallery?: Pick<UserGalleryManager, "photos" | "savePhoto" | "rememberPhoto">;
+  gallery?: PhotoLibrary;
+  /** Asks to delete a photo in the cover picker. */
+  onDeletePhoto?: (photo: GalleryPhoto) => void;
   /**
    * Navigates the reader to a scripture reading. Without it a plan's scripture
    * readings can only be ticked off, not opened.
@@ -420,6 +425,7 @@ export function ReadingPlansPane(props: ReadingPlansPaneProps) {
     os,
     login,
     gallery,
+    onDeletePhoto,
     onOpenScripture,
     onPlayReadings,
     toast,
@@ -468,6 +474,7 @@ export function ReadingPlansPane(props: ReadingPlansPaneProps) {
         os={os}
         login={login}
         gallery={gallery}
+        onDeletePhoto={onDeletePhoto}
         onCancel={() => leavePlan(onBack, () => backToPlansList(readingPlans))}
         onSaved={() => leavePlan(onBack, closeEditor)}
       />

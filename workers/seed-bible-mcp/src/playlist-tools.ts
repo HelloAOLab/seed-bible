@@ -24,9 +24,11 @@ import { withCustomizationParam } from "../../../packages/seed-bible/seed-bible/
 import { BrandingEditError, SEED_BIBLE_ORIGIN } from "./branding";
 import { fail } from "./branding-service";
 import type { ContentService } from "./content-service";
+import type { ImageLibrary } from "./image-library";
 import { sharedLocatorFrom } from "./showcase-tools";
 import { runStructured } from "./branding-tools";
 import {
+  CollectionNotFoundError,
   coverParam,
   createStepBuilder,
   MAX_DESCRIPTION_LENGTH,
@@ -201,13 +203,16 @@ export function registerPlaylistTools(
   options: {
     apiBase: string;
     service: ContentService;
+    images: ImageLibrary;
+    /** Whether the user agreed to share their saved images. */
+    canUseImages: boolean;
     fetchImpl?: typeof fetch;
   }
 ) {
   const { service } = options;
   const brandings = service.brandings;
   const client = brandings.client;
-  const { toItem, updatedItem, uploadCover } = createStepBuilder({
+  const { toItem, updatedItem, savingCover } = createStepBuilder({
     ...options,
     brandings,
   });
@@ -230,7 +235,7 @@ export function registerPlaylistTools(
         result.errorCode === "data_not_found" ||
         result.errorCode === "record_not_found"
       ) {
-        throw new BrandingEditError(
+        throw new CollectionNotFoundError(
           "That playlist couldn’t be found. It may have been deleted; listPlaylists shows the ones there are."
         );
       }
@@ -337,28 +342,37 @@ export function registerPlaylistTools(
           : null;
         const steps = input.steps ?? [];
         withinLimit(steps.length);
-        const [items, heroImageUrl] = await Promise.all([
-          toItems(steps),
-          input.coverImage ? uploadCover(input.coverImage) : null,
-        ]);
-        const now = brandings.timestamp();
-        const playlist = await save({
+        const items = await toItems(steps);
+        const address = {
           id: brandings.generateId("playlist"),
           recordName: library?.recordName ?? brandings.userId,
-          authorUserId: brandings.userId,
-          title: input.title,
-          description: input.description?.trim() || null,
-          heroImageUrl,
-          items,
-          ...(library
-            ? {
-                draft: true,
-                customizationLocator: `${library.located.recordName}.${library.located.customization.id}`,
-              }
-            : {}),
-          createdAtMs: now,
-          updatedAtMs: now,
-        });
+        };
+        const saveWith = (heroImageUrl: string | null) => {
+          const now = brandings.timestamp();
+          return save({
+            ...address,
+            authorUserId: brandings.userId,
+            title: input.title,
+            description: input.description?.trim() || null,
+            heroImageUrl,
+            items,
+            ...(library
+              ? {
+                  draft: true,
+                  customizationLocator: `${library.located.recordName}.${library.located.customization.id}`,
+                }
+              : {}),
+            createdAtMs: now,
+            updatedAtMs: now,
+          });
+        };
+        const playlist = input.coverImage
+          ? await savingCover(
+              input.coverImage,
+              () => read(locatorOf(address)),
+              saveWith
+            )
+          : await saveWith(null);
         return describePlaylist(playlist, true);
       })
   );
@@ -493,37 +507,41 @@ export function registerPlaylistTools(
             `The playlist has been changed since ${input.ifUnchangedSince} (it was last saved at ${new Date(current.updatedAtMs).toISOString()}), so nothing was changed. Read it again with getPlaylist, then send the changes against its current steps.`
           );
         }
-        const [items, heroImageUrl] = await Promise.all([
-          input.changes
-            ? applyStepChanges(current.items, input.changes)
-            : current.items,
-          input.coverImage === undefined
-            ? current.heroImageUrl
-            : input.coverImage === null
-              ? null
-              : uploadCover(input.coverImage),
-        ]);
+        const items = input.changes
+          ? await applyStepChanges(current.items, input.changes)
+          : current.items;
         withinLimit(items.length);
-        // Fetching previews and the cover can take seconds; a save made
-        // meanwhile (in the app, or by another call) would be overwritten.
-        // The records server can't write only-if-unchanged, so this narrows
-        // the gap to the moment between this read and the write.
-        const latest = await read(input.playlist);
-        if (latest.updatedAtMs !== current.updatedAtMs) {
-          throw new BrandingEditError(
-            `The playlist was saved by someone else while these changes were being made (at ${new Date(latest.updatedAtMs).toISOString()}), so nothing was changed. Read it again with getPlaylist, then send the changes against its current steps.`
-          );
-        }
-        const playlist = await save({
-          ...current,
-          ...(input.title !== undefined ? { title: input.title } : {}),
-          ...(input.description !== undefined
-            ? { description: input.description?.trim() || null }
-            : {}),
-          heroImageUrl,
-          items,
-          updatedAtMs: brandings.timestamp(),
-        });
+        const saveWith = async (heroImageUrl: string | null) => {
+          // Fetching previews and the cover can take seconds; a save made
+          // meanwhile (in the app, or by another call) would be overwritten.
+          // The records server can't write only-if-unchanged, so this narrows
+          // the gap to the moment between this read and the write.
+          const latest = await read(input.playlist);
+          if (latest.updatedAtMs !== current.updatedAtMs) {
+            throw new BrandingEditError(
+              `The playlist was saved by someone else while these changes were being made (at ${new Date(latest.updatedAtMs).toISOString()}), so nothing was changed. Read it again with getPlaylist, then send the changes against its current steps.`
+            );
+          }
+          return save({
+            ...current,
+            ...(input.title !== undefined ? { title: input.title } : {}),
+            ...(input.description !== undefined
+              ? { description: input.description?.trim() || null }
+              : {}),
+            heroImageUrl,
+            items,
+            updatedAtMs: brandings.timestamp(),
+          });
+        };
+        const playlist = input.coverImage
+          ? await savingCover(
+              input.coverImage,
+              () => read(input.playlist),
+              saveWith
+            )
+          : await saveWith(
+              input.coverImage === null ? null : (current.heroImageUrl ?? null)
+            );
         return describePlaylist(playlist, true);
       })
   );

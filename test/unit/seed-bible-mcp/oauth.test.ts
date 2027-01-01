@@ -4,6 +4,7 @@ import {
   type HandlerOptions,
 } from "../../../workers/seed-bible-mcp/src/handler";
 import { isAllowedRedirectUri } from "../../../workers/seed-bible-mcp/src/oauth";
+import { seal } from "../../../workers/seed-bible-mcp/src/sealed";
 import { FakeRecordsServer } from "./harness";
 
 const ORIGIN = "https://mcp.test";
@@ -136,6 +137,25 @@ async function instructions(path: string, accessToken?: string) {
   return (await res.json()).result.instructions as string;
 }
 
+async function toolNames(accessToken: string): Promise<string[]> {
+  const res = await call("/account/mcp", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/list",
+      params: {},
+    }),
+  });
+  expect(res.status).toBe(200);
+  return (await res.json()).result.tools.map((t: { name: string }) => t.name);
+}
+
 describe("OAuth sign-in", () => {
   it("advertises the account endpoint and its authorization server", async () => {
     const resource = await (
@@ -155,6 +175,37 @@ describe("OAuth sign-in", () => {
       registration_endpoint: `${ORIGIN}/oauth/register`,
       code_challenge_methods_supported: ["S256"],
     });
+  });
+
+  it("gives out https addresses behind a tunnel that passes on http", async () => {
+    const ask = async (path: string, init: RequestInit = {}) =>
+      handleRequest(
+        new Request(`http://tunnel.test${path}`, {
+          ...init,
+          headers: {
+            "Content-Type": "application/json",
+            "X-Forwarded-Proto": "https",
+          },
+        }),
+        options
+      );
+
+    const server = await (
+      await ask("/.well-known/oauth-authorization-server")
+    ).json();
+    expect(server).toMatchObject({
+      issuer: "https://tunnel.test",
+      registration_endpoint: "https://tunnel.test/oauth/register",
+    });
+    const refused = await ask("/account/mcp", { method: "POST", body: "{}" });
+    expect(refused.headers.get("WWW-Authenticate")).toContain(
+      'resource_metadata="https://tunnel.test/'
+    );
+    const registered = await ask("/oauth/register", {
+      method: "POST",
+      body: JSON.stringify({ redirect_uris: [REDIRECT] }),
+    });
+    expect(registered.status).toBe(201);
   });
 
   it("asks MCP clients to sign in at the account endpoint", async () => {
@@ -191,25 +242,7 @@ describe("OAuth sign-in", () => {
     const sessionKey = [...records.sessions.keys()][0]!;
     expect(JSON.stringify(body)).not.toContain(sessionKey);
 
-    const res = await call("/account/mcp", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "application/json, text/event-stream",
-        Authorization: `Bearer ${body.access_token}`,
-      },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/list",
-        params: {},
-      }),
-    });
-    expect(res.status).toBe(200);
-    const tools = (await res.json()).result.tools.map(
-      (t: { name: string }) => t.name
-    );
-    expect(tools).toEqual(
+    expect(await toolNames(body.access_token)).toEqual(
       expect.arrayContaining([
         "fetchVerse",
         "listCustomBrandings",
@@ -226,6 +259,62 @@ describe("OAuth sign-in", () => {
     });
     expect(refreshed.status).toBe(200);
     expect(refreshed.body.access_token).toEqual(expect.any(String));
+  });
+
+  it("shares images with an app once the person has been asked", async () => {
+    const clientId = await registerClient();
+    const page = await (await call(authorizeUrl(clientId))).text();
+    expect(page).toContain("images saved in your account, private ones too");
+
+    const { body } = await exchange({
+      grant_type: "authorization_code",
+      code: await signIn(clientId),
+      code_verifier: VERIFIER,
+      client_id: clientId,
+      redirect_uri: REDIRECT,
+    });
+    expect(body.scope).toBe("brandings images");
+    expect(await toolNames(body.access_token)).toContain("viewMyImage");
+
+    const refreshed = await exchange({
+      grant_type: "refresh_token",
+      refresh_token: body.refresh_token,
+      client_id: clientId,
+    });
+    expect(await toolNames(refreshed.body.access_token)).toContain(
+      "viewMyImage"
+    );
+  });
+
+  it("doesn't share images with an app that connected before that", async () => {
+    const clientId = await registerClient();
+    const userId = "user_me";
+    const sessionKey = records.createSession(userId);
+    // Tokens as they were when the sign-in page didn't mention images.
+    const access = await seal(
+      "test secret",
+      "access",
+      { u: userId, k: sessionKey },
+      60_000
+    );
+    const refresh = await seal(
+      "test secret",
+      "refresh",
+      { c: clientId, u: userId, k: sessionKey, x: null, s: "brandings" },
+      60_000
+    );
+    const refreshed = await exchange({
+      grant_type: "refresh_token",
+      refresh_token: refresh,
+      client_id: clientId,
+    });
+
+    for (const token of [access, refreshed.body.access_token]) {
+      const names = await toolNames(token);
+      expect(names).toContain("listCustomBrandings");
+      expect(names).not.toContain("listMyImages");
+      expect(names).not.toContain("viewMyImage");
+    }
   });
 
   it("refuses a code without the right PKCE verifier", async () => {

@@ -1,6 +1,8 @@
 import { App } from "@capacitor/app";
 import { readInjectedConfig } from "../packages/seed-bible/seed-bible/app/appConfig";
 import { nativeAppBuild } from "../packages/seed-bible/seed-bible/app/nativeAppBuild";
+import { nativeFiles } from "../packages/seed-bible/seed-bible/app/nativeFiles";
+import { capacitorFiles } from "./nativeFiles";
 import {
   handleLinkClick,
   openLaunchLinkInApp,
@@ -19,6 +21,8 @@ function getSessionStorage(): Storage | null {
     return null;
   }
 }
+
+nativeFiles.value = capacitorFiles;
 
 void App.getInfo()
   .then(({ build }) => {

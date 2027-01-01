@@ -31,11 +31,8 @@ interface StateOptions {
   deleteError?: Error;
   /** Makes clearing playlist covers fail, which must stop the delete. */
   clearPlaylistsError?: Error;
-  /**
-   * What the records server returns for a photo's file: its contents, or
-   * null for a URL it doesn't store. Defaults to null.
-   */
-  readFile?: (url: string) => Promise<Blob | null>;
+  /** Reads a photo's file. */
+  readPhoto?: (photo: GalleryPhoto) => Promise<Blob>;
 }
 
 function createState(options: StateOptions = {}) {
@@ -55,10 +52,15 @@ function createState(options: StateOptions = {}) {
   const clearPlanCovers = vi.fn(async (_url: string) => {});
   const toast = vi.fn((_message: string) => {});
   const modals = createModalManager();
-  const readFile = vi.fn(options.readFile ?? (async (_url: string) => null));
+  const userId = signal<string | null>("user-1");
 
   const state = {
-    gallery: { photos, deletePhoto },
+    gallery: {
+      userId,
+      photos,
+      deletePhoto,
+      readPhoto: options.readPhoto ?? vi.fn(),
+    },
     playlists: {
       userPlaylists: signal(options.playlists ?? []),
       clearHeroImage: clearPlaylistCovers,
@@ -69,7 +71,6 @@ function createState(options: StateOptions = {}) {
     },
     modals,
     app: { toast },
-    os: { readFile },
   } as unknown as SeedBibleState;
 
   return {
@@ -80,7 +81,7 @@ function createState(options: StateOptions = {}) {
     clearPlanCovers,
     toast,
     modals,
-    readFile,
+    userId,
   };
 }
 
@@ -161,6 +162,16 @@ describe("UserImagesGrid", () => {
     });
   }
 
+  /** Presses the bin in the corner of a tile. */
+  function pressBin(index = 0) {
+    act(() => {
+      const bins = container.querySelectorAll<HTMLButtonElement>(
+        '[aria-label^="Delete image"]'
+      );
+      bins[index]!.click();
+    });
+  }
+
   async function confirmDelete() {
     await act(async () => {
       modalContainer
@@ -181,6 +192,225 @@ describe("UserImagesGrid", () => {
       "https://example.com/a.jpg",
       "https://example.com/b.jpg",
     ]);
+  });
+
+  describe("a private image", () => {
+    const secret: GalleryPhoto = {
+      ...photo("secret"),
+      visibility: "private",
+      thumbnail: "data:image/jpeg;base64,AAAA",
+    };
+
+    beforeEach(() => {
+      URL.createObjectURL = vi.fn(() => "blob:secret");
+      URL.revokeObjectURL = vi.fn();
+    });
+
+    it("is marked as private, and its link is never put on the page", async () => {
+      const readPhoto = vi.fn(async () => new Blob(["family"]));
+      const { state, modals } = createState({
+        photos: [secret, photo("cover")],
+        readPhoto,
+      });
+      renderPane(state);
+
+      const tiles = [...container.querySelectorAll(".sb-images-item")];
+      expect(tiles[0]!.textContent).toContain("Private");
+      expect(tiles[0]!.querySelector("img")!.src).toBe(secret.thumbnail);
+      expect(tiles[1]!.textContent).toContain("Public");
+
+      act(() => tiles[0]!.querySelector("button")!.click());
+      renderTopModal(modals);
+      await act(settle);
+
+      expect(modalContainer.querySelector("img")!.src).toBe("blob:secret");
+      expect(modalContainer.textContent).toContain("Only you");
+      expect(document.body.innerHTML).not.toContain(secret.url);
+
+      act(() => render(null, modalContainer));
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:secret");
+    });
+
+    it("says so when it can't be loaded", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const { state, modals } = createState({
+        photos: [secret],
+        readPhoto: () => Promise.reject(new Error("offline")),
+      });
+      renderPane(state);
+      act(() => container.querySelector("button")!.click());
+      renderTopModal(modals);
+      await act(settle);
+
+      expect(modalContainer.textContent).toContain("Couldn't load this image");
+      vi.restoreAllMocks();
+    });
+
+    it("is taken off the screen when the person signs out", async () => {
+      const { state, modals, userId } = createState({
+        photos: [secret],
+        readPhoto: async () => new Blob(["family"]),
+      });
+      renderPane(state);
+      act(() => container.querySelector("button")!.click());
+      renderTopModal(modals);
+      await act(settle);
+      act(() => {
+        userId.value = null;
+      });
+      expect(modals.modals.value).toEqual([]);
+
+      userId.value = "user-1";
+      act(() => render(null, modalContainer));
+      pressBin();
+      renderTopModal(modals);
+      act(() => {
+        userId.value = "user-2";
+      });
+      expect(modals.modals.value).toEqual([]);
+    });
+
+    it("is kept out of session recordings", async () => {
+      const { state, modals } = createState({
+        photos: [secret],
+        readPhoto: async () => new Blob(["family"]),
+      });
+      renderPane(state);
+      act(() => container.querySelector("button")!.click());
+      renderTopModal(modals);
+      await act(settle);
+
+      const images = [...document.querySelectorAll("img")];
+      expect(images).toHaveLength(2);
+      for (const image of images) {
+        expect(image.classList).toContain("ph-no-capture");
+      }
+    });
+
+    it("lets go of a file that arrives after the preview was closed", async () => {
+      let answer = (_: Blob) => {};
+      const { state, modals } = createState({
+        photos: [secret],
+        readPhoto: () => new Promise((resolve) => (answer = resolve)),
+      });
+      renderPane(state);
+      act(() => container.querySelector("button")!.click());
+      renderTopModal(modals);
+      act(() => render(null, modalContainer));
+      answer(new Blob(["family"]));
+      await act(settle);
+
+      expect(URL.createObjectURL).not.toHaveBeenCalled();
+    });
+
+    it("never opens its link in a tab when it can't be downloaded", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const openTab = vi.spyOn(window, "open").mockImplementation(() => null);
+      const { state, modals, toast } = createState({
+        photos: [secret],
+        readPhoto: () => Promise.reject(new Error("offline")),
+      });
+      renderPane(state);
+      act(() => container.querySelector("button")!.click());
+      renderTopModal(modals);
+      await act(async () => {
+        modalContainer
+          .querySelector<HTMLButtonElement>(".sb-images-preview-download")!
+          .click();
+        await settle();
+      });
+
+      expect(openTab).not.toHaveBeenCalled();
+      expect(toast).toHaveBeenCalledWith("Couldn't download the image.");
+      vi.restoreAllMocks();
+    });
+
+    describe("without a small copy", () => {
+      const bare = (count: number) =>
+        Array.from({ length: count }, (_, i) => ({
+          ...photo(`bare-${i}`),
+          visibility: "private" as const,
+        }));
+
+      it("is read a few at a time", async () => {
+        const answers: ((file: Blob) => void)[] = [];
+        const readPhoto = vi.fn(
+          () => new Promise<Blob>((resolve) => answers.push(resolve))
+        );
+        renderPane(createState({ photos: bare(10), readPhoto }).state);
+        await act(settle);
+        expect(readPhoto).toHaveBeenCalledTimes(3);
+
+        answers[0]!(new Blob(["x"]));
+        await act(settle);
+        expect(readPhoto).toHaveBeenCalledTimes(4);
+
+        // So the ones still waiting don't hold up the next test.
+        act(() => render(null, container));
+        answers.forEach((answer) => answer(new Blob(["x"])));
+        await act(settle);
+        expect(readPhoto).toHaveBeenCalledTimes(4);
+      });
+
+      it("isn't read until its tile is near the screen", async () => {
+        const seen: (() => void)[] = [];
+        vi.stubGlobal(
+          "IntersectionObserver",
+          class {
+            constructor(notify: (entries: unknown[]) => void) {
+              seen.push(() => notify([{ isIntersecting: true }]));
+            }
+            observe() {}
+            disconnect() {}
+          }
+        );
+        const readPhoto = vi.fn(async () => new Blob(["x"]));
+        renderPane(createState({ photos: bare(2), readPhoto }).state);
+        await act(settle);
+        expect(readPhoto).not.toHaveBeenCalled();
+
+        seen[1]!();
+        await act(settle);
+        expect(readPhoto.mock.calls).toEqual([
+          [expect.objectContaining({ id: "bare-1" })],
+        ]);
+        vi.unstubAllGlobals();
+      });
+    });
+
+    it("is deleted without touching covers, which are copies", async () => {
+      const { state, modals, deletePhoto, clearPlaylistCovers } = createState({
+        photos: [secret],
+        readPhoto: async () => new Blob(["family"]),
+      });
+      renderPane(state);
+      clickDelete();
+      renderTopModal(modals);
+      expect(modalContainer.textContent).toContain("they'll stay");
+
+      await confirmDelete();
+
+      expect(deletePhoto).toHaveBeenCalledWith(secret);
+      expect(clearPlaylistCovers).not.toHaveBeenCalled();
+    });
+  });
+
+  it("has a bin on each tile, which asks before deleting that image", async () => {
+    const { state, modals, deletePhoto } = createState({
+      photos: [photo("a"), photo("b")],
+    });
+    renderPane(state);
+    pressBin(1);
+    expect(modals.modals.value.map((modal) => modal.id)).toEqual([
+      "delete-image-confirm-b",
+    ]);
+    expect(deletePhoto).not.toHaveBeenCalled();
+    renderTopModal(modals);
+
+    await confirmDelete();
+
+    expect(deletePhoto).toHaveBeenCalledWith(photo("b"));
+    expect(container.querySelectorAll(".sb-images-tile")).toHaveLength(1);
   });
 
   it("asks for confirmation first and names the covers that use the image", () => {
@@ -355,6 +585,7 @@ describe("UserImagesGrid", () => {
           timeStyle: "short",
         }),
         Type: "JPEG",
+        "Who can see it": "Anyone with the link",
         "Cover of": "Morning, Untitled playlist, Psalms",
       });
     });
@@ -397,13 +628,12 @@ describe("UserImagesGrid", () => {
     afterEach(() => {
       URL.createObjectURL = originalCreateObjectURL;
       URL.revokeObjectURL = originalRevokeObjectURL;
-      vi.unstubAllGlobals();
       vi.restoreAllMocks();
     });
 
     async function openPreviewAndDownload(
       a: GalleryPhoto,
-      options: Pick<StateOptions, "readFile"> = {}
+      options: Pick<StateOptions, "readPhoto"> = {}
     ) {
       const created = createState({ photos: [a], ...options });
       const { state, modals } = created;
@@ -421,6 +651,8 @@ describe("UserImagesGrid", () => {
       return created;
     }
 
+    const failToRead = () => Promise.reject(new TypeError("Failed to fetch"));
+
     /** Records the file name each download link is clicked with. */
     function captureSaves(): string[] {
       const savedAs: string[] = [];
@@ -432,34 +664,15 @@ describe("UserImagesGrid", () => {
       return savedAs;
     }
 
-    it("saves a records-server image read through CasualOS", async () => {
+    it("saves the image", async () => {
       const a = photo("a");
-      const fetchImage = vi.fn();
-      vi.stubGlobal("fetch", fetchImage);
       const savedAs = captureSaves();
       const openTab = vi.spyOn(window, "open").mockImplementation(() => null);
 
       await openPreviewAndDownload(a, {
-        readFile: async () => new Blob(["image"], { type: "image/jpeg" }),
+        readPhoto: async () => new Blob(["image"], { type: "image/jpeg" }),
       });
 
-      expect(savedAs).toEqual(["a.jpg"]);
-      expect(fetchImage).not.toHaveBeenCalled();
-      expect(openTab).not.toHaveBeenCalled();
-    });
-
-    it("fetches an image hosted elsewhere, skipping the cache", async () => {
-      const a = photo("a");
-      const fetchImage = vi.fn(
-        async () => new Response(new Blob(["image"], { type: "image/jpeg" }))
-      );
-      vi.stubGlobal("fetch", fetchImage);
-      const savedAs = captureSaves();
-      const openTab = vi.spyOn(window, "open").mockImplementation(() => null);
-
-      await openPreviewAndDownload(a);
-
-      expect(fetchImage).toHaveBeenCalledWith(a.url, { cache: "no-store" });
       expect(savedAs).toEqual(["a.jpg"]);
       expect(openTab).not.toHaveBeenCalled();
     });
@@ -474,7 +687,7 @@ describe("UserImagesGrid", () => {
       ] as const) {
         await openPreviewAndDownload(
           { ...photo(id), url: `https://example.com/${id}` },
-          { readFile: async () => new Blob(["image"], { type }) }
+          { readPhoto: async () => new Blob(["image"], { type }) }
         );
       }
 
@@ -488,7 +701,7 @@ describe("UserImagesGrid", () => {
       for (const type of ["image/gif", "image/webp", "image/svg+xml"]) {
         await openPreviewAndDownload(
           { ...photo("a"), url: "https://example.com/files/a" },
-          { readFile: async () => new Blob(["image"], { type }) }
+          { readPhoto: async () => new Blob(["image"], { type }) }
         );
       }
 
@@ -501,19 +714,15 @@ describe("UserImagesGrid", () => {
 
     it("opens the image in a new tab when it can't be fetched", async () => {
       const a = photo("a");
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(async () => {
-          throw new TypeError("Failed to fetch");
-        })
-      );
       vi.spyOn(console, "warn").mockImplementation(() => {});
       const tab = { opener: window as Window | null };
       const openTab = vi
         .spyOn(window, "open")
         .mockImplementation(() => tab as unknown as Window);
 
-      const { toast } = await openPreviewAndDownload(a);
+      const { toast } = await openPreviewAndDownload(a, {
+        readPhoto: failToRead,
+      });
 
       expect(openTab).toHaveBeenCalledWith(a.url, "_blank");
       expect(tab.opener).toBeNull();
@@ -522,16 +731,12 @@ describe("UserImagesGrid", () => {
 
     it("says so when the image can't be fetched and its tab is blocked", async () => {
       const a = photo("a");
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(async () => {
-          throw new TypeError("Failed to fetch");
-        })
-      );
       vi.spyOn(console, "warn").mockImplementation(() => {});
       vi.spyOn(window, "open").mockImplementation(() => null);
 
-      const { toast } = await openPreviewAndDownload(a);
+      const { toast } = await openPreviewAndDownload(a, {
+        readPhoto: failToRead,
+      });
 
       expect(toast).toHaveBeenCalledWith("Couldn't download the image.");
     });
