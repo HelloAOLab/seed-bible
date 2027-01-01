@@ -3886,6 +3886,42 @@ describe("BibleReaderToolbar — mobile verse sheet drag", () => {
     expect(onSelect).toHaveBeenCalledWith("first");
   });
 
+  it("orders the desktop toolbar like the mobile sheet: Highlight, Save, Note, Share, then the rest", async () => {
+    state.tools.registerVerseToolbarTool({
+      id: "compare-verses",
+      priority: 250,
+      title: "Compare",
+      icon: () => <span>compare</span>,
+      onSelect: () => {},
+    });
+    // Sorts before Note and Share by priority, as Ask AI does.
+    state.tools.registerVerseToolbarTool({
+      id: "test-ask-ai",
+      priority: 80,
+      title: "Ask AI",
+      icon: () => <span>ask</span>,
+      onSelect: () => {},
+    });
+    window.innerWidth = 1200;
+    await act(async () => {
+      window.dispatchEvent(new Event("resize"));
+    });
+    await renderSheet({ desktop: true });
+
+    const labels = [
+      ...container.querySelectorAll(".sb-verse-toolbar-action-label"),
+    ].map((el) => el.textContent);
+    expect(labels.slice(0, 6)).toEqual([
+      "Highlight",
+      "Save",
+      "Note",
+      "Share",
+      "Compare",
+      "Ask AI",
+    ]);
+    expect(labels.at(-1)).toBe("Cancel");
+  });
+
   it("keeps a desktop submenu inline in the horizontal toolbar", async () => {
     const onSelect = vi.fn();
     registerMenuTool("desktop-menu", "Desktop menu", 1, onSelect);
