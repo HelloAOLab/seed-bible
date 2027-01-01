@@ -74,6 +74,12 @@
   font-weight: 700;
 }
 
+.sb-rpd-choices-heading {
+  margin: 0;
+  font-size: var(--sb-font-size-14);
+  font-weight: 600;
+}
+
 .sb-rpd-hero-progress {
   display: flex;
   align-items: center;

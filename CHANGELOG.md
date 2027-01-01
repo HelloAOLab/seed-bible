@@ -4,6 +4,8 @@
 
 ### ✨ Added
 
+- Set a start date for the featured reading plan on a Custom Branding's Today screen, so everyone sees which day of the plan it is, such as "Day 84 of 365". ([#2529](https://github.com/HelloAOLab/seed-bible/pull/2529))
+  - People starting the plan late can join at that day, or start from the beginning.
 - Lay out the Today screen for a Custom Branding: a new Today screen section in the editor shows the real Today screen, where each section can be picked, dragged into place, hidden or removed. The church's own sections sit together in a group, which can be dragged around the built-in sections as a whole.
   - Add the church's own sections: an announcement (with an optional button and the days it shows), recent sermons and videos from the content library, and a featured reading plan with each person's progress.
   - The church's sections sit together under a heading ("From {name}" unless you write one), which visitors can fold away; visitors can also dismiss an announcement.
@@ -34,6 +36,7 @@
 
 ### 🐛 Fixed
 
+- Pick reading plans from a Custom Branding's content library for its featured reading plan, instead of only ones from your own account. ([#2529](https://github.com/HelloAOLab/seed-bible/pull/2529))
 - In a narrow desktop window, a video with a long title playing above the passage no longer makes the page scroll sideways. ([#2483](https://github.com/HelloAOLab/seed-bible/pull/2483))
 - Fix the book selector and other menus staying unstyled until you restart the app, when the connection dropped while it was loading. ([#2527](https://github.com/HelloAOLab/seed-bible/pull/2527))
 - Open Seed Bible normally from a link with extra slashes at the start of its path, like `seedbible.org//`, instead of the site going down.

@@ -5,6 +5,8 @@ import { FRIEND_READ_TIMEOUT_MS } from "@packages/seed-bible/seed-bible/managers
 import { listAllByAddress } from "@packages/seed-bible/seed-bible/managers/OsManager";
 import { CasualOSManager } from "@packages/seed-bible/seed-bible/managers";
 import {
+  planSchedulePosition,
+  latestReadingPlanProgress,
   CadenceSchema,
   DEFAULT_CADENCE_OPTIONS,
   PlanReadingSchema,
@@ -804,6 +806,131 @@ describe("cadenceDurationDays", () => {
     expect(
       cadenceDurationDays({ segments: [{ type: "skip", days: 2 }] }, 5)
     ).toBe(0);
+  });
+});
+
+describe("planSchedulePosition", () => {
+  const plan = (
+    cadenceIds: string[],
+    sessions: number,
+    defaultId?: string
+  ) => ({
+    cadenceOptions: DEFAULT_CADENCE_OPTIONS.filter((o) =>
+      cadenceIds.includes(o.id)
+    ),
+    defaultCadenceId: defaultId ?? null,
+    sessions: Array.from({ length: sessions }, (_, i) => ({
+      id: `s${i}`,
+      readings: [],
+    })),
+  });
+  const year = plan(["once-daily"], 365);
+
+  it("is nearly three months into a year plan begun on October 1st", () => {
+    expect(planSchedulePosition(year, "2026-10-01", "2026-12-23")).toEqual({
+      status: "active",
+      day: 84,
+      joinDay: 84,
+      totalDays: 365,
+    });
+  });
+
+  it("covers the first and last days, and the days either side", () => {
+    const at = (today: string) =>
+      planSchedulePosition(year, "2026-10-01", today);
+    expect(at("2026-09-30")).toMatchObject({ status: "upcoming", day: 0 });
+    expect(at("2026-10-01")).toMatchObject({ status: "active", day: 1 });
+    expect(at("2027-09-30")).toMatchObject({ status: "active", day: 365 });
+    expect(at("2027-10-01")).toMatchObject({ status: "finished", day: 365 });
+  });
+
+  it("follows the plan's default pace", () => {
+    expect(
+      planSchedulePosition(
+        plan(["once-daily", "twice-daily"], 10, "twice-daily"),
+        "2026-10-01",
+        "2026-10-02"
+      )
+    ).toEqual({ status: "active", day: 2, joinDay: 2, totalDays: 5 });
+  });
+
+  it("leaves rest days out of the count, and joins on the next reading", () => {
+    const at = (today: string) =>
+      planSchedulePosition(plan(["every-other-day"], 3), "2026-10-01", today);
+    expect(at("2026-10-01")).toMatchObject({ day: 1, joinDay: 1 });
+    expect(at("2026-10-02")).toMatchObject({ day: 1, joinDay: 2 });
+    expect(at("2026-10-03")).toMatchObject({ day: 2, joinDay: 2 });
+    expect(at("2026-10-05")).toMatchObject({ status: "active", totalDays: 3 });
+    expect(at("2026-10-06")).toMatchObject({ status: "finished", day: 3 });
+  });
+
+  it("is null for an empty plan or a date that isn't real", () => {
+    expect(
+      planSchedulePosition(plan(["once-daily"], 0), "2026-10-01", "2026-10-02")
+    ).toBeNull();
+    expect(planSchedulePosition(year, "2026-13-45", "2026-12-23")).toBeNull();
+  });
+});
+
+describe("joining a group part-way through", () => {
+  const group = makePlan({
+    sessions: ["s1", "s2", "s3", "s4"].map((id) => ({ id, readings: [] })),
+  });
+  const joinedAt = new Date(2026, 9, 3, 9).getTime();
+  const joined = createReadingPlanProgress(group, "user-1", "p1", joinedAt, {
+    groupStartDate: "2026-10-01",
+  });
+  const summaryAt = (
+    date: Date,
+    done: string[] = [],
+    progress: ReadingPlanProgress = joined
+  ) =>
+    summarizeCalendar(
+      getReadingCalendar(
+        group,
+        {
+          ...progress,
+          sessions: done.map((sessionId) => ({
+            sessionId,
+            completedReadingIds: [],
+            partialChapters: [],
+            completedAtMs: 1,
+          })),
+        },
+        date.getTime()
+      ),
+      date.getTime()
+    );
+
+  it("begins on the group's day, with nothing to catch up on", () => {
+    expect(summaryAt(new Date(2026, 9, 3, 9))).toMatchObject({
+      nextDayNumber: 3,
+      behind: 0,
+      doneDays: 0,
+      totalDays: 4,
+    });
+  });
+
+  it("counts only days missed since joining as behind", () => {
+    expect(summaryAt(new Date(2026, 9, 4, 9)).behind).toBe(1);
+  });
+
+  it("offers the earlier days once the rest are read", () => {
+    const now = new Date(2026, 9, 4, 9);
+    expect(summaryAt(now, ["s3", "s4"]).nextDayNumber).toBe(1);
+    expect(summaryAt(now, ["s1", "s2", "s3", "s4"]).next).toBeNull();
+  });
+
+  it("is the latest progress over one begun after the group started", () => {
+    const earlier = createReadingPlanProgress(
+      group,
+      "user-1",
+      "p0",
+      new Date(2026, 9, 2).getTime()
+    );
+    expect(
+      latestReadingPlanProgress([joined, earlier], joined.planId)?.id
+    ).toBe("p1");
   });
 });
 

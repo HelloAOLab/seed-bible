@@ -149,6 +149,7 @@ describe("Church sections on Today", () => {
     options: {
       history?: ReadingHistoryState["status"];
       progresses?: ReadingPlanProgress[];
+      plan?: ReadingPlan;
       library?: ActiveContentLibrary | null;
       onOpenFeatured?: (entry: ContentFeaturedEntry) => void;
       pending?: Signal<boolean>;
@@ -173,7 +174,7 @@ describe("Church sections on Today", () => {
           options.library === undefined ? library : options.library
         ),
         getReadingPlan: (locator) =>
-          signal(locator === "rec.plan1" ? plan : null),
+          signal(locator === "rec.plan1" ? (options.plan ?? plan) : null),
         readingPlanProgresses: signal(options.progresses ?? []),
         ...(options.onOpenFeatured
           ? { onOpenFeatured: options.onOpenFeatured }
@@ -516,6 +517,75 @@ describe("Church sections on Today", () => {
       { library: { ...library, featured: [] } }
     );
     expect(q(".sb-today-church-group")).toBeNull();
+  });
+
+  describe("a featured plan with a start date", () => {
+    const yearPlan = {
+      ...plan,
+      cadenceOptions: [
+        {
+          id: "once-daily",
+          label: "Daily",
+          cadence: { segments: [{ type: "read", days: 1 }] },
+        },
+      ],
+      sessions: Array.from({ length: 365 }, (_, i) => ({
+        id: `s${i}`,
+        readings: [],
+      })),
+    } as unknown as ReadingPlan;
+    const startingOn = (startDate: string): TodayLayout => [
+      {
+        type: "churchGroup",
+        collapsible: true,
+        sections: [
+          { id: "p", type: "readingPlan", planLocator: "rec.plan1", startDate },
+        ],
+      },
+    ];
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date(2026, 11, 23, 12));
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("shows the church's day to someone who hasn't started it", () => {
+      setup(startingOn("2026-10-01"), { plan: yearPlan });
+      expect(text()).toContain("Day 84 of 365");
+      expect(q("[role='progressbar']")?.getAttribute("aria-valuenow")).toBe(
+        "84"
+      );
+      expect(text()).not.toContain("You've read");
+      expect(text()).toContain("Start the plan");
+    });
+
+    it("keeps a reader's own progress apart from the church's", () => {
+      setup(startingOn("2026-10-01"), {
+        plan: yearPlan,
+        progresses: [
+          {
+            planId: "rp_rec_plan1",
+            startedAtMs: 1,
+            percentComplete: 0.1,
+          } as ReadingPlanProgress,
+        ],
+      });
+      expect(text()).toContain("Day 84 of 365");
+      expect(text()).toContain("You've read 10%");
+    });
+
+    it("says when it starts, and when it's over", () => {
+      setup(startingOn("2027-01-01"), { plan: yearPlan });
+      expect(text()).toContain("Starts January 1, 2027");
+      expect(q("[role='progressbar']")).toBeNull();
+
+      act(() => render(null, container));
+      setup(startingOn("2025-01-01"), { plan: yearPlan });
+      expect(text()).toContain("This plan has finished");
+    });
   });
 
   it("features the church's plan, offering to start it or carry on", () => {

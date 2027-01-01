@@ -2,6 +2,7 @@ import {
   CHURCH_GROUP_ID,
   defaultTodayLayout,
   findChurchTodayGroup,
+  findFeaturedPlanStartDate,
   flattenTodayLayout,
   insertChurchTodaySection,
   isAnnouncementCurrent,
@@ -290,5 +291,39 @@ describe("todayLayout", () => {
     expect(isAnnouncementCurrent(dates, "2026-12-24")).toBe(true);
     expect(isAnnouncementCurrent(dates, "2026-12-25")).toBe(false);
     expect(isAnnouncementCurrent({}, "2030-01-01")).toBe(true);
+  });
+});
+
+describe("findFeaturedPlanStartDate", () => {
+  const layout = (changes: object): TodayLayout => [
+    {
+      type: "churchGroup",
+      collapsible: true,
+      sections: [
+        {
+          id: "p",
+          type: "readingPlan",
+          planLocator: "rec.year",
+          startDate: "2026-10-01",
+          ...changes,
+        },
+      ],
+    },
+  ];
+
+  it("finds the day the church began a plan it features", () => {
+    expect(findFeaturedPlanStartDate(layout({}), "rec.year")).toBe(
+      "2026-10-01"
+    );
+  });
+
+  it("is null for another plan, a hidden section or no date", () => {
+    expect(findFeaturedPlanStartDate(layout({}), "rec.other")).toBeNull();
+    expect(
+      findFeaturedPlanStartDate(layout({ hidden: true }), "rec.year")
+    ).toBeNull();
+    expect(
+      findFeaturedPlanStartDate(layout({ startDate: undefined }), "rec.year")
+    ).toBeNull();
   });
 });

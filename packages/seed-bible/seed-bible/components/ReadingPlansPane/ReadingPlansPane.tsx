@@ -15,6 +15,7 @@ import {
   type CalendarReadingDay,
   type CalendarSummary,
   type ReadingPlan,
+  type ReadingPlanGroup,
   type ReadingPlanMetadata,
   type ReadingPlanProgress,
   type ReadingPlansManager,
@@ -80,6 +81,11 @@ interface ReadingPlansPaneProps {
   toast?: (message: string) => void;
   /** Lets a plan's Share open the share sheet rather than only copy its link. */
   app?: AppState;
+  /**
+   * The group (a Custom Branding) that began this plan together, if any, so a
+   * reader starting it can join where the group is.
+   */
+  findPlanGroup?: (plan: ReadingPlan) => ReadingPlanGroup | null;
   /**
    * Returns to the screen that opened the pane, when leaving a plan that screen
    * opened directly. The same callback the header's back button gets.
@@ -424,6 +430,7 @@ export function ReadingPlansPane(props: ReadingPlansPaneProps) {
     onPlayReadings,
     toast,
     app,
+    findPlanGroup,
     onBack,
   } = props;
   // The view outlives this component, so closing the pane to go read and add a
@@ -485,6 +492,7 @@ export function ReadingPlansPane(props: ReadingPlansPaneProps) {
         toast={toast}
         app={app}
         login={login}
+        findPlanGroup={findPlanGroup}
         onEdit={() => {
           const plan = readingPlans.selectedReadingPlan.peek();
           if (plan) {

@@ -115,6 +115,8 @@ const readingPlanSchema = z.object({
   heading: headingSchema,
   /** The plan's `recordName.address`; absent until the owner picks one. */
   planLocator: z.string().min(1).max(400).optional().catch(undefined),
+  /** The day the church began the plan together; absent shows no shared progress. */
+  startDate: dateSchema,
 });
 
 const churchSectionSchema = z.discriminatedUnion("type", [
@@ -601,6 +603,28 @@ export function findChurchTodayGroup(
   layout: TodayLayout
 ): ChurchTodayGroup | null {
   return layout.find(isChurchTodayGroup) ?? null;
+}
+
+/**
+ * The day a layout says everyone began the plan at `planLocator`, or null when
+ * it doesn't feature that plan or gives no date.
+ */
+export function findFeaturedPlanStartDate(
+  layout: TodayLayout,
+  planLocator: string
+): string | null {
+  for (const slot of flattenTodayLayout(layout)) {
+    if (
+      slot.kind === "church" &&
+      slot.section.type === "readingPlan" &&
+      !slot.section.hidden &&
+      slot.section.planLocator === planLocator &&
+      slot.section.startDate
+    ) {
+      return slot.section.startDate;
+    }
+  }
+  return null;
 }
 
 /** Whether an announcement is within its dates on `today` (`YYYY-MM-DD`). */
