@@ -1,0 +1,35 @@
+.sb-inactive-tabs-notice,
+.sb-inactive-tabs-explainer {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.625rem 0.75rem;
+  border: 1px solid var(--sb-divider-color);
+  border-radius: var(--sb-radius-md);
+  color: var(--sb-font-color);
+  font-size: var(--sb-font-size-13);
+}
+
+.sb-inactive-tabs-notice {
+  margin: 0.25rem 0 0.5rem;
+}
+
+.sb-inactive-tabs-explainer {
+  margin: 0.25rem 0;
+}
+
+.sb-inactive-tabs-notice-text,
+.sb-inactive-tabs-explainer-text {
+  margin: 0;
+  line-height: 1.4;
+}
+
+.sb-inactive-tabs-notice-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.sb-inactive-tabs-explainer-done {
+  align-self: flex-start;
+}

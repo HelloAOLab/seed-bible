@@ -2025,6 +2025,100 @@ describe("SavesManager", () => {
     });
   });
 
+  describe("filing chapters in a folder", () => {
+    it("files every chapter in one write and creates the folder", async () => {
+      const manager = createManager();
+      await flushPromises();
+
+      const filed = await manager.fileChaptersInCategory(
+        [
+          { translationId: "BSB", bookId: "GEN", chapterNumber: 1 },
+          { translationId: "BSB", bookId: "JHN", chapterNumber: 3 },
+        ],
+        "Inactive tabs"
+      );
+
+      await settle(manager);
+
+      expect(filed).toBe(true);
+      expect(recordDataMock).toHaveBeenCalledTimes(1);
+      const payload = savesOnServer()!;
+      expect(payload.categories.map((c) => c.name)).toContain("Inactive tabs");
+      expect(
+        (payload.saves as Save[]).map((s) => [
+          s.bookId,
+          s.chapterNumber,
+          s.categories,
+        ])
+      ).toEqual([
+        ["GEN", 1, ["Inactive tabs"]],
+        ["JHN", 3, ["Inactive tabs"]],
+      ]);
+    });
+
+    it("adds the folder to a chapter that's already saved instead of duplicating it", async () => {
+      setRecords({
+        saves: {
+          saves: [createSave({ id: "existing", categories: ["Favorites"] })],
+          categories: [{ name: DEFAULT_SAVE_CATEGORY }, { name: "Favorites" }],
+        },
+      });
+      const manager = createManager();
+      await flushPromises();
+
+      await manager.fileChaptersInCategory(
+        [{ translationId: "BSB", bookId: "GEN", chapterNumber: 1 }],
+        "Inactive tabs"
+      );
+
+      expect(manager.saves.value).toEqual([
+        createSave({
+          id: "existing",
+          categories: ["Favorites", "Inactive tabs"],
+        }),
+      ]);
+    });
+
+    it("doesn't ask a signed-out user to sign in, and stores nothing", async () => {
+      login.userId.value = null;
+      const manager = createManager();
+
+      const filed = await manager.fileChaptersInCategory(
+        [{ translationId: "BSB", bookId: "GEN", chapterNumber: 1 }],
+        "Inactive tabs"
+      );
+
+      expect(filed).toBe(false);
+      expect(login.login).not.toHaveBeenCalled();
+      expect(recordDataMock).not.toHaveBeenCalled();
+    });
+
+    it("keeps the filed chapters on the device when the server refuses them", async () => {
+      const manager = createManager();
+      await flushPromises();
+      recordDataMock.mockResolvedValue({
+        success: false,
+        errorCode: "server_error",
+        errorMessage: "Server error.",
+      } as never);
+
+      const filed = await manager.fileChaptersInCategory(
+        [{ translationId: "BSB", bookId: "GEN", chapterNumber: 1 }],
+        "Inactive tabs"
+      );
+      await settle(manager);
+      expect(filed).toBe(true);
+      manager.sync.dispose();
+
+      const reopened = createManager();
+      await flushPromises();
+      expect(reopened.isLocationSaved("BSB", "GEN", 1)).toBe(true);
+      expect(reopened.categories.value.map((c) => c.name)).toContain(
+        "Inactive tabs"
+      );
+    });
+  });
+
   describe("when the records server refuses a change", () => {
     const twoSaves = {
       saves: [createSave({ id: "a" }), createSave({ id: "b", bookId: "EXO" })],

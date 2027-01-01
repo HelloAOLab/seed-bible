@@ -23,6 +23,10 @@ const KEYS = [
 
   // Layout, settings and one-time prompts
   "sb-tabs-state",
+  "sb-app-last-active",
+  "sb-app-away",
+  "sb-inactive-tabs-unseen",
+  "sb-inactive-tabs-moved",
   "sb-sidebar-collapsed",
   "sb-chat-panel-expanded",
   "sb-tab-participants-expanded",

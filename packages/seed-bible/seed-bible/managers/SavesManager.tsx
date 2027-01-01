@@ -630,6 +630,27 @@ export interface SavesManager {
     options?: { verse?: SaveVerse; categories?: readonly string[] }
   ) => Promise<boolean>;
 
+  /**
+   * Files chapter-level saves for every location into `categoryName` in a
+   * single write, creating the folder if it's missing. A location already
+   * saved at chapter level gets the folder added to its existing save instead
+   * of a duplicate. Unlike `addSave` it never asks the user to sign in.
+   *
+   * Resolves `true` once every location is filed on this device, `false` when
+   * signed out, the stored saves couldn't be loaded, or saves are only held in
+   * memory: callers close the tabs they filed, so the save has to outlast the
+   * page even if the server refuses it. Rejects when the change couldn't be
+   * kept. Like every change here, it reaches the server later.
+   */
+  fileChaptersInCategory: (
+    locations: readonly {
+      translationId: string;
+      bookId: string;
+      chapterNumber: number;
+    }[],
+    categoryName: string
+  ) => Promise<boolean>;
+
   /** True when the given playlist is saved. Reactive, like `isLocationSaved`. */
   isPlaylistSaved: (recordName: string, playlistId: string) => boolean;
 
@@ -1431,6 +1452,62 @@ export function createSavesManager(
     );
   };
 
+  const fileChaptersInCategory: SavesManager["fileChaptersInCategory"] = async (
+    locations,
+    categoryName
+  ) => {
+    if (!login.userId.value) return false;
+    if (!(await ensureLoaded())) return false;
+    if (inMemoryOnly) return false;
+    // `mutate` also resolves false when it never got to read the list (signed
+    // out or unloaded meanwhile), which isn't the same as nothing to change.
+    let filed = false;
+    await mutate((current) => {
+      let nextSaves = current.saves;
+      for (const { translationId, bookId, chapterNumber } of locations) {
+        const existing = nextSaves.find(
+          (entry): entry is Save =>
+            !isPlaylistSave(entry) &&
+            saveMatchesLocation(entry, translationId, bookId, chapterNumber)
+        );
+        if (existing) {
+          if (existing.categories.includes(categoryName)) continue;
+          nextSaves = nextSaves.map((entry) =>
+            entry === existing
+              ? {
+                  ...existing,
+                  categories: [...existing.categories, categoryName],
+                }
+              : entry
+          );
+        } else {
+          nextSaves = [
+            ...nextSaves,
+            {
+              id: makeSaveId(),
+              createdAt: Date.now(),
+              categories: [categoryName],
+              translationId,
+              bookId,
+              chapterNumber,
+            },
+          ];
+        }
+      }
+      const nextCategories = withCategories(current.categories, [categoryName]);
+      filed = true;
+      if (
+        nextSaves === current.saves &&
+        nextCategories === current.categories
+      ) {
+        return null;
+      }
+      return withLists(current, nextSaves, nextCategories);
+    });
+    // Device storage can fail during the change, leaving it in memory.
+    return filed && !inMemoryOnly;
+  };
+
   const addPlaylistSave: SavesManager["addPlaylistSave"] = (
     playlist,
     options
@@ -1754,6 +1831,7 @@ export function createSavesManager(
     isPlaylistSaved,
     getPlaylistSave,
     addPlaylistSave,
+    fileChaptersInCategory,
     checkPlaylistSave,
     isPlaylistSaveUnavailable,
     removeSave,
