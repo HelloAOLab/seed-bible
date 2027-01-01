@@ -194,11 +194,16 @@ function placePopover(
   // Targets span the text column's full width, not just the passage's own
   // words, so "beside" means the gutter past the column rather than the gap
   // after a verse that ends mid-line, and "underneath" centres on the column.
-  const column = root
-    .querySelector(".sb-chapter-content")
-    ?.getBoundingClientRect();
+  // Note markers in the margin count as part of the column, so the popover
+  // doesn't cover them.
+  const content = root.querySelector(".sb-chapter-content");
+  const column =
+    content &&
+    [...content.querySelectorAll(".sb-note-gutter-marker")]
+      .map((marker) => toBox(marker.getBoundingClientRect()))
+      .reduce<Box>(union, toBox(content.getBoundingClientRect()));
   const acrossColumn = (box: Box): Box | null =>
-    column && column.width > 0
+    column && column.right > column.left
       ? intersect({ ...box, left: column.left, right: column.right }, frame)
       : box;
 

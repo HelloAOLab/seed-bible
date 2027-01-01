@@ -279,6 +279,18 @@ describe("ScriptureNotePopover", () => {
     await waitFor(() => !!popover()!.querySelector("strong"));
   });
 
+  it("stays clear of a note marker in the margin beside the text", async () => {
+    layOutReader({ 16: 140, 17: 180 });
+    const marker = document.createElement("button");
+    marker.className = "sb-note-gutter-marker";
+    marker.getBoundingClientRect = () => rect(140, 500, 24, 30);
+    reader.querySelector(".sb-chapter-content")!.appendChild(marker);
+    renderPopover(createPlayingState([playlist([noted])]));
+
+    await waitFor(() => !!popover());
+    expect(parseFloat(popover()!.style.left)).toBeGreaterThan(524);
+  });
+
   it("follows the passage when the chapter's content changes", async () => {
     layOutReader({ 16: 140, 17: 180 });
     renderPopover(createPlayingState([playlist([noted])]));

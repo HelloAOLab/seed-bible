@@ -925,19 +925,16 @@
   outline-offset: 3px;
 }
 
-.sb-verse-annotation-icon {
-  cursor: pointer;
-}
-
 /* ------------------------------------------------------------ note gutter */
 
 /*
- * Mobile note markers (#1691). Desktop reads its notes in the Discover panel
- * beside the text; mobile has no such panel, so the markers move into a gutter
- * at the end edge of the reader. The gutter is open on every mobile chapter,
- * with or without notes, and on the loading placeholder and the neighbouring
- * chapters shown mid-swipe, so the text keeps one width as the reader flips
- * between chapters.
+ * Note markers (#1691, #2402), in a gutter at the end edge of the reader. On
+ * mobile (`-note-gutter`) the text is indented to make room for it, on every
+ * chapter, with or without notes, and on the loading placeholder and the
+ * neighbouring chapters shown mid-swipe, so the text keeps one width as the
+ * reader flips between chapters. On desktop (`-note-margin`) the text has a
+ * blank margin beside it already, so the gutter sits out there and the text
+ * stays in line with the chapter heading.
  */
 
 /*
@@ -959,13 +956,10 @@
   padding-inline: var(--sb-reader-gutter-inset);
 }
 
-/* With a marker in the gutter, the inline one (shown when verse numbers are
-   turned off) would be the same note flagged twice on the same line. */
-.sb-chapter-content-note-gutter .sb-verse-annotation-icon {
-  display: none;
-}
-
 .sb-note-gutter {
+  /* Mirrored by NOTE_ICON_REM in BibleReader.tsx, which spaces the icons. */
+  --sb-note-icon-size: 1.125rem;
+
   position: absolute;
   inset-block: 0;
   inset-inline-end: 0;
@@ -973,10 +967,21 @@
   pointer-events: none;
 }
 
+/* As wide as the desktop reader's side padding, the narrowest margin there is
+   beside the text, so it never makes the reader scroll sideways. A shared
+   session indents the text on both edges, so there the markers go in that
+   indent as they do on mobile. */
+.sb-chapter-content-note-margin:not(.sb-chapter-content-presence)
+  > .sb-note-gutter {
+  width: 1.5rem;
+  inset-inline-end: -1.5rem;
+}
+
 /*
  * Placed against a measured line box: `top` and `height` come from the first
  * line rect of the verse the note starts at, which is the line carrying the
- * verse number — so the icon lines up with it however the text wraps.
+ * verse number — so the icon lines up with it however the text wraps. Icons
+ * that would cover each other are moved apart (see `placeNoteMarkers`).
  */
 .sb-note-gutter-marker {
   position: absolute;
@@ -990,14 +995,12 @@
   color: var(--sb-primary-color);
   cursor: pointer;
   pointer-events: auto;
+  /* Dragging a text selection past the end of a line runs over the markers. */
+  user-select: none;
 }
 
 .sb-note-gutter-marker .material-symbols-outlined {
-  font-size: 1.125rem;
-}
-
-.sb-verse-number .material-symbols-outlined {
-  font-size: 1em;
+  font-size: var(--sb-note-icon-size);
 }
 
 .sb-poem-line-1 {
@@ -1412,16 +1415,17 @@
 /* Too narrow for a side column (a tablet held upright, a narrow window, a
    reader narrowed by a side pane or split view): the player goes above the
    scripture and stays there while the chapter scrolls
-   under it. The slot is a solid strip the width of the reader, so the text
-   disappears under it instead of showing around the card's rounded corners.
+   under it. The slot is a solid strip the width of the reader, side padding
+   included, so the text and the note markers beside it disappear under it
+   instead of showing around the card.
    Its top padding keeps the card's border clear of the reader's top edge once
    it sticks; the matching negative margin keeps the card where it starts. */
 .sb-bible-reader-content--inline-video .sb-inline-video-slot {
   order: -1;
   box-sizing: border-box;
-  width: 100%;
-  margin-top: -1rem;
-  padding: 1rem 0 0.5rem;
+  width: calc(100% + 3rem);
+  margin: -1rem -1.5rem 0;
+  padding: 1rem 1.5rem 0.5rem;
   background: var(--sb-reader-background);
   position: sticky;
   top: 0;
@@ -1527,7 +1531,8 @@
 
     & > .sb-inline-video-slot {
       position: static;
-      margin-top: 0;
+      width: 100%;
+      margin: 0;
       padding: 0;
       background: none;
     }
@@ -1564,7 +1569,8 @@
       min-width: 18rem;
       max-width: var(--sb-theater-video-width, 22.5rem);
       top: 1rem;
-      margin-top: 0;
+      width: 100%;
+      margin: 0;
       padding: 0;
       background: none;
     }
@@ -1604,7 +1610,8 @@
       flex: 0 0 min(45%, 22.5rem);
       align-self: flex-start;
       top: 0.5rem;
-      margin-top: 0;
+      width: 100%;
+      margin: 0;
       padding: 0;
       background: none;
     }

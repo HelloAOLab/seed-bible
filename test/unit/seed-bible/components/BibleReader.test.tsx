@@ -3,7 +3,7 @@ import {
   type ReaderTab,
 } from "@packages/seed-bible/seed-bible/managers/TabsManager";
 import { currentScriptureNoteItem } from "@packages/seed-bible/seed-bible/components/ScriptureNote/ScriptureNote";
-import { render } from "preact";
+import { render, type ComponentProps } from "preact";
 import { act, setupRerender, teardown } from "preact/test-utils";
 import { computed, signal, type Signal } from "@preact/signals";
 import {
@@ -1762,7 +1762,7 @@ describe("BibleReader", () => {
     const tabStops = () =>
       Array.from(
         container.querySelectorAll<HTMLElement>(
-          ".sb-verse, .sb-inline-footnote-button, .sb-verse-number, .sb-verse-annotation-icon"
+          ".sb-verse, .sb-inline-footnote-button, .sb-verse-number, .sb-note-gutter-marker"
         )
       ).filter((element) => element.tabIndex >= 0);
 
@@ -3558,41 +3558,6 @@ describe("BibleReader", () => {
     );
   });
 
-  it("shows a sticky_note_2 icon instead of the number for an annotated verse when verse numbers are hidden", () => {
-    const { slot, selectorState, readingState } = createFixture();
-    const state = createStateWithAnnotatedVerse("GEN", 1, 1);
-
-    act(() => {
-      render(
-        <BibleReader
-          currentSlot={slot}
-          selectorState={selectorState}
-          readingState={readingState}
-          state={state}
-          scriptureElements={{
-            showHeadings: true,
-            showVerseNumbers: false,
-            showFootnotes: true,
-            showHighlights: true,
-            showRedLettering: true,
-          }}
-        />,
-        container
-      );
-    });
-
-    const icon = container.querySelector(
-      '.sb-verse[data-verse-number="1"] .sb-verse-annotation-icon'
-    );
-    expect(icon?.textContent).toBe("sticky_note_2");
-    expect(
-      container.querySelector(
-        '.sb-verse[data-verse-number="2"] .sb-verse-number'
-      )
-    ).toBeNull();
-    expect(container.querySelectorAll(".sb-verse-number")).toHaveLength(1);
-  });
-
   it("clicking an annotated verse number on desktop forces the compact discover panel inline and targets its note, without selecting the verse", () => {
     const { slot, selectorState, readingState, selectVerse } = createFixture();
     readingState.discoverContentPanelInline.value = false;
@@ -4741,9 +4706,8 @@ describe("BibleReader", () => {
     expect(state.app.openDiscover).toHaveBeenCalledTimes(1);
   });
 
-  // #1691: mobile has no Discover panel, so notes are flagged in a gutter
-  // beside the text. jsdom does no layout, so the line boxes the markers are
-  // placed against are stubbed here.
+  // #1691, #2402: notes are flagged in a gutter beside the text. jsdom does no
+  // layout, so the line boxes the markers are placed against are stubbed here.
   describe("note gutter", () => {
     const LINE_HEIGHT = 24;
     let undoStubs: Array<() => void> = [];
@@ -4861,11 +4825,24 @@ describe("BibleReader", () => {
           brandingAnnotationsForChapter: vi.fn(() => []),
           activeBranding: signal(null),
           visibleAnnotationsForChapter: vi.fn(() => chapterAnnotations.value),
+          runAfterLeavingAnnotationEditor: vi.fn((cb: () => void) => cb()),
         },
       } as any as SeedBibleState;
     }
 
-    function renderReader(state: SeedBibleState, fixture: ReaderFixture) {
+    const NUMBERS_HIDDEN = {
+      showHeadings: true,
+      showVerseNumbers: false,
+      showFootnotes: true,
+      showHighlights: true,
+      showRedLettering: true,
+    };
+
+    function renderReader(
+      state: SeedBibleState,
+      fixture: ReaderFixture,
+      props: Partial<ComponentProps<typeof BibleReader>> = {}
+    ) {
       act(() => {
         render(
           <BibleReader
@@ -4873,6 +4850,7 @@ describe("BibleReader", () => {
             selectorState={fixture.selectorState}
             readingState={fixture.readingState}
             state={state}
+            {...props}
           />,
           container
         );
@@ -5018,17 +4996,218 @@ describe("BibleReader", () => {
       expect(skeleton?.classList).toContain("sb-chapter-content-note-gutter");
     });
 
-    // Desktop reads its notes in the Discover panel beside the text, so a
-    // second column of markers there would be the same information twice.
-    it("leaves the gutter out on desktop", () => {
+    // On desktop the markers hang in the margin outside the text, so unlike on
+    // mobile the text isn't indented to make room for them.
+    it("marks an annotated verse on desktop without indenting the text", () => {
+      stubLineBoxes({ 1: [40], 2: [70] });
+      const fixture = createFixture();
+      renderReader(annotatedState([note({ verseNumber: 2 })], false), fixture);
+
+      const markers = container.querySelectorAll<HTMLElement>(
+        ".sb-note-gutter-marker"
+      );
+      expect(markers).toHaveLength(1);
+      expect(markers[0]?.style.top).toBe("70px");
+      expect(markers[0]?.getAttribute("aria-label")).toBe("Notes for verse 2");
+      expect(
+        container.querySelector(".sb-chapter-content-note-gutter")
+      ).toBeNull();
+    });
+
+    it("opens the note in Discover on desktop, leaving the verse unselected", () => {
+      stubLineBoxes({ 1: [40] });
+      const fixture = createFixture();
+      fixture.readingState.discoverContentPanelInline.value = false;
+      const state = annotatedState([note()], false);
+      renderReader(state, fixture);
+
+      act(() => {
+        container
+          .querySelector<HTMLButtonElement>(".sb-note-gutter-marker")!
+          .click();
+      });
+
+      expect(fixture.readingState.discoverContentPanelInline.value).toBe(true);
+      expect(state.discover.scrollToAnnotation.value).toEqual({
+        bookId: "GEN",
+        chapterNumber: 1,
+        verseNumber: 1,
+      });
+      expect(fixture.selectVerse).not.toHaveBeenCalled();
+    });
+
+    // Short verses often start on the same line of a wide desktop column, or on
+    // lines closer together than two icons are tall.
+    it.each([
+      ["on one line", { 1: [40], 2: [40, 64] }],
+      ["on lines close together", { 1: [40], 2: [50, 74] }],
+    ])("keeps the markers of two verses %s from overlapping", (_, lines) => {
+      stubLineBoxes(lines);
+      const fixture = createFixture();
+      renderReader(
+        annotatedState([note(), note({ id: "a2", verseNumber: 2 })], false),
+        fixture
+      );
+
+      const [first, second] = Array.from(
+        container.querySelectorAll<HTMLElement>(".sb-note-gutter-marker")
+      ).map((marker) => {
+        const top = parseFloat(marker.style.top);
+        const height = parseFloat(marker.style.height);
+        return { top, height, bottom: top + height };
+      });
+      // At least as tall as the 18px icon, so neither icon spills out.
+      expect(first!.height).toBeGreaterThanOrEqual(18);
+      expect(second!.height).toBeGreaterThanOrEqual(18);
+      expect(second!.top).toBeGreaterThanOrEqual(first!.bottom);
+    });
+
+    it("comes after the scripture for a screen reader", () => {
       stubLineBoxes({ 1: [40] });
       const fixture = createFixture();
       renderReader(annotatedState([note()], false), fixture);
 
-      expect(container.querySelector(".sb-note-gutter")).toBeNull();
+      const verses = container.querySelectorAll(".sb-verse");
+      const marker = container.querySelector(".sb-note-gutter-marker")!;
       expect(
-        container.querySelector(".sb-chapter-content-note-gutter")
-      ).toBeNull();
+        verses[verses.length - 1]!.compareDocumentPosition(marker) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+    });
+
+    it.each([
+      ["mobile", true],
+      ["desktop", false],
+    ])(
+      "is the only sign of a note on %s when verse numbers are hidden",
+      (_layout, isMobile) => {
+        stubLineBoxes({ 1: [40] });
+        const fixture = createFixture();
+        renderReader(annotatedState([note()], isMobile), fixture, {
+          scriptureElements: NUMBERS_HIDDEN,
+        });
+
+        expect(
+          container.querySelectorAll(".sb-note-gutter-marker")
+        ).toHaveLength(1);
+        expect(container.querySelector(".sb-verse-number")).toBeNull();
+        expect(
+          container.querySelector('.sb-verse[data-verse-number="1"]')
+            ?.textContent
+        ).not.toContain("sticky_note_2");
+      }
+    );
+
+    describe("from the keyboard", () => {
+      const pressOnFocused = (key: string, init: KeyboardEventInit = {}) =>
+        act(() => {
+          document.activeElement!.dispatchEvent(
+            new KeyboardEvent("keydown", {
+              key,
+              bubbles: true,
+              cancelable: true,
+              ...init,
+            })
+          );
+        });
+      const verse = (verseNumber: number) =>
+        container.querySelector<HTMLElement>(
+          `.sb-verse[data-verse-number="${verseNumber}"]`
+        )!;
+      const marker = () =>
+        container.querySelector<HTMLElement>(".sb-note-gutter-marker")!;
+
+      // Clicking a marker focuses it, though with verse numbers shown the arrow
+      // keys stop on the number rather than on the marker.
+      it("carries on from the marker's own verse after a click", () => {
+        stubLineBoxes({ 1: [40], 2: [70] });
+        const fixture = createFixture();
+        renderReader(
+          annotatedState([note({ verseNumber: 2 })], false),
+          fixture
+        );
+
+        act(() => marker().focus());
+        pressOnFocused("ArrowUp");
+        expect(document.activeElement).toBe(verse(2));
+
+        // Verse 2 is the last thing in the chapter, so there's nowhere to go.
+        act(() => marker().focus());
+        pressOnFocused("ArrowDown");
+        expect(document.activeElement).toBe(marker());
+      });
+
+      it("moves down from a clicked marker to what follows its verse number", () => {
+        stubLineBoxes({ 1: [40], 2: [70] });
+        const fixture = createFixture();
+        renderReader(annotatedState([note()], false), fixture);
+
+        act(() => marker().focus());
+        pressOnFocused("ArrowDown");
+        expect(document.activeElement).toBe(
+          container.querySelector(".sb-inline-footnote-button")
+        );
+      });
+
+      it("makes the marker's verse the Tab stop, and leaves backwards from it", () => {
+        stubLineBoxes({ 1: [40], 2: [70] });
+        const fixture = createFixture();
+        renderReader(
+          annotatedState([note({ verseNumber: 2 })], false),
+          fixture
+        );
+
+        act(() => marker().focus());
+        expect(verse(2).tabIndex).toBe(0);
+        expect(verse(1).tabIndex).toBe(-1);
+
+        // The browser's own Shift+Tab goes on from the verse.
+        pressOnFocused("Tab", { shiftKey: true });
+        expect(document.activeElement).toBe(verse(2));
+      });
+
+      it("adds no Tab stop of its own", () => {
+        stubLineBoxes({ 1: [40] });
+        const fixture = createFixture();
+        renderReader(annotatedState([note()], false), fixture);
+
+        expect(marker().tabIndex).toBe(-1);
+      });
+
+      it("reaches the marker from its verse with the arrow keys when verse numbers are hidden", () => {
+        stubLineBoxes({ 1: [40], 2: [70] });
+        const fixture = createFixture();
+        renderReader(
+          annotatedState([note({ verseNumber: 2 })], false),
+          fixture,
+          { scriptureElements: NUMBERS_HIDDEN }
+        );
+
+        act(() => verse(2).focus());
+        pressOnFocused("ArrowDown");
+        expect(document.activeElement).toBe(marker());
+
+        pressOnFocused("ArrowUp");
+        expect(document.activeElement).toBe(verse(2));
+      });
+
+      it("stops on the boxed verse number but not on its marker as well", () => {
+        stubLineBoxes({ 1: [40], 2: [70] });
+        const fixture = createFixture();
+        renderReader(annotatedState([note()], false), fixture);
+
+        act(() => verse(1).focus());
+        const visited: Element[] = [];
+        while (document.activeElement !== verse(2) && visited.length < 10) {
+          pressOnFocused("ArrowDown");
+          visited.push(document.activeElement!);
+        }
+        expect(visited).toContain(
+          container.querySelector(".sb-verse-number-annotated")
+        );
+        expect(visited).not.toContain(marker());
+        expect(visited.at(-1)).toBe(verse(2));
+      });
     });
 
     // The note gutter on the end edge and the presence gutter on the start
