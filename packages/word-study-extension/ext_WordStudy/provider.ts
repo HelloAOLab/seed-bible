@@ -1,6 +1,6 @@
 import type { BibleDataManager } from "@packages/seed-bible/seed-bible/managers/BibleDataManager";
 import {
-  ApiRequestError,
+  isNotFoundError,
   type Dataset,
   type InterlinearBookChapter,
   type InterlinearVerse,
@@ -67,7 +67,7 @@ export type WordStudySource = Pick<
 
 /** Whether the API answered "no such file", live or remembered by the app. */
 function isNotFound(error: unknown): boolean {
-  return error instanceof ApiRequestError && error.status === 404;
+  return isNotFoundError(error);
 }
 
 /**

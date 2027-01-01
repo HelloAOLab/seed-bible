@@ -289,7 +289,7 @@ const ReferenceApp = (props: {
     fetchedReferences.value = null;
     listFailed.value = false;
 
-    getVerseReferences(referenceById)
+    getVerseReferences(dataManager, referenceById)
       .then((verseReferences) => {
         if (active) {
           fetchedReferences.value = verseReferences;

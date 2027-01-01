@@ -1,16 +1,16 @@
 import {
   createTheographicDiscoverProvider,
   createScriptureReader,
-  TheographicRequestError,
 } from "@packages/theographic-extension/ext_theographic/provider";
 import {
   createOpenPlace,
   placeToGeoJson,
 } from "@packages/theographic-extension/ext_theographic/map";
 import type { BibleDataManager } from "@packages/seed-bible/seed-bible/managers/BibleDataManager";
-import type {
-  Dataset,
-  TranslationBookChapter,
+import {
+  ApiRequestError,
+  type Dataset,
+  type TranslationBookChapter,
 } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
 import type {
   TheographicBookChapter,
@@ -200,10 +200,10 @@ describe("createTheographicDiscoverProvider", () => {
     const deps = createDeps({
       chapter: () =>
         Promise.reject(
-          new TheographicRequestError(
+          new ApiRequestError(
             "https://example.test/api/d/theographic/PRO/27.json",
-            "not-found",
-            404
+            404,
+            "Not Found"
           )
         ),
     });
@@ -215,10 +215,10 @@ describe("createTheographicDiscoverProvider", () => {
 
   it("warns once and rejects when the dataset fails otherwise, so the caller can retry", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const failure = new TheographicRequestError(
+    const failure = new ApiRequestError(
       "https://example.test",
-      "failed",
-      500
+      500,
+      "Server Error"
     );
     const deps = createDeps({
       chapter: () => Promise.reject(failure),

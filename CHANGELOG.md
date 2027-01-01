@@ -27,6 +27,10 @@
 
 ### 🔧 Changed
 
+- Keep cross-references and Theographic people, places and events in the same on-device storage as other study data.
+  - Theographic people, places and events show an older saved copy when you're offline, instead of an error.
+  - Data saved by earlier versions is cleared once, so readers who used cross-references before are offered the offline download again.
+  - The offer to download every cross-reference now estimates about 19 MB instead of 18 MB.
 - On a wide screen, a video playing beside the passage now plays in a theater layout: it fills most of the reader's width and the Bible text moves over to the left (to the right for a right-to-left Bible) to make room. Before, it played in a narrow column the width of the Discover panel. ([#2483](https://github.com/HelloAOLab/seed-bible/pull/2483))
   - The video and the Discover panel under it scroll together, separately from the text: scroll down beside the text to move the video out of the way and see everything Discover found. Before, the Discover panel was squeezed under the video and scrolled inside itself.
 - Show one or two of the ministry's own videos or links at the top of the reader on a sample's showcase page, beside a playlist short enough to finish, when an AI assistant makes it.
@@ -34,6 +38,11 @@
 
 ### 🐛 Fixed
 
+- Fix cross-references never picking up corrections to the dataset once a chapter was saved on the device.
+- Fix cross-reference and Theographic cards loading forever on some iOS Safari versions when the device's storage doesn't open.
+- Fix the offline cross-reference download saying it finished when the device couldn't save it, for example when storage was full.
+- Fix the offline cross-reference download never finishing when one chapter's request stalled.
+- Fix cross-reference cards in Discover staying hidden until reload after a brief loss of connection.
 - In a narrow desktop window, a video with a long title playing above the passage no longer makes the page scroll sideways. ([#2483](https://github.com/HelloAOLab/seed-bible/pull/2483))
 - Fix the book selector and other menus staying unstyled until you restart the app, when the connection dropped while it was loading. ([#2527](https://github.com/HelloAOLab/seed-bible/pull/2527))
 - Open Seed Bible normally from a link with extra slashes at the start of its path, like `seedbible.org//`, instead of the site going down.

@@ -12,6 +12,7 @@ import {
   downloadReferences,
   estimateReferencesSizeBytes,
   loadReferenceDatasetIndex,
+  type ReferencesSource,
 } from "./utils";
 import "./askToDownload.css";
 import { safeLocalStorage } from "@packages/seed-bible/seed-bible/app/localStorage";
@@ -42,6 +43,14 @@ const hasBeenOffered = (): boolean => {
 
 const rememberOffered = (): void => {
   safeLocalStorage.setItem(PROMPT_ANSWERED_KEY, String(Date.now()));
+};
+
+/**
+ * Makes the offer again on this device, as if it had never been made: for
+ * when what an earlier download saved has been thrown away.
+ */
+export const forgetReferenceDownloadOffer = (): void => {
+  safeLocalStorage.removeItem(PROMPT_ANSWERED_KEY);
 };
 
 /**
@@ -96,10 +105,11 @@ let downloadInFlight = false;
 const startBackgroundDownload = async (options: {
   toast: (message: string) => void;
   t: Translate;
+  data: ReferencesSource;
   offline: OfflineTranslationsManager;
   translation: OfferedTranslation | null;
 }): Promise<void> => {
-  const { toast, t, offline, translation } = options;
+  const { toast, t, data, offline, translation } = options;
 
   if (downloadInFlight) {
     return;
@@ -120,7 +130,7 @@ const startBackgroundDownload = async (options: {
       ? await offline.downloadTranslation(translation.id)
       : true;
 
-    const result = await downloadReferences();
+    const result = await downloadReferences(data);
 
     if (result.failed > 0) {
       toast(
@@ -194,7 +204,7 @@ function AskToDownloadModal(props: {
   const referencesSize = useSignal<number | null>(null);
   useEffect(() => {
     let active = true;
-    loadReferenceDatasetIndex()
+    loadReferenceDatasetIndex(state.bibleData)
       .then((index) => {
         if (active) {
           referencesSize.value = estimateReferencesSizeBytes(
@@ -215,6 +225,7 @@ function AskToDownloadModal(props: {
     void startBackgroundDownload({
       toast: state.app.toast,
       t,
+      data: state.bibleData,
       offline: state.bibleData.offline,
       translation,
     });

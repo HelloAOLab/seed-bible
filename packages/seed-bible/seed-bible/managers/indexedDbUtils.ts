@@ -35,6 +35,30 @@ export function transactionToPromise(
   });
 }
 
+/**
+ * Deletes a database nothing uses any more, so it doesn't stay on readers'
+ * devices. Resolves with whether the database was there: false at once where
+ * there is no IndexedDB. While a tab still running older code holds it open,
+ * the browser waits for that tab to let go.
+ *
+ * Never throws: a browser that blocks storage can throw from
+ * `deleteDatabase` itself (Firefox's SecurityError), and that comes back as a
+ * rejection instead.
+ */
+export function deleteDatabase(name: string): Promise<boolean> {
+  if (typeof indexedDB === "undefined") {
+    return Promise.resolve(false);
+  }
+  return new Promise<boolean>((resolve, reject) => {
+    const request = indexedDB.deleteDatabase(name);
+    // The version the database had, 0 when there was none.
+    request.onsuccess = (event) =>
+      resolve(((event as IDBVersionChangeEvent).oldVersion ?? 0) > 0);
+    request.onerror = () =>
+      reject(request.error ?? new Error(`Failed to delete ${name}.`));
+  });
+}
+
 /** A cached connection to one database that reconnects when the browser drops it. */
 export interface DatabaseConnection {
   /**

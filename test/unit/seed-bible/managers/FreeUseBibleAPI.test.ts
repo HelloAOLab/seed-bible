@@ -1,5 +1,6 @@
 import {
   ApiRequestError,
+  BULK_FETCH_TIMEOUT_MS,
   FREE_USE_BIBLE_API_ENDPOINT,
   FreeUseBibleAPI,
   type TranslationBookChapter,
@@ -551,6 +552,103 @@ describe("FreeUseBibleAPI", () => {
 
       expect(second).toEqual(first);
       expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("reads any dataset file by its path, or another site's by URL", async () => {
+      fetchMock.mockResolvedValue(createResponse({ id: "aaron_1" }));
+      const api = new FreeUseBibleAPI("https://example.com/");
+
+      await api.getDatasetFile("/api/d/theographic/people/aaron_1.json");
+      await api.getDatasetFile("https://other.example/Erech.geojson");
+
+      expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+        "https://example.com/api/d/theographic/people/aaron_1.json",
+        "https://other.example/Erech.geojson",
+      ]);
+    });
+
+    it("doesn't hold a response in memory when asked not to", async () => {
+      fetchMock.mockResolvedValue(createResponse(JHN_1));
+      const api = new FreeUseBibleAPI("https://example.com/");
+
+      await api.getDatasetBookChapter("open-cross-ref", "JHN", 1, undefined, {
+        keepInMemory: false,
+      });
+      await api.getDatasetBookChapter("open-cross-ref", "JHN", 1);
+
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(api.snapshotResponseCache()).toEqual({
+        "https://example.com/api/d/open-cross-ref/JHN/1.json": JHN_1,
+      });
+    });
+
+    it("reports a failed request asked not to be held in memory like any other", async () => {
+      fetchMock.mockResolvedValue(createResponse(null, 500, "Server Error"));
+      const api = new FreeUseBibleAPI("https://example.com/");
+
+      await expect(
+        api.getDatasetBookChapter("open-cross-ref", "JHN", 1, undefined, {
+          keepInMemory: false,
+        })
+      ).rejects.toMatchObject({ status: 500 });
+    });
+
+    /** A fetch that never answers until its signal aborts. */
+    const stubHungFetch = () => {
+      const signals: AbortSignal[] = [];
+      fetchMock.mockImplementation(
+        (_url: string, init: { signal: AbortSignal }) =>
+          new Promise((_resolve, reject) => {
+            signals.push(init.signal);
+            init.signal.addEventListener("abort", () =>
+              reject(new DOMException("Aborted", "AbortError"))
+            );
+          })
+      );
+      return signals;
+    };
+
+    it("gives up on a request asked not to be held in memory that never answers", async () => {
+      vi.useFakeTimers();
+      try {
+        const signals = stubHungFetch();
+        const api = new FreeUseBibleAPI("https://example.com/");
+        const outcome = api
+          .getDatasetBookChapter("open-cross-ref", "JHN", 1, undefined, {
+            keepInMemory: false,
+          })
+          .then(
+            () => null,
+            (e: Error) => e
+          );
+
+        await vi.advanceTimersByTimeAsync(BULK_FETCH_TIMEOUT_MS);
+
+        const error = await outcome;
+        expect(error?.message).toMatch(/timed out/);
+        expect(error?.name).not.toBe("AbortError");
+        expect(signals[0]?.aborted).toBe(true);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("cancels a request asked not to be held in memory when its caller does", async () => {
+      const signals = stubHungFetch();
+      const api = new FreeUseBibleAPI("https://example.com/");
+      const controller = new AbortController();
+      const request = api.getDatasetBookChapter(
+        "open-cross-ref",
+        "JHN",
+        1,
+        undefined,
+        { keepInMemory: false, signal: controller.signal }
+      );
+
+      controller.abort();
+
+      await expect(request).rejects.toMatchObject({ name: "AbortError" });
+      expect(signals[0]?.aborted).toBe(true);
     });
   });
 
