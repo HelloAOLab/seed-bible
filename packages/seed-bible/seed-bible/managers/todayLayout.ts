@@ -12,6 +12,7 @@ import * as z from "zod/v4";
 export const PERSONAL_TODAY_SECTION_TYPES = [
   "resume",
   "verseOfTheDay",
+  "seedBibleFeatured",
   "bookmarks",
   "search",
   "friends",
@@ -231,7 +232,9 @@ export function defaultTodayLayout(): TodayLayout {
 /**
  * Every built-in section exactly once, exactly one church group, and no more
  * church sections than the limit. A built-in a layout leaves out (one added
- * to Seed Bible after the layout was saved) is added at the end, shown.
+ * to Seed Bible after the layout was saved) is added at the end, shown. What
+ * Seed Bible features goes under the verse of the day instead: the end is
+ * below the friends feed, where few people would scroll to it.
  */
 export function normalizeTodayLayout(entries: TodayLayout): TodayLayout {
   const seenPersonal = new Set<string>();
@@ -274,9 +277,16 @@ export function normalizeTodayLayout(entries: TodayLayout): TodayLayout {
     result.splice(resumeIndex + 1, 0, emptyGroup());
   }
   for (const type of PERSONAL_TODAY_SECTION_TYPES) {
-    if (!seenPersonal.has(type)) {
-      result.push({ type });
+    if (seenPersonal.has(type)) {
+      continue;
     }
+    const verseIndex =
+      type === "seedBibleFeatured"
+        ? result.findIndex((entry) => entry.type === "verseOfTheDay")
+        : -1;
+    result.splice(verseIndex < 0 ? result.length : verseIndex + 1, 0, {
+      type,
+    });
   }
   return result;
 }

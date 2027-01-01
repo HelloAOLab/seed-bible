@@ -15,16 +15,18 @@ import { LoadingStatus } from "../LoadingStatus/LoadingStatus";
 import { openConfirmDeleteModal } from "../ConfirmDeleteModal/ConfirmDeleteModal";
 import { parseUserId } from "../FriendsPane/friendLinks";
 import { VerifiedExtensionsSection } from "./VerifiedExtensionsSection";
+import { TodayFeaturedSection } from "./TodayFeaturedSection";
 import { SectionNavItem, SectionPage } from "../SectionPage/SectionPage";
 
 export const ADMIN_PANE_ID = "admin-pane";
 
 type Translate = ReturnType<typeof useI18n>["t"];
-type Section = "overview" | "admins" | "verified";
+type Section = "overview" | "admins" | "today" | "verified";
 
 const SECTIONS: { id: Section; icon: string }[] = [
   { id: "overview", icon: "dashboard" },
   { id: "admins", icon: "admin_panel_settings" },
+  { id: "today", icon: "today" },
   { id: "verified", icon: "verified" },
 ];
 
@@ -40,6 +42,8 @@ function sectionLabel(t: Translate, section: Section): string {
       return t("admin-section-overview", { defaultValue: "Overview" });
     case "admins":
       return t("admin-section-admins", { defaultValue: "Users" });
+    case "today":
+      return t("admin-section-today", { defaultValue: "Today screen" });
     case "verified":
       return t("admin-section-verified", {
         defaultValue: "Verified extensions",
@@ -138,6 +142,7 @@ export function AdminPage(props: { state: SeedBibleState }) {
         <OverviewSection onManageAdmins={() => (section.value = "admins")} />
       )}
       {section.value === "admins" && <AdminUsersSection state={state} />}
+      {section.value === "today" && <TodayFeaturedSection state={state} />}
       {section.value === "verified" && (
         <VerifiedExtensionsSection state={state} />
       )}

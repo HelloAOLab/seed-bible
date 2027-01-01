@@ -165,6 +165,25 @@ describe("Today pane wiring", () => {
     expect(window.location.pathname).toBe("/en/today");
   });
 
+  it("goes back to Today from a featured playlist's page", async () => {
+    const state = await createTestSeedBibleState({ todayOpen: true });
+
+    state.getTodayScreenProps().onOpenFeatured({
+      kind: "playlist",
+      locator: "ann.playlist_psalms",
+      title: "Psalms of hope",
+    });
+    expect(window.location.pathname).toBe(
+      "/en/playlist/ann.playlist_psalms/psalms-of-hope"
+    );
+    expect(state.today.isOpen.value).toBe(false);
+
+    window.history.back();
+    await waitFor(() => !window.location.pathname.includes("playlist"), 2000);
+    expect(window.location.pathname).toBe("/en/today");
+    await waitFor(() => state.today.isOpen.value, 2000);
+  });
+
   describe("openTodayFeatured", () => {
     it("opens a featured video at its passage and plays it there", async () => {
       window.history.replaceState(null, "", "/en/AAB/genesis/1");

@@ -8,6 +8,10 @@ import type {
   TodayManager,
   TodayPassageTarget,
 } from "../../managers/TodayManager";
+import type {
+  TodayFeaturedEntry,
+  TodayFeaturedManager,
+} from "../../managers/TodayFeaturedManager";
 import { TimeProvider } from "./TimeContext";
 import { Welcome } from "./Welcome";
 import { BrandLogo } from "../BrandAbout/BrandLogo";
@@ -18,6 +22,7 @@ import { BookmarksSection, type BookmarkStripItem } from "./BookmarksSection";
 import { SearchSection } from "./SearchSection";
 import { SocialSection } from "./SocialSection";
 import { VerseOfTheDaySection } from "./VerseOfTheDaySection";
+import { FeaturedSection } from "./FeaturedSection";
 import { useI18n } from "../../i18n";
 import {
   ChurchGroupSection,
@@ -90,6 +95,10 @@ export interface TodayScreenProps {
   onClaimSample?: () => void;
   /** What the active branding's own sections read and open. */
   church: TodayChurchSources;
+  /** What the Seed Bible team features. A Custom Branding can hide it. */
+  featured: Pick<TodayFeaturedManager, "entries" | "load">;
+  /** Opens a featured playlist's or reading plan's page. */
+  onOpenFeatured: (entry: TodayFeaturedEntry) => void;
 }
 
 /** What Today reads of the signed-in reader. */
@@ -188,7 +197,7 @@ function TodayContainer(props: TodayScreenProps) {
             />
             {/* After mounting: what a visitor dismissed or folded away is in
                 this browser's storage, which the server render can't see. */}
-            {mounted.value && <WelcomeChurchSections {...props} />}
+            {mounted.value && <WelcomeSections {...props} />}
           </div>
         ) : (
           <TodayContent {...props} />
@@ -290,20 +299,32 @@ export function TodayLayoutSections(props: { props: TodayScreenProps }) {
 }
 
 /**
- * The church's sections on the Welcome screen, so a first-time visitor
- * arriving through the church's link sees them too. Built-in sections stay
- * on the layout they're part of.
+ * What a first-time visitor sees under the Welcome screen: the church's
+ * sections, when they arrive through its link, and what Seed Bible features.
+ * The other built-in sections stay on the layout they're part of.
  */
-function WelcomeChurchSections(props: TodayScreenProps) {
-  const customization = props.customization.value;
-  if (!customization?.todayLayout) {
+function WelcomeSections(props: TodayScreenProps) {
+  if (props.customizationPending.value) {
     return null;
   }
-  const context = churchSectionContext(props, customization, "view");
+  const customization = props.customization.value;
+  const context = customization
+    ? churchSectionContext(props, customization, "view")
+    : null;
   return (
     <div className="sb-today-content sb-today-welcome-church">
-      {resolveTodayLayout(customization.todayLayout).map((entry) => {
+      {resolveTodayLayout(customization?.todayLayout).map((entry) => {
         if (isPersonalTodaySection(entry)) {
+          return entry.type === "seedBibleFeatured" && !entry.hidden ? (
+            <PersonalTodaySectionView
+              key={entry.type}
+              type={entry.type}
+              props={props}
+              mode="view"
+            />
+          ) : null;
+        }
+        if (!context || !customization) {
           return null;
         }
         if (isChurchTodayGroup(entry)) {
@@ -369,6 +390,14 @@ export function PersonalTodaySectionView(props: {
           onOpenPassage={screen.onOpenPassage}
         />
       ) : null;
+    case "seedBibleFeatured":
+      return (
+        <FeaturedSection
+          featured={screen.featured}
+          onOpen={screen.onOpenFeatured}
+          mode={props.mode}
+        />
+      );
     case "bookmarks":
       if (screen.bookmarks.value.length > 0) {
         return (

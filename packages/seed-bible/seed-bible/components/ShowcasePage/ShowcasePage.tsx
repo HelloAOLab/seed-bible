@@ -771,6 +771,8 @@ function ShowcaseTodayScreen({
         ],
       },
       onOpenPassage: (target) => openInNewTab(passageUrl(target)),
+      onOpenFeatured: (entry) =>
+        openInNewTab(sharedPageUrl(entry.kind, entry.locator, entry.title)),
       church: {
         onOpenReadingPlan: (plan) =>
           openInNewTab(

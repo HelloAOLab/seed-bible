@@ -16,7 +16,10 @@ import {
 } from "./TodayCommunityFeed";
 import { createCommunityFeedSession } from "./TodayCommunityFeedSession";
 import type { TodayManager } from "./TodayManager";
-import { resolveTodayLayout } from "./todayLayout";
+import {
+  resolveTodayLayout,
+  type PersonalTodaySectionType,
+} from "./todayLayout";
 
 const SECONDS_PER_DAY = 24 * 60 * 60;
 /** How far back the made-up reading goes: enough to fill the timeline's recent months. */
@@ -196,6 +199,8 @@ export function createShowcaseTodayDemo(options: {
   passage: ShowcasePassage;
   copy: ShowcaseTodayDemoCopy;
   onOpenPassage: TodayScreenProps["onOpenPassage"];
+  /** Opens what Seed Bible features. */
+  onOpenFeatured: TodayScreenProps["onOpenFeatured"];
   church: Pick<
     TodayScreenProps["church"],
     "onOpenReadingPlan" | "onOpenFeatured"
@@ -341,9 +346,15 @@ export function createShowcaseTodayDemo(options: {
     translationId: passage.translation,
   }));
 
+  // Read once, whether the section or `whenLoaded` asks first.
+  let featuredLoad: Promise<void> | null = null;
+  const loadFeatured = () => (featuredLoad ??= screen.featured.load());
+
   return {
     props: {
       ...screen,
+      featured: { entries: screen.featured.entries, load: loadFeatured },
+      onOpenFeatured: options.onOpenFeatured,
       today,
       login,
       bookmarks: signal(bookmarks),
@@ -365,10 +376,13 @@ export function createShowcaseTodayDemo(options: {
     },
     whenLoaded: async () => {
       await brandingSettles;
-      const showsVerse = resolveTodayLayout(
+      const layout = resolveTodayLayout(
         screen.customization.peek()?.todayLayout
-      ).some((entry) => entry.type === "verseOfTheDay" && !entry.hidden);
-      if (showsVerse) await verseAskedFor;
+      );
+      const shows = (type: PersonalTodaySectionType) =>
+        layout.some((entry) => entry.type === type && !entry.hidden);
+      if (shows("seedBibleFeatured")) loads.push(loadFeatured());
+      if (shows("verseOfTheDay")) await verseAskedFor;
       await Promise.allSettled(loads);
     },
     dispose: () => {

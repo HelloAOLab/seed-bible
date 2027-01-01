@@ -78,6 +78,8 @@ export function todayScreenPropsStub(
     onTakeTour: vi.fn(),
     onClose: vi.fn(),
     church: churchSourcesStub(),
+    featured: { entries: signal([]), load: async () => {} },
+    onOpenFeatured: vi.fn(),
     ...overrides,
   };
 }

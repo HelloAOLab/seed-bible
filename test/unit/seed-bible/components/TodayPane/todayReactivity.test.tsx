@@ -162,6 +162,8 @@ describe("Today screen reactivity", () => {
           onTakeTour={vi.fn()}
           onClose={vi.fn()}
           church={churchSourcesStub()}
+          featured={{ entries: signal([]), load: async () => {} }}
+          onOpenFeatured={vi.fn()}
         />,
         container
       )
@@ -189,7 +191,7 @@ describe("Today screen reactivity", () => {
     readingHistory.value = { status: "empty" };
     setup();
     expect(q(".sb-today-welcome-screen")).not.toBeNull();
-    expect(q(".sb-today-content")).toBeNull();
+    expect(q(".sb-today-header")).toBeNull();
 
     act(() => {
       readingHistory.value = {
@@ -198,7 +200,7 @@ describe("Today screen reactivity", () => {
       } as ReadingHistoryState;
     });
 
-    expect(q(".sb-today-content")).not.toBeNull();
+    expect(q(".sb-today-header")).not.toBeNull();
     expect(q(".sb-today-welcome-screen")).toBeNull();
   });
 

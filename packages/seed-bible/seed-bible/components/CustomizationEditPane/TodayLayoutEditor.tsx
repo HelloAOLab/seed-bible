@@ -79,6 +79,10 @@ export function personalSectionName(
       return t("today-section-verse-of-the-day", {
         defaultValue: "Verse of the day",
       });
+    case "seedBibleFeatured":
+      return t("today-section-seed-bible-featured", {
+        defaultValue: "Featured by Seed Bible",
+      });
     case "bookmarks":
       return t("today-section-bookmarks", { defaultValue: "Bookmarks" });
     case "search":

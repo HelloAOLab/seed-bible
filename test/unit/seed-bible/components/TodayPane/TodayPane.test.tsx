@@ -6,7 +6,9 @@ import { signal } from "@preact/signals";
 import {
   EARLY_TODAY_ATTR,
   TodayPane,
+  type TodayScreenProps,
 } from "@packages/seed-bible/seed-bible/components/TodayPane/TodayPane";
+import type { TodayFeaturedEntry } from "@packages/seed-bible/seed-bible/managers/TodayFeaturedManager";
 import type { ReadingHistoryState } from "@packages/seed-bible/seed-bible/managers/TodayReadingHistory";
 import type { SeedBibleCustomization } from "@packages/seed-bible/seed-bible/managers/CustomizationsManager";
 import {
@@ -166,7 +168,7 @@ describe("TodayPane", () => {
     it("renders Welcome, safe-centered, when history is empty", () => {
       setup({ status: "empty" });
       expect(q("[data-testid='welcome']")).not.toBeNull();
-      expect(q(".sb-today-content")).toBeNull();
+      expect(q("[data-testid='header']")).toBeNull();
       expect(todayContainer()!.style.alignItems).toBe("safe center");
     });
 
@@ -228,6 +230,83 @@ describe("TodayPane", () => {
     expect(q(".sb-today-content")).not.toBeNull();
     expect(q("[data-testid='welcome']")).toBeNull();
     expect(todayContainer()!.style.alignItems).toBe("flex-start");
+  });
+
+  describe("what the Seed Bible team features", () => {
+    const entry: TodayFeaturedEntry = {
+      kind: "readingPlan",
+      locator: "ann.plan_gospels",
+      title: "The Gospels",
+    };
+
+    async function showFeatured(
+      overrides: Partial<TodayScreenProps> & {
+        status?: ReadingHistoryState["status"];
+      } = {}
+    ) {
+      const { status = "loading", ...rest } = overrides;
+      const entries = signal<TodayFeaturedEntry[] | null>(null);
+      const props = todayScreenPropsStub({
+        today: todayStub({
+          readingHistory: signal({ status } as ReadingHistoryState),
+        }),
+        featured: {
+          entries,
+          load: async () => {
+            entries.value = [entry];
+          },
+        },
+        ...rest,
+      });
+      await act(async () => {
+        render(<TodayPane {...props} />, container);
+      });
+      return props;
+    }
+
+    it.each(["loading", "empty"] as const)(
+      "shows it and opens it while history is %s",
+      async (status) => {
+        const props = await showFeatured({ status });
+
+        const item = q(
+          ".sb-today-recent-content-item"
+        ) as HTMLButtonElement | null;
+        expect(item?.textContent).toContain("The Gospels");
+        act(() => item!.click());
+        expect(props.onOpenFeatured).toHaveBeenCalledWith(entry);
+      }
+    );
+
+    // "loading" draws the personalized layout, "empty" the Welcome screen.
+    it.each(["loading", "empty"] as const)(
+      "shows it on a Custom Branding's Today unless the branding hides it, while history is %s",
+      async (status) => {
+        const customization = signal({
+          id: "c1",
+          name: "Grace Church",
+        } as SeedBibleCustomization);
+        await showFeatured({ status, customization });
+        expect(container.textContent).toContain("Featured by Seed Bible");
+        expect(container.textContent).toContain("The Gospels");
+
+        await act(async () => {
+          customization.value = {
+            ...customization.value,
+            todayLayout: [{ type: "seedBibleFeatured", hidden: true }],
+          };
+        });
+        expect(container.textContent).not.toContain("The Gospels");
+      }
+    );
+
+    it("waits to know whether a Custom Branding is on", async () => {
+      await showFeatured({
+        status: "empty",
+        customizationPending: signal(true),
+      });
+      expect(container.textContent).not.toContain("The Gospels");
+    });
   });
 
   describe("the personalized layout", () => {

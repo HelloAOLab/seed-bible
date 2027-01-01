@@ -54,9 +54,26 @@ describe("todayLayout", () => {
       "[",
       "]",
       "verseOfTheDay",
+      "seedBibleFeatured",
       "bookmarks",
       "search",
       "friends",
+    ]);
+  });
+
+  it("puts what Seed Bible features under the verse of the day in layouts saved before it existed", () => {
+    const saved = ["friends", "verseOfTheDay", "resume", "bookmarks", "search"];
+    expect(
+      shape(todayLayoutSchema.parse(saved.map((type) => ({ type })))).filter(
+        (entry) => entry !== "[" && entry !== "]"
+      )
+    ).toEqual([
+      "friends",
+      "verseOfTheDay",
+      "seedBibleFeatured",
+      "resume",
+      "bookmarks",
+      "search",
     ]);
   });
 
@@ -68,6 +85,7 @@ describe("todayLayout", () => {
       "b",
       "]",
       "verseOfTheDay",
+      "seedBibleFeatured",
       "bookmarks",
       "search",
       "friends",
@@ -93,14 +111,15 @@ describe("todayLayout", () => {
   });
 
   it("drops a dragged section anywhere it can go, in one move", () => {
-    // withTwo(): resume [ a b ] verseOfTheDay bookmarks search friends
-    // Without "b", index 5 is before bookmarks.
-    expect(shape(moveTodaySectionTo(withTwo(), "b", 5))).toEqual([
+    // withTwo(): resume [ a b ] verseOfTheDay seedBibleFeatured bookmarks search friends
+    // Without "b", index 6 is before bookmarks.
+    expect(shape(moveTodaySectionTo(withTwo(), "b", 6))).toEqual([
       "resume",
       "[",
       "a",
       "]",
       "verseOfTheDay",
+      "seedBibleFeatured",
       "b",
       "bookmarks",
       "search",
@@ -119,11 +138,12 @@ describe("todayLayout", () => {
   });
 
   it("moves the church group whole, with its sections, past the others", () => {
-    // withTwo(): resume [ a b ] verseOfTheDay bookmarks search friends
-    // Without the group, index 3 is before search.
-    expect(shape(moveTodayGroupTo(withTwo(), 3))).toEqual([
+    // withTwo(): resume [ a b ] verseOfTheDay seedBibleFeatured bookmarks search friends
+    // Without the group, index 4 is before search.
+    expect(shape(moveTodayGroupTo(withTwo(), 4))).toEqual([
       "resume",
       "verseOfTheDay",
+      "seedBibleFeatured",
       "bookmarks",
       "[",
       "a",
@@ -228,6 +248,7 @@ describe("todayLayout", () => {
       "]",
       "resume",
       "verseOfTheDay",
+      "seedBibleFeatured",
       "bookmarks",
       "friends",
     ]);

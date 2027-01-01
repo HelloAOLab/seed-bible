@@ -178,6 +178,16 @@
   color: color-mix(in srgb, var(--sb-font-color), transparent 30%);
 }
 
+.sb-today-recent-content-description {
+  font-size: var(--sb-font-size-13);
+  line-height: 1.45;
+  color: color-mix(in srgb, var(--sb-font-color), transparent 25%);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
 .sb-today-reading-plan-card {
   width: 100%;
   box-sizing: border-box;
