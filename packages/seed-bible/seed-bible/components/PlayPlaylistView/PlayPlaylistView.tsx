@@ -33,6 +33,7 @@ interface PlayPlaylistViewProps {
  * it, a drag handle to reorder it, and the current step highlighted. On a
  * phone, where this fills the screen, Continue Reading goes back to the step,
  * and Start over goes to the first one.
+ * In an embed, the back button is a close (X) instead, and there's no star.
  * The header has the page's save star and Share, since the reader's own are
  * hidden while a playlist plays. A queue with no stored playlist behind it,
  * like a reading plan's day, has nothing to save or link to.
@@ -56,6 +57,7 @@ export function PlayPlaylistView(props: PlayPlaylistViewProps) {
     return null;
   }
 
+  const inEmbed = state.app.isMinimalEmbed?.value ?? false;
   const currentIndex = playing.currentIndex.value;
   const playlist = playing.playlists.value[0];
   const saveTarget = playlist && isRecordedPlaylist(playlist) ? playlist : null;
@@ -82,20 +84,27 @@ export function PlayPlaylistView(props: PlayPlaylistViewProps) {
       }
       backLabel={t("close-playlist", { defaultValue: "Close playlist" })}
       onBack={() => playlists.goBackFromPlayingView()}
+      // An embed has no Discover behind the list to go back to: this ends the
+      // playlist, back to the reader.
+      closeIcon={inEmbed}
       headerActions={
         saveTarget ? (
           <>
-            <IconButton
-              size="lg"
-              className={`sb-playlist-page-back sb-playlist-page-save${
-                isSaved ? " sb-playlist-page-save-saved" : ""
-              }`}
-              icon={
-                <SaveStarIcon isSaved={isSaved} size={24} dashedWhenEmpty />
-              }
-              label={savePlaylistLabel(t, isSaved)}
-              onClick={() => openSaveModalForPlaylist(state, saveTarget)}
-            />
+            {/* Saving from an embed would file it in the signed-in viewer's
+            saves, from inside someone else's page. */}
+            {inEmbed ? null : (
+              <IconButton
+                size="lg"
+                className={`sb-playlist-page-back sb-playlist-page-save${
+                  isSaved ? " sb-playlist-page-save-saved" : ""
+                }`}
+                icon={
+                  <SaveStarIcon isSaved={isSaved} size={24} dashedWhenEmpty />
+                }
+                label={savePlaylistLabel(t, isSaved)}
+                onClick={() => openSaveModalForPlaylist(state, saveTarget)}
+              />
+            )}
             <IconButton
               size="lg"
               className="sb-playlist-page-back sb-playlist-page-share"
@@ -107,6 +116,7 @@ export function PlayPlaylistView(props: PlayPlaylistViewProps) {
                   playlists,
                   modals: props.modals,
                   app: state.app,
+                  embedThemes: state.theme?.themes,
                 })
               }
             />

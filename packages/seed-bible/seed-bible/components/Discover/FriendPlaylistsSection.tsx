@@ -2,6 +2,7 @@ import "./FriendPlaylistsSection.css";
 import { useI18n } from "../../i18n/I18nManager";
 import type { Playlist, PlaylistManager } from "../../managers/PlaylistManager";
 import type { ModalManager } from "../../managers/ModalManager";
+import type { EmbedThemeChoice } from "../../managers/EmbedMode";
 import type { Friend, FriendsManager } from "../../managers/FriendsManager";
 import { getUserAnimalVisual } from "../../managers/SessionsManager";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
@@ -46,6 +47,8 @@ export function FriendPlaylistsSection(props: {
   playlists: PlaylistManager;
   modals: ModalManager;
   app: SeedBibleState["app"];
+  /** Theme presets a playlist's Embed offers besides System. */
+  embedThemes: { readonly value: readonly EmbedThemeChoice[] } | undefined;
 }) {
   const { friends, playlists, modals, app } = props;
   const { t } = useI18n();
@@ -71,6 +74,7 @@ export function FriendPlaylistsSection(props: {
             playlistsManager={playlists}
             modals={modals}
             app={app}
+            embedThemes={props.embedThemes}
           />
         ))}
       </ul>
@@ -85,6 +89,8 @@ function FriendPlaylistGroup(props: {
   playlistsManager: PlaylistManager;
   modals: ModalManager;
   app: SeedBibleState["app"];
+  /** Theme presets a playlist's Embed offers besides System. */
+  embedThemes: { readonly value: readonly EmbedThemeChoice[] } | undefined;
 }) {
   const { friend, playlists, playlistsManager, modals, app } = props;
   const { t } = useI18n();
@@ -109,6 +115,7 @@ function FriendPlaylistGroup(props: {
             playlists={playlistsManager}
             modals={modals}
             app={app}
+            embedThemes={props.embedThemes}
             readOnly
           />
         ))}

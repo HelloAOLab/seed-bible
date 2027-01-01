@@ -272,6 +272,7 @@ function CollectionRow(props: {
         playlists: state.playlists,
         modals: state.modals,
         app: state.app,
+        embedThemes: state.theme.themes,
       });
     } else {
       openReadingPlanShareModal(

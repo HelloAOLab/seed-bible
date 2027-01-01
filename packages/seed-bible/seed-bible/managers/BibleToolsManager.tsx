@@ -37,7 +37,7 @@ import type { BibleReadingSession } from "../managers/SessionsManager";
 import { askAi } from "./AskAi";
 import type { ChatsManager } from "./ChatsManager";
 import type { ModalManager } from "./ModalManager";
-import type { EmbedThemeChoice } from "./EmbedMode";
+import { withCustomizationParam, type EmbedThemeChoice } from "./EmbedMode";
 import type { AppState } from "./SeedBibleStateManager";
 import type {
   ReadingPlan,
@@ -52,6 +52,7 @@ import {
   ReadingPlansPaneTitle,
 } from "../components/ReadingPlansPane/ReadingPlansPane";
 import {
+  brandingOfPlaylistPlayingIn,
   groupVersesIntoPlaylistItems,
   type PlaylistItemData,
   type PlaylistManager,
@@ -69,6 +70,7 @@ import { ShareModal } from "../components/ShareModal/shareModal";
 import type { SettingsManager } from "./SettingsManager";
 import type { ScriptureChapterLoader } from "../components/PlaylistItemInlinePreview/PlaylistItemInlinePreview";
 import { toShareableUrl } from "../app/publicLinks";
+import { buildSharedPagePath, parsePlaylistPagePath } from "./SharedPagePath";
 import { shareViaDevice } from "../app/shareViaDevice";
 
 type BibleToolIcon<TContext> = (context: TContext) => JSX.Element | VNode;
@@ -930,10 +932,11 @@ function getDefaultQuickToolbarTools(
             !playlistStepsBeside(context)
         ),
       onSelect: (context) => {
-        const { url, embeddable, copyTitle } = getReaderShareLink(
-          context.readingState
+        const { url, embed, copyTitle } = getReaderShareLink(
+          context.readingState,
+          context.customizationLocator?.value ?? null
         );
-        openShareModal(context, url, undefined, { embeddable, copyTitle });
+        openShareModal(context, url, undefined, { embed, copyTitle });
       },
     },
   ];
@@ -1540,34 +1543,78 @@ function playlistStepsBeside(context: QuickToolContext): boolean {
 }
 
 /**
+ * What a share window's Embed puts on a website: a passage, or a playlist's
+ * page, which a visitor starts the playlist from.
+ */
+export interface ShareEmbed {
+  url: URL;
+  kind: "passage" | "playlist";
+  /**
+   * The Custom Branding the embed opens in, or null for none. Left out, it's
+   * the one the viewer is in.
+   */
+  customizationLocator?: string | null;
+}
+
+/**
  * What Share passes on for a reader as a whole: the address it's showing.
  * That's its passage (`getShareUrl`), except while an extension owns the
  * reader's address, as a playing saved playlist does with its current step;
- * then it's that address, so the link opens the playlist at that step. Such a
- * link isn't a passage, so it can't be embedded, and Copy names it only as a
- * link because any extension can own the address.
+ * then it's that address, so the link opens the playlist at that step.
+ * Embed puts the playlist's own page on a website instead, without the step,
+ * so its visitors start at the beginning. Any other address an extension
+ * owns has nothing to embed. Copy names it only as a link, because any
+ * extension can own the address.
+ *
+ * A playlist's link and embed both open in `activeCustomizationLocator`, the
+ * Custom Branding the viewer is in, else in the playlist's own, matching
+ * `PlaylistManager.getPlaylistShareUrl`.
  */
-export function getReaderShareLink(readingState: BibleReadingState): {
+export function getReaderShareLink(
+  readingState: BibleReadingState,
+  activeCustomizationLocator: string | null
+): {
   url: URL;
-  embeddable: boolean;
+  embed: ShareEmbed | null;
   copyTitle: string;
 } {
   const pathOverride = readingState.getUrlPathOverride();
   if (!pathOverride) {
+    const url = getShareUrl(readingState);
     return {
-      url: getShareUrl(readingState),
-      embeddable: true,
+      url,
+      embed: { url, kind: "passage" },
       copyTitle: i18n.t("share-copy-chapter-link", {
         defaultValue: "Copy chapter link",
       }),
     };
   }
   const { basePath } = readInjectedConfig();
+  const toUrl = (path: string) =>
+    toShareableUrl(new URL(`${basePath}${path}`, window.location.origin));
+  const playlistPage = parsePlaylistPagePath(pathOverride, "");
+  const customizationLocator = playlistPage
+    ? (activeCustomizationLocator ??
+      brandingOfPlaylistPlayingIn(readingState, playlistPage.locator))
+    : null;
   return {
-    url: toShareableUrl(
-      new URL(`${basePath}${pathOverride}`, window.location.origin)
+    url: new URL(
+      withCustomizationParam(toUrl(pathOverride).href, customizationLocator)
     ),
-    embeddable: false,
+    embed: playlistPage
+      ? {
+          url: toUrl(
+            buildSharedPagePath({
+              kind: "playlist",
+              language: playlistPage.language,
+              locator: playlistPage.locator,
+              title: playlistPage.slug,
+            })
+          ),
+          kind: "playlist",
+          customizationLocator,
+        }
+      : null,
     copyTitle: i18n.t("share-copy-link", { defaultValue: "Copy link" }),
   };
 }
@@ -1660,14 +1707,19 @@ export function openShareModal(
   shareUrl: URL,
   shareText?: string,
   /**
-   * `embeddable: false` leaves out Embed, for a link that isn't a passage.
-   * `copyTitle` names what Copy puts on the clipboard.
+   * What Embed offers, when it isn't `shareUrl` as a passage; null leaves
+   * Embed out, for a link with nothing to embed. `copyTitle` names what Copy
+   * puts on the clipboard.
    */
-  options: { embeddable?: boolean; copyTitle?: string } = {}
+  options: { embed?: ShareEmbed | null; copyTitle?: string } = {}
 ) {
   const modals = context.modals;
   const app = context.app;
   if (!modals || !app) return;
+  const embed =
+    options.embed === undefined
+      ? { url: shareUrl, kind: "passage" as const }
+      : options.embed;
 
   // Read now, like the link, as the reader can move on while the sheet is open.
   const title =
@@ -1683,11 +1735,15 @@ export function openShareModal(
         app={app}
         modals={modals}
         session={context.sharedSession ?? null}
-        shareUrl={shareUrl}
-        hideEmbed={options.embeddable === false}
+        shareUrl={embed?.url}
+        embedsPlaylist={embed?.kind === "playlist"}
         copyTitle={options.copyTitle}
         themes={context.embedThemes}
-        customizationLocator={context.customizationLocator}
+        customizationLocator={
+          embed?.customizationLocator !== undefined
+            ? { value: embed.customizationLocator }
+            : context.customizationLocator
+        }
         onClose={() => modals.closeModal(modalId)}
         onShareLink={async () => {
           const url = shareUrl.toString();

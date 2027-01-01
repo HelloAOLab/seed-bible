@@ -1642,6 +1642,7 @@ export function YourContentPane(props: YourContentScreenProps) {
                   playlists={playlists}
                   modals={state.modals}
                   app={state.app}
+                  embedThemes={state.theme?.themes}
                   onPlay={props.onPlayPlaylist}
                   onEdit={props.onEditPlaylist}
                 />

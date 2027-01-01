@@ -27,6 +27,26 @@ const PLAYLIST = {
   updatedAtMs: 1761868800000,
 } as unknown as Playlist;
 
+const CUSTOMIZATION = {
+  id: "customization_1",
+  studioId: "studio-1",
+  name: "Grace Church",
+  defaultVariantId: "variant_1",
+  variants: [
+    {
+      id: "variant_1",
+      name: "Light",
+      baseTheme: "light",
+      themes: {},
+      highlightColors: {},
+      createdAt: 1761868800000,
+      updatedAt: 1761868800000,
+    },
+  ],
+  createdAt: 1761868800000,
+  updatedAt: 1761868800000,
+};
+
 describe("sharing a playlist", () => {
   let container: HTMLDivElement;
   let state: SeedBibleState;
@@ -53,6 +73,7 @@ describe("sharing a playlist", () => {
                 playlists={state.playlists}
                 modals={state.modals}
                 app={state.app}
+                embedThemes={state.theme.themes}
                 onPlay={onPlay}
               />
             </ul>
@@ -100,6 +121,23 @@ describe("sharing a playlist", () => {
     expect(action("Start and share session")).toBeDefined();
   });
 
+  it("offers every theme in Embed, as sharing from the playlist's page does", async () => {
+    await openShareSheet();
+    await act(async () => {
+      action("Embed")!.click();
+    });
+
+    const offered = Array.from(
+      document.body.querySelectorAll<HTMLOptionElement>("select option"),
+      (option) => option.value
+    );
+    const themes = state.theme.themes.value.map((theme) => theme.id);
+    expect(themes.length).toBeGreaterThan(0);
+    for (const id of themes) {
+      expect(offered).toContain(id);
+    }
+  });
+
   it("shows a QR code of the playlist link", async () => {
     await openShareSheet();
     await waitFor(() =>
@@ -134,6 +172,47 @@ describe("sharing a playlist", () => {
       )
     );
     expect(shareActions()).toHaveLength(0);
+  });
+
+  it("shares the playlist in the Custom Branding the viewer is in", async () => {
+    const getData = state.os.getData.bind(state.os);
+    vi.spyOn(state.os, "getData").mockImplementation(
+      (recordName: string, address: string) =>
+        recordName === "studio-1" && address === "customization_1"
+          ? Promise.resolve({
+              success: true,
+              data: CUSTOMIZATION,
+            } as Awaited<ReturnType<typeof getData>>)
+          : getData(recordName, address)
+    );
+    await act(async () => {
+      await state.customizations.loadByLocator("studio-1.customization_1");
+    });
+    expect(state.customizations.activeCustomizationLocator.value).toBe(
+      "studio-1.customization_1"
+    );
+
+    await openShareSheet();
+    await act(async () => {
+      action("Embed")!.click();
+    });
+    expect(
+      document.body.querySelector<HTMLTextAreaElement>(
+        ".sb-share-embed textarea"
+      )?.value
+    ).toContain("customization=studio-1.customization_1");
+    await act(async () => {
+      document.body
+        .querySelector<HTMLButtonElement>(".sb-share-embed-back")!
+        .click();
+    });
+    await act(async () => {
+      action("Copy playlist link")!.click();
+    });
+
+    expect(writeText).toHaveBeenCalledWith(
+      `${state.playlists.getPlaylistUrl(PLAYLIST)}?customization=studio-1.customization_1`
+    );
   });
 
   it("says so when the link can't be copied", async () => {

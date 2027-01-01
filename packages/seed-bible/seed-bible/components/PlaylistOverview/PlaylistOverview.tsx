@@ -28,6 +28,8 @@ export function PlaylistOverview(props: {
   title: string;
   backLabel: string;
   onBack: () => void;
+  /** Shows the back button as a close (X), for a back that ends something. */
+  closeIcon?: boolean;
   /** Shown after the title, e.g. a spinner while playback opens. */
   titleAccessory?: ComponentChild;
   /** Buttons at the header's end, e.g. Share and a menu. */
@@ -70,7 +72,9 @@ export function PlaylistOverview(props: {
         <IconButton
           size="lg"
           className="sb-playlist-page-back"
-          icon={isRtl ? "arrow_forward" : "arrow_back"}
+          icon={
+            props.closeIcon ? "close" : isRtl ? "arrow_forward" : "arrow_back"
+          }
           label={props.backLabel}
           onClick={props.onBack}
         />

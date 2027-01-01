@@ -49,7 +49,13 @@ import { createDiscoverManager } from "@packages/seed-bible/seed-bible/managers/
 import { createAudioPlaybackManager } from "@packages/seed-bible/seed-bible/managers/AudioPlaybackManager";
 import type { AudioPlaybackController } from "@packages/seed-bible/seed-bible/managers/AudioPlaybackManager";
 import { ModalHost } from "@packages/seed-bible/seed-bible/components/ModalHost/ModalHost";
-import { computed, effect, signal, type Signal } from "@preact/signals";
+import {
+  computed,
+  effect,
+  signal,
+  type ReadonlySignal,
+  type Signal,
+} from "@preact/signals";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { stubPageVisibility } from "../testUtils/pageVisibility";
@@ -516,7 +522,8 @@ describe("createPlaylistManager", () => {
     initialHref?: string,
     initialPlaylistPageSeed?: PlaylistPageSeed,
     pickChapter?: (onPick: (bookId: string, chapter: number) => void) => void,
-    findLoadedCustomization?: LoadedCustomizationLookup
+    findLoadedCustomization?: LoadedCustomizationLookup,
+    activeCustomizationLocator?: ReadonlySignal<string | null>
   ) => {
     userId = signal<string | null>(id);
     const os = CasualOSManager();
@@ -577,7 +584,7 @@ describe("createPlaylistManager", () => {
       chats,
       audioPlayback,
       initialPlaylistPageSeed,
-      { pickChapter, findLoadedCustomization }
+      { pickChapter, findLoadedCustomization, activeCustomizationLocator }
     );
     return lastManager;
   };
@@ -1580,6 +1587,37 @@ describe("createPlaylistManager", () => {
         manager.getPlaylistShareUrl(makePlaylist({ title: "Mine" }))
       );
       expect(url.searchParams.has("customization")).toBe(false);
+    });
+
+    it("shares a playlist in the Custom Branding the viewer is in now", async () => {
+      const active = signal<string | null>(null);
+      const manager = makeManager(
+        "user-1",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        active
+      );
+      await flush();
+      const shared = (playlist: Playlist) =>
+        new URL(manager.getPlaylistShareUrl(playlist)).searchParams.get(
+          "customization"
+        );
+      const plain = makePlaylist({ title: "Mine" });
+      const branded = makePlaylist({
+        title: "Holy Week",
+        customizationLocator: "studio-1.grace",
+      });
+
+      active.value = "studio-2.hope";
+      expect(shared(plain)).toBe("studio-2.hope");
+      expect(shared(branded)).toBe("studio-2.hope");
+
+      active.value = null;
+      expect(shared(plain)).toBeNull();
+      expect(shared(branded)).toBe("studio-1.grace");
     });
 
     it("can't make a person's own playlist a draft: it's public once saved", async () => {
@@ -3888,6 +3926,35 @@ describe("createPlaylistManager", () => {
       ).toBe(false);
 
       manager.stopPlaying();
+    });
+
+    it("keeps no history for a playlist played in an embed, which shares the viewer's sign-in", async () => {
+      const manager = makeManager(
+        "user-1",
+        undefined,
+        "https://example.test/en/NIV/genesis/1?embed=minimal"
+      );
+      await flush();
+      recordDataMock.mockClear();
+
+      manager.startPlaying(
+        makePlaylist({
+          items: [
+            { type: "html", html: "a" },
+            { type: "html", html: "b" },
+          ],
+        })
+      );
+      await flush();
+      manager.stopPlaying();
+      await flush();
+
+      expect(manager.userPlaylistHistory.value).toEqual([]);
+      expect(
+        recordDataMock.mock.calls.some(
+          (call) => call[3]?.marker === HISTORY_MARKER
+        )
+      ).toBe(false);
     });
 
     it("skips history when startPlaying is called with history: false", async () => {
@@ -6823,6 +6890,23 @@ describe("createPlaylistManager", () => {
         "playlist_played",
         expect.objectContaining({ playlistId: "plan-1", isCreator: false })
       );
+    });
+
+    it("reports no playback from an embed", async () => {
+      const manager = makeManager(
+        "user-1",
+        undefined,
+        "https://example.test/en/NIV/genesis/1?embed=minimal"
+      );
+      await flush();
+
+      manager.startPlaying(makePlaylist({ authorUserId: "user-1" }));
+
+      expect(mockPosthogCapture).not.toHaveBeenCalledWith(
+        "playlist_played",
+        expect.anything()
+      );
+      manager.stopPlaying();
     });
 
     it("captures playlist_played with isCreator false for a playlist shared by someone else", async () => {

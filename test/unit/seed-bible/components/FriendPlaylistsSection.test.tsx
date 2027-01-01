@@ -142,6 +142,7 @@ describe("FriendPlaylistsSection", () => {
           playlists={playlists}
           modals={modals}
           app={app}
+          embedThemes={signal([])}
         />,
         container
       );

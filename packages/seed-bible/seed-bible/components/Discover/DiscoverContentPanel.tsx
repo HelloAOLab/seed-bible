@@ -802,6 +802,7 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
               playlists={state.playlists}
               modals={state.modals}
               app={state.app}
+              embedThemes={state.theme?.themes}
             />
           )}
 

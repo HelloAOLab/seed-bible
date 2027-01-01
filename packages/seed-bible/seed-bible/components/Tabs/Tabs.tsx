@@ -959,7 +959,10 @@ export function openShareSessionModal(
 function openShareSheetForCurrentTab(state: SeedBibleState) {
   const tab = state.app.selectedTab.value;
   if (!tab) return;
-  const shareLink = getReaderShareLink(tab.readingState);
+  const shareLink = getReaderShareLink(
+    tab.readingState,
+    state.customizations.activeCustomizationLocator.peek()
+  );
   openShareModal(
     {
       readingState: tab.readingState,
@@ -972,7 +975,7 @@ function openShareSheetForCurrentTab(state: SeedBibleState) {
     },
     shareLink.url,
     undefined,
-    { embeddable: shareLink.embeddable, copyTitle: shareLink.copyTitle }
+    { embed: shareLink.embed, copyTitle: shareLink.copyTitle }
   );
 }
 
