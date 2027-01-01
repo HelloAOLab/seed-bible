@@ -184,7 +184,7 @@ describe("Chapter and Verse Guessing Game", () => {
       await import("@packages/seed-bible/seed-bible/i18n/I18nManager");
     const Pane = () => (
       <>
-        {pane()?.header?.()}
+        {pane()?.showHeader && pane()?.header?.()}
         {pane()?.component()}
       </>
     );
@@ -612,6 +612,42 @@ describe("Chapter and Verse Guessing Game", () => {
     await seeText(verseText("BSB", 0));
     expect(state.fiveVerses.translationId.value).toBe("BSB");
     expect(button("Lock in Book GEN 1:16")).toBeDefined();
+  });
+
+  it("has its settings and a way out beside the game on a wide screen", async () => {
+    await open({ query: `five-verses=${TODAY}` });
+    expect(state.app.isMobile.value).toBe(false);
+    expect(pane()!.showHeader).toBe(false);
+    choose();
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>(
+          '.sb-five-verses [aria-label="Close"]'
+        )!
+        .click()
+    );
+    expect(pane()).toBeUndefined();
+    expect(state.fiveVersesTab.tab.value).toBeNull();
+  });
+
+  it("moves them to the title bar when the window gets as narrow as a phone", async () => {
+    const { innerWidth } = window;
+    await open({ query: `five-verses=${TODAY}` });
+    try {
+      act(() => {
+        window.innerWidth = 390;
+        window.dispatchEvent(new Event("resize"));
+      });
+      expect(pane()!.showHeader).toBe(true);
+      expect(
+        container.querySelector('.sb-five-verses [aria-label="Close"]')
+      ).toBeNull();
+      expect(
+        container.querySelectorAll('[aria-label="Game settings"]')
+      ).toHaveLength(1);
+    } finally {
+      window.innerWidth = innerWidth;
+    }
   });
 
   it("makes every book the same size until the player sizes them by length", async () => {

@@ -175,8 +175,8 @@ export interface PaneOpenOptions {
   /**
    * Takes the reader toolbar (the phone's tab bar) off the screen while this
    * fullscreen pane is open, for one that wants the reader's whole attention,
-   * such as a game. The pane's close button is then the way out, so don't pair
-   * it with `showHeader: false`.
+   * such as a game. The pane's close button is then the way out, so one
+   * with `showHeader: false` must have its own.
    */
   hidesToolbar?: boolean;
   /**

@@ -30,6 +30,21 @@
   padding: 1rem 1rem calc(var(--sb-five-verses-bottom) + 1rem);
 }
 
+.sb-five-verses-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.sb-five-verses-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  /* Lines the × itself up with the column, not the space around it. */
+  margin-inline-end: -0.5rem;
+}
+
 .sb-five-verses h3 {
   margin: 0;
   font-size: var(--sb-font-size-18);

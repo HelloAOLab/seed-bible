@@ -6288,6 +6288,8 @@ export function createSeedBibleState(
         icon: renderFiveVersesPaneIcon,
         title: renderFiveVersesPaneTitle,
         header: renderFiveVersesPaneHeader,
+        // On a wide screen the page has these buttons beside the game instead.
+        showHeader: isMobile.value,
         component: renderFiveVersesPane,
         onClose: (reason) => {
           navigation.batchWrites(() => {

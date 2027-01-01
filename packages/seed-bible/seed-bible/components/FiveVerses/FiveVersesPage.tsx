@@ -1,3 +1,4 @@
+import "../visuallyHidden.inline.css";
 import "./FiveVerses.css";
 import { useSignal } from "@preact/signals";
 import { useEffect, useMemo, useRef } from "preact/hooks";
@@ -37,6 +38,7 @@ import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import type { TodayPassageTarget } from "../../managers/TodayManager";
 import { prefersReducedMotion } from "../prefersReducedMotion";
 import { Button } from "../Button/Button";
+import { CloseButton } from "../CloseButton/CloseButton";
 import { Confetti } from "../Confetti/Confetti";
 import { FilterPills } from "../FilterPills/FilterPills";
 import { MaterialIcon } from "../icons";
@@ -50,7 +52,11 @@ import {
   shelfBooks,
 } from "./ChoicePicker";
 import { ChallengeBanner, FiveVersesResults } from "./FiveVersesResults";
-import { gameTranslationId, SharingNotice } from "./FiveVersesSettings";
+import {
+  FiveVersesSettingsButton,
+  gameTranslationId,
+  SharingNotice,
+} from "./FiveVersesSettings";
 
 export const FIVE_VERSES_PANE_ID = "five-verses-pane";
 
@@ -133,6 +139,7 @@ export function FiveVersesPage(props: {
   // A day finished on another device has a result here but none of the guesses.
   const finishedElsewhere = !!result && finished < VERSES_PER_DAY;
 
+  const isMobile = state.app.isMobile.value;
   const pane = useRef<HTMLDivElement>(null);
   useEffect(() => {
     // The next clue or score should be visible even after a very long grid.
@@ -142,6 +149,12 @@ export function FiveVersesPage(props: {
   return (
     <div className="sb-five-verses" ref={pane}>
       <div className="sb-five-verses-inner">
+        {/* A phone has the name and the buttons below in the pane's title bar. */}
+        {!isMobile && (
+          <h2 className="sb-visually-hidden">
+            <FiveVersesPaneTitle />
+          </h2>
+        )}
         <header className="sb-five-verses-header">
           <FilterPills
             aria-label={t("five-verses-mode", { defaultValue: "Which game" })}
@@ -161,6 +174,12 @@ export function FiveVersesPage(props: {
               props.onOpenDate(isPractice ? day : newPracticeGame());
             }}
           />
+          {!isMobile && (
+            <div className="sb-five-verses-controls">
+              <FiveVersesSettingsButton state={state} />
+              <CloseButton onClose={props.onDone} />
+            </div>
+          )}
         </header>
         {challenger &&
           !isPractice &&
