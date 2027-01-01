@@ -2542,6 +2542,17 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
 
   const { t } = useI18n();
 
+  // Settings on a phone is drawn in the drawer. It can be open without the
+  // drawer, and so out of sight, when the window narrowed after it was opened.
+  const closeSettingsDrawer = (): boolean => {
+    if (!sidebar.isSettingsOpen.peek() || !sidebar.isMobileOpen.peek()) {
+      return false;
+    }
+    isMoreMenuOpen.value = false;
+    sidebar.closeSettings();
+    return true;
+  };
+
   // Tapping Today again while its screen is showing closes it, like the You
   // tab. When something covers it (search, chat, More), the tap brings Today
   // back to the front instead.
@@ -2550,15 +2561,24 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       props.state.today.close();
       return;
     }
+    // Only Settings is closed when it's what covers Today: opening Today
+    // afresh would leave the reader in the history as an extra step.
+    if (props.state.today.isOpen.peek() && closeSettingsDrawer()) {
+      return;
+    }
     isMoreMenuOpen.value = false;
     props.state.app.openTodayScreen();
   };
 
   // The "You" tab. Tapping it again while the Profile screen is up closes it,
-  // matching how Search and Tabs toggle.
+  // matching how Search and Tabs toggle. With Settings over Profile, the tap
+  // closes Settings instead, bringing Profile back to the front.
   const openProfileScreen = () => {
     const fromToday = props.state.today.isOpen.peek();
     if (props.state.isProfileOpen.value) {
+      if (closeSettingsDrawer()) {
+        return;
+      }
       props.state.closeProfile();
       return;
     }

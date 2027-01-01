@@ -172,14 +172,14 @@ describe("TodayPane", () => {
 
     it("shows the bell on Welcome only while something is unread", () => {
       const props = setup({ status: "empty", unread: 1 });
-      const bell = q(".sb-today-notifications-button") as HTMLButtonElement;
+      const bell = q(".sb-today-welcome-bell button") as HTMLButtonElement;
       expect(bell).not.toBeNull();
       act(() => bell.click());
       expect(props.notifications!.openFeed).toHaveBeenCalledTimes(1);
 
       act(() => render(null, container));
       setup({ status: "empty", unread: 0 });
-      expect(q(".sb-today-notifications-button")).toBeNull();
+      expect(q(".sb-today-welcome-bell button")).toBeNull();
     });
 
     it("renders the personalized layout, top-aligned, while history loads", () => {
@@ -310,7 +310,7 @@ describe("TodayPane", () => {
     it("shows Welcome without a close button", () => {
       setup({ status: "empty" });
 
-      expect(container.querySelector(".sb-today-close-button")).toBeNull();
+      expect(container.querySelector('button[aria-label="Close"]')).toBeNull();
     });
 
     // The bell is in the personalized layout's header row, which Welcome
@@ -319,7 +319,7 @@ describe("TodayPane", () => {
       setup({ status: "empty" });
 
       expect(
-        container.querySelector(".sb-today-notifications-button")
+        container.querySelector('button[aria-label^="Notifications"]')
       ).toBeNull();
     });
 

@@ -6,7 +6,8 @@ import { useMemo } from "preact/hooks";
 import { useTimeContext } from "./TimeContext";
 import { trimmedOrNull } from "../../managers/Utils";
 import { CloseButton } from "../CloseButton/CloseButton";
-import { NotificationsButton } from "./NotificationsButton";
+import { IconButton } from "../IconButton/IconButton";
+import { NotificationsButton } from "../NotificationsButton/NotificationsButton";
 
 /**
  * Stands in for the name while the greeting is translated, so the finished
@@ -23,9 +24,11 @@ export const Header = (props: {
   login: Pick<LoginManager, "profile">;
   /** Without it there's no bell, as on a showcase page's made-up Today. */
   notifications?: Pick<NotificationsManager, "unreadCount" | "openFeed">;
+  /** Without it there's no settings button, as on a showcase page. */
+  onOpenSettings?: () => void;
   /** Without it there's no close button, for a Today that can't be left. */
   onClose?: () => void;
-  /** Shown before the date and greeting, spanning both lines. */
+  /** Shown before the date and greeting, or before the date alone on a phone. */
   logo?: ComponentChild;
 }) => {
   const username = trimmedOrNull(props.login.profile.value?.name);
@@ -94,18 +97,24 @@ export const Header = (props: {
         {afterName === undefined ? null : <span>{username}</span>}
         {afterName}
       </h1>
-      {props.notifications && (
-        <NotificationsButton notifications={props.notifications} />
-      )}
-      {/* Today's pane has no header bar, so this is the way out. */}
-      {props.onClose && (
-        <CloseButton
-          className="sb-today-close-button"
-          size="lg"
-          look="tinted"
-          onClose={props.onClose}
-        />
-      )}
+      <div className="sb-today-header-actions">
+        {props.onOpenSettings && (
+          <IconButton
+            icon="settings"
+            label={t("settings", { defaultValue: "Settings" })}
+            size="lg"
+            look="tinted"
+            onClick={props.onOpenSettings}
+          />
+        )}
+        {props.notifications && (
+          <NotificationsButton notifications={props.notifications} />
+        )}
+        {/* Today's pane has no header bar, so this is the way out. */}
+        {props.onClose && (
+          <CloseButton size="lg" look="tinted" onClose={props.onClose} />
+        )}
+      </div>
     </div>
   );
 };

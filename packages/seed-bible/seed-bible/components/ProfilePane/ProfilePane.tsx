@@ -20,15 +20,20 @@ import { Spinner } from "../Spinner/Spinner";
 import { useI18n } from "../../i18n";
 import { friendsRowSubtitle } from "../FriendsPane/FriendsPane";
 import "./ProfilePane.css";
+import "../visuallyHidden.inline.css";
 import { ProfileAvatar } from "../ProfileAvatar/ProfileAvatar";
 import { Button } from "../Button/Button";
+import { CloseButton } from "../CloseButton/CloseButton";
 import { IconButton } from "../IconButton/IconButton";
+import { NotificationsButton } from "../NotificationsButton/NotificationsButton";
 import { ProfileMenu } from "./ProfileMenu";
 
 export const PROFILE_PANE_ID = "profile-screen-pane";
 
 export interface ProfileScreenProps {
   state: SeedBibleState;
+  /** Closes Profile, back to the reader. */
+  onClose: () => void;
   /** Opens the "Edit profile" screen (name, location, description). */
   onEditProfile: () => void;
   /** Opens the reading plans pane. */
@@ -49,10 +54,41 @@ export interface ProfileScreenProps {
   onOpenAdmin: () => void;
 }
 
-/** Pane header title. A component so it can call `useI18n`. */
+/** The screen's name. A component so it can call `useI18n`. */
 export function ProfilePaneTitle() {
   const { t } = useI18n();
   return <>{t("profile", { defaultValue: "Profile" })}</>;
+}
+
+/**
+ * The top of the Profile screen: settings, the notifications bell and the
+ * way out, as on Today. The pane has no header bar, and its name is only for
+ * screen readers.
+ */
+function ProfileHeader(props: { state: SeedBibleState; onClose: () => void }) {
+  const { t } = useI18n();
+  return (
+    <div className="sb-profile-header">
+      <h1 className="sb-visually-hidden">
+        <ProfilePaneTitle />
+      </h1>
+      {/* Settings opens in the sidebar, which compact embeds don't have. */}
+      {props.state.app.isCompactEmbed.value ? null : (
+        <IconButton
+          icon="settings"
+          label={t("settings", { defaultValue: "Settings" })}
+          size="lg"
+          look="tinted"
+          onClick={() => props.state.openSettings()}
+        />
+      )}
+      {/* Embeds have no notifications list for it to open. */}
+      {props.state.app.isMinimalEmbed.value ? null : (
+        <NotificationsButton notifications={props.state.notifications} />
+      )}
+      <CloseButton size="lg" look="tinted" onClose={props.onClose} />
+    </div>
+  );
 }
 
 /** What the reading-plans card shows, once a plan in progress has been found. */
@@ -469,6 +505,7 @@ export function ProfilePane(props: ProfileScreenProps) {
     return (
       <div className="sb-profile-screen">
         <div className="sb-profile-content">
+          <ProfileHeader state={state} onClose={props.onClose} />
           <div className="sb-profile-identity">
             <span className="sb-profile-avatar" aria-hidden="true">
               <MaterialIcon>account_circle</MaterialIcon>
@@ -507,6 +544,7 @@ export function ProfilePane(props: ProfileScreenProps) {
   return (
     <div className="sb-profile-screen">
       <div className="sb-profile-content">
+        <ProfileHeader state={state} onClose={props.onClose} />
         <div className="sb-profile-identity">
           {/*
            * Editing is a pencil in the corner of the card rather than a

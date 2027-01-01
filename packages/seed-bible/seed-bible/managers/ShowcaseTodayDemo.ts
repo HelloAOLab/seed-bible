@@ -353,6 +353,8 @@ export function createShowcaseTodayDemo(options: {
       onClose: undefined,
       // The bell would show, and open, the visitor's own notifications.
       notifications: undefined,
+      // Settings opens in the app's sidebar, which a showcase page doesn't have.
+      onOpenSettings: undefined,
       onOpenBookSelector: () =>
         options.onOpenPassage({
           bookId: passage.book,

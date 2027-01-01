@@ -1,6 +1,6 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { NotificationsButton } from "@packages/seed-bible/seed-bible/components/TodayPane/NotificationsButton";
+import { NotificationsButton } from "@packages/seed-bible/seed-bible/components/NotificationsButton/NotificationsButton";
 import type { NotificationsManager } from "@packages/seed-bible/seed-bible/managers/NotificationsManager";
 import {
   notificationsHarness,
@@ -35,11 +35,8 @@ describe("NotificationsButton", () => {
       render(<NotificationsButton notifications={notifications} />, container)
     );
   };
-  const bell = () =>
-    container.querySelector<HTMLButtonElement>(
-      ".sb-today-notifications-button"
-    )!;
-  const badge = () => container.querySelector(".sb-today-notifications-badge");
+  const bell = () => container.querySelector<HTMLButtonElement>("button")!;
+  const badge = () => container.querySelector(".sb-notifications-badge");
   /** Friend requests from `count` different people. */
   const requestsFrom = (count: number) => {
     for (let i = 0; i < count; i++) {

@@ -1030,6 +1030,8 @@ export interface SeedBibleState {
 
   /** True when the Profile screen is showing. */
   isProfileOpen: ReadonlySignal<boolean>;
+  /** Opens Settings, over whatever screen is showing. */
+  openSettings: () => void;
   /** Opens the Profile screen (reflected in the URL as `?profile=open`). */
   openProfile: (options?: { fromToday?: boolean }) => void;
   /** Closes the Profile screen (clears `profile` from the URL). */
@@ -4971,6 +4973,16 @@ export function createSeedBibleState(
       });
     });
   };
+  const openSettings = () => {
+    // One history entry, so a single Back leaves Settings.
+    navigation.batchWrites(() => {
+      sidebar.openSettings();
+      // On a phone Settings is drawn in the drawer, which has to open too.
+      if (isMobile.peek()) {
+        sidebar.openSidebar();
+      }
+    });
+  };
   const openTodayScreen = () => {
     sidebar.closeSearchPanel();
     sidebar.closeChatPanel();
@@ -5541,6 +5553,7 @@ export function createSeedBibleState(
     createLibraryReadingPlan,
     editLibraryReadingPlan,
     isProfileOpen,
+    openSettings,
     openProfile,
     closeProfile,
     restoreProfileReturnTarget,
@@ -5825,6 +5838,7 @@ export function createSeedBibleState(
     onOpenProfile: (userId) => openPersonProfile(state, userId),
     onOpenBookSelector: openTodayBookSelector,
     onTakeTour: () => tutorial.acceptPrompt(),
+    onOpenSettings: openSettings,
     onClose: () => today.close(),
     onClaimSample: contentImportService
       ? () => {
@@ -5837,7 +5851,13 @@ export function createSeedBibleState(
   function getTodayScreenProps(): TodayScreenProps {
     return todayScreenProps;
   }
-  const renderTodayPane = () => <TodayPane {...todayScreenProps} />;
+  const renderTodayPane = () => (
+    <TodayPane
+      {...todayScreenProps}
+      // Settings opens in the sidebar, which compact embeds don't have.
+      onOpenSettings={isCompactEmbed.value ? undefined : openSettings}
+    />
+  );
   const renderTodayPaneTitle = () => <TodayPaneTitle />;
 
   effect(() => {
@@ -5856,11 +5876,11 @@ export function createSeedBibleState(
     }
   });
 
-  // The notifications list, opened from Today's bell, is a modal over whatever
-  // is showing, mirrored from `notifications.isFeedOpen` (and so from
-  // `?notifications=open`). It waits for the first render (`tabsRestored`):
-  // the server never shows the list, so a client whose first render did would
-  // no longer match the server's HTML.
+  // The notifications list, opened from the bell on Today or Profile, is a
+  // modal over whatever is showing, mirrored from `notifications.isFeedOpen`
+  // (and so from `?notifications=open`). It waits for the first render
+  // (`tabsRestored`): the server never shows the list, so a client whose first
+  // render did would no longer match the server's HTML.
   effect(() => {
     const open =
       tabsRestored.value &&
@@ -5982,6 +6002,7 @@ export function createSeedBibleState(
   const renderProfilePane = () => (
     <ProfilePane
       state={state}
+      onClose={closeProfile}
       onEditProfile={openEditProfile}
       onOpenReadingPlans={openReadingPlansFromProfile}
       onOpenPlaylistHistory={openPlaylistHistory}
@@ -6000,6 +6021,8 @@ export function createSeedBibleState(
         placement: "fullscreen",
         title: renderProfilePaneTitle,
         component: renderProfilePane,
+        // Profile draws its own buttons, close included.
+        showHeader: false,
       });
     } else {
       panes.closePane(PROFILE_PANE_ID); // no-op when already closed

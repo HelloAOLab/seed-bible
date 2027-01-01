@@ -5672,6 +5672,48 @@ describe("BibleReaderToolbar — the mobile bottom tab bar", () => {
     expect(isActive("Bible")).toBe(false);
   });
 
+  it("brings Profile back to the front, not closed, when Settings covers it", async () => {
+    const { state } = await renderToolbar();
+    await tap(tabButton("You")!);
+    await act(async () => state.openSettings());
+    expect(state.sidebar.isSettingsOpen.value).toBe(true);
+
+    await tap(tabButton("You")!);
+
+    expect(state.sidebar.isSettingsOpen.value).toBe(false);
+    expect(state.sidebar.isMobileOpen.value).toBe(false);
+    expect(state.isProfileOpen.value).toBe(true);
+
+    await tap(tabButton("You")!);
+    expect(state.isProfileOpen.value).toBe(false);
+  });
+
+  it("closes Profile in one tap when Settings is open but out of sight", async () => {
+    const { state } = await renderToolbar();
+    await tap(tabButton("You")!);
+    // As when Settings was opened in a wide window that then narrowed.
+    await act(async () => state.sidebar.openSettings());
+    expect(state.sidebar.isMobileOpen.value).toBe(false);
+
+    await tap(tabButton("You")!);
+
+    expect(state.isProfileOpen.value).toBe(false);
+  });
+
+  it("brings Today back from behind Settings in one step of history", async () => {
+    const { state } = await renderToolbar();
+    await tap(tabButton("Today")!);
+    await act(async () => state.openSettings());
+    const entries = window.history.length;
+
+    await tap(tabButton("Today")!);
+
+    expect(state.sidebar.isSettingsOpen.value).toBe(false);
+    expect(state.sidebar.isMobileOpen.value).toBe(false);
+    expect(state.today.isOpen.value).toBe(true);
+    expect(window.history.length).toBe(entries + 1);
+  });
+
   it("closes Chat when opening Saves from More", async () => {
     const { state } = await renderToolbar({ chatFirst: true });
 

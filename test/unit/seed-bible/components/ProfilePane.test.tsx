@@ -29,6 +29,12 @@ interface StateOptions {
   isAdmin?: boolean;
   /** How many friend requests are waiting for an answer. */
   incomingRequestCount?: number;
+  /** Whether the app is drawn in a frame on someone's page. */
+  isEmbed?: boolean;
+  /** An embed drawn without the app's sidebar. */
+  isCompactEmbed?: boolean;
+  /** How many notifications the bell counts as unread. */
+  unreadCount?: number;
   /** Plan metadata, full plans and progress, as the manager would hold them. */
   plans?: {
     metas: ReadingPlanMetadata[];
@@ -157,6 +163,8 @@ function createState(options: StateOptions = {}) {
 
   const logout = vi.fn(async () => {});
   const login = vi.fn(async () => null);
+  const openFeed = vi.fn(() => {});
+  const openSettings = vi.fn(() => {});
 
   const state = {
     login: {
@@ -179,8 +187,17 @@ function createState(options: StateOptions = {}) {
     playlists: {
       userPlaylistHistory: signal(options.playlistHistory ?? []),
     },
+    notifications: {
+      unreadCount: signal(options.unreadCount ?? 0),
+      openFeed,
+    },
+    openSettings,
     os: { connectionId: "conn-1" },
-    app: { toast: vi.fn() },
+    app: {
+      toast: vi.fn(),
+      isMinimalEmbed: signal(options.isEmbed ?? false),
+      isCompactEmbed: signal(options.isCompactEmbed ?? false),
+    },
     admin: { hasAccess: signal(options.isAdmin ?? false) },
     friends: {
       friendIds: signal(options.friendIds ?? []),
@@ -193,11 +210,12 @@ function createState(options: StateOptions = {}) {
     },
   } as unknown as SeedBibleState;
 
-  return { state, logout, login };
+  return { state, logout, login, openFeed, openSettings };
 }
 
 describe("ProfilePane", () => {
   let container: HTMLDivElement;
+  let onClose: Mock<() => void>;
   let onEditProfile: Mock<() => void>;
   let onOpenReadingPlans: Mock<() => void>;
   let onOpenPlaylistHistory: Mock<() => void>;
@@ -211,6 +229,7 @@ describe("ProfilePane", () => {
   beforeEach(() => {
     container = document.createElement("div");
     document.body.appendChild(container);
+    onClose = vi.fn(() => {});
     onEditProfile = vi.fn(() => {});
     onOpenReadingPlans = vi.fn(() => {});
     onOpenPlaylistHistory = vi.fn(() => {});
@@ -230,6 +249,7 @@ describe("ProfilePane", () => {
       render(
         <ProfilePane
           state={state}
+          onClose={onClose}
           onEditProfile={onEditProfile}
           onOpenReadingPlans={onOpenReadingPlans}
           onOpenPlaylistHistory={onOpenPlaylistHistory}
@@ -242,6 +262,74 @@ describe("ProfilePane", () => {
       );
     });
   }
+
+  describe.each([
+    { who: "signed in", userId: "user-1" },
+    { who: "signed out", userId: null },
+  ])("the header, $who", ({ userId }) => {
+    const button = (label: string) =>
+      container.querySelector<HTMLButtonElement>(
+        `button[aria-label="${label}"]`
+      )!;
+
+    it("names the screen for screen readers only", () => {
+      renderPane(createState({ userId }).state);
+
+      const heading = container.querySelector("h1");
+      expect(heading?.textContent).toBe("Profile");
+      expect(heading?.classList.contains("sb-visually-hidden")).toBe(true);
+    });
+
+    it("opens notifications from the bell, which counts the unread ones", () => {
+      const { state, openFeed } = createState({ userId, unreadCount: 3 });
+      renderPane(state);
+
+      const bell = button("Notifications, 3 unread");
+      expect(bell.textContent).toContain("3");
+      act(() => bell.click());
+
+      expect(openFeed).toHaveBeenCalledTimes(1);
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it("has no bell in an embed, where the list never opens", () => {
+      renderPane(createState({ userId, isEmbed: true }).state);
+
+      expect(
+        container.querySelector('button[aria-label^="Notifications"]')
+      ).toBeNull();
+      expect(button("Close")).not.toBeNull();
+    });
+
+    it("has no settings button in a compact embed, which has no sidebar", () => {
+      renderPane(
+        createState({ userId, isEmbed: true, isCompactEmbed: true }).state
+      );
+
+      expect(
+        container.querySelector('button[aria-label="Settings"]')
+      ).toBeNull();
+      expect(button("Close")).not.toBeNull();
+    });
+
+    it("opens Settings from its button", () => {
+      const { state, openSettings } = createState({ userId });
+      renderPane(state);
+
+      act(() => button("Settings").click());
+
+      expect(openSettings).toHaveBeenCalledTimes(1);
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it("closes from its close button", () => {
+      renderPane(createState({ userId }).state);
+
+      act(() => button("Close").click());
+
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+  });
 
   it("shows the signed-in user's name", () => {
     const { state } = createState({ name: "Craig Anders" });

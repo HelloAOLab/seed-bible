@@ -6,6 +6,7 @@ import {
   type SeedBibleState,
 } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import { TODAY_PANE_ID } from "@packages/seed-bible/seed-bible/managers/TodayManager";
+import { NOTIFICATIONS_MODAL_ID } from "@packages/seed-bible/seed-bible/components/NotificationsFeed/NotificationsFeed";
 import { PROFILE_PANE_ID } from "@packages/seed-bible/seed-bible/components/ProfilePane/ProfilePane";
 import { PLAYLIST_HISTORY_PANE_ID } from "@packages/seed-bible/seed-bible/components/PlaylistHistoryPane/PlaylistHistoryPane";
 import { EXTENSIONS_PANE_ID } from "@packages/seed-bible/seed-bible/components/ExtensionsPage/ExtensionsPage";
@@ -5531,6 +5532,111 @@ describe("editors opened from Profile and Your content", () => {
   function playlistEditorBack() {
     return container.querySelector(".sb-pe-panel-header .sb-pe-back");
   }
+
+  // Profile draws its own close button, so a header bar would be a second one.
+  it("leaves Profile for the reader from its own close button", async () => {
+    const state = await signedInDesktopState();
+    state.openProfile();
+    await renderPane(state, PROFILE_PANE_ID);
+
+    const pane = state.panes.panes.value.find(
+      (item) => item.id === PROFILE_PANE_ID
+    );
+    expect(pane?.showHeader).toBe(false);
+
+    click(container.querySelector('button[aria-label="Close"]'));
+
+    expect(state.isProfileOpen.value).toBe(false);
+    expect(state.panes.panes.value).toEqual([]);
+  });
+
+  it("opens notifications over Profile, and goes back to Profile", async () => {
+    const state = await signedInDesktopState();
+    state.app.hydrateFromStorage();
+    state.openProfile();
+    await renderPane(state, PROFILE_PANE_ID);
+    const listIsOpen = () =>
+      state.modals.modals.value.some(
+        (modal) => modal.id === NOTIFICATIONS_MODAL_ID
+      );
+
+    click(container.querySelector('button[aria-label^="Notifications"]'));
+
+    await waitFor(listIsOpen);
+    expect(state.isProfileOpen.value).toBe(true);
+
+    window.history.back();
+
+    await waitFor(() => !listIsOpen());
+    expect(state.isProfileOpen.value).toBe(true);
+    expect(state.panes.panes.value.map((pane) => pane.id)).toEqual([
+      PROFILE_PANE_ID,
+    ]);
+  });
+
+  it.each([
+    { layout: "phone", width: 390, usesDrawer: true },
+    { layout: "desktop", width: 1200, usesDrawer: false },
+  ])(
+    "opens Settings over Profile on a $layout, in one step back",
+    async ({ width, usesDrawer }) => {
+      const state = await signedInDesktopState();
+      (state.app.viewportWidth as unknown as { value: number }).value = width;
+      state.openProfile();
+      await renderPane(state, PROFILE_PANE_ID);
+      const entries = window.history.length;
+
+      click(container.querySelector('button[aria-label="Settings"]'));
+
+      expect(state.sidebar.isSettingsOpen.value).toBe(true);
+      expect(state.sidebar.isMobileOpen.value).toBe(usesDrawer);
+      expect(state.isProfileOpen.value).toBe(true);
+      expect(window.history.length).toBe(entries + 1);
+    }
+  );
+
+  it("goes Back to Settings, not the tabs list, after closing it on a phone", async () => {
+    const state = await signedInDesktopState();
+    (state.app.viewportWidth as unknown as { value: number }).value = 390;
+    state.openProfile();
+    state.openSettings();
+    const entries = window.history.length;
+
+    state.sidebar.closeSettings();
+
+    expect(state.sidebar.isMobileOpen.value).toBe(false);
+    expect(window.history.length).toBe(entries + 1);
+
+    window.history.back();
+
+    await waitFor(() => state.sidebar.isMobileOpen.value);
+    expect(state.sidebar.isSettingsOpen.value).toBe(true);
+  });
+
+  it.each([
+    { embed: "minimal", hasSettings: false },
+    { embed: "showcase-desktop", hasSettings: true },
+  ])(
+    "offers Settings on Today in an embed=$embed frame: $hasSettings",
+    async ({ embed, hasSettings }) => {
+      jsdom.reconfigure({
+        url: `https://example.com/en/today?embed=${embed}`,
+      });
+      const state = await signedInDesktopState();
+      // The Welcome screen, for someone with no reading yet, has no buttons.
+      vi.spyOn(state.today.readingHistory, "value", "get").mockReturnValue({
+        status: "loading",
+      } as never);
+      await renderPane(state, TODAY_PANE_ID);
+
+      expect(
+        container.querySelector('button[aria-label="Close"]')
+      ).not.toBeNull();
+      expect(
+        container.querySelector('button[aria-label="Settings"]') !== null
+      ).toBe(hasSettings);
+    }
+  );
 
   // Docked rather than fullscreen, so a plan being built can take verses
   // picked in the reader, the way the playlist editor can.

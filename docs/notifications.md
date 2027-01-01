@@ -3,7 +3,7 @@
 How Seed Bible tells people that something happened while they weren't looking:
 a friend request, a new release, and in time many other things.
 
-**In short.** A bell on the Today screen opens a list of notifications. Each one
+**In short.** A bell on Today and Profile opens a list of notifications. Each one
 can be acted on (accept a friend request) or dismissed. A toast announces new
 ones, including right after signing in. People who turn on push notifications
 on a device also get them on that device's lock screen, even when Seed Bible
@@ -59,7 +59,7 @@ _source_ (section 3) plus a row in the feed.
 | Types, sources, read/dismiss state, toast rules          | `managers/NotificationsManager.tsx`                      |
 | Stored state format and merging                          | `managers/NotificationState.ts`                          |
 | Push on this device: permission, subscription, sending   | `managers/PushNotificationsManager.tsx`                  |
-| Bell and unread badge on Today                           | `components/TodayPane/NotificationsButton.tsx`           |
+| Bell and unread badge on Today and Profile               | `components/NotificationsButton/`                        |
 | The list itself                                          | `components/NotificationsFeed/`                          |
 | The "get notifications on this device" card in the list  | `components/NotificationsFeed/PushNotificationsCard.tsx` |
 | Push relay on our server                                 | `server/notifications.ts`                                |

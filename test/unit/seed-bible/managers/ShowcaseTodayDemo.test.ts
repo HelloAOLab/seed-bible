@@ -262,6 +262,8 @@ describe("createShowcaseTodayDemo", () => {
     // Nor does the made-up reader get the visitor's own notifications.
     expect(screen.notifications).toBeDefined();
     expect(demo.props.notifications).toBeUndefined();
+    // A showcase page has no sidebar for Settings to open in.
+    expect(demo.props.onOpenSettings).toBeUndefined();
 
     demo.props.onOpenBookSelector();
     expect(onOpenPassage).toHaveBeenCalledWith({ bookId: "ROM", chapter: 8 });
