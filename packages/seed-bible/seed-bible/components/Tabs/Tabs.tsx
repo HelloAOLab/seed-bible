@@ -30,6 +30,7 @@ import {
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import { MaterialIcon, StarIcon } from "../../components/icons";
 import { CustomizableIcon } from "../CustomizableIcon/CustomizableIcon";
+import { PaneLayoutPreview } from "../PaneLayoutPreview/PaneLayoutPreview";
 import { SettingsPage } from "../../components/SettingsPage/SettingsPage";
 import { ShareModal } from "../ShareModal/shareModal";
 import {
@@ -56,6 +57,7 @@ import {
 import { safeLocalStorage } from "../../app/localStorage";
 import { shareViaDevice } from "../../app/shareViaDevice";
 import { useI18n } from "../../i18n/I18nManager";
+import { formatList } from "../../i18n/I18nContext";
 import {
   handleGridKeyNav,
   handleHorizontalListKeyNav,
@@ -132,25 +134,6 @@ interface TabsHeaderProps {
 
 interface SettingsProps {
   state: SeedBibleState;
-}
-
-function renderLayoutPreview(layoutId: TabSlotLayoutId) {
-  const slotCount =
-    TAB_SLOT_LAYOUT_OPTIONS.find((layout) => layout.id === layoutId)
-      ?.slotCount ?? 1;
-
-  return (
-    <div className="sb-pane-layout-preview" data-layout={layoutId}>
-      {Array.from({ length: slotCount }, (_, index) => (
-        <div
-          key={`${layoutId}-${index + 1}`}
-          className={`sb-pane-layout-preview-cell sb-pane-layout-preview-cell-${index + 1}`}
-        >
-          {index + 1}
-        </div>
-      ))}
-    </div>
-  );
 }
 
 const HIGHLIGHT_DURATION_OPTIONS: { label: string; value: number | null }[] = [
@@ -1130,7 +1113,7 @@ export function TabsHeader(props: TabsHeaderProps) {
                         aria-checked={paneLayout === layout.id}
                         aria-label={layout.label}
                       >
-                        {renderLayoutPreview(layout.id)}
+                        <PaneLayoutPreview layoutId={layout.id} />
                       </button>
                     </TooltipTrigger>
                   ))}
@@ -1421,6 +1404,40 @@ function isTabPlayingAudio(state: SeedBibleState, tab: ReaderTab): boolean {
   );
 }
 
+/**
+ * The panes showing `tab`, counted from 1 in the layout's order. Empty when
+ * only one pane is on screen, since there's nothing to tell apart. Usually one
+ * pane, but the same tab can be put in several.
+ */
+function getPanesShowingTab(state: SeedBibleState, tab: ReaderTab): number[] {
+  const slots = state.app.effectiveSlots.value;
+  if (slots.length < 2) return [];
+  return slots.flatMap((slot, index) =>
+    slot.tab?.id === tab.id ? [index + 1] : []
+  );
+}
+
+/** "Pane 2 of 3", or "Panes 1 and 2 of 3" for a tab in several. */
+function tabPanesLabel(
+  state: SeedBibleState,
+  panes: number[],
+  t: (key: string, options?: Record<string, unknown>) => string,
+  language: string
+): string {
+  const total = state.app.effectiveSlots.value.length;
+  return panes.length === 1
+    ? t("tab-in-pane", {
+        pane: panes[0],
+        total,
+        defaultValue: "Pane {{pane}} of {{total}}",
+      })
+    : t("tab-in-panes", {
+        panes: formatList(panes.map(String), language),
+        total,
+        defaultValue: "Panes {{panes}} of {{total}}",
+      });
+}
+
 function TabRow(props: TabRowProps) {
   const { state, tab, isSelected, closeLayoutMenu, panelsEnabled } = props;
 
@@ -1435,7 +1452,10 @@ function TabRow(props: TabRowProps) {
   }
 
   const { app, saves, bookmarks } = state;
-  const { t } = useI18n();
+  const { t, language } = useI18n();
+  const panes = getPanesShowingTab(state, tab);
+  const panesLabel =
+    panes.length > 0 ? tabPanesLabel(state, panes, t, language) : null;
 
   // One small ribbon in the color of the most recently moved bookmark here;
   // several colors at this size would be unreadable.
@@ -1484,52 +1504,67 @@ function TabRow(props: TabRowProps) {
         }}
         className={`sb-tab-button`}
       >
-        {/* Only the label takes the translation's direction — the row itself
-            stays in the UI direction, or an English translation would pin the
-            whole card to LTR inside an otherwise RTL sidebar. */}
-        <div
-          className="sb-tab-main-content"
-          dir={tab.readingState.translation.value?.textDirection ?? "auto"}
-        >
-          <span className="sb-tab-main-title">{title}</span>
-          <span className="sb-tab-main-sep" aria-hidden="true">
-            •
-          </span>
-          <span className="sb-tab-main-translation">{shortSubTitle}</span>
-          {isChapterSaved && !tab.sharedSession && (
-            <span
-              className="sb-tab-saved-marker"
-              role="img"
-              aria-label={t("tab-chapter-saved", {
-                defaultValue: "Chapter saved",
-              })}
-              title={t("tab-chapter-saved", {
-                defaultValue: "Chapter saved",
-              })}
-            >
-              <SaveStarIcon isSaved size={12} />
+        <div className="sb-tab-main-line">
+          {/* Only the label takes the translation's direction — the row itself
+              stays in the UI direction, or an English translation would pin the
+              whole card to LTR inside an otherwise RTL sidebar. */}
+          <div
+            className="sb-tab-main-content"
+            dir={tab.readingState.translation.value?.textDirection ?? "auto"}
+          >
+            <span className="sb-tab-main-title">{title}</span>
+            <span className="sb-tab-main-sep" aria-hidden="true">
+              •
             </span>
-          )}
-          {frontBookmark && (
+            <span className="sb-tab-main-translation">{shortSubTitle}</span>
+            {isChapterSaved && !tab.sharedSession && (
+              <span
+                className="sb-tab-saved-marker"
+                role="img"
+                aria-label={t("tab-chapter-saved", {
+                  defaultValue: "Chapter saved",
+                })}
+                title={t("tab-chapter-saved", {
+                  defaultValue: "Chapter saved",
+                })}
+              >
+                <SaveStarIcon isSaved size={12} />
+              </span>
+            )}
+            {frontBookmark && (
+              <span
+                className="sb-tab-bookmark-marker"
+                role="img"
+                aria-label={bookmarkButtonLabel(t, bookmarksHere)}
+                title={bookmarkButtonLabel(t, bookmarksHere)}
+              >
+                <BookmarkGlyph colorId={frontBookmark.colorId} size={12} />
+              </span>
+            )}
+            {isPlayingAudio && (
+              <MaterialIcon
+                className="sb-tab-audio-icon"
+                role="img"
+                aria-label={t("tab-playing-audio", {
+                  defaultValue: "Playing audio",
+                })}
+              >
+                volume_up
+              </MaterialIcon>
+            )}
+          </div>
+          {panesLabel && (
             <span
-              className="sb-tab-bookmark-marker"
+              className="sb-tab-pane-icon"
               role="img"
-              aria-label={bookmarkButtonLabel(t, bookmarksHere)}
-              title={bookmarkButtonLabel(t, bookmarksHere)}
+              aria-label={panesLabel}
+              title={panesLabel}
             >
-              <BookmarkGlyph colorId={frontBookmark.colorId} size={12} />
+              <PaneLayoutPreview
+                layoutId={app.effectiveSlotLayout.value}
+                filledPanes={panes}
+              />
             </span>
-          )}
-          {isPlayingAudio && (
-            <MaterialIcon
-              className="sb-tab-audio-icon"
-              role="img"
-              aria-label={t("tab-playing-audio", {
-                defaultValue: "Playing audio",
-              })}
-            >
-              volume_up
-            </MaterialIcon>
           )}
         </div>
 
@@ -2691,7 +2726,7 @@ export function Tabs(props: TabsProps) {
   const panelsEnabled = app.panelsEnabled.value && !app.isMobile.value;
   const isSavesFilterActive = saves.isFilterActive.value;
   const isBookmarksPanelOpen = bookmarks.isPanelOpen.value;
-  const { t } = useI18n();
+  const { t, language } = useI18n();
 
   // The toggle draws the same stack as the reader's button, but for all of
   // the user's bookmarks: most recently moved in front, at most three shown.
@@ -2713,7 +2748,8 @@ export function Tabs(props: TabsProps) {
           const session = tab.sharedSession;
           const sessionUsers = session?.connectedUsers.value ?? [];
           const isPlayingAudio = isTabPlayingAudio(state, tab);
-          const label =
+          const panes = getPanesShowingTab(state, tab);
+          const titleLabel =
             session && sessionUsers.length > 0
               ? t("collapsed-tab-shared-label", {
                   title: fullTitle,
@@ -2721,6 +2757,14 @@ export function Tabs(props: TabsProps) {
                   defaultValue: "{{title}} — shared session, {{count}} present",
                 })
               : fullTitle;
+          const label =
+            panes.length > 0
+              ? t("collapsed-tab-pane-label", {
+                  label: titleLabel,
+                  pane: tabPanesLabel(state, panes, t, language),
+                  defaultValue: "{{label}} — {{pane}}",
+                })
+              : titleLabel;
 
           return (
             <TooltipTrigger key={tab.id} label={fullTitle}>
@@ -2743,6 +2787,14 @@ export function Tabs(props: TabsProps) {
                 }
               >
                 <span className="sb-collapsed-tab-title">{shortTitle}</span>
+                {panes.length > 0 && (
+                  <span className="sb-tab-pane-icon">
+                    <PaneLayoutPreview
+                      layoutId={app.effectiveSlotLayout.value}
+                      filledPanes={panes}
+                    />
+                  </span>
+                )}
                 {isPlayingAudio && (
                   <MaterialIcon
                     className="sb-collapsed-tab-audio-icon"

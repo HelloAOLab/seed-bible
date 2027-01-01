@@ -24,6 +24,7 @@
   - When Seed Bible is updated, a notice links to what's new in that version.
   - Turn on push notifications to get friend requests on your phone or computer even when Seed Bible is closed. On iPhone and iPad this needs Seed Bible added to the Home Screen.
 - Let the MCP server create, edit, publish and delete reading plans, in your account or a Custom Branding's content library. ([#2509](https://github.com/HelloAOLab/seed-bible/pull/2509))
+- See which pane each tab is in when several are open: a small icon on the tab shows the pane layout with that tab's pane filled in. ([#2370](https://github.com/HelloAOLab/seed-bible/issues/2370))
 
 ### 🔧 Changed
 
