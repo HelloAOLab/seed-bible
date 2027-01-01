@@ -1,9 +1,6 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import {
-  CustomizationEditPane,
-  CustomizationEditPaneActions,
-} from "@packages/seed-bible/seed-bible/components/CustomizationEditPane/CustomizationEditPane";
+import { CustomizationEditPane } from "@packages/seed-bible/seed-bible/components/CustomizationEditPane/CustomizationEditPane";
 import type { SeedBibleCustomization } from "@packages/seed-bible/seed-bible/managers/CustomizationsManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import { createCustomizationEditorState } from "../testUtils/customizationEditorState";
@@ -165,36 +162,6 @@ describe("CustomizationEditPane layout", () => {
         () => document.querySelector(".sb-color-picker-backdrop") === null
       );
       expect(raised()).toBeNull();
-    });
-
-    it("says so when the Custom Branding link can't be copied", async () => {
-      renderEditor({ isMobile: false });
-      const toast = vi.spyOn(state.app, "toast");
-      Object.defineProperty(navigator, "clipboard", {
-        configurable: true,
-        value: { writeText: () => Promise.reject(new Error("Denied")) },
-      });
-      vi.spyOn(console, "error").mockImplementation(() => {});
-      const actions = document.createElement("div");
-      document.body.appendChild(actions);
-      try {
-        act(() => {
-          render(<CustomizationEditPaneActions state={state} />, actions);
-        });
-        click(
-          Array.from(actions.querySelectorAll("button")).find((button) =>
-            button.textContent?.includes("Share")
-          )
-        );
-        await waitFor(() => toast.mock.calls.length > 0);
-      } finally {
-        render(null, actions);
-        actions.remove();
-      }
-
-      expect(toast).toHaveBeenCalledWith(
-        "Couldn't copy the Custom Branding link"
-      );
     });
   });
 

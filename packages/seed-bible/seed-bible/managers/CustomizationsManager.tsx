@@ -98,6 +98,26 @@ function resolveDefaultVariant(
   );
 }
 
+/**
+ * The variant an embed whose link asks for `linkThemeId` shows, or `undefined`
+ * when none goes with that theme and the embed shows the default instead.
+ */
+export function resolveEmbedVariant(
+  customization: SeedBibleCustomization,
+  linkThemeId: string
+): CustomizationThemeVariant | undefined {
+  const byId = (id: string | undefined) =>
+    id ? customization.variants.find((v) => v.id === id) : undefined;
+  const fallbackDefault = byId(customization.defaultVariantId);
+  return (
+    byId(getSchemeDefaultVariantId(customization, linkThemeId)) ??
+    (fallbackDefault?.baseTheme === linkThemeId
+      ? fallbackDefault
+      : undefined) ??
+    customization.variants.find((variant) => variant.baseTheme === linkThemeId)
+  );
+}
+
 function withExtensionSensitiveProxy(
   customization: SeedBibleCustomization,
   extensionId: string,
@@ -1347,16 +1367,7 @@ export function createCustomizationsManager(
     // The embed link names the theme. A saved variant pick would leave the
     // preview on one look no matter which theme the link asked for.
     if (isMinimalEmbed.value) {
-      const linkThemeId = appSchemeThemeId.value;
-      const fallbackDefault = byId(customization.defaultVariantId);
-      const linked =
-        byId(getSchemeDefaultVariantId(customization, linkThemeId)) ??
-        (fallbackDefault?.baseTheme === linkThemeId
-          ? fallbackDefault
-          : undefined) ??
-        customization.variants.find(
-          (variant) => variant.baseTheme === linkThemeId
-        );
+      const linked = resolveEmbedVariant(customization, appSchemeThemeId.value);
       if (linked) {
         return linked;
       }

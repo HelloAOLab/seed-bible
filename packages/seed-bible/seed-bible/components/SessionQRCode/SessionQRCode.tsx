@@ -18,7 +18,8 @@ export type QRCodeKind =
   | "playlist"
   | "readingPlan"
   | "extension"
-  | "profile";
+  | "profile"
+  | "customization";
 
 /**
  * Generates a PNG data URL for the given link. `dataUrl` stays null until
@@ -130,10 +131,15 @@ function QRCodeErrorMessage(props: { kind: QRCodeKind }) {
                   defaultValue:
                     "Couldn't generate a QR code. Copy the profile link to share it instead.",
                 })
-              : t("session-qr-error", {
-                  defaultValue:
-                    "Couldn't generate a QR code. Copy the session link to share it instead.",
-                })}
+              : props.kind === "customization"
+                ? t("customization-qr-error", {
+                    defaultValue:
+                      "Couldn't generate a QR code. Copy the Custom Branding link to share it instead.",
+                  })
+                : t("session-qr-error", {
+                    defaultValue:
+                      "Couldn't generate a QR code. Copy the session link to share it instead.",
+                  })}
     </span>
   );
 }
@@ -193,6 +199,20 @@ function useQRCodeLabels(kind: QRCodeKind) {
       scan: t("link-qr-scan-to-open", { defaultValue: "Scan to open" }),
       description: t("profile-qr-scan-description", {
         defaultValue: "Opens this profile on their phone.",
+      }),
+    };
+  }
+  if (kind === "customization") {
+    return {
+      subtitle: t("customization-qr-subtitle", {
+        defaultValue: "Let others scan to open this Custom Branding.",
+      }),
+      alt: t("customization-qr-alt", {
+        defaultValue: "QR code to open this Custom Branding",
+      }),
+      scan: t("link-qr-scan-to-open", { defaultValue: "Scan to open" }),
+      description: t("customization-qr-scan-description", {
+        defaultValue: "Opens this Custom Branding on their phone.",
       }),
     };
   }

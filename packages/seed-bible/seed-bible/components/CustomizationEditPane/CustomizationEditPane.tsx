@@ -67,6 +67,7 @@ import {
   CUSTOMIZATION_EDIT_PANE_ID,
   confirmDeleteCustomization,
 } from "./CustomizationCard";
+import { openCustomizationShare } from "./openCustomizationShare";
 import { openConfirmDeleteModal } from "../ConfirmDeleteModal/ConfirmDeleteModal";
 import {
   firstAcceptableSettingValue,
@@ -775,27 +776,7 @@ function ShareButton(props: {
   return (
     <Button
       icon="share"
-      onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(
-            state.customizations.getShareLink(customization)
-          );
-        } catch (error) {
-          // Also covers no clipboard at all (an insecure origin, some webviews).
-          console.error("Failed to copy the Custom Branding link.", error);
-          state.app.toast(
-            t("customization-link-copy-failed", {
-              defaultValue: "Couldn't copy the Custom Branding link",
-            })
-          );
-          return;
-        }
-        state.app.toast(
-          t("customization-link-copied", {
-            defaultValue: "Custom Branding link copied to clipboard",
-          })
-        );
-      }}
+      onClick={() => openCustomizationShare(state, customization, t)}
     >
       {t("share", { defaultValue: "Share" })}
     </Button>

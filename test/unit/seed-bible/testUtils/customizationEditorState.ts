@@ -14,6 +14,7 @@ import { createNavigationManager } from "@packages/seed-bible/seed-bible/manager
 import type { LoginManager } from "@packages/seed-bible/seed-bible/managers/LoginManager";
 import type { SettingsManager } from "@packages/seed-bible/seed-bible/managers/SettingsManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
+import { createModalManager } from "@packages/seed-bible/seed-bible/managers/ModalManager";
 import { createTheme } from "@packages/seed-bible/seed-bible/managers/ThemeManager";
 import type { Translation } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
 import type { CustomizationEditorSection } from "@packages/seed-bible/seed-bible/components/CustomizationEditPane/customizationEditorSections";
@@ -96,7 +97,13 @@ export function createCustomizationEditorState(
       availableTranslations: signal(options.availableTranslations ?? []),
     },
     extensions: { extensions: signal([]) },
-    app: { toast: vi.fn(), isMobile: signal(options.isMobile ?? false) },
+    app: {
+      toast: vi.fn(),
+      isMobile: signal(options.isMobile ?? false),
+      isMinimalEmbed: signal(false),
+      siteName: signal("Seed Bible"),
+    },
+    modals: createModalManager(),
     customizationEditorSection: section,
     customizationEditorBack: signal(null),
     gettingStarted:
