@@ -5,7 +5,7 @@ import {
   useSignal,
   useSignalEffect,
 } from "@preact/signals";
-import { useRef } from "preact/hooks";
+import { useEffect, useRef } from "preact/hooks";
 import { useI18n } from "../../i18n/I18nManager";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import { ContentLibraryError } from "../../managers/customContent/publish";
@@ -14,6 +14,7 @@ import { Button } from "../Button/Button";
 import { Checkbox } from "../Checkbox/Checkbox";
 import { Dialog } from "../Dialog/Dialog";
 import { TextField } from "../TextField/TextField";
+import { captureSampleEvent, type TrackedSample } from "./sampleAnalytics";
 
 type ClaimStep = "email" | "code";
 
@@ -40,6 +41,29 @@ export function SampleClaim({ state }: { state: SeedBibleState }) {
       isOpen.value = true;
     }
   });
+  // The linked customization rather than the active one, so its maker editing
+  // it isn't counted as a visit.
+  const viewedSample = useComputed((): TrackedSample | null => {
+    const linked = state.customizations.linkedCustomization.value;
+    return linked?.sample && linked.studioId
+      ? {
+          studioId: linked.studioId,
+          brandingId: linked.id,
+          createdBy: linked.sample.createdBy,
+        }
+      : null;
+  });
+  const lastViewed = useRef<string | null>(null);
+  useSignalEffect(() => {
+    const viewed = viewedSample.value;
+    // A reload of the same sample gives a new object, not a new visit.
+    if (viewed && lastViewed.current !== viewed.brandingId) {
+      lastViewed.current = viewed.brandingId;
+      captureSampleEvent(state, "sample_branding_viewed", viewed, {
+        sample_page: "bible",
+      });
+    }
+  });
 
   if (
     !isOpen.value ||
@@ -58,6 +82,7 @@ export function SampleClaim({ state }: { state: SeedBibleState }) {
       brandingId={customization.id}
       ministry={sample.preparedFor}
       domain={sample.domain}
+      createdBy={sample.createdBy}
       onClose={() => {
         isOpen.value = false;
       }}
@@ -71,6 +96,7 @@ function SampleClaimDialog({
   brandingId,
   ministry,
   domain,
+  createdBy,
   onClose,
 }: {
   state: SeedBibleState;
@@ -78,6 +104,7 @@ function SampleClaimDialog({
   brandingId: string;
   ministry: string;
   domain: string;
+  createdBy: string;
   onClose: () => void;
 }) {
   const { t } = useI18n();
@@ -92,6 +119,14 @@ function SampleClaimDialog({
   const emailInputRef = useRef<HTMLInputElement>(null);
   const codeInputRef = useRef<HTMLInputElement>(null);
   const signedInEmail = state.login.userInfo.value?.email ?? null;
+
+  useEffect(() => {
+    captureSampleEvent(state, "sample_branding_claim_opened", {
+      studioId,
+      brandingId,
+      createdBy,
+    });
+  }, [state, studioId, brandingId, createdBy]);
 
   const genericError = () =>
     t("login-error-generic", {
@@ -126,6 +161,11 @@ function SampleClaimDialog({
         brandingId,
         email: address,
       });
+      captureSampleEvent(state, "sample_branding_claim_code_sent", {
+        studioId,
+        brandingId,
+        createdBy,
+      });
       batch(() => {
         claimId.value = started.claimId;
         code.value = "";
@@ -157,6 +197,13 @@ function SampleClaimDialog({
     isSubmitting.value = true;
     try {
       const claimed = await service.completeSampleClaim(id, value);
+      // Before signing in, which can switch PostHog to another person and
+      // leave the claim out of the funnel its earlier steps are in.
+      captureSampleEvent(state, "sample_branding_claimed", {
+        studioId: claimed.studioId,
+        brandingId: claimed.brandingId,
+        createdBy,
+      });
       await state.login.adoptSession(claimed);
       // Read again so the sample card goes and the editor finds the branding
       // among the new owner's own.

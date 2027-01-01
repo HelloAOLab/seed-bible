@@ -43,6 +43,7 @@ import { IconButton } from "../IconButton/IconButton";
 import { MaterialIcon } from "../icons";
 import { prefersReducedMotion } from "../prefersReducedMotion";
 import { ProfileAvatar } from "../ProfileAvatar/ProfileAvatar";
+import { captureSampleEvent } from "../SampleClaim/sampleAnalytics";
 import { Spinner } from "../Spinner/Spinner";
 
 type Device = "desktop" | "phone";
@@ -79,6 +80,35 @@ export function ShowcasePage({
     customization,
     state.customizations.initialCustomizationLoadSettled.value
   );
+
+  // Only a preview that's really drawn is a visit to the sample: not a
+  // missing or removed one, nor one that's been claimed and so isn't a sample.
+  // The branding is asked too: the showcase isn't read again after a claim made
+  // in this tab, so coming back to it still says it's unclaimed.
+  const isSampleShown =
+    status === "ready" &&
+    data !== null &&
+    !data.claimed &&
+    customization?.id === data.brandingId;
+  const shownStudioId = isSampleShown ? data.studioId : null;
+  const shownBrandingId = isSampleShown ? data.brandingId : null;
+  const shownCreatedBy = isSampleShown
+    ? customization.sample?.createdBy
+    : undefined;
+  useEffect(() => {
+    if (shownStudioId && shownBrandingId && shownCreatedBy) {
+      captureSampleEvent(
+        state,
+        "sample_branding_viewed",
+        {
+          studioId: shownStudioId,
+          brandingId: shownBrandingId,
+          createdBy: shownCreatedBy,
+        },
+        { sample_page: "showcase" }
+      );
+    }
+  }, [state, shownStudioId, shownBrandingId, shownCreatedBy]);
 
   if (status === "removed") {
     return (

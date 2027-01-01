@@ -73,7 +73,14 @@ function fakeWorker() {
   return { requests, fetchImpl };
 }
 
-function createState(options: { claimLink?: boolean } = {}) {
+function createState(
+  options: {
+    claimLink?: boolean;
+    userId?: string;
+    /** The branding the link opened; the active one unless given. */
+    linked?: SeedBibleCustomization | null;
+  } = {}
+) {
   const worker = fakeWorker();
   const active = signal<SeedBibleCustomization | null>(sampleBranding());
   const calls = {
@@ -94,6 +101,8 @@ function createState(options: { claimLink?: boolean } = {}) {
   const state = {
     customizations: {
       activeCustomization: active,
+      linkedCustomization:
+        options.linked === undefined ? active : signal(options.linked),
       loadByLocator: calls.loadByLocator,
       load: vi.fn(async () => undefined),
     },
@@ -108,6 +117,7 @@ function createState(options: { claimLink?: boolean } = {}) {
     },
     login: {
       userInfo: signal(null),
+      userId: signal(options.userId ?? null),
       adoptSession: calls.adoptSession,
     },
     openCustomizationEditor: calls.openCustomizationEditor,
@@ -302,5 +312,113 @@ describe("SampleClaim", () => {
     expect(state.gettingStarted.welcomeKitFor.value).toBe(BRANDING);
     expect(active.value?.sample).toBeUndefined();
     expect(dialog()).toBeNull();
+  });
+
+  describe("analytics", () => {
+    const capture = vi.fn();
+    const events = () => capture.mock.calls.map(([name]) => name);
+
+    beforeEach(() => {
+      capture.mockReset();
+      (globalThis as any).posthog = { capture };
+    });
+
+    afterEach(() => {
+      delete (globalThis as any).posthog;
+    });
+
+    it("records each step of a claim against the sample, the claim itself before signing in", async () => {
+      const { state, calls } = createState();
+      let eventsAtSignIn: string[] = [];
+      calls.adoptSession.mockImplementation(async () => {
+        eventsAtSignIn = events();
+        return { id: "pastor", email: "p" };
+      });
+      show(state);
+      expect(events()).toEqual(["sample_branding_viewed"]);
+
+      act(() => {
+        state.sampleClaimOpen.value = true;
+      });
+      await type(field("#sb-sample-claim-email"), "pastor@gracefellowship.org");
+      await agreeToTerms();
+      await submit();
+      await type(field("#sb-sample-claim-code"), "000000");
+      await submit();
+      expect(events()).not.toContain("sample_branding_claimed");
+
+      await type(field("#sb-sample-claim-code"), "123456");
+      await submit();
+
+      expect(events()).toEqual([
+        "sample_branding_viewed",
+        "sample_branding_claim_opened",
+        "sample_branding_claim_code_sent",
+        "sample_branding_claimed",
+      ]);
+      expect(eventsAtSignIn).toContain("sample_branding_claimed");
+      // Only the branding: never the claimer's address.
+      const sample = { customization_id: `${STUDIO}.${BRANDING}` };
+      expect(capture.mock.calls.map(([, properties]) => properties)).toEqual([
+        { ...sample, sample_page: "bible" },
+        sample,
+        sample,
+        sample,
+      ]);
+    });
+
+    it("records the visit before the claim form when a claim link's sample loads late", () => {
+      const { state, active } = createState({ claimLink: true });
+      const loaded = active.value;
+      active.value = null;
+      show(state);
+      expect(capture).not.toHaveBeenCalled();
+
+      act(() => {
+        active.value = loaded;
+      });
+
+      expect(events()).toEqual([
+        "sample_branding_viewed",
+        "sample_branding_claim_opened",
+      ]);
+    });
+
+    it("counts one visit when the same sample is read again", () => {
+      const { state, active } = createState();
+      show(state);
+      act(() => {
+        active.value = sampleBranding({ updatedAt: 2 });
+      });
+
+      expect(events()).toEqual(["sample_branding_viewed"]);
+    });
+
+    it("records no visit for a sample being edited rather than opened by its link", () => {
+      const { state } = createState({ linked: null });
+      show(state);
+
+      expect(capture).not.toHaveBeenCalled();
+    });
+
+    it("records nothing for the sample's own maker checking its claim link", () => {
+      const { state, active } = createState({
+        claimLink: true,
+        userId: sampleBranding().sample!.createdBy,
+      });
+      show(state);
+
+      expect(active.value?.sample).toBeDefined();
+      expect(field("#sb-sample-claim-email")).toBeTruthy();
+      expect(capture).not.toHaveBeenCalled();
+    });
+
+    it("records nothing for a branding that isn't a sample", () => {
+      const { state, active } = createState({ claimLink: true });
+      active.value = sampleBranding({ sample: undefined });
+      show(state);
+
+      expect(capture).not.toHaveBeenCalled();
+    });
   });
 });
