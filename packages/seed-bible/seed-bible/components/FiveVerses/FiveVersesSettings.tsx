@@ -62,6 +62,19 @@ export function FiveVersesSettingsButton(props: { state: SeedBibleState }) {
               })}
             </p>
           </div>
+          <SettingRow
+            label={t("five-verses-books-by-length", {
+              defaultValue: "Size books by length",
+            })}
+            description={t("five-verses-books-by-length-description", {
+              defaultValue: "Longer books are wider and taller.",
+            })}
+          >
+            <Switch
+              checked={state.fiveVerses.sizesBooksByLength.value}
+              onToggled={state.fiveVerses.setSizesBooksByLength}
+            />
+          </SettingRow>
           {state.login.userId.value && <SharingSetting state={state} />}
         </Dialog>
       )}

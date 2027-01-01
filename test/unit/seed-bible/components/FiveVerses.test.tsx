@@ -614,6 +614,43 @@ describe("Chapter and Verse Guessing Game", () => {
     expect(button("Lock in Book GEN 1:16")).toBeDefined();
   });
 
+  it("makes every book the same size until the player sizes them by length", async () => {
+    const sizes = () =>
+      new Set(
+        Array.from(
+          container.querySelectorAll<HTMLElement>("[data-book]"),
+          (book) => book.style.getPropertyValue("--sb-five-verses-book-length")
+        )
+      );
+    const toggle = () => {
+      act(() =>
+        container
+          .querySelector<HTMLButtonElement>('[aria-label="Game settings"]')!
+          .click()
+      );
+      const row = Array.from(
+        settingsDialog()!.querySelectorAll(".sb-setting-row")
+      ).find((each) => each.textContent!.includes("Size books by length"))!;
+      act(() =>
+        row.querySelector<HTMLElement>('input, [role="switch"]')!.click()
+      );
+    };
+    await open({ query: `five-verses=${TODAY}` });
+    await seeText(verseText("AAB", 0));
+    expect(sizes().size).toBe(1);
+
+    toggle();
+    expect(sizes().size).toBeGreaterThan(20);
+
+    // Remembered on the next visit.
+    act(() => render(null, container));
+    await open({ query: `five-verses=${TODAY}` });
+    await seeText(verseText("AAB", 0));
+    expect(sizes().size).toBeGreaterThan(20);
+    toggle();
+    expect(sizes().size).toBe(1);
+  });
+
   it.each([true, false])(
     "offers sharing in the settings only to someone signed in (%s)",
     async (signedIn) => {

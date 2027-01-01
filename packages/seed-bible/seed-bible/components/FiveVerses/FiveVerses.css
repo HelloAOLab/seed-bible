@@ -370,6 +370,17 @@
   cursor: pointer;
 }
 
+/* Books all the same size. As many columns as the New Testament, the fullest
+   shelf, has books, so that a book is the same width on every shelf. */
+.sb-five-verses-shelves:not([data-sized-by-length]) .sb-five-verses-books {
+  --sb-five-verses-row: 8.5rem;
+  /* Tall enough for the longest name. */
+  --sb-five-verses-book-length: 0.34;
+
+  display: grid;
+  grid-template-columns: repeat(27, minmax(0, 1fr));
+}
+
 .sb-five-verses-key > p {
   flex-basis: 100%;
   margin: 0;
@@ -388,6 +399,12 @@
 
     flex-basis: var(--sb-five-verses-book-width);
     max-width: calc(1.2 * var(--sb-five-verses-book-width));
+  }
+  .sb-five-verses-shelves:not([data-sized-by-length]) .sb-five-verses-books {
+    grid-template-columns: repeat(auto-fill, minmax(1.875rem, 1fr));
+  }
+  .sb-five-verses-shelves:not([data-sized-by-length]) .sb-five-verses-book {
+    max-width: none;
   }
 }
 

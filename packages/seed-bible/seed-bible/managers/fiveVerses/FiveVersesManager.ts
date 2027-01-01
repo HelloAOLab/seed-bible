@@ -131,6 +131,9 @@ export interface FiveVersesManager {
   /** The translation the player picked for the game, if they have. */
   translationId: ReadonlySignal<string | null>;
   setTranslation: (translationId: string) => void;
+  /** Whether longer books are bigger on the shelf, rather than all the same. */
+  sizesBooksByLength: ReadonlySignal<boolean>;
+  setSizesBooksByLength: (byLength: boolean) => void;
   getBooks: (translationId: string) => Promise<TranslationBook[]>;
   /** Null when the translation doesn't have the verse. */
   getVerseText: (
@@ -240,6 +243,7 @@ export function createFiveVersesManager(options: {
   const saved = signal<SavedGames>({ games: {}, results: {} });
   const sharing = signal(true);
   const translationId = signal<string | null>(null);
+  const sizesBooksByLength = signal(false);
   const results = computed(() => saved.value.results);
   // Kept only while the app is open.
   const practice = signal<Games>({});
@@ -397,6 +401,8 @@ export function createFiveVersesManager(options: {
       translationId.value = safeLocalStorage.getItem(
         "sb-five-verses-translation"
       );
+      sizesBooksByLength.value =
+        safeLocalStorage.getItem("sb-five-verses-books-by-length") === "true";
       const own = readSaved(userId);
       if (!userId) {
         saved.value = own;
@@ -542,6 +548,14 @@ export function createFiveVersesManager(options: {
       sharingIsNews.value = false;
     },
     getResults,
+    sizesBooksByLength,
+    setSizesBooksByLength: (byLength) => {
+      sizesBooksByLength.value = byLength;
+      safeLocalStorage.setItem(
+        "sb-five-verses-books-by-length",
+        String(byLength)
+      );
+    },
     translationId,
     setTranslation: (id) => {
       translationId.value = id;

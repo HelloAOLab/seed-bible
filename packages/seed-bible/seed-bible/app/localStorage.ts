@@ -36,6 +36,7 @@ const KEYS = [
   "sb-today-dismissed-announcements",
   "sb-today-collapsed-church-groups",
   "sb-five-verses-translation",
+  "sb-five-verses-books-by-length",
   "sb-dev-tools-unlocked",
   "sb-dev-tools",
   "sb-push-user",

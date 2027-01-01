@@ -511,6 +511,7 @@ function VerseRound(props: {
       <Bookshelf
         books={books}
         order={order}
+        sizedByLength={fiveVerses.sizesBooksByLength.value}
         picked={bookId}
         onPick={pickBook}
         reveal={

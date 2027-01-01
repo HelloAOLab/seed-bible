@@ -53,6 +53,8 @@ export function BookOrderPicker(props: { settings: SettingsManager }) {
 export function Bookshelf(props: {
   books: readonly TranslationBook[];
   order: BookOrientation;
+  /** Longer books are bigger; otherwise they're all the same size. */
+  sizedByLength: boolean;
   picked: string | null;
   /** Shown right under the shelf the picked book stands on. */
   children?: ComponentChildren;
@@ -79,7 +81,10 @@ export function Bookshelf(props: {
     "new-testament": t("new-testament", { defaultValue: "New Testament" }),
   };
   return (
-    <div className="sb-five-verses-shelves">
+    <div
+      className="sb-five-verses-shelves"
+      data-sized-by-length={props.sizedByLength || undefined}
+    >
       {BOOK_ORDERS[props.order].map(({ id, books: shelf }) => {
         const books = shelf.flatMap((bookId) =>
           props.books.filter((book) => book.id === bookId)
@@ -113,13 +118,17 @@ export function Bookshelf(props: {
                   aria-pressed={!reveal && props.picked === book.id}
                   disabled={!!reveal}
                   style={
-                    {
-                      // Its verses, as a share of about the longest book's.
-                      "--sb-five-verses-book-length": (
-                        chapterLengths(book.id).reduce((sum, n) => sum + n, 0) /
-                        2500
-                      ).toFixed(3),
-                    } as CSSProperties
+                    props.sizedByLength
+                      ? ({
+                          // Its verses, as a share of about the longest book's.
+                          "--sb-five-verses-book-length": (
+                            chapterLengths(book.id).reduce(
+                              (sum, n) => sum + n,
+                              0
+                            ) / 2500
+                          ).toFixed(3),
+                        } as CSSProperties)
+                      : undefined
                   }
                   onClick={() => props.onPick(book.id)}
                 >

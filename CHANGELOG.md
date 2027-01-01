@@ -11,7 +11,7 @@
   - The toolbar steps out of the way while you play. Close the game to bring it back.
   - Challenge anyone with a link to the same verses and your score to beat.
   - The game has a tab of its own beside your chapters, so you can look something up and come back to it.
-  - The gear at the top holds the game's translation, book order and sharing.
+  - The gear at the top holds the game's translation, book order, book sizes and sharing.
   - Line the books up in the Contemporary or the Tanakh order (Torah, Prophets, Writings). Settings now calls the first one Contemporary too. The order never changes your score.
 - Lay out the Today screen for a Custom Branding: a new Today screen section in the editor shows the real Today screen, where each section can be picked, dragged into place, hidden or removed. The church's own sections sit together in a group, which can be dragged around the built-in sections as a whole.
   - Add the church's own sections: an announcement (with an optional button and the days it shows), recent sermons and videos from the content library, and a featured reading plan with each person's progress.
