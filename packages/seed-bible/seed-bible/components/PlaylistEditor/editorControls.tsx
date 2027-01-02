@@ -58,6 +58,7 @@ function useShownMinutes(
 ): { minutes: number; canChange: boolean } {
   const shown = useRef<{
     index: number;
+    passage: string | null;
     minutes: number;
     counted: boolean;
   } | null>(null);
@@ -68,6 +69,10 @@ function useShownMinutes(
   const onScreen = (
     pendingRef ? { ...item, ref: pendingRef } : item
   ) as PlaylistItemData;
+  const passage =
+    onScreen.type === "bible-verse"
+      ? JSON.stringify([onScreen.ref, onScreen.compare])
+      : null;
   const loading =
     onScreen.type === "bible-verse" &&
     onScreen.minutes == null &&
@@ -75,6 +80,7 @@ function useShownMinutes(
   if (!loading || shown.current?.index !== index) {
     shown.current = {
       index,
+      passage,
       minutes: playlistStepMinutes(
         onScreen,
         playlists.estimateScriptureMinutes
@@ -83,9 +89,11 @@ function useShownMinutes(
     };
   }
   const { minutes, counted } = shown.current;
+  const isOwnGuess = !counted && shown.current.passage === passage;
   return {
     minutes,
-    canChange: item.minutes != null || (!pendingRef && !(loading && counted)),
+    canChange:
+      item.minutes != null || (!pendingRef && (!loading || isOwnGuess)),
   };
 }
 

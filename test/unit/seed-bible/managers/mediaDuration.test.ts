@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type { MockInstance } from "vitest";
 import { fetchMediaDuration } from "@packages/seed-bible/seed-bible/managers/mediaDuration";
 
 const YOUTUBE = "https://www.youtube.com";
@@ -71,6 +72,24 @@ describe("a YouTube video", () => {
     expect(players()).toEqual([]);
   });
 
+  it("has no length while it's live, when the player gives the time since it began", async () => {
+    const duration = fetchMediaDuration(
+      `https://www.youtube.com/live/v${uniqueId()}`
+    );
+    await flush();
+    sendFrom(players()[0]!, {
+      event: "initialDelivery",
+      info: { duration: 0, videoData: { isLive: false } },
+    });
+    sendFrom(players()[0]!, {
+      event: "infoDelivery",
+      info: { duration: 250000, videoData: { isLive: true } },
+    });
+
+    await expect(duration).resolves.toBeNull();
+    expect(players()).toEqual([]);
+  });
+
   it("waits its turn, so only one player loads at a time", async () => {
     const first = fetchMediaDuration(`https://youtu.be/v${uniqueId()}`);
     const second = fetchMediaDuration(`https://youtu.be/v${uniqueId()}`);
@@ -115,6 +134,15 @@ describe("a Vimeo video", () => {
 });
 
 describe("a media file", () => {
+  let load: MockInstance<HTMLMediaElement["load"]>;
+
+  beforeEach(() => {
+    // jsdom doesn't implement it.
+    load = vi
+      .spyOn(HTMLMediaElement.prototype, "load")
+      .mockImplementation(() => {});
+  });
+
   /** Looks up `url`, answering as the browser's media element would. */
   const measure = (url: string, event: string, seconds: number) => {
     const create = vi.spyOn(document, "createElement");
@@ -142,6 +170,21 @@ describe("a media file", () => {
     await expect(
       measure("https://example.com/gone.mp3", "error", NaN)
     ).resolves.toBeNull();
+  });
+
+  it("has no length, and stops downloading, when it never answers", async () => {
+    const create = vi.spyOn(document, "createElement");
+    const duration = fetchMediaDuration("https://example.com/slow.mp4");
+    const element = create.mock.results.at(-1)!.value as HTMLVideoElement;
+    // A download only stops if the address is already gone when it reloads.
+    let srcWhenReloaded: string | null | undefined;
+    load.mockImplementation(() => {
+      srcWhenReloaded = element.getAttribute("src");
+    });
+    await vi.advanceTimersByTimeAsync(5000);
+
+    await expect(duration).resolves.toBeNull();
+    expect(srcWhenReloaded).toBeNull();
   });
 });
 

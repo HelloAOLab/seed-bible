@@ -717,7 +717,7 @@ export function PlaylistEditorWorkspace(props: {
                     ? status.label
                     : t("playlist-editor-draft", { defaultValue: "Draft" }),
                   defaultValue:
-                    "{{steps}} items · {{minutes}} min · {{status}}",
+                    "{{steps}} items · ~{{minutes}} min · {{status}}",
                 })}
               </p>
             </div>

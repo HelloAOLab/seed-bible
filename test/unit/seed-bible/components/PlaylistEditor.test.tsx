@@ -421,6 +421,9 @@ describe("the playlist editor", () => {
       expect(
         container.querySelectorAll(".sb-pe-list-page .sb-pe-step-handle")
       ).toHaveLength(3);
+      expect(container.querySelector(".sb-pe-mobile-status")!.textContent).toBe(
+        "3 items · ~10 min · Draft"
+      );
     });
 
     it("goes from the empty list to a new step, back to the list, and out", () => {
@@ -1785,6 +1788,66 @@ describe("the playlist editor", () => {
         // With no text to count, it's the estimate from the book's length.
         await act(async () => controlled.reject(exo3));
         await waitFor(() => time() === "~4 min");
+      } finally {
+        globalThis.fetch = fetchBefore;
+      }
+    });
+
+    it("doesn't let one passage's guess be given to another while neither has loaded", async () => {
+      // The outer setup's state would otherwise go on following the URL too.
+      state.navigation.dispose();
+      const exo2 = makeUrl("/api/AAB/EXO/2.json");
+      const responses = {
+        ...createDefaultManagerResponseMap(),
+        [exo2]: createResponse(
+          makeChapter(aabBooks, "EXO", 2, [
+            { type: "verse", number: 1, content: ["word ".repeat(1400)] },
+          ])
+        ),
+      };
+      state = await createTestSeedBibleState({ responses });
+      const controlled = createControlledFetch(
+        responses,
+        (url) => url === exo2 || url.includes("/api/AAB/MAT/")
+      );
+      const fetchBefore = globalThis.fetch;
+      globalThis.fetch = controlled.fetch as unknown as typeof fetch;
+      try {
+        openWorkspace(
+          [
+            {
+              type: "bible-verse",
+              ref: { bookId: "MAT", chapter: 1, endChapter: 3 },
+            },
+          ],
+          0
+        );
+        const time = () =>
+          container.querySelector('.sb-pe-stepper [aria-live="polite"]')!
+            .textContent;
+        const button = (label: string) =>
+          container.querySelector<HTMLButtonElement>(
+            `[aria-label="${label}"]`
+          )!;
+        const guess = time();
+        // The step's own guess can be changed before its text loads.
+        expect(button("More time").disabled).toBe(false);
+
+        act(() => {
+          state.playlists.updateEditingPlaylistItem(0, {
+            type: "bible-verse",
+            ref: { bookId: "EXO", chapter: 2 },
+          });
+        });
+        await waitFor(() => controlled.pending().includes(exo2));
+        expect(time()).toBe(guess);
+        expect(button("More time").disabled).toBe(true);
+        expect(button("Less time").disabled).toBe(true);
+
+        await act(async () => controlled.settle(exo2));
+        await waitFor(() => time() === "~7 min");
+        click(button("More time"));
+        expect(items()[0]).toMatchObject({ minutes: 8 });
       } finally {
         globalThis.fetch = fetchBefore;
       }

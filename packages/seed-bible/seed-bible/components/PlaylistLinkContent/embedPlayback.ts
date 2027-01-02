@@ -118,8 +118,8 @@ function askYouTubeToListen(iframe: HTMLIFrameElement) {
 }
 
 /**
- * A YouTube video's length in seconds, or null when it can't be played here
- * or the player doesn't say within `timeoutMs`.
+ * A YouTube video's length in seconds, or null when it's live, can't be played
+ * here, or the player doesn't say within `timeoutMs`.
  *
  * YouTube only tells its own player the length without an API key, so this
  * loads that player out of sight, never playing it, and removes it after.
@@ -142,7 +142,10 @@ export function fetchYouTubeDuration(
       if (event.source !== iframe.contentWindow) return;
       let message: {
         event?: unknown;
-        info?: { duration?: unknown } | number | null;
+        info?:
+          | { duration?: unknown; videoData?: { isLive?: unknown } | null }
+          | number
+          | null;
       } | null;
       try {
         message = JSON.parse(event.data);
@@ -155,6 +158,11 @@ export function fetchYouTubeDuration(
       }
       const info = message?.info;
       if (!info || typeof info !== "object") return;
+      // A live stream's "duration" is how long ago it began, not a length.
+      if (info.videoData?.isLive === true) {
+        finish(null);
+        return;
+      }
       // Zero until the player knows it.
       if (typeof info.duration === "number" && info.duration > 0) {
         finish(info.duration);

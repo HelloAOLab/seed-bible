@@ -30,6 +30,8 @@ function fetchFileDuration(url: string): Promise<number | null> {
     const finish = (seconds: number | null) => {
       clearTimeout(timer);
       element.removeAttribute("src");
+      // Removing the address doesn't stop the download until this.
+      element.load();
       resolve(seconds);
     };
     const timer = setTimeout(() => finish(null), LOOKUP_TIMEOUT_MS);
