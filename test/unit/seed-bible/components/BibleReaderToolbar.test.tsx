@@ -324,6 +324,40 @@ describe("BibleReaderToolbar — verse toolbar vs. fullscreen panes", () => {
     }
   });
 
+  it.each([
+    ["keeps", "desktop", "sb-chapter-content-note-margin", "mouse", 1],
+    // The tap goes on to select the marker's own verse in its place.
+    ["clears", "phone", "sb-chapter-content-note-gutter", "touch", 0],
+  ])(
+    "%s the verse selection when a %s note marker is pressed",
+    async (_verb, _layout, layoutClass, pointerType, selected) => {
+      const readingState = await selectFirstVerse();
+      await renderToolbar();
+
+      const chapterContent = document.createElement("div");
+      chapterContent.className = `sb-chapter-content ${layoutClass}`;
+      const marker = document.createElement("button");
+      marker.className = "sb-note-gutter-marker";
+      chapterContent.appendChild(marker);
+      document.body.appendChild(chapterContent);
+
+      try {
+        await act(async () => {
+          marker.dispatchEvent(
+            new window.PointerEvent("pointerdown", {
+              bubbles: true,
+              pointerType,
+            })
+          );
+        });
+
+        expect(readingState.selectedVerses.value).toHaveLength(selected);
+      } finally {
+        chapterContent.remove();
+      }
+    }
+  );
+
   it("clears the verse selection when a mouse tap lands in a poetry verse's blank space (not on its text)", async () => {
     const readingState = await selectFirstVerse();
     await renderToolbar();

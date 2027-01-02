@@ -2466,6 +2466,13 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
         event.pointerType === "touch" ? ".sb-verse" : ".sb-verse-decorator";
       if (target.closest(verseTapSelector)) return;
       if (target.closest(".sb-verse-toolbar")) return;
+      // Desktop's note markers open the note and leave the selection alone, as
+      // a boxed verse number does. A phone's select their verse, so there the
+      // old selection does go.
+      if (
+        target.closest(".sb-chapter-content-note-margin .sb-note-gutter-marker")
+      )
+        return;
       if (target.closest(".sb-pane-side-shell")) return;
       if (target.closest(".sb-bible-reader-discover-panel")) return;
       if (target.closest(".sb-inline-video")) return;

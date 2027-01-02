@@ -959,11 +959,18 @@ export function TabSlotReader(props: TabSlotReaderProps) {
       }
 
       if (event.key === "ArrowUp" || event.key === "ArrowDown") {
-        // When focus is on a verse span the chapter key handler in BibleReader
-        // owns ArrowUp/Down (verse navigation). Don't compete with it here —
-        // the explicit check is more reliable than depending on defaultPrevented
-        // across Preact's delegated event dispatch.
-        if (target?.closest(".sb-verse[data-verse-number]")) return;
+        // When focus is on a verse span, or the note marker beside it, the
+        // chapter key handler in BibleReader owns ArrowUp/Down (verse
+        // navigation). Don't compete with it here — the explicit check is more
+        // reliable than depending on defaultPrevented across Preact's delegated
+        // event dispatch.
+        if (
+          target?.closest(
+            ".sb-verse[data-verse-number], .sb-note-gutter-marker"
+          )
+        ) {
+          return;
+        }
 
         if (event.key === "ArrowUp") {
           event.preventDefault();

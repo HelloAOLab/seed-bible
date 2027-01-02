@@ -698,12 +698,52 @@ function splitVerseIntoSegments(
   return segments;
 }
 
-/** Controls inside the chapter that the arrow keys reach instead of Tab. */
-const CHAPTER_ARROW_CONTROLS =
-  ".sb-inline-footnote-button, .sb-verse-number[role='button'], .sb-verse-annotation-icon";
+/** Controls inside the text that the arrow keys reach instead of Tab. */
+const CHAPTER_TEXT_CONTROLS =
+  ".sb-inline-footnote-button, .sb-verse-number[role='button']";
 
-/** Everything the arrow keys step through in a chapter, in reading order. */
-const CHAPTER_ARROW_ITEMS = `.sb-verse[data-verse-number], ${CHAPTER_ARROW_CONTROLS}`;
+/** Those, and the note markers beside the text. */
+const CHAPTER_ARROW_CONTROLS = `${CHAPTER_TEXT_CONTROLS}, .sb-note-gutter-marker`;
+
+/**
+ * Everything the arrow keys step through in a chapter, in reading order. A
+ * note's marker sits outside its verse in the DOM, so it's put in after the
+ * verse here, and only when the verse has no number to open the note from:
+ * otherwise the two would be the same stop twice.
+ */
+function chapterArrowItems(content: HTMLElement | null): HTMLElement[] {
+  if (!content) return [];
+  const items = content.querySelectorAll<HTMLElement>(
+    `.sb-verse[data-verse-number], ${CHAPTER_TEXT_CONTROLS}`
+  );
+  return Array.from(items).flatMap((item) => {
+    const verseNumber = item.dataset.verseNumber;
+    if (!verseNumber || item.querySelector(".sb-verse-number")) return [item];
+    const marker = content.querySelector<HTMLElement>(
+      `.sb-note-gutter-marker[data-note-verse="${verseNumber}"]`
+    );
+    return marker ? [item, marker] : [item];
+  });
+}
+
+/**
+ * The verse `element` is in, or the one a note marker is for: markers sit
+ * beside the text rather than inside their verse.
+ */
+function verseElementFor(
+  element: HTMLElement | null,
+  content: HTMLElement | null
+): HTMLElement | null {
+  const markedVerse = element?.closest<HTMLElement>(".sb-note-gutter-marker")
+    ?.dataset.noteVerse;
+  return (
+    (markedVerse
+      ? content?.querySelector<HTMLElement>(
+          `.sb-verse[data-verse-number="${markedVerse}"]`
+        )
+      : element?.closest<HTMLElement>(".sb-verse[data-verse-number]")) ?? null
+  );
+}
 
 /** The small ⓘ after a verse that opens its footnote. */
 function FootnoteButton(props: {
@@ -1192,14 +1232,17 @@ function renderChapterContent(
     });
 
   // Renders a verse's number when shown, boxed if the verse has a covering
-  // annotation; when verse numbers are hidden, an annotated verse still shows
-  // a `sticky_note_2` icon in that spot so the indicator survives the setting.
-  // An annotated number/icon is clickable, jumping straight to its note.
-  const renderVerseNumberOrIcon = (
+  // annotation. An annotated number is clickable, jumping straight to its note.
+  // With verse numbers hidden, the marker beside the text still shows the note.
+  const renderVerseNumber = (
     verseNumber: number,
     verse: BibleSelectedVerse,
     flare?: { color: string; ending: boolean }
   ) => {
+    if (!scriptureElements.showVerseNumbers) {
+      return null;
+    }
+
     const hasAnnotation = getVerseAnnotations(verseNumber).length > 0;
 
     const flareClass = flare
@@ -1214,59 +1257,32 @@ function renderChapterContent(
     const handleAnnotationClick = (event: MouseEvent) =>
       onAnnotationVerseClick(verse, verseNumber, event);
 
-    if (scriptureElements.showVerseNumbers) {
-      return (
-        <sup
-          className={[
-            "sb-verse-number",
-            hasAnnotation ? "sb-verse-number-annotated" : "",
-            flareClass,
-          ]
-            .filter(Boolean)
-            .join(" ")}
-          style={flareStyle}
-          onClick={hasAnnotation ? handleAnnotationClick : undefined}
-          onKeyDown={
-            hasAnnotation
-              ? (event: KeyboardEvent) => {
-                  if (event.key === "Enter" || event.key === " ") {
-                    event.preventDefault();
-                    (event.currentTarget as HTMLElement).click();
-                  }
-                }
-              : undefined
-          }
-          role={hasAnnotation ? "button" : undefined}
-          // Part of the verses' single Tab stop; the arrow keys reach it.
-          tabIndex={hasAnnotation ? -1 : undefined}
-        >
-          {verseNumber}
-        </sup>
-      );
-    }
-
-    if (!hasAnnotation) {
-      return null;
-    }
-
     return (
       <sup
-        className={["sb-verse-number", "sb-verse-annotation-icon", flareClass]
+        className={[
+          "sb-verse-number",
+          hasAnnotation ? "sb-verse-number-annotated" : "",
+          flareClass,
+        ]
           .filter(Boolean)
           .join(" ")}
         style={flareStyle}
-        onClick={handleAnnotationClick}
-        onKeyDown={(event: KeyboardEvent) => {
-          if (event.key === "Enter" || event.key === " ") {
-            event.preventDefault();
-            (event.currentTarget as HTMLElement).click();
-          }
-        }}
-        role="button"
+        onClick={hasAnnotation ? handleAnnotationClick : undefined}
+        onKeyDown={
+          hasAnnotation
+            ? (event: KeyboardEvent) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  (event.currentTarget as HTMLElement).click();
+                }
+              }
+            : undefined
+        }
+        role={hasAnnotation ? "button" : undefined}
         // Part of the verses' single Tab stop; the arrow keys reach it.
-        tabIndex={-1}
+        tabIndex={hasAnnotation ? -1 : undefined}
       >
-        <span className="material-symbols-outlined">sticky_note_2</span>
+        {verseNumber}
       </sup>
     );
   };
@@ -1383,7 +1399,7 @@ function renderChapterContent(
                   style={verseDecoratorStyle}
                 >
                   {segIndex === 0 &&
-                    renderVerseNumberOrIcon(value.number, verse, verseFlare)}
+                    renderVerseNumber(value.number, verse, verseFlare)}
                   {segment.parts.map((part, partIndex) =>
                     renderInlineContent(
                       part,
@@ -1417,7 +1433,7 @@ function renderChapterContent(
                 >
                   {segIndex === 0 &&
                     lineIndex === 0 &&
-                    renderVerseNumberOrIcon(value.number, verse, verseFlare)}
+                    renderVerseNumber(value.number, verse, verseFlare)}
                   {line.parts.map((part, partIndex) =>
                     renderInlineContent(
                       part,
@@ -1454,7 +1470,7 @@ function renderChapterContent(
         tabIndex={verseIsRoving ? 0 : -1}
       >
         <span className={verseDecoratorClassName} style={verseDecoratorStyle}>
-          {renderVerseNumberOrIcon(value.number, verse, verseFlare)}
+          {renderVerseNumber(value.number, verse, verseFlare)}
           {content.map((part, index) =>
             renderInlineContent(
               part,
@@ -1752,13 +1768,49 @@ const CHAPTER_SKELETON_PARAGRAPHS = [
   ["95%", "96%", "98%", "89%", "68%"],
 ] as const;
 
-/** A note marker in the mobile gutter, placed against a measured line box. */
+/** A note marker beside the text, placed against a measured line box. */
 interface NoteMarker {
   verseNumber: number;
   /** Offset from the top of the chapter content box, in px. */
   top: number;
-  /** Height of the verse's first line box, so the icon centres on it. */
   height: number;
+}
+
+/** Mirrored by `--sb-note-icon-size` in the stylesheet. */
+const NOTE_ICON_REM = 1.125;
+
+/**
+ * Places a marker for each of `lines`, the first line box of every verse with
+ * a note, in verse order.
+ *
+ * Each icon is centred on its line. Short verses can start on the same line,
+ * or on lines too close together for all their icons, so one that would cover
+ * the icon above it moves down to just below that instead. The clickable box
+ * around an icon is as tall as its line where there's room, and stops halfway
+ * to a neighbour where there isn't.
+ */
+function placeNoteMarkers(
+  lines: { verseNumber: number; top: number; bottom: number }[],
+  iconSize: number
+): NoteMarker[] {
+  let above = -Infinity;
+  const iconTops = lines.map((line) => {
+    const top = Math.max((line.top + line.bottom - iconSize) / 2, above);
+    above = top + iconSize;
+    return top;
+  });
+  return lines.map((line, index) => {
+    const top = iconTops[index]!;
+    const gapAbove = top - ((iconTops[index - 1] ?? -Infinity) + iconSize);
+    const gapBelow = (iconTops[index + 1] ?? Infinity) - (top + iconSize);
+    const lineRoom = line.bottom - line.top - iconSize;
+    const extra = Math.max(0, Math.min(lineRoom, gapAbove, gapBelow) / 2);
+    return {
+      verseNumber: line.verseNumber,
+      top: top - extra,
+      height: iconSize + 2 * extra,
+    };
+  });
 }
 
 /**
@@ -2267,8 +2319,9 @@ interface ChapterContentProps {
    */
   isStale?: boolean;
   /**
-   * Mobile has no Discover panel to read notes alongside the text, so the
-   * note markers move out into a gutter beside the scripture there (#1691).
+   * Where the note markers go: a phone's text runs nearly to the screen's
+   * edges, so it's indented to make room for them (#1691); on desktop they sit
+   * in the blank margin outside the text (#2402).
    */
   isMobile?: boolean;
   /**
@@ -2572,9 +2625,7 @@ function ChapterContent(props: ChapterContentProps) {
   //                         opening the toolbar; Enter then confirms it
   const handleChapterKeyDown = (event: KeyboardEvent) => {
     const target = event.target as HTMLElement | null;
-    const verseEl = target?.closest<HTMLElement>(
-      ".sb-verse[data-verse-number]"
-    );
+    const verseEl = verseElementFor(target, contentRef.current);
 
     // The verses, their note icons and their footnote buttons are one Tab stop
     // (the verse holding tabIndex=0); the arrow keys move through all of them.
@@ -2584,7 +2635,7 @@ function ChapterContent(props: ChapterContentProps) {
       target.matches(CHAPTER_ARROW_CONTROLS)
     ) {
       if (event.key === "Tab" && event.shiftKey && verseEl) {
-        // Shift+Tab would otherwise land on the verse this control sits in,
+        // Shift+Tab would otherwise land on the verse this control belongs to,
         // still inside the section. Moving focus there first makes the browser
         // continue from the verse, so it leaves the section backwards.
         verseEl.focus({ preventScroll: true });
@@ -2597,13 +2648,16 @@ function ChapterContent(props: ChapterContentProps) {
         !event.ctrlKey &&
         !event.metaKey
       ) {
-        const items = Array.from(
-          contentRef.current?.querySelectorAll<HTMLElement>(
-            CHAPTER_ARROW_ITEMS
-          ) ?? []
-        );
+        const items = chapterArrowItems(contentRef.current);
+        // A marker whose verse shows its number isn't a stop of its own, but a
+        // click still focuses it. The number is the same note, so go on from
+        // there.
+        const from = items.includes(target)
+          ? target
+          : verseEl?.querySelector<HTMLElement>(".sb-verse-number");
         const next =
-          items[items.indexOf(target) + (event.key === "ArrowDown" ? 1 : -1)];
+          from &&
+          items[items.indexOf(from) + (event.key === "ArrowDown" ? 1 : -1)];
         event.preventDefault();
         next?.focus();
       }
@@ -2727,11 +2781,13 @@ function ChapterContent(props: ChapterContentProps) {
       // Plain arrows step through everything in the section (verse, then its
       // note icon and footnotes, then the next verse). Shift+arrow builds a
       // selection, so it only ever moves between verses.
-      const stops = Array.from(
-        content.querySelectorAll<HTMLElement>(
-          event.shiftKey ? ".sb-verse[data-verse-number]" : CHAPTER_ARROW_ITEMS
-        )
-      );
+      const stops = event.shiftKey
+        ? Array.from(
+            content.querySelectorAll<HTMLElement>(
+              ".sb-verse[data-verse-number]"
+            )
+          )
+        : chapterArrowItems(content);
       const currentIdx = stops.indexOf(verseEl);
       const nextIdx =
         event.key === "ArrowDown" ? currentIdx + 1 : currentIdx - 1;
@@ -2803,9 +2859,9 @@ function ChapterContent(props: ChapterContentProps) {
   // Keep rovingVerseNumber in sync whenever a verse gains focus (from arrow
   // key navigation, a mouse click that also focuses, or assistive tech).
   const handleChapterFocusIn = (event: FocusEvent) => {
-    const target = event.target as HTMLElement | null;
-    const verseEl = target?.closest<HTMLElement>(
-      ".sb-verse[data-verse-number]"
+    const verseEl = verseElementFor(
+      event.target as HTMLElement | null,
+      contentRef.current
     );
     if (!verseEl) return;
     const verseNum = parseInt(verseEl.dataset.verseNumber ?? "", 10);
@@ -3184,22 +3240,36 @@ function ChapterContent(props: ChapterContentProps) {
     setPresenceMarkers(next);
   };
 
-  // The verse each note starts at, deduplicated: two notes on the same verse
-  // get one marker, and a note spanning 3-6 marks verse 3 only.
+  // verse number -> full ChapterVerse, so a gutter marker can select its verse
+  // the same way tapping the verse itself does.
+  const verseByNumber = new Map<number, ChapterVerse>();
+  for (const entry of currentChapter?.chapter.content ?? []) {
+    if (
+      entry &&
+      typeof entry === "object" &&
+      entry.type === "verse" &&
+      typeof entry.number === "number"
+    ) {
+      verseByNumber.set(entry.number, entry as ChapterVerse);
+    }
+  }
+
+  // The first verse of each note that's on screen, deduplicated: two notes on
+  // the same verse get one marker, and a note spanning 3-6 marks verse 3 only.
+  // A compare step's passage can start partway through a note, which then marks
+  // the passage's first verse of it.
   const noteVerseNumbers = Array.from(
     new Set(
       chapterAnnotations
         .map((annotation) => {
-          const verses = annotationVerseNumbers(annotation);
+          const verses = annotationVerseNumbers(annotation).filter(
+            (verseNumber) => verseByNumber.has(verseNumber)
+          );
           return verses.length > 0 ? Math.min(...verses) : null;
         })
         .filter((verseNumber): verseNumber is number => verseNumber !== null)
     )
   ).sort((a, b) => a - b);
-  // Open on every mobile chapter, notes or not: the gutter's indent narrows
-  // the text, so opening it only where there are notes would reflow the page
-  // each time the reader flips between an annotated chapter and a bare one.
-  const showNoteGutter = isMobile;
 
   const [noteMarkers, setNoteMarkers] = useState<NoteMarker[]>([]);
   // Signature of the last markers written to state, so the measure -> setState
@@ -3208,35 +3278,32 @@ function ChapterContent(props: ChapterContentProps) {
 
   // Where each note marker sits vertically. Markers live in a gutter beside
   // the text rather than in the flow, so their position has to be measured:
-  // it is the verse's *first* visual line box, which is the line carrying
-  // the verse number.
+  // it comes from the verse's *first* visual line box, which is the line
+  // carrying the verse number.
   const measureNoteMarkers = () => {
     const content = contentRef.current;
     if (!content) return;
 
-    const next: NoteMarker[] = [];
-    if (showNoteGutter) {
-      const box = content.getBoundingClientRect();
-      for (const verseNumber of noteVerseNumbers) {
-        const verseEl = content.querySelector<HTMLElement>(
-          `.sb-verse[data-verse-number="${verseNumber}"]`
-        );
-        if (!verseEl) continue;
-        // A verse containing poetry is block-level (so is each of its lines),
-        // which makes its own client rect the whole multi-line column —
-        // centring on that drops the marker halfway down the verse.
-        // `collectLineRects` walks past the block lines and reports one rect
-        // per *visual* line, so [0] is the line carrying the verse number
-        // whether the verse is prose or poetry.
-        const line = collectLineRects(verseEl, box.left, box.top)[0];
-        if (!line) continue;
-        next.push({
-          verseNumber,
-          top: line.top,
-          height: line.bottom - line.top,
-        });
-      }
+    const lines: Parameters<typeof placeNoteMarkers>[0] = [];
+    const box = content.getBoundingClientRect();
+    for (const verseNumber of noteVerseNumbers) {
+      const verseEl = content.querySelector<HTMLElement>(
+        `.sb-verse[data-verse-number="${verseNumber}"]`
+      );
+      if (!verseEl) continue;
+      // A verse containing poetry is block-level (so is each of its lines),
+      // which makes its own client rect the whole multi-line column —
+      // centring on that drops the marker halfway down the verse.
+      // `collectLineRects` walks past the block lines and reports one rect
+      // per *visual* line, so [0] is the line carrying the verse number
+      // whether the verse is prose or poetry.
+      const line = collectLineRects(verseEl, box.left, box.top)[0];
+      if (!line) continue;
+      lines.push({ verseNumber, top: line.top, bottom: line.bottom });
     }
+    const rem =
+      parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+    const next = placeNoteMarkers(lines, NOTE_ICON_REM * rem);
 
     const signature = next
       .map(
@@ -3306,27 +3373,18 @@ function ChapterContent(props: ChapterContentProps) {
     .map((d) => d.containerClassName)
     .join(" ");
 
-  // verse number -> full ChapterVerse, so a gutter marker can select its verse
-  // the same way tapping the verse itself does.
-  const verseByNumber = new Map<number, ChapterVerse>();
-  for (const entry of chapterData.value.chapter.content) {
-    if (
-      entry &&
-      typeof entry === "object" &&
-      entry.type === "verse" &&
-      typeof entry.number === "number"
-    ) {
-      verseByNumber.set(entry.number, entry as ChapterVerse);
-    }
-  }
-
   return (
     <div
       ref={contentRef}
       className={`sb-chapter-content${
         props.isStale ? " sb-chapter-content-stale" : ""
       }${presence !== undefined ? " sb-chapter-content-presence" : ""}${
-        showNoteGutter ? " sb-chapter-content-note-gutter" : ""
+        // On every mobile chapter, notes or not: the gutter's indent narrows
+        // the text, so opening it only where there are notes would reflow the
+        // page on flipping between an annotated chapter and a bare one.
+        isMobile
+          ? " sb-chapter-content-note-gutter"
+          : " sb-chapter-content-note-margin"
       } ${containerClasses}`}
       onPointerDown={() => {
         justConvertedSelectionRef.current = false;
@@ -3359,38 +3417,6 @@ function ChapterContent(props: ChapterContentProps) {
           />
         ))}
       </svg>
-      {showNoteGutter && (
-        <div className="sb-note-gutter" aria-hidden={noteMarkers.length === 0}>
-          {noteMarkers.map((marker) => (
-            <button
-              key={marker.verseNumber}
-              type="button"
-              className="sb-note-gutter-marker"
-              style={{ top: `${marker.top}px`, height: `${marker.height}px` }}
-              aria-label={t("notes-for-verse", {
-                verse: marker.verseNumber,
-                defaultValue: "Notes for verse {{verse}}",
-              })}
-              onClick={(event: MouseEvent) => {
-                const value = verseByNumber.get(marker.verseNumber);
-                if (!value || !chapterData.value) return;
-                onAnnotationVerseClick(
-                  {
-                    bookId: chapterData.value.book.id,
-                    chapterNumber: chapterData.value.chapter.number,
-                    verse: value,
-                    translationId: chapterData.value.translation.id,
-                  },
-                  marker.verseNumber,
-                  event
-                );
-              }}
-            >
-              <span className="material-symbols-outlined">sticky_note_2</span>
-            </button>
-          ))}
-        </div>
-      )}
       {presence !== undefined && (
         <PresenceGutter
           markers={presenceMarkers}
@@ -3447,6 +3473,42 @@ function ChapterContent(props: ChapterContentProps) {
         rovingVerseNumber,
         stagedVerseNums
       )}
+      {/* After the text, so a screen reader gets to the scripture first and Tab
+          goes on from a marker to whatever follows the chapter. */}
+      <div className="sb-note-gutter" aria-hidden={noteMarkers.length === 0}>
+        {noteMarkers.map((marker) => (
+          <button
+            key={marker.verseNumber}
+            type="button"
+            className="sb-note-gutter-marker"
+            data-note-verse={marker.verseNumber}
+            style={{ top: `${marker.top}px`, height: `${marker.height}px` }}
+            // Part of the verses' single Tab stop; the arrow keys reach the
+            // note, here or on its verse number.
+            tabIndex={-1}
+            aria-label={t("notes-for-verse", {
+              verse: marker.verseNumber,
+              defaultValue: "Notes for verse {{verse}}",
+            })}
+            onClick={(event: MouseEvent) => {
+              const value = verseByNumber.get(marker.verseNumber);
+              if (!value || !chapterData.value) return;
+              onAnnotationVerseClick(
+                {
+                  bookId: chapterData.value.book.id,
+                  chapterNumber: chapterData.value.chapter.number,
+                  verse: value,
+                  translationId: chapterData.value.translation.id,
+                },
+                marker.verseNumber,
+                event
+              );
+            }}
+          >
+            <span className="material-symbols-outlined">sticky_note_2</span>
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
