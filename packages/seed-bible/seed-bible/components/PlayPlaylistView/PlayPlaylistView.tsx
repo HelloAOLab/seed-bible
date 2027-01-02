@@ -72,6 +72,9 @@ export function PlayPlaylistView(props: PlayPlaylistViewProps) {
     const book = books.find((b) => b.id === bookId);
     return book?.name ?? book?.commonName ?? bookId;
   };
+  const authoredSteps = playing.authoredSteps.value;
+  const estimateScriptureMinutes =
+    playlists.scriptureEstimatorFor(authoredSteps);
 
   return (
     <PlaylistOverview
@@ -120,6 +123,8 @@ export function PlayPlaylistView(props: PlayPlaylistViewProps) {
       authorName={playlists.playingAuthorName.value}
       description={playlist?.description?.trim() || null}
       items={queue}
+      timedItems={authoredSteps}
+      estimateScriptureMinutes={estimateScriptureMinutes}
       // Only a phone needs this: the list fills its screen, hiding the
       // reader. Wider screens show the step beside the list already.
       action={
@@ -149,6 +154,7 @@ export function PlayPlaylistView(props: PlayPlaylistViewProps) {
           key={index}
           item={item}
           resolveBookName={resolveBookName}
+          estimateScriptureMinutes={estimateScriptureMinutes}
           current={index === currentIndex}
           ariaCurrent={index === currentIndex}
           className={`sb-play-playlist-item${getRowClassName(index)}`}

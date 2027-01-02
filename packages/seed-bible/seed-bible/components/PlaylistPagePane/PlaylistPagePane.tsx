@@ -1,5 +1,8 @@
 import { useI18n } from "../../i18n/I18nManager";
-import type { Playlist } from "../../managers/PlaylistManager";
+import type {
+  EstimateScriptureMinutes,
+  Playlist,
+} from "../../managers/PlaylistManager";
 import {
   ContextMenuItem,
   ContextMenuWithButton,
@@ -24,6 +27,8 @@ export function PlaylistPagePane(props: {
   authorName: string | null;
   /** A book's name in the reader's translation, for the scripture items. */
   resolveBookName: (bookId: string) => string;
+  /** How long a scripture item takes to read, for the time estimates. */
+  estimateScriptureMinutes: EstimateScriptureMinutes;
   onStart: () => void;
   /** Given when the user is partway through; picks up where they left off. */
   onContinue?: () => void;
@@ -45,7 +50,7 @@ export function PlaylistPagePane(props: {
   onEdit?: () => void;
   onDelete?: () => void;
 }) {
-  const { playlist, resolveBookName } = props;
+  const { playlist, resolveBookName, estimateScriptureMinutes } = props;
   const { t } = useI18n();
 
   return (
@@ -111,6 +116,7 @@ export function PlaylistPagePane(props: {
       authorName={props.authorName}
       description={playlist.description?.trim() || null}
       items={playlist.items}
+      estimateScriptureMinutes={estimateScriptureMinutes}
       action={
         props.onContinue
           ? {
@@ -142,6 +148,7 @@ export function PlaylistPagePane(props: {
           key={index}
           item={item}
           resolveBookName={resolveBookName}
+          estimateScriptureMinutes={estimateScriptureMinutes}
           current={index === props.resumeItemIndex}
           ariaCurrent={index === props.resumeItemIndex ? "step" : undefined}
         />

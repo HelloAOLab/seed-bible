@@ -2377,6 +2377,17 @@ describe("createPlaylistManager", () => {
     const savedItems = () =>
       (recordDataMock.mock.calls.at(-1)![2] as Playlist).items;
 
+    const playlistWith = (items: Playlist["items"]): Playlist => ({
+      id: "playlist-1",
+      recordName: "user-1",
+      authorUserId: "user-1",
+      title: null,
+      description: null,
+      items,
+      createdAtMs: START_MS,
+      updatedAtMs: START_MS,
+    });
+
     it("fetches a saved link's preview and stores it with the playlist", async () => {
       getLinkPreviewMock.mockResolvedValue(previewResponse());
       const manager = await startEditing();
@@ -2407,6 +2418,150 @@ describe("createPlaylistManager", () => {
       await manager.saveEditingPlaylist();
       expect(savedItems()[0]).toMatchObject({
         preview: { title: "The Bible Project" },
+      });
+    });
+
+    describe("a video's or audio file's length", () => {
+      const fetchMock = vi.fn();
+
+      beforeEach(() => {
+        fetchMock.mockReset();
+        vi.stubGlobal("fetch", fetchMock);
+      });
+
+      afterEach(() => vi.unstubAllGlobals());
+
+      const vimeoLasts = (duration: number) =>
+        new Response(JSON.stringify({ duration }));
+
+      it("is stored with a video's preview when it's saved", async () => {
+        getLinkPreviewMock.mockResolvedValue(previewResponse());
+        fetchMock.mockResolvedValue(vimeoLasts(754));
+        const manager = await startEditing();
+
+        manager.addEditingPlaylistItem({
+          type: "link",
+          url: "https://vimeo.com/1001",
+        });
+        await manager.saveEditingPlaylist();
+
+        expect(savedItems()[0]).toMatchObject({
+          preview: { title: "The Bible Project", durationSeconds: 754 },
+        });
+        expect(savedItems()[0]).not.toHaveProperty("minutes");
+      });
+
+      it("is kept when the step is retitled before it arrives, without holding up the preview", async () => {
+        getLinkPreviewMock.mockResolvedValue(previewResponse());
+        let respond!: (value: Response) => void;
+        fetchMock.mockReturnValue(
+          new Promise((resolve) => {
+            respond = resolve;
+          })
+        );
+        const manager = await startEditing();
+        manager.addEditingPlaylistItem({
+          type: "link",
+          url: "https://vimeo.com/1002",
+        });
+        await flush();
+        expect(manager.editingPlaylist.value!.items[0]).toMatchObject({
+          preview: { title: "The Bible Project" },
+        });
+
+        manager.updateEditingPlaylistItem(0, {
+          type: "link",
+          url: "https://vimeo.com/1002",
+          title: "Watch this first",
+        });
+        respond(vimeoLasts(754));
+        await manager.saveEditingPlaylist();
+
+        expect(savedItems()[0]).toMatchObject({
+          title: "Watch this first",
+          preview: { title: "The Bible Project", durationSeconds: 754 },
+        });
+      });
+
+      it("is looked up for videos saved without one when the playlist is opened, one at a time", async () => {
+        const responses: ((value: Response) => void)[] = [];
+        fetchMock.mockImplementation(
+          () => new Promise((resolve) => responses.push(resolve))
+        );
+        const video = (id: number) => ({
+          type: "link" as const,
+          url: `https://vimeo.com/${id}`,
+          preview: { title: `Video ${id}` },
+        });
+        const manager = makeManager("user-1");
+        await flush();
+        manager.editPlaylist(
+          playlistWith([
+            video(2001),
+            {
+              ...video(2002),
+              preview: { title: "Known", durationSeconds: 60 },
+            },
+            video(2003),
+            video(2004),
+          ])
+        );
+        await flush();
+        expect(responses).toHaveLength(1);
+
+        responses[0]!(vimeoLasts(754));
+        await flush();
+        expect(manager.editingPlaylist.value!.items[0]).toEqual({
+          ...video(2001),
+          preview: { title: "Video 2001", durationSeconds: 754 },
+        });
+        expect(manager.isEditingPlaylistDirty()).toBe(false);
+        expect(responses).toHaveLength(2);
+
+        // Leaving the editor stops the rest.
+        manager.cancelEditingPlaylist();
+        responses[1]!(vimeoLasts(60));
+        await flush();
+        expect(responses).toHaveLength(2);
+      });
+
+      it("holds a save up for a second at most", async () => {
+        getLinkPreviewMock.mockResolvedValue(previewResponse());
+        fetchMock.mockReturnValue(new Promise(() => {}));
+        const manager = await startEditing();
+        manager.addEditingPlaylistItem({
+          type: "link",
+          url: "https://vimeo.com/1004",
+        });
+        await flush();
+
+        vi.useFakeTimers();
+        try {
+          const save = manager.saveEditingPlaylist();
+          await vi.advanceTimersByTimeAsync(1000);
+          expect(recordDataMock).toHaveBeenCalled();
+          await save;
+        } finally {
+          vi.useRealTimers();
+        }
+        expect(savedItems()[0]).toMatchObject({
+          preview: { title: "The Bible Project" },
+        });
+      });
+
+      it("isn't stored for a video whose preview failed, so the preview is tried again", async () => {
+        fetchMock.mockResolvedValue(vimeoLasts(754));
+        const manager = await startEditing();
+
+        manager.addEditingPlaylistItem({
+          type: "link",
+          url: "https://vimeo.com/1003",
+        });
+        await manager.saveEditingPlaylist();
+
+        expect(savedItems()).toEqual([
+          { type: "link", url: "https://vimeo.com/1003" },
+        ]);
       });
     });
 

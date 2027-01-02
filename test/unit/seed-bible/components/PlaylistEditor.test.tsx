@@ -20,6 +20,7 @@ import { TestHost } from "./TestHost";
 import { TabSlotReader } from "@packages/seed-bible/seed-bible/components/TabsLayout";
 import {
   aabBooks,
+  createControlledFetch,
   createDefaultManagerResponseMap,
   createResponse,
   makeChapter,
@@ -41,7 +42,13 @@ function makePlaylist(items: Playlist["items"]): Playlist {
 
 const STEPS: Playlist["items"] = [
   { type: "bible-verse", ref: { bookId: "GEN", chapter: 1, verse: 2 } },
-  { type: "link", title: "Genesis 1 overview", url: "https://youtu.be/abc" },
+  {
+    type: "link",
+    title: "Genesis 1 overview",
+    url: "https://youtu.be/abc",
+    // Already looked up, so saving has nothing to wait for.
+    preview: { title: "Overview: Genesis 1" },
+  },
   {
     type: "html",
     html: "<p>What does light reveal?</p>",
@@ -180,13 +187,13 @@ describe("the playlist editor", () => {
         ]
       );
       expect(rows).toEqual([
-        ["seed-bible", "Genesis 1:2", "1 min"],
-        ["videocam", "Genesis 1 overview", "1 min"],
+        ["seed-bible", "Genesis 1:2", "~1 min"],
+        ["videocam", "Genesis 1 overview", "~5 min"],
         ["help", "What does light reveal?", "4 min"],
       ]);
       expect(container.textContent).not.toMatch(/Scripture|Video ·|Question ·/);
       expect(container.querySelector(".sb-pe-step-count")!.textContent).toBe(
-        "3 steps · ~6 min"
+        "3 steps · ~10 min"
       );
     });
 
@@ -414,6 +421,9 @@ describe("the playlist editor", () => {
       expect(
         container.querySelectorAll(".sb-pe-list-page .sb-pe-step-handle")
       ).toHaveLength(3);
+      expect(container.querySelector(".sb-pe-mobile-status")!.textContent).toBe(
+        "3 items · ~10 min · Draft"
+      );
     });
 
     it("goes from the empty list to a new step, back to the list, and out", () => {
@@ -1582,6 +1592,313 @@ describe("the playlist editor", () => {
 
       click(container.querySelector('[aria-label="Less time"]'));
       expect(items()[0]).toMatchObject({ minutes: 2 });
+    });
+
+    it("starts from the estimate when the author hasn't set a time, and only then stores one", () => {
+      openWorkspace(
+        [
+          { type: "link", url: "https://example.com/essay" },
+          { type: "link", url: "https://example.com/other" },
+        ],
+        0
+      );
+      const time = () =>
+        container.querySelector('.sb-pe-stepper [aria-live="polite"]')!
+          .textContent;
+
+      expect(time()).toBe("~3 min");
+      expect(items()[0]).not.toHaveProperty("minutes");
+
+      click(container.querySelector('[aria-label="More time"]'));
+
+      expect(time()).toBe("4 min");
+      expect(items()[0]).toMatchObject({ minutes: 4 });
+      expect(items()[1]).not.toHaveProperty("minutes");
+    });
+
+    it("shows a passage's time from its words once its chapter has loaded", async () => {
+      // The outer setup's state would otherwise go on following the URL too.
+      state.navigation.dispose();
+      state = await createTestSeedBibleState({
+        responses: {
+          ...createDefaultManagerResponseMap(),
+          [makeUrl("/api/AAB/EXO/2.json")]: createResponse(
+            makeChapter(aabBooks, "EXO", 2, [
+              { type: "verse", number: 1, content: ["word ".repeat(1400)] },
+            ])
+          ),
+        },
+      });
+      openWorkspace(
+        [{ type: "bible-verse", ref: { bookId: "EXO", chapter: 2 } }],
+        0
+      );
+      const time = () =>
+        container.querySelector('.sb-pe-stepper [aria-live="polite"]')!
+          .textContent;
+
+      await waitFor(() => time() === "~7 min");
+
+      click(container.querySelector('[aria-label="More time"]'));
+      expect(items()[0]).toMatchObject({ minutes: 8 });
+    });
+
+    it("follows the reader to another chapter, and to verses picked there, before Apply", async () => {
+      // The outer setup's state would otherwise go on following the URL too.
+      state.navigation.dispose();
+      const verse = (number: number, words: number) => ({
+        type: "verse" as const,
+        number,
+        content: ["word ".repeat(words)],
+      });
+      state = await createTestSeedBibleState({
+        responses: {
+          ...createDefaultManagerResponseMap(),
+          [makeUrl("/api/AAB/GEN/1.json")]: createResponse(
+            makeChapter(aabBooks, "GEN", 1, [verse(1, 600)])
+          ),
+          [makeUrl("/api/AAB/EXO/2.json")]: createResponse(
+            makeChapter(aabBooks, "EXO", 2, [verse(1, 400), verse(2, 1400)])
+          ),
+        },
+      });
+      const step: Playlist["items"][number] = {
+        type: "bible-verse",
+        ref: { bookId: "GEN", chapter: 1 },
+      };
+      openWorkspace([step], 0);
+      const time = () =>
+        container.querySelector('.sb-pe-stepper [aria-live="polite"]')!
+          .textContent;
+      await waitFor(() => time() === "~3 min");
+
+      const { readingState } = state.tabs.tabs.value.find(
+        (tab) => tab.id === state.tabs.selectedTabId.value
+      )!;
+      await act(() =>
+        readingState.selectTranslationAndChapter("AAB", "EXO", 2)
+      );
+      await waitFor(() => time() === "~9 min");
+
+      // That's another passage's time, so it can't be given to this step...
+      const more = () =>
+        container.querySelector<HTMLButtonElement>('[aria-label="More time"]')!;
+      expect(more().disabled).toBe(true);
+      expect(
+        container.querySelector<HTMLButtonElement>('[aria-label="Less time"]')!
+          .disabled
+      ).toBe(true);
+      // ...unless it has one of its own, which is what's shown and changed.
+      act(() => {
+        state.playlists.updateEditingPlaylistItem(0, { ...step, minutes: 5 });
+      });
+      expect(time()).toBe("5 min");
+      click(more());
+      expect(items()[0]).toEqual({ ...step, minutes: 6 });
+      act(() => {
+        state.playlists.updateEditingPlaylistItem(0, step);
+      });
+
+      act(() => {
+        readingState.selectedVerses.value = [
+          { bookId: "EXO", chapterNumber: 2, verse: verse(1, 400) },
+        ] as unknown as typeof readingState.selectedVerses.value;
+      });
+      expect(time()).toBe("~2 min");
+      // Only the time shown: the step keeps its passage until Apply.
+      expect(items()[0]).toEqual(step);
+
+      act(() => {
+        readingState.selectedVerses.value = [];
+      });
+      await act(() =>
+        readingState.selectTranslationAndChapter("AAB", "GEN", 1)
+      );
+      await waitFor(() => time() === "~3 min");
+    });
+
+    it("keeps the time shown until the new chapter has loaded, or can't be", async () => {
+      // The outer setup's state would otherwise go on following the URL too.
+      state.navigation.dispose();
+      const words = (bookId: string, chapter: number, count: number) => ({
+        [makeUrl(`/api/AAB/${bookId}/${chapter}.json`)]: createResponse(
+          makeChapter(aabBooks, bookId, chapter, [
+            { type: "verse", number: 1, content: ["word ".repeat(count)] },
+          ])
+        ),
+      });
+      const responses = {
+        ...createDefaultManagerResponseMap(),
+        ...words("GEN", 1, 600),
+        ...words("EXO", 2, 1800),
+      };
+      state = await createTestSeedBibleState({ responses });
+      openWorkspace(
+        [{ type: "bible-verse", ref: { bookId: "GEN", chapter: 1 } }],
+        0
+      );
+      const time = () =>
+        container.querySelector('.sb-pe-stepper [aria-live="polite"]')!
+          .textContent;
+      await waitFor(() => time() === "~3 min");
+
+      const exo2 = makeUrl("/api/AAB/EXO/2.json");
+      const exo3 = makeUrl("/api/AAB/EXO/3.json");
+      const controlled = createControlledFetch(
+        responses,
+        (url) => url === exo2 || url === exo3
+      );
+      const fetchBefore = globalThis.fetch;
+      globalThis.fetch = controlled.fetch as unknown as typeof fetch;
+      try {
+        const { readingState } = state.tabs.tabs.value.find(
+          (tab) => tab.id === state.tabs.selectedTabId.value
+        )!;
+        const times: (string | null)[] = [];
+        const observer = new MutationObserver(() => times.push(time()));
+        observer.observe(container, {
+          childList: true,
+          characterData: true,
+          subtree: true,
+        });
+        act(() => {
+          void readingState.selectTranslationAndChapter("AAB", "EXO", 2);
+        });
+        await waitFor(() => controlled.pending().includes(exo2));
+        expect(state.playlists.editorChapterChange.value).toEqual({
+          bookId: "EXO",
+          chapter: 2,
+        });
+        expect(time()).toBe("~3 min");
+
+        await act(async () => controlled.settle(exo2));
+        await waitFor(() => time() === "~9 min");
+        observer.disconnect();
+        // Straight from one to the other, with no guess in between.
+        expect([...new Set(times)].filter((t) => t !== "~3 min")).toEqual([
+          "~9 min",
+        ]);
+
+        act(() => {
+          readingState.chapterNumber.value = 3;
+        });
+        await waitFor(() => controlled.pending().includes(exo3));
+        expect(time()).toBe("~9 min");
+
+        // With no text to count, it's the estimate from the book's length.
+        await act(async () => controlled.reject(exo3));
+        await waitFor(() => time() === "~4 min");
+      } finally {
+        globalThis.fetch = fetchBefore;
+      }
+    });
+
+    it("doesn't let one passage's guess be given to another while neither has loaded", async () => {
+      // The outer setup's state would otherwise go on following the URL too.
+      state.navigation.dispose();
+      const exo2 = makeUrl("/api/AAB/EXO/2.json");
+      const responses = {
+        ...createDefaultManagerResponseMap(),
+        [exo2]: createResponse(
+          makeChapter(aabBooks, "EXO", 2, [
+            { type: "verse", number: 1, content: ["word ".repeat(1400)] },
+          ])
+        ),
+      };
+      state = await createTestSeedBibleState({ responses });
+      const controlled = createControlledFetch(
+        responses,
+        (url) => url === exo2 || url.includes("/api/AAB/MAT/")
+      );
+      const fetchBefore = globalThis.fetch;
+      globalThis.fetch = controlled.fetch as unknown as typeof fetch;
+      try {
+        openWorkspace(
+          [
+            {
+              type: "bible-verse",
+              ref: { bookId: "MAT", chapter: 1, endChapter: 3 },
+            },
+          ],
+          0
+        );
+        const time = () =>
+          container.querySelector('.sb-pe-stepper [aria-live="polite"]')!
+            .textContent;
+        const button = (label: string) =>
+          container.querySelector<HTMLButtonElement>(
+            `[aria-label="${label}"]`
+          )!;
+        const guess = time();
+        // The step's own guess can be changed before its text loads.
+        expect(button("More time").disabled).toBe(false);
+
+        act(() => {
+          state.playlists.updateEditingPlaylistItem(0, {
+            type: "bible-verse",
+            ref: { bookId: "EXO", chapter: 2 },
+          });
+        });
+        await waitFor(() => controlled.pending().includes(exo2));
+        expect(time()).toBe(guess);
+        expect(button("More time").disabled).toBe(true);
+        expect(button("Less time").disabled).toBe(true);
+
+        await act(async () => controlled.settle(exo2));
+        await waitFor(() => time() === "~7 min");
+        click(button("More time"));
+        expect(items()[0]).toMatchObject({ minutes: 8 });
+      } finally {
+        globalThis.fetch = fetchBefore;
+      }
+    });
+
+    it("keeps the time shown while another translation loads", async () => {
+      // The outer setup's state would otherwise go on following the URL too.
+      state.navigation.dispose();
+      const niv = makeUrl("/api/NIV/GEN/1.json");
+      const verse = (words: number) => [
+        { type: "verse" as const, number: 1, content: ["word ".repeat(words)] },
+      ];
+      const responses = {
+        ...createDefaultManagerResponseMap(),
+        [makeUrl("/api/AAB/GEN/1.json")]: createResponse(
+          makeChapter(aabBooks, "GEN", 1, verse(2400))
+        ),
+        [niv]: createResponse(makeChapter(aabBooks, "GEN", 1, verse(1800))),
+      };
+      state = await createTestSeedBibleState({ responses });
+      openWorkspace(
+        [{ type: "bible-verse", ref: { bookId: "GEN", chapter: 1 } }],
+        0
+      );
+      const time = () =>
+        container.querySelector('.sb-pe-stepper [aria-live="polite"]')!
+          .textContent;
+      const more = () =>
+        container.querySelector<HTMLButtonElement>('[aria-label="More time"]')!;
+      await waitFor(() => time() === "~12 min");
+
+      const controlled = createControlledFetch(responses, (url) => url === niv);
+      const fetchBefore = globalThis.fetch;
+      globalThis.fetch = controlled.fetch as unknown as typeof fetch;
+      try {
+        const { readingState } = state.tabs.tabs.value.find(
+          (tab) => tab.id === state.tabs.selectedTabId.value
+        )!;
+        act(() => {
+          readingState.translationId.value = "NIV";
+        });
+        await waitFor(() => controlled.pending().includes(niv));
+        expect(time()).toBe("~12 min");
+        expect(more().disabled).toBe(true);
+
+        await act(async () => controlled.settle(niv));
+        await waitFor(() => time() === "~9 min");
+        expect(more().disabled).toBe(false);
+      } finally {
+        globalThis.fetch = fetchBefore;
+      }
     });
 
     // Neither does anything yet, so neither is offered.

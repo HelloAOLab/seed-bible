@@ -77,6 +77,25 @@ describe("PlaylistLinkContent", () => {
     expect(container.textContent).toContain("Page title");
   });
 
+  it("shows no preview card for an audio file, whose preview is only its length", () => {
+    act(() => {
+      render(
+        <PlaylistLinkContent
+          url="https://example.com/sermon.mp3"
+          preview={{ durationSeconds: 1800 }}
+        />,
+        container
+      );
+    });
+
+    expect(
+      container.querySelector(".sb-play-playlist-link-preview")
+    ).toBeNull();
+    expect(
+      container.querySelector(".sb-play-playlist-open-button")
+    ).not.toBeNull();
+  });
+
   it("embeds a video link without a preview card", () => {
     act(() => {
       render(

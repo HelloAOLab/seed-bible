@@ -13,6 +13,8 @@ export type LinkMedia =
 // File extensions browsers can play natively in a <video> element.
 const VIDEO_FILE_EXTENSIONS = [".mp4", ".m4v", ".webm", ".ogv", ".ogg", ".mov"];
 
+const AUDIO_FILE_EXTENSIONS = [".mp3", ".m4a", ".aac", ".ogg", ".oga", ".wav"];
+
 // YouTube video ids are drawn from this alphabet; used to reject junk paths.
 const YOUTUBE_ID = /^[\w-]+$/;
 
@@ -129,6 +131,20 @@ function parseTimeParam(value: string | null): string | null {
   const [, h, m, s] = match;
   const seconds = Number(h ?? 0) * 3600 + Number(m ?? 0) * 60 + Number(s ?? 0);
   return seconds > 0 ? String(seconds) : null;
+}
+
+/**
+ * Whether a link is to an audio file, going by its extension. An `.ogg` can be
+ * either, and {@link resolveLinkMedia} counts it as a video.
+ */
+export function isAudioFile(rawUrl: string): boolean {
+  let path: string;
+  try {
+    path = new URL(rawUrl).pathname.toLowerCase();
+  } catch {
+    return false;
+  }
+  return AUDIO_FILE_EXTENSIONS.some((ext) => path.endsWith(ext));
 }
 
 /**

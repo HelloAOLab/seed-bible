@@ -60,7 +60,11 @@ describe("PlaylistPagePane", () => {
     isSaved = false,
     /** Given when the user is partway through the playlist. */
     onContinue?: () => void,
-    progress: { resumeItemIndex?: number; progressLoading?: boolean } = {}
+    options: {
+      resumeItemIndex?: number;
+      progressLoading?: boolean;
+      estimateScriptureMinutes?: () => number;
+    } = {}
   ) {
     const onStart = vi.fn();
     const onBack = vi.fn();
@@ -72,6 +76,7 @@ describe("PlaylistPagePane", () => {
           playlist={playlist}
           authorName={authorName}
           resolveBookName={(bookId) => (bookId === "EXO" ? "Exodus" : bookId)}
+          estimateScriptureMinutes={() => 3}
           onStart={onStart}
           onBack={onBack}
           isSaved={isSaved}
@@ -79,7 +84,7 @@ describe("PlaylistPagePane", () => {
           onShare={onShare}
           {...owner}
           {...(onContinue ? { onContinue } : {})}
-          {...progress}
+          {...options}
         />,
         container
       );
@@ -231,7 +236,6 @@ describe("PlaylistPagePane", () => {
       })
     );
 
-    // A step with no estimate counts as a minute.
     expect(
       container.querySelector(".sb-playlist-page-count")?.textContent
     ).toBe("2 items · ~6 min");
@@ -241,7 +245,29 @@ describe("PlaylistPagePane", () => {
           item.querySelector(".sb-playlist-page-item-minutes")?.textContent ??
           null
       )
-    ).toEqual(["5 min", "1 min"]);
+    ).toEqual(["5 min", "~1 min"]);
+  });
+
+  it("shows a scripture item's estimate, in whole minutes", () => {
+    renderPane(
+      makePlaylist({
+        items: [{ type: "bible-verse", ref: { bookId: "LAM", chapter: 2 } }],
+      }),
+      null,
+      undefined,
+      false,
+      undefined,
+      {
+        estimateScriptureMinutes: () => 5.2,
+      }
+    );
+
+    expect(
+      container.querySelector(".sb-playlist-page-item-minutes")?.textContent
+    ).toBe("~5 min");
+    expect(
+      container.querySelector(".sb-playlist-page-count")?.textContent
+    ).toContain("~5 min");
   });
 
   it("keeps the Start button outside the scrolling item list", () => {

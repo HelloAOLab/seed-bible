@@ -709,12 +709,15 @@ export function PlaylistEditorWorkspace(props: {
               <p className="sb-pe-mobile-status">
                 {t("playlist-editor-mobile-status", {
                   steps: editing.items.length,
-                  minutes: playlistTotalMinutes(editing.items),
+                  minutes: playlistTotalMinutes(
+                    editing.items,
+                    playlists.scriptureEstimatorFor(editing.items)
+                  ),
                   status: status.saved
                     ? status.label
                     : t("playlist-editor-draft", { defaultValue: "Draft" }),
                   defaultValue:
-                    "{{steps}} items · {{minutes}} min · {{status}}",
+                    "{{steps}} items · ~{{minutes}} min · {{status}}",
                 })}
               </p>
             </div>

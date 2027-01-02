@@ -93,6 +93,23 @@ export function countGraphemes(text: string): number {
 }
 
 /**
+ * Counts words, including in scripts that don't put spaces between them. A
+ * browser without `Intl.Segmenter` counts what's between spaces.
+ */
+export function countWords(text: string): number {
+  if (typeof Intl.Segmenter !== "function") {
+    return text.split(/\s+/).filter(Boolean).length;
+  }
+  let words = 0;
+  for (const segment of getWordSegmenter().segment(text)) {
+    if (segment.isWordLike) {
+      words++;
+    }
+  }
+  return words;
+}
+
+/**
  * Flattens a verse's content into prose.
  *
  * Only `FormattedText` carries a `text` field, so inline headings, line breaks

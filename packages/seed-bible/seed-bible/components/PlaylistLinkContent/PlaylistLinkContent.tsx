@@ -127,7 +127,13 @@ export function PlaylistLinkContent(props: {
     );
   }
 
-  const preview = props.preview;
+  // An audio file's preview can be only its length, with nothing to show.
+  const preview =
+    props.preview?.title ||
+    props.preview?.description ||
+    props.preview?.imageUrl
+      ? props.preview
+      : undefined;
   const imageUrl = safeImageUrl(preview?.imageUrl);
 
   return (

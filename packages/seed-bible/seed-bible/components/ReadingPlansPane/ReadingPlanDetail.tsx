@@ -5,6 +5,7 @@ import { MaterialIcon } from "../icons";
 import { useI18n } from "../../i18n/I18nManager";
 import {
   cadenceDurationDays,
+  bookLengthResolver,
   estimateReadingMinutes,
   formatReadingPlanId,
   isReadingChapterComplete,
@@ -122,8 +123,7 @@ export function ReadingPlanDetail(props: ReadingPlanDetailProps) {
 
   // Feeds the time estimate a book's average chapter length, so a chapter of
   // Psalms doesn't read as taking as long as a chapter of Isaiah.
-  const resolveBookLength = (bookId: string) =>
-    books.find((b) => b.id === bookId) ?? null;
+  const resolveBookLength = bookLengthResolver(books);
 
   // `.value` reads subscribe this component to the manager's signals.
   const plan = readingPlans.selectedReadingPlan.value;
