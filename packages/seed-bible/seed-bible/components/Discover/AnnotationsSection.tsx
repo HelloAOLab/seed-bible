@@ -318,15 +318,18 @@ for (const type of ["pointerdown", "mousedown", "touchstart"]) {
 }
 
 /**
- * Gives focus back to a note once its delete window has closed without
- * deleting it (Cancel, Escape, the X). The window would hand focus back to the
- * Delete menu item, which is gone by then. The note takes it first, which shows
- * its ⋮, and the ⋮ follows when it can.
+ * Gives focus back to a note once its delete window has closed. The window
+ * would hand focus back to the Delete menu item, which is gone by then, or to
+ * the popup around the list. The note takes it first, which shows its ⋮, and
+ * the ⋮ follows when it can. If the note was deleted, the list's own Tab stop
+ * takes it instead. Only the note in `list` counts, since the same chapter can
+ * be open in another reader.
  */
 function focusNoteWhenClosed(
   modals: ModalManager,
   modalId: string,
-  annotationId: string
+  annotationId: string,
+  list: Element | null
 ) {
   let opened = false;
   const stop = effect(() => {
@@ -340,18 +343,15 @@ function focusNoteWhenClosed(
     queueMicrotask(() => stop());
     // After the window's own focus handling has run.
     requestAnimationFrame(() => {
-      const active = document.activeElement;
-      if (
-        active &&
-        active !== document.body &&
-        active !== document.documentElement
-      ) {
-        return;
-      }
       const item = Array.from(
-        document.querySelectorAll<HTMLElement>(".sb-annotation-item")
+        (list ?? document).querySelectorAll<HTMLElement>(".sb-annotation-item")
       ).find((el) => el.dataset.annotationId === annotationId);
-      item?.focus();
+      const target = item ?? list?.querySelector<HTMLElement>('[tabindex="0"]');
+      const active = document.activeElement;
+      // Focus on something around the note (the page, the popup) counts as
+      // lost; focus on anything else is left where it is.
+      if (!target || (active && !active.contains(target))) return;
+      target.focus();
       item?.querySelector<HTMLElement>(".sb-annotation-item-menu")?.focus();
     });
   });
@@ -589,7 +589,10 @@ function AnnotationItem(props: {
                 focusNoteWhenClosed(
                   modals,
                   `delete-annotation-confirm-${annotation.id}`,
-                  annotation.id
+                  annotation.id,
+                  itemRef.current?.closest(
+                    ".sb-discover-content-panel-scroll"
+                  ) ?? null
                 );
               }
             }}

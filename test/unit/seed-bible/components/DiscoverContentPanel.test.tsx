@@ -3046,7 +3046,11 @@ describe("DiscoverContentPanel", () => {
       });
 
       describe("after cancelling a delete", () => {
-        function deleteThenClose(detail: number, closeIt = true) {
+        function deleteThenClose(
+          detail: number,
+          closeIt = true,
+          whileClosing: () => void = () => {}
+        ) {
           vi.spyOn(window, "requestAnimationFrame").mockImplementation(
             (callback: FrameRequestCallback) => {
               callback(0);
@@ -3078,6 +3082,8 @@ describe("DiscoverContentPanel", () => {
           (document.activeElement as HTMLElement | null)?.blur();
           if (closeIt) {
             act(() => {
+              // The window's focus handling, and a deletion, come as it closes.
+              whileClosing();
               modals.closeModal("delete-annotation-confirm-a1");
             });
           }
@@ -3088,6 +3094,51 @@ describe("DiscoverContentPanel", () => {
           expect(document.activeElement).toBe(
             container.querySelector(".sb-annotation-item-menu")
           );
+        });
+
+        it("takes focus from the popup around the list, which the window hands it to", () => {
+          const popup = document.createElement("div");
+          popup.tabIndex = -1;
+          popup.appendChild(container);
+          document.body.appendChild(popup);
+          deleteThenClose(0, true, () => popup.focus());
+          expect(document.activeElement).toBe(
+            container.querySelector(".sb-annotation-item-menu")
+          );
+          popup.remove();
+          document.body.appendChild(container);
+        });
+
+        it("leaves focus alone when it is on something else in the page", () => {
+          const other = document.createElement("button");
+          document.body.appendChild(other);
+          deleteThenClose(0, true, () => other.focus());
+          expect(document.activeElement).toBe(other);
+          other.remove();
+        });
+
+        it("goes to the list's own Tab stop when the note was deleted", () => {
+          deleteThenClose(0, true, () => {
+            container.querySelector(".sb-annotation-item")?.remove();
+          });
+          const stop = container.querySelector<HTMLElement>(
+            '.sb-discover-content-panel-scroll [tabindex="0"]'
+          );
+          expect(stop).not.toBeNull();
+          expect(document.activeElement).toBe(stop);
+        });
+
+        it("uses the note in its own list when the chapter is open in two readers", () => {
+          const decoy = document.createElement("div");
+          decoy.className = "sb-discover-content-panel-scroll";
+          decoy.innerHTML =
+            '<div class="sb-annotation-item" data-annotation-id="a1" tabindex="-1"><button class="sb-annotation-item-menu">x</button></div>';
+          document.body.prepend(decoy);
+          deleteThenClose(0);
+          expect(document.activeElement).toBe(
+            container.querySelector(".sb-annotation-item-menu")
+          );
+          decoy.remove();
         });
 
         it("leaves focus alone after a mouse click", () => {
