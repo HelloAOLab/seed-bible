@@ -326,10 +326,17 @@ function MainContent(props: {
 
         {/* The toolbar is position:fixed so it stays visually at the bottom,
             but placing it before the Bible text in DOM order means Tab reaches
-            Today/Books/Search/More right after the sidebar — before any verse. */}
+            Today/Books/Search/More right after the sidebar — before any verse.
+            It suspends during SSR until the reading position is known, so its
+            chapter links land in the server-rendered HTML; nothing suspends
+            here on the client. */}
         <Suspense fallback={null}>
           <BibleReaderToolbar state={state} />
         </Suspense>
+
+        {/* Search and Chat panels are position:fixed too, and follow the
+            toolbar, so keyboard users reach them before the verse text. */}
+        <FloatingReaderPanels state={state} />
 
         <div className="sb-content-row">
           {/* A fullscreen pane (Today, Profile…) covers the reader without
@@ -369,8 +376,6 @@ function MainContent(props: {
           bibleDataManager={state.bibleData}
           tutorial={state.tutorial}
         />
-
-        <FloatingReaderPanels state={state} />
 
         <SharedSessionsToasts state={state} />
 

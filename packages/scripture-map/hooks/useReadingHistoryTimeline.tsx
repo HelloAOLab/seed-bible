@@ -351,6 +351,11 @@ export const useReadingHistoryTimeline: UseReadingHistoryTimeline = () => {
             id: key,
             key: `${week}-${day}-${dayOfTheMonth}-${monthName}-${year}`,
             tooltipContentsData: tooltipContentsData,
+            label: new Intl.DateTimeFormat(language, {
+              month: "short",
+              day: "numeric",
+              year: "numeric",
+            }).format(time),
             range: range,
             handleItemClick,
             readingHistoryRangeSeconds: readingHistoryRangeSeconds,
@@ -368,6 +373,7 @@ export const useReadingHistoryTimeline: UseReadingHistoryTimeline = () => {
     dailyReadingHistorySummaries,
     myAuthBotId,
     translate,
+    language,
   ]);
 
   useEffect(() => {

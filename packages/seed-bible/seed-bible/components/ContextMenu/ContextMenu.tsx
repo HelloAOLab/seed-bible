@@ -64,7 +64,14 @@ function ContextMenuInner({
     const first = container.querySelector<HTMLElement>(
       '[role="menuitem"]:not([disabled]),[role="menuitemradio"]:not([disabled]),[role="menuitemcheckbox"]:not([disabled])'
     );
-    first?.focus();
+    // A picker with a search box and a list has no menu items; it still
+    // takes focus, so the keys that follow act on it and not on the page.
+    (
+      first ??
+      container.querySelector<HTMLElement>(
+        'input:not([disabled]), button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])'
+      )
+    )?.focus();
   }, []);
 
   return (
@@ -209,7 +216,46 @@ export function ContextMenuWithButton({
     contentRef: menuRef,
     onClose: () => setIsOpen(false),
     returnFocusRef: triggerRef,
+    // A menu of actions closes on Tab; one holding a search box and a list
+    // (no menu items) is worked in, so Tab stays inside it.
+    // Only the menu's own items count, not those of a menu inside it (a
+    // picker's filter options).
+    trapTab: () =>
+      !Array.from(
+        menuRef.current?.querySelectorAll('[role^="menuitem"]') ?? []
+      ).some((el) => el.closest('[role="menu"]') === menuRef.current),
   });
+
+  // Picking something closes the menu and removes the control that had focus,
+  // which would drop focus on the page. It goes back to the trigger instead,
+  // unless focus had already moved on (a dialog the pick opened, a click
+  // elsewhere).
+  useEffect(() => {
+    if (!currentIsOpen) return;
+    let focusInside = true;
+    const onFocusIn = (event: FocusEvent) => {
+      focusInside = !!menuRef.current?.contains(event.target as Node | null);
+    };
+    const onPress = (event: Event) => {
+      focusInside = !!menuRef.current?.contains(event.target as Node | null);
+    };
+    document.addEventListener("focusin", onFocusIn);
+    document.addEventListener("pointerdown", onPress, true);
+    document.addEventListener("mousedown", onPress, true);
+    return () => {
+      document.removeEventListener("focusin", onFocusIn);
+      document.removeEventListener("pointerdown", onPress, true);
+      document.removeEventListener("mousedown", onPress, true);
+      const active = document.activeElement;
+      if (
+        focusInside &&
+        (!active || active === document.body) &&
+        triggerRef.current?.isConnected
+      ) {
+        triggerRef.current.focus();
+      }
+    };
+  }, [currentIsOpen]);
 
   const getMenuContainer = () => menuRef.current;
 

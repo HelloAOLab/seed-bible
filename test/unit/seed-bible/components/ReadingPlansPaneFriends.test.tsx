@@ -219,4 +219,63 @@ describe("ReadingPlansPane — reading plans from your friends", () => {
 
     expect(friendCards()).toHaveLength(0);
   });
+
+  describe("keyboard", () => {
+    const focusVisible = (value: boolean) => {
+      const matches = Element.prototype.matches;
+      vi.spyOn(Element.prototype, "matches").mockImplementation(function (
+        this: Element,
+        selector: string
+      ) {
+        return selector === ":focus-visible"
+          ? value
+          : matches.call(this, selector);
+      });
+    };
+    const arrowRight = (target: HTMLElement) => {
+      const event = new KeyboardEvent("keydown", {
+        key: "ArrowRight",
+        bubbles: true,
+        cancelable: true,
+      });
+      target.dispatchEvent(event);
+      return event;
+    };
+
+    it("takes the arrow keys while a button has keyboard focus", async () => {
+      focusVisible(true);
+      renderPane(
+        plansManagerWithAdasProgress([progress("first-time", FIRST_START_MS)])
+      );
+      await vi.waitFor(() => expect(friendCards()).toHaveLength(1));
+      const card = friendCards()[0]!.querySelector<HTMLElement>("button")!;
+      card.focus();
+      expect(arrowRight(card).defaultPrevented).toBe(true);
+    });
+
+    it("leaves the arrow keys to the reader after a mouse click", async () => {
+      renderPane(
+        plansManagerWithAdasProgress([progress("first-time", FIRST_START_MS)])
+      );
+      await vi.waitFor(() => expect(friendCards()).toHaveLength(1));
+      const card = friendCards()[0]!.querySelector<HTMLElement>("button")!;
+      focusVisible(false);
+      card.focus();
+      // Chrome reports keyboard focus once any key is down.
+      vi.restoreAllMocks();
+      focusVisible(true);
+      expect(arrowRight(card).defaultPrevented).toBe(false);
+    });
+
+    it("hands focus into the pane when it opens with the keyboard and focus is lost", async () => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+      expect(document.activeElement).toBe(document.body);
+      renderPane(
+        plansManagerWithAdasProgress([progress("first-time", FIRST_START_MS)])
+      );
+      await vi.waitFor(() =>
+        expect(container.contains(document.activeElement)).toBe(true)
+      );
+    });
+  });
 });

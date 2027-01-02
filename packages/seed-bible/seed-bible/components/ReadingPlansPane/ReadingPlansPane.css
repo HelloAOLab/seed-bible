@@ -1,3 +1,8 @@
+/* Only there to hold the focus hand-off; it must not affect layout. */
+.sb-rp-focus-scope {
+  display: contents;
+}
+
 /* Reading plans pane */
 .sb-reading-plans-pane {
   --rp-accent: var(--sb-primary-color);

@@ -1,4 +1,5 @@
 import { signal } from "@preact/signals";
+import { useEffect, useRef } from "preact/hooks";
 import { useI18n } from "../../i18n/I18nManager";
 import type {
   ModalContentProps,
@@ -18,6 +19,8 @@ export interface ConfirmDeleteModalOptions {
   onConfirm: () => Promise<void>;
   failedMessage: (t: Translate) => string;
   toast?: (message: string) => void;
+  /** Puts focus on the first button (Cancel) when the modal opens. */
+  focusFirstButton?: boolean;
 }
 
 /**
@@ -43,8 +46,22 @@ function ConfirmDeleteModalContent(
     onClose: () => void;
   }
 ) {
-  const { id, message, onConfirm, failedMessage, toast, onClose } = props;
+  const {
+    id,
+    message,
+    onConfirm,
+    failedMessage,
+    toast,
+    onClose,
+    focusFirstButton,
+  } = props;
   const { t } = useI18n();
+  const actionsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (focusFirstButton) {
+      actionsRef.current?.querySelector<HTMLElement>("button")?.focus();
+    }
+  }, []);
   const isDeleting = deletingIds.value.has(id);
 
   const confirm = async () => {
@@ -66,7 +83,7 @@ function ConfirmDeleteModalContent(
   return (
     <div className="sb-confirm-delete">
       <p className="sb-confirm-delete-message">{message(t)}</p>
-      <div className="sb-confirm-delete-actions">
+      <div ref={actionsRef} className="sb-confirm-delete-actions">
         <Button
           variant="secondary"
           className="sb-session-settings-cancel"

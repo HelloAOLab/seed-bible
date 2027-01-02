@@ -181,14 +181,15 @@ export function TranslationList(props: TranslationListProps) {
 }
 
 const LIST_STOP_SELECTOR =
-  ".sb-translation-list-language, .sb-translation-pick, .sb-translation-list-load-more";
+  "button.sb-translation-list-language, button.sb-translation-pick, button.sb-translation-list-load-more";
 
 /**
  * Up/Down move between language headings and translations (Home/End jump to
- * the ends). From a row's share, download or info button they move to the
- * neighbouring row. Left/Right move along a row's own buttons (the name, info,
- * share, download); on a heading they open and close it, which the heading
- * handles itself.
+ * the ends, and nothing wraps). From a row's share, download or info button
+ * they move to the neighbouring row. Left/Right move along a row's own buttons
+ * (the name, info, share, download); on a heading they open and close it,
+ * which the heading handles itself. Claiming the keys also keeps the reader
+ * from turning them into a chapter change or opening search.
  */
 function handleListArrowKeys(event: KeyboardEvent) {
   const keys = [
@@ -210,7 +211,7 @@ function handleListArrowKeys(event: KeyboardEvent) {
   const active = document.activeElement as HTMLElement | null;
   if (!active || !list.contains(active)) return;
   if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-    const row = active.closest(".translation-option");
+    const row = active.closest(".translation-option-row");
     if (!row) return;
     const controls = Array.from(
       row.querySelectorAll<HTMLElement>(
@@ -222,9 +223,11 @@ function handleListArrowKeys(event: KeyboardEvent) {
     const rtl = getComputedStyle(list).direction === "rtl";
     const step = (event.key === "ArrowRight") !== rtl ? 1 : -1;
     event.preventDefault();
+    event.stopPropagation();
     controls[Math.min(Math.max(index + step, 0), controls.length - 1)]?.focus();
     return;
   }
+  event.stopPropagation();
   const stops = Array.from(
     list.querySelectorAll<HTMLElement>(LIST_STOP_SELECTOR)
   ).filter((el) => el.offsetParent !== null);
@@ -232,8 +235,8 @@ function handleListArrowKeys(event: KeyboardEvent) {
   const current =
     stops.find((el) => el === active) ??
     active
-      .closest(".translation-option")
-      ?.querySelector<HTMLElement>(".sb-translation-pick");
+      .closest(".translation-option-row")
+      ?.querySelector<HTMLElement>("button.sb-translation-pick");
   const index = current ? stops.indexOf(current) : -1;
   let next = index;
   if (event.key === "ArrowDown") next = Math.min(index + 1, stops.length - 1);
@@ -347,10 +350,9 @@ function TranslationLanguageSection(props: {
 
   return (
     <>
-      <div
+      <button
+        type="button"
         className="sb-translation-list-language"
-        role="button"
-        tabIndex={0}
         aria-expanded={showSig.value}
         onClick={() => {
           showSig.value = !showSig.value;
@@ -358,10 +360,8 @@ function TranslationLanguageSection(props: {
         onKeyDown={(event: KeyboardEvent) => {
           if (event.target !== event.currentTarget) return;
           if (hasShortcutModifier(event)) return;
-          if (event.key === "Enter" || event.key === " ") {
-            event.preventDefault();
-            showSig.value = !showSig.value;
-          } else if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+          // Enter and Space are left to the button's own click.
+          if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
             // Always claimed, even with nothing to open or close: left to
             // bubble, the reader would turn it into a chapter change.
             event.preventDefault();
@@ -388,71 +388,72 @@ function TranslationLanguageSection(props: {
           className={`material-symbols-outlined sb-translation-list-chevron ${
             showSig.value ? "sb-translation-list-chevron--open" : ""
           }`}
+          aria-hidden="true"
           // eslint-disable-next-line seed-bible-i18n/i18n-untranslated-content
         >
           expand_more
         </span>
-      </div>
+      </button>
       {showSig.value && (
         <div style={{ margin: "0.3125rem 0.3125rem" }}>
           {sortedTranslations.map((value) => {
             const isSelected = selectedTranslationIds.includes(value.id);
 
             return (
+              // Outer wrapper is a plain div so the info button and row
+              // actions are siblings of the pick button, not children — a
+              // button must not contain other interactive elements.
               <div
                 key={value.id}
-                onClick={() => onPick(value)}
                 style={{
                   background: isSelected
                     ? "color-mix(in srgb, var(--pageBookBackground) 50%, transparent)"
                     : "var(--sb-background)",
                 }}
-                className="translation-option"
+                className="translation-option-row"
               >
-                <span className="translation-title">
-                  {isSelected ? (
-                    <TickIcon height={15} width={15} />
-                  ) : (
-                    // Only meaningful outside "complete" mode, where every
-                    // translation is a full canon by definition — but the
-                    // blank still renders, so rows stay aligned across modes.
-                    <TranslationCompletion
-                      translation={value}
-                      blank={viewMode === "complete"}
-                    />
-                  )}
-                  {/* A real button so the keyboard can pick the translation;
-                      its click bubbles to the row's onClick above. */}
+                <button
+                  type="button"
+                  onClick={() => onPick(value)}
+                  className="translation-option sb-translation-pick"
+                  aria-pressed={isSelected}
+                >
+                  <span className="translation-title">
+                    {isSelected ? (
+                      <TickIcon height={15} width={15} />
+                    ) : (
+                      // Only meaningful outside "complete" mode, where every
+                      // translation is a full canon by definition — but the
+                      // blank still renders, so rows stay aligned across modes.
+                      <TranslationCompletion
+                        translation={value}
+                        blank={viewMode === "complete"}
+                      />
+                    )}
+                    <span className="translation-description">{`${value.name} (${value.shortName})`}</span>
+                  </span>
+                </button>
+                {value?.licenseNotice && onShowInfo && (
                   <button
                     type="button"
-                    className="translation-description sb-translation-pick"
-                    aria-pressed={isSelected}
-                  >{`${value.name} (${value.shortName})`}</button>
-                  {value?.licenseNotice && onShowInfo && (
-                    <button
-                      type="button"
-                      className="sb-translation-info-button"
-                      onClick={(event: MouseEvent) => {
-                        event.stopPropagation();
-                        onShowInfo(value, event);
-                      }}
-                      title={t("information-about-this-translation", {
-                        defaultValue: "Information about this translation",
-                      })}
-                      aria-label={t("information-about-this-translation", {
-                        defaultValue: "Information about this translation",
-                      })}
+                    className="sb-translation-info-button"
+                    onClick={(event: MouseEvent) => {
+                      event.stopPropagation();
+                      onShowInfo(value, event);
+                    }}
+                    title={t("information-about-this-translation", {
+                      defaultValue: "Information about this translation",
+                    })}
+                  >
+                    <span
+                      style={{ fontSize: "1.125rem" }}
+                      className="material-symbols-outlined"
+                      aria-hidden="true"
                     >
-                      <span
-                        style={{ fontSize: "1.125rem" }}
-                        className="material-symbols-outlined"
-                        aria-hidden="true"
-                      >
-                        info
-                      </span>
-                    </button>
-                  )}
-                </span>
+                      info
+                    </span>
+                  </button>
+                )}
                 {renderActions && (
                   <span className="sb-translation-list-actions">
                     {renderActions(value)}

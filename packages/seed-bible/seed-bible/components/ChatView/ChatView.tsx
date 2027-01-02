@@ -1767,6 +1767,7 @@ function ChatMessage({
   state: SeedBibleState;
 }): import("preact").JSX.Element {
   const [showTimestamp, setShowTimestamp] = useState(false);
+  const { t } = useI18n();
 
   return (
     <article
@@ -1786,6 +1787,19 @@ function ChatMessage({
           }}
         />
       </p>
+      <button
+        type="button"
+        className="sb-chat-view-message-time-toggle"
+        aria-expanded={showTimestamp}
+        onClick={(e) => {
+          e.stopPropagation();
+          setShowTimestamp(!showTimestamp);
+        }}
+      >
+        {showTimestamp
+          ? t("chat-hide-time", { defaultValue: "Hide time" })
+          : t("chat-show-time", { defaultValue: "Show time" })}
+      </button>
       {showTimestamp && (
         <span className="sb-chat-view-message-timestamp">
           <RelativeDateTime timeMs={message.timeMs} />

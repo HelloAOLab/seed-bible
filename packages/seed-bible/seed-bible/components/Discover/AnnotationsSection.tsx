@@ -1,4 +1,5 @@
 import { EmptyState } from "../EmptyState/EmptyState";
+import { DISCOVER_CARD_SELECTOR } from "./useDiscoverListNav";
 import "./DiscoverPane.css";
 import { effect, signal, useSignal } from "@preact/signals";
 import { lazy, Suspense } from "preact/compat";
@@ -304,6 +305,77 @@ export function AnnotationCommentMeta(props: {
   );
 }
 
+/**
+ * The note whose Edit item was chosen with the keyboard. Editing swaps the
+ * list for the editor, so when the list comes back its note remounts and
+ * would leave focus on the page. That note takes it back instead.
+ */
+let focusAfterEdit: string | null = null;
+for (const type of ["pointerdown", "mousedown", "touchstart"]) {
+  // A click after that means the keyboard is no longer how this is used.
+  if (typeof document !== "undefined") {
+    document.addEventListener(type, () => (focusAfterEdit = null), true);
+  }
+}
+
+/**
+ * Gives focus back to a note once its delete window has closed. The window
+ * would hand focus back to the Delete menu item, which is gone by then, or to
+ * the popup around the list. The note takes it first, which shows its ⋮, and
+ * the ⋮ follows when it can. If the note was deleted, the card it was in (or
+ * the one that took its place) takes it instead. Only the note in `list`
+ * counts, since the same chapter can be open in another reader.
+ */
+function focusNoteWhenClosed(
+  modals: ModalManager,
+  modalId: string,
+  annotationId: string,
+  list: Element | null
+) {
+  // Taken now, before the window opens moves the list's Tab stop to its first
+  // item, so a deleted note's place can still be found afterwards.
+  const boxes = () =>
+    Array.from(
+      list?.querySelectorAll<HTMLElement>(DISCOVER_CARD_SELECTOR) ?? []
+    );
+  const index = boxes().findIndex((box) =>
+    Array.from(box.querySelectorAll<HTMLElement>("[data-annotation-id]")).some(
+      (el) => el.dataset.annotationId === annotationId
+    )
+  );
+  const box = boxes()[index];
+  let opened = false;
+  const stop = effect(() => {
+    const open = modals.modals.value.some((m) => m.id === modalId);
+    if (open) {
+      opened = true;
+      return;
+    }
+    if (!opened) return;
+    // Disposed after this run, so the callback below can't re-enter it.
+    queueMicrotask(() => stop());
+    // After the window's own focus handling has run.
+    requestAnimationFrame(() => {
+      const item = Array.from(
+        (list ?? document).querySelectorAll<HTMLElement>(".sb-annotation-item")
+      ).find((el) => el.dataset.annotationId === annotationId);
+      const left = boxes();
+      // Still there (another note on the verse), or the one that took its
+      // place, and the list's Tab stop only when it can't be found.
+      const target =
+        item ??
+        (box?.isConnected ? box : left[Math.min(index, left.length - 1)]) ??
+        list?.querySelector<HTMLElement>('[tabindex="0"]');
+      const active = document.activeElement;
+      // Focus on something around the note (the page, the popup) counts as
+      // lost; focus on anything else is left where it is.
+      if (!target || (active && !active.contains(target))) return;
+      target.focus();
+      item?.querySelector<HTMLElement>(".sb-annotation-item-menu")?.focus();
+    });
+  });
+}
+
 function AnnotationItem(props: {
   annotation: Annotation;
   /** The verse label of the group this note belongs to, e.g. "Genesis 3:3-5". */
@@ -361,8 +433,30 @@ function AnnotationItem(props: {
     ),
   ].slice(0, 3);
 
+  const itemRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (focusAfterEdit !== annotation.id) return;
+    const active = document.activeElement;
+    // Only when focus was dropped; never take it from a control in use.
+    if (
+      active &&
+      active !== document.body &&
+      active !== document.documentElement
+    ) {
+      return;
+    }
+    focusAfterEdit = null;
+    // The ⋮ is hidden until its note has focus or the pointer, and a hidden
+    // control can't take focus. So the note takes it first, which shows the
+    // ⋮, and the ⋮ it came from follows when it can.
+    const item = itemRef.current;
+    item?.focus();
+    item?.querySelector<HTMLElement>(".sb-annotation-item-menu")?.focus();
+  }, []);
+
   return (
     <div
+      ref={itemRef}
       className="sb-annotation-item"
       data-annotation-id={annotation.id}
       // Focused by a "Replied to" link that jumps here.
@@ -393,6 +487,23 @@ function AnnotationItem(props: {
             ) : undefined
           }
         />
+        {/* The note's HTML may hold links and selectable text, so the note
+            can't itself be a button. This transparent button sits behind the
+            content (see the stylesheet) as the keyboard Tab stop for opening
+            the verse; mouse clicks on the note reach the item's own onClick. */}
+        {onSelect && annotation.verseNumber ? (
+          <button
+            type="button"
+            className="sb-annotation-item-nav"
+            aria-label={t("annotation-go-to-verse", {
+              defaultValue: "Go to verse",
+            })}
+            onClick={(e) => {
+              e.stopPropagation();
+              onSelect(annotation);
+            }}
+          />
+        ) : null}
         <div className="sb-annotation-item-footer">
           {!branding && (
             <button
@@ -456,6 +567,8 @@ function AnnotationItem(props: {
           <ContextMenuItem
             onClick={(e) => {
               e.stopPropagation();
+              // detail is 0 for a click made with Enter or Space.
+              focusAfterEdit = e.detail === 0 ? annotation.id : null;
               if (inRecord) {
                 annotations.editAnnotation(annotation, inRecord);
               } else {
@@ -472,6 +585,8 @@ function AnnotationItem(props: {
             className="sb-context-menu-item--danger"
             onClick={(e) => {
               e.stopPropagation();
+              // detail is 0 for a click made with Enter or Space.
+              const byKeyboard = e.detail === 0;
               openDeleteAnnotationConfirm(
                 modals,
                 annotations,
@@ -489,6 +604,16 @@ function AnnotationItem(props: {
                   }),
                 }
               );
+              if (byKeyboard) {
+                focusNoteWhenClosed(
+                  modals,
+                  `delete-annotation-confirm-${annotation.id}`,
+                  annotation.id,
+                  itemRef.current?.closest(
+                    ".sb-discover-content-panel-scroll"
+                  ) ?? null
+                );
+              }
             }}
           >
             <MaterialIcon className="sb-context-menu-item-icon">
@@ -1425,5 +1550,6 @@ export function openDeleteAnnotationConfirm(
         defaultValue: "Couldn't delete the annotation.",
       }),
     toast,
+    focusFirstButton: true,
   });
 }

@@ -3,7 +3,7 @@ import { useEffect } from "preact/hooks";
 /** Everything in the list that takes focus: headings, row buttons, load more. */
 export const LIST_CONTROL_SELECTOR = [
   ".sb-translation-list-language",
-  ".translation-option :is(button, a[href], [role='button']):not([disabled])",
+  ".translation-option-row :is(button, a[href], [role='button']):not([disabled])",
   ".sb-translation-list-load-more",
 ].join(", ");
 

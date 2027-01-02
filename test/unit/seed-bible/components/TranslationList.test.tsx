@@ -339,7 +339,9 @@ describe("TranslationList keyboard use", () => {
       );
     });
   const picks = () =>
-    Array.from(container.querySelectorAll<HTMLElement>(".sb-translation-pick"));
+    Array.from(
+      container.querySelectorAll<HTMLElement>("button.translation-option")
+    );
 
   it("lets the keyboard select a translation, not just share it", () => {
     const onPick = mount();
@@ -409,7 +411,7 @@ describe("TranslationList keyboard use", () => {
     expect(pressed("ArrowRight")).toBe(true);
   });
 
-  it("collapses and expands a language with Left, Right and Enter", () => {
+  it("collapses and expands a language with Left and Right, and toggles on click", () => {
     mount();
     const heading = container.querySelector<HTMLElement>(
       ".sb-translation-list-language"
@@ -424,7 +426,8 @@ describe("TranslationList keyboard use", () => {
     press("ArrowRight");
     expect(picks()).toHaveLength(3);
 
-    press("Enter");
+    // Enter and Space reach a button as a click.
+    act(() => heading.click());
     expect(picks()).toHaveLength(0);
   });
 });

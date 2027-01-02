@@ -540,6 +540,63 @@ describe("DiscoverContentPanel", () => {
     expect(container.textContent).toContain("Exodus 5:3");
   });
 
+  describe("keyboard", () => {
+    const TWO_CARDS = [
+      {
+        providerId: "p1",
+        results: [
+          {
+            type: "cross-reference",
+            reference: { chapter: 1, bookData: { name: "Genesis" } },
+            crossReference: {
+              chapter: 5,
+              verse: 3,
+              bookData: { commonName: "Exodus", name: "Exodus" },
+            },
+          },
+          {
+            type: "cross-reference",
+            reference: { chapter: 1, bookData: { name: "Genesis" } },
+            crossReference: {
+              chapter: 7,
+              verse: 1,
+              bookData: { commonName: "Exodus", name: "Exodus" },
+            },
+          },
+        ],
+      },
+    ];
+
+    it("makes the cards one Tab stop that the arrow keys move along", () => {
+      const tab = createMockTab({ discoveredCrossReferences: TWO_CARDS });
+      act(() => {
+        render(
+          <DiscoverContentPanel
+            variant="compact"
+            tab={tab}
+            state={createMockState()}
+          />,
+          container
+        );
+      });
+      const cards = Array.from(
+        container.querySelectorAll<HTMLElement>(".sb-discover-item")
+      );
+      expect(cards).toHaveLength(2);
+      expect(cards.map((card) => card.tabIndex)).toEqual([0, -1]);
+
+      cards[0]!.focus();
+      const event = new KeyboardEvent("keydown", {
+        key: "ArrowDown",
+        bubbles: true,
+        cancelable: true,
+      });
+      cards[0]!.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(cards[1]);
+    });
+  });
+
   it("shows the shared-session hint above the content until Got it is pressed", () => {
     const tab = createMockTab({
       discoveredCrossReferences: RESULTS_FIXTURE,
@@ -1396,7 +1453,7 @@ describe("DiscoverContentPanel", () => {
 
       await act(async () => {
         container
-          .querySelector(".sb-annotation-item")!
+          .querySelector(".sb-annotation-item-main")!
           .dispatchEvent(new MouseEvent("click", { bubbles: true }));
         await Promise.resolve();
         await Promise.resolve();
@@ -1441,7 +1498,7 @@ describe("DiscoverContentPanel", () => {
 
       await act(async () => {
         container
-          .querySelector(".sb-annotation-item")!
+          .querySelector(".sb-annotation-item-main")!
           .dispatchEvent(new MouseEvent("click", { bubbles: true }));
         await Promise.resolve();
         await Promise.resolve();
@@ -2952,6 +3009,210 @@ describe("DiscoverContentPanel", () => {
       expect(state.annotations.editAnnotation).toHaveBeenCalledWith(annotation);
     });
 
+    describe("coming back from editing a note", () => {
+      /** Chooses Edit, then swaps the list out and back as the editor does. */
+      function editThenReturn(detail: number) {
+        const annotation = createAnnotation({
+          id: "a1",
+          data: { type: "comment", html: "<p>Hello</p>", userId: "user-1" },
+        } as Partial<Annotation>);
+        const tab = createMockTab();
+        const state = createMockState({
+          tab,
+          userId: "user-1",
+          annotationsForChapter: [annotation],
+        });
+        renderFull(tab, state);
+        const editItem = openNoteMenu().find((el) =>
+          el.textContent?.includes("Edit")
+        )!;
+        act(() => {
+          editItem.dispatchEvent(
+            new MouseEvent("click", { bubbles: true, detail })
+          );
+        });
+        act(() => {
+          render(null, container);
+        });
+        (document.activeElement as HTMLElement | null)?.blur();
+        renderFull(tab, state);
+      }
+
+      it("puts keyboard focus back on the note", () => {
+        editThenReturn(0);
+        expect(document.activeElement).toBe(
+          container.querySelector(".sb-annotation-item-menu")
+        );
+      });
+
+      describe("after cancelling a delete", () => {
+        function deleteThenClose(
+          detail: number,
+          closeIt = true,
+          whileClosing: () => void = () => {}
+        ) {
+          vi.spyOn(window, "requestAnimationFrame").mockImplementation(
+            (callback: FrameRequestCallback) => {
+              callback(0);
+              return 1;
+            }
+          );
+          const annotation = createAnnotation({
+            id: "a1",
+            data: { type: "comment", html: "<p>Hello</p>", userId: "user-1" },
+          } as Partial<Annotation>);
+          const modals = createModalManager();
+          const tab = createMockTab();
+          const state = createMockState({
+            tab,
+            userId: "user-1",
+            modals,
+            annotationsForChapter: [annotation],
+          });
+          renderFull(tab, state);
+          const deleteItem = openNoteMenu().find((el) =>
+            el.textContent?.includes("Delete")
+          )!;
+          act(() => {
+            deleteItem.dispatchEvent(
+              new MouseEvent("click", { bubbles: true, detail })
+            );
+          });
+          // The window had focus; closing it leaves nothing focused.
+          (document.activeElement as HTMLElement | null)?.blur();
+          if (closeIt) {
+            act(() => {
+              // The window's focus handling, and a deletion, come as it closes.
+              whileClosing();
+              modals.closeModal("delete-annotation-confirm-a1");
+            });
+          }
+        }
+
+        it("puts keyboard focus back on the note", () => {
+          deleteThenClose(0);
+          expect(document.activeElement).toBe(
+            container.querySelector(".sb-annotation-item-menu")
+          );
+        });
+
+        it("takes focus from the popup around the list, which the window hands it to", () => {
+          const popup = document.createElement("div");
+          popup.tabIndex = -1;
+          popup.appendChild(container);
+          document.body.appendChild(popup);
+          deleteThenClose(0, true, () => popup.focus());
+          expect(document.activeElement).toBe(
+            container.querySelector(".sb-annotation-item-menu")
+          );
+          popup.remove();
+          document.body.appendChild(container);
+        });
+
+        it("leaves focus alone when it is on something else in the page", () => {
+          const other = document.createElement("button");
+          document.body.appendChild(other);
+          deleteThenClose(0, true, () => other.focus());
+          expect(document.activeElement).toBe(other);
+          other.remove();
+        });
+
+        it("goes to the list's own Tab stop when the note was deleted", () => {
+          deleteThenClose(0, true, () => {
+            container.querySelector(".sb-annotation-item")?.remove();
+          });
+          const stop = container.querySelector<HTMLElement>(
+            '.sb-discover-content-panel-scroll [tabindex="0"]'
+          );
+          expect(stop).not.toBeNull();
+          expect(document.activeElement).toBe(stop);
+        });
+
+        it("stays near the deleted note instead of going back to the top of the list", () => {
+          vi.spyOn(window, "requestAnimationFrame").mockImplementation(
+            (callback: FrameRequestCallback) => {
+              callback(0);
+              return 1;
+            }
+          );
+          const note = (id: string, verseNumber: number) =>
+            createAnnotation({
+              id,
+              verseNumber,
+              data: { type: "comment", html: `<p>${id}</p>`, userId: "user-1" },
+            } as Partial<Annotation>);
+          const modals = createModalManager();
+          const tab = createMockTab();
+          const state = createMockState({
+            tab,
+            userId: "user-1",
+            modals,
+            annotationsForChapter: [
+              note("a1", 2),
+              note("a2", 5),
+              note("a3", 12),
+            ],
+          });
+          renderFull(tab, state);
+          const menus = container.querySelectorAll<HTMLElement>(
+            ".sb-annotation-item-menu"
+          );
+          act(() => {
+            menus[menus.length - 1]!.dispatchEvent(
+              new MouseEvent("click", { bubbles: true })
+            );
+          });
+          const deleteItem = Array.from(
+            document.querySelectorAll<HTMLElement>('[role="menuitem"]')
+          ).find((el) => el.textContent?.includes("Delete"))!;
+          act(() => {
+            deleteItem.dispatchEvent(
+              new MouseEvent("click", { bubbles: true, detail: 0 })
+            );
+          });
+          (document.activeElement as HTMLElement | null)?.blur();
+          const groups = container.querySelectorAll<HTMLElement>(
+            ".sb-annotation-group"
+          );
+          expect(groups).toHaveLength(3);
+          act(() => {
+            // The last note is deleted, and the window closes.
+            groups[2]!.remove();
+            modals.closeModal("delete-annotation-confirm-a3");
+          });
+          expect(document.activeElement).toBe(groups[1]);
+        });
+
+        it("uses the note in its own list when the chapter is open in two readers", () => {
+          const decoy = document.createElement("div");
+          decoy.className = "sb-discover-content-panel-scroll";
+          decoy.innerHTML =
+            '<div class="sb-annotation-item" data-annotation-id="a1" tabindex="-1"><button class="sb-annotation-item-menu">x</button></div>';
+          document.body.prepend(decoy);
+          deleteThenClose(0);
+          expect(document.activeElement).toBe(
+            container.querySelector(".sb-annotation-item-menu")
+          );
+          decoy.remove();
+        });
+
+        it("leaves focus alone after a mouse click", () => {
+          deleteThenClose(1);
+          expect(document.activeElement).toBe(document.body);
+        });
+
+        it("does nothing while the window is still open", () => {
+          deleteThenClose(0, false);
+          expect(document.activeElement).toBe(document.body);
+        });
+      });
+
+      it("leaves focus alone after a mouse click", () => {
+        editThenReturn(1);
+        expect(document.activeElement).toBe(document.body);
+      });
+    });
+
     // Notes written while signed out are saved with no author, and keep none
     // once they move to the account on sign-in.
     it("keeps the menu on your own note that has no author", () => {
@@ -3045,6 +3306,10 @@ describe("DiscoverContentPanel", () => {
       });
       expect(modalContainer.textContent).toContain(
         "Delete the annotation on GEN 1? This can't be undone."
+      );
+      // Cancel, the first button, takes focus so the keyboard starts in the modal.
+      expect(document.activeElement).toBe(
+        modalContainer.querySelector(".sb-session-settings-cancel")
       );
 
       await act(async () => {

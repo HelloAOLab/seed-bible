@@ -34,6 +34,15 @@
   border-width: 0px;
   border-color: transparent;
   cursor: pointer;
+  /* button reset — element changed from div to button */
+  appearance: none;
+  padding: 0;
+  font: inherit;
+}
+
+.reading-history-timeline-item:focus-visible {
+  outline: 2px solid var(--sb-primary-color);
+  outline-offset: 1px;
 }
 
 .reading-history-timeline-item.upcoming,
@@ -111,6 +120,19 @@
   justify-content: center;
   align-items: center;
   cursor: pointer;
+  /* button reset */
+  border: none;
+  background: none;
+  appearance: none;
+  padding: 0;
+  font: inherit;
+}
+
+.reading-history-timeline-footer
+  > .year-selector
+  > .year-selector-label:focus-visible {
+  outline: 2px solid var(--sb-primary-color);
+  border-radius: var(--sb-radius-xs);
 }
 
 .reading-history-timeline-footer
@@ -157,6 +179,21 @@
   align-items: center;
   border-radius: 2px;
   cursor: pointer;
+  /* button reset */
+  border: none;
+  background: none;
+  appearance: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+}
+
+.reading-history-timeline-footer
+  > .year-selector
+  > .year-selector-options
+  > .year-selector-option:focus-visible {
+  outline: 2px solid var(--sb-primary-color);
+  outline-offset: -1px;
 }
 
 .reading-history-timeline-footer

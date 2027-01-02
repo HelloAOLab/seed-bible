@@ -41,6 +41,11 @@ export interface UsePopoverOptions {
    * something else holds it open and owns the keyboard (a tour step).
    */
   dismissible?: boolean;
+  /**
+   * When it returns true, Tab moves around inside the popover and never
+   * closes it. For one that holds fields and lists to work in, not actions.
+   */
+  trapTab?: () => boolean;
 }
 
 /**
@@ -64,6 +69,7 @@ export function usePopover(options: UsePopoverOptions): {
     returnFocusRef,
     gap = DEFAULT_GAP_PX,
     dismissible = true,
+    trapTab,
   } = options;
   const order = useRef(0);
   const wasOpen = useRef(false);
@@ -139,40 +145,75 @@ export function usePopover(options: UsePopoverOptions): {
     };
 
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
       if (newer().length > 0) return;
       if (event.defaultPrevented) return;
       const target = event.target as Node | null;
-      if (event.key === "Escape") {
-        // Not Escape pressed somewhere else entirely (a text box focused by a
-        // shortcut), which isn't asking about this popover.
-        const here =
-          !target ||
-          target === document.body ||
-          target === document.documentElement ||
-          anchorRef.current?.contains(target) ||
-          contentRef.current?.contains(target);
-        if (!here) return;
+      // Not Escape pressed somewhere else entirely (a text box focused by a
+      // shortcut), which isn't asking about this popover.
+      const here =
+        !target ||
+        target === document.body ||
+        target === document.documentElement ||
+        anchorRef.current?.contains(target) ||
+        contentRef.current?.contains(target);
+      if (!here) return;
+      event.preventDefault();
+      onClose.current();
+      returnFocusRef?.current?.focus();
+    };
+
+    // On the window in the capture phase, so it runs before the handlers that move focus on
+    // Tab themselves (Safari's, and a modal's): from a popover portaled to the
+    // end of <body> they would start from the wrong place, and either leave
+    // the page or pull focus away with the popover still open.
+    const handleTabKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Tab") return;
+      if (newer().length > 0) return;
+      if (event.defaultPrevented) return;
+      const content = contentRef.current;
+      if (!content?.contains(event.target as Node | null)) return;
+      if (trapTab?.()) {
+        const stops = Array.from(
+          content.querySelectorAll<HTMLElement>(FOCUSABLE)
+        ).filter(
+          // Rows held out of the Tab order (a list that is one Tab stop and
+          // moves with the arrow keys) stay out.
+          (el) =>
+            el.tabIndex >= 0 && getComputedStyle(el).visibility !== "hidden"
+        );
         event.preventDefault();
-        onClose.current();
-        returnFocusRef?.current?.focus();
-      } else if (event.key === "Tab" && contentRef.current?.contains(target)) {
-        // Tab would leave a popover that sits at the end of the page for the
-        // browser's own controls. Close it and put focus on the trigger. Tab
-        // then carries on from there to the next control; Shift+Tab is held
-        // back, or it would skip the trigger for the one before it.
-        if (event.shiftKey) event.preventDefault();
-        onClose.current();
-        returnFocusRef?.current?.focus();
+        if (stops.length === 0) return;
+        const at = stops.indexOf(document.activeElement as HTMLElement);
+        const step = event.shiftKey ? -1 : 1;
+        // Not found (focus on the popover itself) starts from the matching end.
+        const next =
+          at < 0
+            ? event.shiftKey
+              ? stops.length - 1
+              : 0
+            : (at + step + stops.length) % stops.length;
+        stops[next]!.focus();
+        return;
       }
+      // Tab would leave a popover that sits at the end of the page for the
+      // browser's own controls. Close it and put focus on the trigger. Tab
+      // then carries on from there to the next control; Shift+Tab is held
+      // back, or it would skip the trigger for the one before it.
+      if (event.shiftKey) event.preventDefault();
+      onClose.current();
+      returnFocusRef?.current?.focus();
     };
 
     document.addEventListener("mousedown", handlePress, true);
     document.addEventListener("pointerdown", handlePress, true);
     document.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("keydown", handleTabKeyDown, true);
     return () => {
       document.removeEventListener("mousedown", handlePress, true);
       document.removeEventListener("pointerdown", handlePress, true);
       document.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("keydown", handleTabKeyDown, true);
       const at = openPopovers.indexOf(entry);
       if (at >= 0) openPopovers.splice(at, 1);
     };

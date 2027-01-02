@@ -44,6 +44,7 @@ import { IconButton } from "../IconButton/IconButton";
 import { FilterPills } from "../FilterPills/FilterPills";
 import { SearchBar } from "../SearchBar/SearchBar";
 import { useCardLanes } from "./useCardLanes";
+import { useDiscoverListNav } from "./useDiscoverListNav";
 import {
   SearchResultsList,
   useReaderSearch,
@@ -453,6 +454,7 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
   });
   const panelRef = usePanelViewportMeasures();
   const lanesRef = useCardLanes();
+  const listNavRef = useDiscoverListNav();
 
   const panel = (content: ComponentChildren) => {
     const body = (
@@ -743,7 +745,7 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
           }}
         />
       )}
-      <div className="sb-discover-content-panel-scroll">
+      <div className="sb-discover-content-panel-scroll" ref={listNavRef}>
         {showHiddenContentWarning &&
           (showAnnotations || hasBrandingAnnotations || hasFriendPlaylists ? (
             <InlineContentWarning

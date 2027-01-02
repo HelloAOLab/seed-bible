@@ -99,6 +99,99 @@ describe("the arrow keys while something is open", () => {
     expect(openSearch).toHaveBeenCalledTimes(1);
   });
 
+  describe("inside the Discover panel", () => {
+    const focusIn = (html: string) => {
+      const panel = document.createElement("div");
+      panel.className = "sb-discover-content-panel";
+      panel.innerHTML = html;
+      document.body.appendChild(panel);
+      added.push(panel);
+      const target = panel.querySelector<HTMLElement>("[data-target]")!;
+      target.focus();
+      return target;
+    };
+
+    it("does not open search on ArrowUp from a control in the panel", () => {
+      const target = focusIn("<button data-target>Create</button>");
+      press("ArrowUp", target);
+      expect(openSearch).not.toHaveBeenCalled();
+    });
+
+    it("does not turn the chapter on Left/Right from inside the card list", () => {
+      const target = focusIn(
+        '<div class="sb-discover-content-panel-scroll"><button data-target>5:1</button></div>'
+      );
+      press("ArrowRight", target);
+      press("ArrowLeft", target);
+      expect(loadNext).not.toHaveBeenCalled();
+      expect(loadPrevious).not.toHaveBeenCalled();
+    });
+
+    it("does nothing from the Reading plans pane: no search, no chapter turn", () => {
+      const pane = document.createElement("div");
+      pane.className = "sb-rp-focus-scope";
+      pane.innerHTML = "<button data-target>Create</button>";
+      document.body.appendChild(pane);
+      added.push(pane);
+      const target = pane.querySelector<HTMLElement>("[data-target]")!;
+      target.focus();
+      for (const key of ["ArrowUp", "ArrowLeft", "ArrowRight"])
+        press(key, target);
+      expect(openSearch).not.toHaveBeenCalled();
+      expect(loadNext).not.toHaveBeenCalled();
+      expect(loadPrevious).not.toHaveBeenCalled();
+    });
+
+    it("still turns the chapter on Right after a mouse click in the card list", () => {
+      const target = focusIn(
+        '<div class="sb-discover-content-panel-scroll" data-sb-mouse-focus><button data-target>Read more</button></div>'
+      );
+      press("ArrowRight", target);
+      expect(loadNext).toHaveBeenCalledTimes(1);
+    });
+
+    it("still turns the chapter on Right after a mouse click in the Reading plans pane", () => {
+      const pane = document.createElement("div");
+      pane.className = "sb-rp-focus-scope";
+      pane.setAttribute("data-sb-mouse-focus", "");
+      pane.innerHTML = "<button data-target>Day 1</button>";
+      document.body.appendChild(pane);
+      added.push(pane);
+      press("ArrowRight", pane.querySelector("button")!);
+      expect(loadNext).toHaveBeenCalledTimes(1);
+    });
+
+    it("still turns the chapter on Right after a click on a reading plan's day tab", () => {
+      const pane = document.createElement("div");
+      pane.className = "sb-rp-focus-scope";
+      pane.setAttribute("data-sb-mouse-focus", "");
+      pane.innerHTML =
+        '<div class="sb-rpd-day-tabs" role="tablist"><button role="tab" data-target>Day 2</button></div>';
+      document.body.appendChild(pane);
+      added.push(pane);
+      press("ArrowRight", pane.querySelector("button")!);
+      expect(loadNext).toHaveBeenCalledTimes(1);
+    });
+
+    it("still leaves other tab lists their own arrow keys", () => {
+      const tabs = document.createElement("div");
+      tabs.setAttribute("role", "tablist");
+      tabs.innerHTML = '<button role="tab">One</button>';
+      document.body.appendChild(tabs);
+      added.push(tabs);
+      press("ArrowRight", tabs.querySelector("button")!);
+      press("ArrowUp", tabs.querySelector("button")!);
+      expect(loadNext).not.toHaveBeenCalled();
+      expect(openSearch).not.toHaveBeenCalled();
+    });
+
+    it("still turns the chapter on Left/Right from the panel's header", () => {
+      const target = focusIn("<button data-target>Create</button>");
+      press("ArrowRight", target);
+      expect(loadNext).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe.each([
     [
       "the Bible selector",

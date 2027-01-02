@@ -1,4 +1,9 @@
 import {
+  handleReaderTabOrder,
+  handleTabBackIntoReader,
+} from "./BibleReader/readerTabOrder";
+import { MOUSE_FOCUS_ATTRIBUTE } from "../app/keyboardNav";
+import {
   BibleReader,
   CHAPTER_SKELETON_DELAY_MS,
 } from "./BibleReader/BibleReader";
@@ -182,6 +187,22 @@ export function TabSlotReader(props: TabSlotReaderProps) {
     },
     [isCompactReader]
   );
+
+  const paneRef = useRef<HTMLDivElement | null>(null);
+  const paneRefCallback = useCallback(
+    (element: HTMLDivElement | null) => {
+      paneRef.current = element;
+      slotScrollerRefCallback(element);
+    },
+    [slotScrollerRefCallback]
+  );
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (paneRef.current) handleTabBackIntoReader(event, paneRef.current);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   const currentScrollerRefCallback = useCallback(
     (element: HTMLDivElement | null) => {
@@ -915,7 +936,10 @@ export function TabSlotReader(props: TabSlotReaderProps) {
         return;
       }
 
-      // Only the selected slot responds, and never while typing in a field.
+      // Only the selected slot responds, and never while typing in a field or
+      // when any interactive control has focus. A keyboard user pressing
+      // ArrowLeft while tabbing through buttons should not silently change
+      // chapters — only neutral targets (e.g. body) should trigger navigation.
       if (state.tabsLayout.selectedSlotId.value !== slot.id) {
         return;
       }
@@ -923,7 +947,23 @@ export function TabSlotReader(props: TabSlotReaderProps) {
       if (
         target &&
         (target.isContentEditable ||
-          ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))
+          ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) ||
+          // Skip navigation when focus is inside a widget that uses arrow
+          // keys itself (listbox, menu, slider, tablist, translation picker).
+          // A plan's day tabs have no arrow handling of their own, so they
+          // aren't exempt: after a click, Left/Right still turn the chapter.
+          !!target.closest(
+            '[role="listbox"], [role="menu"], [role="slider"], [role="tablist"]:not(.sb-rpd-day-tabs), .sb-translation-list'
+          ))
+      ) {
+        return;
+      }
+
+      // The Reading plans pane owns the arrow keys while focus is inside it
+      // (they move between its buttons), so none of the reader's shortcuts run.
+      // (After a mouse click in it they still do.)
+      if (
+        target?.closest(`.sb-rp-focus-scope:not([${MOUSE_FOCUS_ATTRIBUTE}])`)
       ) {
         return;
       }
@@ -965,6 +1005,10 @@ export function TabSlotReader(props: TabSlotReaderProps) {
         // across Preact's delegated event dispatch.
         if (target?.closest(".sb-verse[data-verse-number]")) return;
 
+        // Inside the Discover panel the arrows only move through it; the
+        // search shortcut is for focus outside the panel.
+        if (target?.closest(".sb-discover-content-panel")) return;
+
         if (event.key === "ArrowUp") {
           event.preventDefault();
           state.sidebar.openSearch();
@@ -974,6 +1018,17 @@ export function TabSlotReader(props: TabSlotReaderProps) {
       }
 
       if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") {
+        return;
+      }
+
+      // The Discover list uses Left/Right to step through a card's controls,
+      // so they don't turn the chapter from inside it.
+      // After a mouse click they still do: nothing shows focus is in the list.
+      if (
+        target?.closest(
+          `.sb-discover-content-panel-scroll:not([${MOUSE_FOCUS_ATTRIBUTE}])`
+        )
+      ) {
         return;
       }
 
@@ -1070,7 +1125,8 @@ export function TabSlotReader(props: TabSlotReaderProps) {
   const reader = (
     <div
       className={`sb-pane-reader${isCompactReader ? " sb-pane-reader-mobile" : ""}`}
-      ref={slotScrollerRefCallback}
+      ref={paneRefCallback}
+      onKeyDown={(event) => handleReaderTabOrder(event, event.currentTarget)}
     >
       <BibleReader
         currentSlot={slot}

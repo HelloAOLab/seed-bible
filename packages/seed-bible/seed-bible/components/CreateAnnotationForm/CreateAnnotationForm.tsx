@@ -1,6 +1,7 @@
 import "./CreateAnnotationForm.css";
 import { lazy, Suspense, type ComponentType } from "preact/compat";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { useRestoreLostFocus } from "../useRestoreLostFocus";
 import { useI18n } from "../../i18n/I18nManager";
 import {
   annotationVerseNumbers,
@@ -264,6 +265,10 @@ export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
   // setSaving re-renders). Flip this before the first await.
   const savingRef = useRef(false);
   const editing = annotations.editingAnnotation.value;
+  // Choosing Edit removes the note that had focus, which would otherwise
+  // leave the next Tab starting in the browser's own toolbar.
+  const bodyRef = useRef<HTMLDivElement>(null);
+  useRestoreLostFocus(bodyRef, editing?.id);
   const translation = useTranslationShortName(
     bibleData,
     editing?.translationId
@@ -381,6 +386,7 @@ export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
         />
       }
       onClose={onClose}
+      bodyRef={bodyRef}
     >
       {parent && (
         <ParentPreview

@@ -291,3 +291,9 @@
 .sb-theographic-attribution a {
   color: inherit;
 }
+
+/* The Discover list makes each card one Tab stop, so the card itself takes focus. */
+.sb-theographic-card:focus-visible {
+  outline: 2px solid var(--sb-primary-color);
+  outline-offset: 2px;
+}
