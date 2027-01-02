@@ -1,7 +1,10 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import {
   createAttachedReadingStates,
   type ReaderTab,
 } from "@packages/seed-bible/seed-bible/managers/TabsManager";
+import { passageChapter } from "@packages/seed-bible/seed-bible/components/PlaylistCompareStep/passageChapter";
 import { currentScriptureNoteItem } from "@packages/seed-bible/seed-bible/components/ScriptureNote/ScriptureNote";
 import { render, type ComponentProps } from "preact";
 import { act, setupRerender, teardown } from "preact/test-utils";
@@ -4950,6 +4953,69 @@ describe("BibleReader", () => {
       expect((markers[0] as HTMLElement).style.top).toBe("40px");
     });
 
+    // A compare step shows part of a chapter, so a note can start above it.
+    it("marks the first verse shown of a note that starts before the passage", () => {
+      stubLineBoxes({ 2: [70] });
+      const fixture = createFixture();
+      fixture.chapterData.value = passageChapter(fixture.chapterData.value!, {
+        bookId: "GEN",
+        chapter: 1,
+        verse: 2,
+      });
+      const state = annotatedState([note({ endVerseNumber: 2 })], false);
+      renderReader(state, fixture);
+
+      const markers = container.querySelectorAll<HTMLButtonElement>(
+        ".sb-note-gutter-marker"
+      );
+      expect(markers).toHaveLength(1);
+      expect(markers[0]?.style.top).toBe("70px");
+
+      act(() => markers[0]!.click());
+      expect(state.discover.scrollToAnnotation.value).toMatchObject({
+        verseNumber: 2,
+      });
+    });
+
+    it("doesn't mark a note on verses outside the passage", () => {
+      stubLineBoxes({ 2: [70] });
+      const fixture = createFixture();
+      fixture.chapterData.value = passageChapter(fixture.chapterData.value!, {
+        bookId: "GEN",
+        chapter: 1,
+        verse: 2,
+      });
+      renderReader(annotatedState([note()], false), fixture);
+
+      expect(container.querySelector(".sb-note-gutter-marker")).toBeNull();
+    });
+
+    // A dimmed chapter is the one just left, so its notes can't be opened.
+    it("takes clicks on a marker only while its chapter isn't dimmed", () => {
+      const style = document.createElement("style");
+      style.textContent = readFileSync(
+        resolve(
+          __dirname,
+          "../../../../packages/seed-bible/seed-bible/components/BibleReader/BibleReader.inline.css"
+        ),
+        "utf8"
+      );
+      document.head.appendChild(style);
+      undoStubs.push(() => style.remove());
+      stubLineBoxes({ 1: [40] });
+      const fixture = createFixture();
+      renderReader(annotatedState([note()], false), fixture);
+      const pointerEvents = () =>
+        getComputedStyle(container.querySelector(".sb-note-gutter-marker")!)
+          .pointerEvents;
+
+      expect(pointerEvents()).toBe("auto");
+      act(() => {
+        fixture.contentStale.value = true;
+      });
+      expect(pointerEvents()).toBe("none");
+    });
+
     it("shows one marker when a verse carries several notes", () => {
       stubLineBoxes({ 1: [40] });
       const fixture = createFixture();
@@ -5165,6 +5231,41 @@ describe("BibleReader", () => {
         pressOnFocused("Tab", { shiftKey: true });
         expect(document.activeElement).toBe(verse(2));
       });
+
+      // The app's own "Up opens search" shortcut listens on the window.
+      it.each(["ArrowUp", "ArrowDown"])(
+        "Shift+%s on a marker doesn't open search",
+        (key) => {
+          stubLineBoxes({ 1: [40], 2: [70] });
+          const fixture = createFixture();
+          const state = annotatedState([note({ verseNumber: 2 })], false);
+          const openSearch = vi.fn();
+          renderMobileReader(
+            fixture,
+            {
+              ...state,
+              sidebar: {
+                ...state.sidebar,
+                openSearch,
+                isSettingsOpen: signal(false),
+              },
+              selector: { isOpen: signal(false) },
+              modals: { ...state.modals, modals: signal([]) },
+              tabsLayout: { selectedSlotId: signal(fixture.slot.id) },
+            } as unknown as SeedBibleState,
+            container
+          );
+
+          act(() => marker().focus());
+          pressOnFocused(key, { shiftKey: true });
+          expect(openSearch).not.toHaveBeenCalled();
+
+          // The shortcut is listening: away from the chapter it does open.
+          act(() => marker().blur());
+          pressOnFocused("ArrowUp", { shiftKey: true });
+          expect(openSearch).toHaveBeenCalledTimes(1);
+        }
+      );
 
       it("adds no Tab stop of its own", () => {
         stubLineBoxes({ 1: [40] });

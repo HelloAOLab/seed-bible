@@ -1156,6 +1156,11 @@
   pointer-events: none;
 }
 
+/* The markers turn clicks back on for themselves, so they need it said again. */
+.sb-chapter-content-stale .sb-note-gutter-marker {
+  pointer-events: none;
+}
+
 /* ─── Chapter loading placeholder ────────────────────────────────────────── */
 /* Stands in for the verses while the chapter the reader has navigated to is
    still downloading (see `isChapterContentStale`). It also carries

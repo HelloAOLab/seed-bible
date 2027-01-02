@@ -3240,13 +3240,31 @@ function ChapterContent(props: ChapterContentProps) {
     setPresenceMarkers(next);
   };
 
-  // The verse each note starts at, deduplicated: two notes on the same verse
-  // get one marker, and a note spanning 3-6 marks verse 3 only.
+  // verse number -> full ChapterVerse, so a gutter marker can select its verse
+  // the same way tapping the verse itself does.
+  const verseByNumber = new Map<number, ChapterVerse>();
+  for (const entry of currentChapter?.chapter.content ?? []) {
+    if (
+      entry &&
+      typeof entry === "object" &&
+      entry.type === "verse" &&
+      typeof entry.number === "number"
+    ) {
+      verseByNumber.set(entry.number, entry as ChapterVerse);
+    }
+  }
+
+  // The first verse of each note that's on screen, deduplicated: two notes on
+  // the same verse get one marker, and a note spanning 3-6 marks verse 3 only.
+  // A compare step's passage can start partway through a note, which then marks
+  // the passage's first verse of it.
   const noteVerseNumbers = Array.from(
     new Set(
       chapterAnnotations
         .map((annotation) => {
-          const verses = annotationVerseNumbers(annotation);
+          const verses = annotationVerseNumbers(annotation).filter(
+            (verseNumber) => verseByNumber.has(verseNumber)
+          );
           return verses.length > 0 ? Math.min(...verses) : null;
         })
         .filter((verseNumber): verseNumber is number => verseNumber !== null)
@@ -3354,20 +3372,6 @@ function ChapterContent(props: ChapterContentProps) {
     )
     .map((d) => d.containerClassName)
     .join(" ");
-
-  // verse number -> full ChapterVerse, so a gutter marker can select its verse
-  // the same way tapping the verse itself does.
-  const verseByNumber = new Map<number, ChapterVerse>();
-  for (const entry of chapterData.value.chapter.content) {
-    if (
-      entry &&
-      typeof entry === "object" &&
-      entry.type === "verse" &&
-      typeof entry.number === "number"
-    ) {
-      verseByNumber.set(entry.number, entry as ChapterVerse);
-    }
-  }
 
   return (
     <div
