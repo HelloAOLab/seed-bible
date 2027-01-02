@@ -456,24 +456,10 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
   const lanesRef = useCardLanes();
   const listNavRef = useDiscoverListNav();
 
-  // Each side of a split view selects its tab when clicked, but only once the
-  // click bubbles up to the side, after an item's own click has already run
-  // against whichever side was selected before. Selecting it on the way down
-  // instead makes every action in the panel (a video playing inline, Create)
-  // land on this panel's side.
-  const selectOwnSide = () => {
-    if (!tab || state.tabs.selectedTabId.peek() === tab.id) return;
-    const slot = state.app.effectiveSlots
-      .peek()
-      .find((candidate) => candidate.tab?.id === tab.id);
-    if (slot) state.app.selectSlot(slot.id);
-  };
-
   const panel = (content: ComponentChildren) => {
     const body = (
       <div
         ref={variant === "compact" ? panelRef : undefined}
-        onClickCapture={variant === "compact" ? selectOwnSide : undefined}
         className={`sb-discover-content-panel${variant === "compact" ? "" : ` sb-discover-content-panel--${variant}`}`}
         aria-label={t("discover-content-panel", {
           defaultValue: "Discover content",

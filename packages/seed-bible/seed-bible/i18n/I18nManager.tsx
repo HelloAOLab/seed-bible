@@ -80,7 +80,10 @@ export function addTranslations(
     i18n.addResourceBundle(lang, ns, resources, true, options?.overwrite);
   }
 }
-type TranslationFn = (key: string, options?: Record<string, unknown>) => string;
+export type TranslationFn = (
+  key: string,
+  options?: Record<string, unknown>
+) => string;
 function getAppName(
   t: TranslationFn,
   branding?: BrandingConfig,

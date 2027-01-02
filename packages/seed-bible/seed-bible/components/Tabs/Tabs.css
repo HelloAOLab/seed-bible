@@ -1281,10 +1281,6 @@
   background: var(--sb-secondary-color);
 }
 
-.sb-sidebar-icon-button path {
-  stroke: currentColor;
-}
-
 /* Phone only (shown by the mobile-layout rules below). Two classes, to
    outrank the CloseButton's own `display`. */
 .sb-close-button.sb-sidebar-close-button {

@@ -50,6 +50,9 @@ import {
 } from "../components/SharedPageModal/SharedPageModal";
 import { PlaylistPagePane } from "../components/PlaylistPagePane/PlaylistPagePane";
 import { openSaveModalForPlaylist } from "../components/Tabs/Tabs";
+import { playlistItemLabel } from "../components/playlistItemLabel";
+import { sessionGroupPassage } from "../components/SessionParticipants/participantLocations";
+import { playlistStepPageTitle } from "../components/PlaylistStepPage/PlaylistStepPage";
 import { PlaylistFinishedPane } from "../components/PlaylistFinishedPane/PlaylistFinishedPane";
 import {
   openDeletePlaylistConfirm,
@@ -125,6 +128,7 @@ import {
   FRIEND_PROFILE_PANE_ID,
   FriendProfilePane,
   FriendProfilePaneTitle,
+  friendProfileTitle,
 } from "../components/FriendProfilePane/FriendProfilePane";
 import {
   ADMIN_PANE_ID,
@@ -138,6 +142,10 @@ import {
   ExtensionsPaneBackButton,
   ExtensionsPaneTitle,
 } from "../components/ExtensionsPage/ExtensionsPage";
+import {
+  getExtensionName,
+  isExtensionListed,
+} from "../components/SettingsPage/useExtensionCatalog";
 import {
   createYourContentManager,
   type YourContentManager,
@@ -601,6 +609,33 @@ export interface AppState {
 
   /** The title of the page. */
   title: ReadonlySignal<string>;
+
+  /**
+   * `title` as analytics records it: the same, except that a friend's profile
+   * and the playlist editor go by what they are, in English, since their
+   * titles hold a person's name or that of a playlist not saved yet.
+   */
+  analyticsTitle: ReadonlySignal<string>;
+
+  /**
+   * What a shared link to a reader's passage is called, whatever is covering
+   * the reader or playing in it: "Genesis 1 BSB | Seed Bible". Takes the reader
+   * the link is for, as a tab comparing passages has several.
+   */
+  getPassageShareTitle: (readingState: BibleReadingState) => string;
+
+  /**
+   * What a shared link to the playing playlist's current step is called. It
+   * names the step even while the reader is on another passage, since the step
+   * is what the link opens. The passage's title when nothing is playing.
+   */
+  stepShareTitle: ReadonlySignal<string>;
+
+  /**
+   * What a shared link to a live session is called: what the session's group
+   * is reading, which may not be what's on screen.
+   */
+  getSessionShareTitle: (session: BibleReadingSession) => string;
 
   /** The description of the page. */
   description: ReadonlySignal<string>;
@@ -3080,70 +3115,295 @@ export function createSeedBibleState(
     });
   });
 
-  const title = computed(() => {
-    const RTLE_CHAR = "\u202B";
+  /**
+   * The name of the full-screen page covering the reader, or null when none
+   * is. Today and About aren't here: they have addresses of their own, so
+   * `title` names them from the URL.
+   */
+  const fullscreenPageTitle = computed<string | null>(() => {
     void i18n.language.value;
-    const isRtl = i18n.isRtl.value;
-
     const { t } = i18n;
 
-    const seedBibleTitle = getBrandedAppText(
+    if (isProfileOpen.value) {
+      return t("profile", { defaultValue: "Profile" });
+    }
+    if (isEditProfileOpen.value) {
+      return t("edit-profile", { defaultValue: "Edit profile" });
+    }
+    if (isPlaylistHistoryOpen.value) {
+      return t("playlist-history-page-title", {
+        defaultValue: "Playlist History",
+      });
+    }
+    if (isYourContentOpen.value) {
+      return t("your-content", { defaultValue: "Your content" });
+    }
+    if (isFriendsOpen.value) {
+      return t("friends", { defaultValue: "Friends" });
+    }
+    if (friendProfileUserId.value) {
+      return friendProfileTitle(friends, friendProfileUserId.value, t);
+    }
+    if (customizationEditorId.value) {
+      // Unnamed here: the app previews the draft, so it already goes by its name.
+      return t("branding-editor-page-title", {
+        defaultValue: "Branding Editor",
+      });
+    }
+    if (isAdminOpen.value) {
+      return t("admin-title", { defaultValue: "Admin" });
+    }
+    if (isExtensionsOpen.value) {
+      // The page shows the whole list when the id isn't one it lists. The
+      // extensions list also changes when their names finish loading.
+      const entry = extensions.extensions.value.find(
+        (candidate) => candidate.id === extensionsPageEntryId.value
+      );
+      return entry && isExtensionListed(entry, customizations)
+        ? getExtensionName(
+            entry.id,
+            t,
+            branding,
+            customizations.activeCustomization.value?.name
+          )
+        : t("extensions", { defaultValue: "Extensions" });
+    }
+    return null;
+  });
+
+  /** "Playlist Editor - {title}" while a playlist is being edited, else null. */
+  const playlistEditorTitle = computed<string | null>(() => {
+    const editing = playlists.isEditorViewOpen()
+      ? playlists.editingPlaylist.value
+      : null;
+    if (!editing) {
+      return null;
+    }
+    void i18n.language.value;
+    const { t } = i18n;
+    return t("playlist-editor-page-title", {
+      title:
+        editing.title ||
+        t("untitled-playlist", { defaultValue: "Untitled playlist" }),
+      defaultValue: "Playlist Editor - {{title}}",
+    });
+  });
+
+  /** A book's name in the selected tab's translation, or its id until known. */
+  const resolveBookName = (bookId: string): string => {
+    const book =
+      selectedTab.value?.readingState.translationBooks.value?.books.find(
+        (b) => b.id === bookId
+      );
+    return book?.name ?? book?.commonName ?? bookId;
+  };
+
+  /** A playlist step's title: its passage, or its own. Null when it has none. */
+  const getStepTitle = (item: PlaylistItemData): string | null => {
+    void i18n.language.value;
+    const { t } = i18n;
+    return item.type === "bible-verse"
+      ? playlistItemLabel(item, t, resolveBookName)
+      : playlistStepPageTitle(item, t);
+  };
+
+  /**
+   * What the reader shows while a playlist plays: a note, question, video or
+   * compare step, else the chapter. Null for a step with no title of its own.
+   */
+  const playingStepTitle = computed<string | null>(() => {
+    const playing = playlists.playing.value;
+    const item = playing?.currentItem.value;
+    // Away from the step, a link in its note has the reader on a passage.
+    if (
+      item &&
+      !playing.awayFromStep.value &&
+      (item.type !== "bible-verse" || item.compare)
+    ) {
+      return getStepTitle(item);
+    }
+    return selectedTab.value?.readingState.title.value || null;
+  });
+
+  /** The title of the playlist, or reading plan, being played; else null. */
+  const playbackName = computed<string | null>(() => {
+    const playlist = playlists.playing.value?.playlists.value[0];
+    if (!playlist) {
+      return null;
+    }
+    void i18n.language.value;
+    const { t } = i18n;
+    return (
+      playlist.title ||
+      // Only a reading plan's day has a source.
+      (playlist.sourceRecordName
+        ? t("untitled-reading-plan", { defaultValue: "Untitled plan" })
+        : t("untitled-playlist", { defaultValue: "Untitled playlist" }))
+    );
+  });
+
+  const withStep = (step: string | null, playlistName: string): string =>
+    step ? `${step} - ${playlistName}` : playlistName;
+
+  /** "{step} - {title}" for what's being played, else null. */
+  const playbackTitle = computed<string | null>(() => {
+    if (playbackName.value === null) {
+      // Its address already says which playlist it is while playback starts.
+      return sharedPageStep.value != null &&
+        sharedPage.value?.kind === "playlist"
+        ? sharedPageName.value
+        : null;
+    }
+    // The finished page covers the last step.
+    return withStep(
+      playlists.finishedPlaylist.value ? null : playingStepTitle.value,
+      playbackName.value
+    );
+  });
+
+  /** `passage` followed by a reader's translation, once that's known. */
+  const withAbbreviation = (
+    passage: string,
+    readingState: BibleReadingState
+  ): string => {
+    // Not `shortSubTitle`, which playback replaces with what's playing.
+    const abbreviation =
+      readingState.translation.value?.shortName ??
+      readingState.chapterData.value?.translation.shortName;
+    return [passage, abbreviation].filter(Boolean).join(" ");
+  };
+
+  /** "Genesis 1 BSB" for a reader, with whatever part is known so far. */
+  const getReaderTitle = (
+    readingState: BibleReadingState | undefined
+  ): string => {
+    if (!readingState) {
+      return "";
+    }
+    return withAbbreviation(readingState.title.value, readingState);
+  };
+
+  const readerTitle = computed(() =>
+    getReaderTitle(selectedTab.value?.readingState)
+  );
+
+  const siteName = computed(() => {
+    void i18n.language.value;
+    const { t } = i18n;
+
+    return getBrandedAppText(
       t("seed-bible", { defaultValue: "Seed Bible" }),
       t,
       branding,
       customizations.activeCustomization.value?.name
     );
-
-    const getTitle = () => {
-      const showcasePage = showcasePageMeta.value;
-      if (showcasePage) {
-        return showcasePage.title;
-      }
-
-      if (isAboutPage.value) {
-        return `${t("about-title", { defaultValue: "About Seed Bible" })} | ${seedBibleTitle}`;
-      }
-
-      // Server only: in the browser the friend link prompt is a one-off over
-      // the page, so the tab is titled after the page from the start. Ahead
-      // of Today because a friend link lands there (`/?addFriend=` redirects
-      // to the Today page).
-      const person = friendLinkPerson.value;
-      if (import.meta.env.SSR && person) {
-        return t("friend-link-title", {
-          name: person.name,
-          brand: seedBibleTitle,
-          defaultValue: "Add {{name}} as a friend on {{brand}}",
-        });
-      }
-
-      if (isTodayPage.value) {
-        return `${t("today", { defaultValue: "Today" })} | ${seedBibleTitle}`;
-      }
-
-      // Only on the shared page itself: while a playlist plays at its own
-      // path, the tab is titled after the chapter like any other reading.
-      if (sharedPageTitle.value && sharedPageStep.value == null) {
-        return `${sharedPageTitle.value} | ${seedBibleTitle}`;
-      }
-
-      if (sharedPageNotFoundTitle.value) {
-        return `${sharedPageNotFoundTitle.value} | ${seedBibleTitle}`;
-      }
-
-      if (sharedPageLoadFailedTitle.value) {
-        return `${sharedPageLoadFailedTitle.value} | ${seedBibleTitle}`;
-      }
-
-      if (!selectedTab.value) {
-        return seedBibleTitle;
-      }
-
-      return `${selectedTab.value.readingState.title.value} - ${selectedTab.value.readingState.subTitle.value} | ${seedBibleTitle}`;
-    };
-
-    return `${isRtl ? RTLE_CHAR : ""}${getTitle()}`;
   });
+
+  /** `name` as a whole page title: "Genesis 1 BSB | Seed Bible". */
+  const asPageTitle = (name: string): string =>
+    name ? `${name} | ${siteName.value}` : siteName.value;
+
+  /** Keeps a mixed-direction title in order, in a right-to-left language. */
+  const withTextDirection = (pageTitle: string): string =>
+    `${i18n.isRtl.value ? "\u202B" : ""}${pageTitle}`;
+
+  /** The page's title, given what the page covering the reader is called. */
+  const getPageTitle = (coveringPage: () => string | null): string => {
+    void i18n.language.value;
+    const { t } = i18n;
+
+    const showcasePage = showcasePageMeta.value;
+    if (showcasePage) {
+      return showcasePage.title;
+    }
+
+    if (isAboutPage.value) {
+      return asPageTitle(t("about-page-title", { defaultValue: "About" }));
+    }
+
+    // Server only: in the browser the friend link prompt is a one-off over
+    // the page, so the tab is titled after the page from the start. Ahead
+    // of Today because a friend link lands there (`/?addFriend=` redirects
+    // to the Today page).
+    const person = friendLinkPerson.value;
+    if (import.meta.env.SSR && person) {
+      return t("friend-link-title", {
+        name: person.name,
+        brand: siteName.value,
+        defaultValue: "Add {{name}} as a friend on {{brand}}",
+      });
+    }
+
+    if (isTodayPage.value) {
+      return asPageTitle(t("today", { defaultValue: "Today" }));
+    }
+
+    // Only on the shared page itself, not while the playlist plays at its
+    // own path (see `playbackTitle`).
+    if (sharedPageTitle.value && sharedPageStep.value == null) {
+      return asPageTitle(sharedPageTitle.value);
+    }
+
+    if (sharedPageNotFoundTitle.value) {
+      return asPageTitle(sharedPageNotFoundTitle.value);
+    }
+
+    if (sharedPageLoadFailedTitle.value) {
+      return asPageTitle(sharedPageLoadFailedTitle.value);
+    }
+
+    const current = coveringPage() ?? playbackTitle.value ?? readerTitle.value;
+    return asPageTitle(current);
+  };
+
+  const title = computed(() =>
+    withTextDirection(
+      getPageTitle(() => fullscreenPageTitle.value ?? playlistEditorTitle.value)
+    )
+  );
+
+  const analyticsTitle = computed(() =>
+    withTextDirection(
+      getPageTitle(() => {
+        const page = fullscreenPageTitle.value;
+        if (page !== null) {
+          return friendProfileUserId.value ? "Friend profile" : page;
+        }
+        return playlistEditorTitle.value !== null ? "Playlist Editor" : null;
+      })
+    )
+  );
+
+  const getPassageShareTitle = (readingState: BibleReadingState): string =>
+    withTextDirection(asPageTitle(getReaderTitle(readingState)));
+
+  const stepShareTitle = computed(() => {
+    const item = playlists.playing.value?.currentItem.value;
+    return item && playbackName.value !== null
+      ? withTextDirection(
+          asPageTitle(withStep(getStepTitle(item), playbackName.value))
+        )
+      : withTextDirection(asPageTitle(readerTitle.value));
+  });
+
+  const getSessionShareTitle = (session: BibleReadingSession): string => {
+    // The link opens where the group is, which a guest can wander off from.
+    const groupPassage = session.isAwayFromGroup.value
+      ? sessionGroupPassage(session)
+      : null;
+    if (groupPassage) {
+      return withTextDirection(
+        asPageTitle(withAbbreviation(groupPassage, session.readingState))
+      );
+    }
+    const onScreen =
+      selectedTab.value?.readingState === session.readingState
+        ? playbackTitle.value
+        : null;
+    return withTextDirection(
+      asPageTitle(onScreen ?? getReaderTitle(session.readingState))
+    );
+  };
 
   /** What the app says about itself, without naming it. */
   const genericDescription = () =>
@@ -3319,18 +3579,6 @@ export function createSeedBibleState(
 
     // Backstop for a template whose own literal text overruns the budget.
     return truncateForMeta(compose(fitted), META_DESCRIPTION_MAX_GRAPHEMES);
-  });
-
-  const siteName = computed(() => {
-    void i18n.language.value;
-    const { t } = i18n;
-
-    return getBrandedAppText(
-      t("seed-bible", { defaultValue: "Seed Bible" }),
-      t,
-      branding,
-      customizations.activeCustomization.value?.name
-    );
   });
 
   /** The logo each device scheme shows, before any app icon stands in for it. */
@@ -5316,6 +5564,7 @@ export function createSeedBibleState(
       for (const tab of tabs.tabs.value) {
         tab.readingState.dispose();
       }
+      tabs.dispose();
       i18n.dispose();
       disposeReadingTicker();
       disposeShowcaseReload();
@@ -5355,6 +5604,10 @@ export function createSeedBibleState(
       openVerseReference: handleOpenVerseReference,
       openChat: handleOpenChat,
       title,
+      analyticsTitle,
+      getPassageShareTitle,
+      stepShareTitle,
+      getSessionShareTitle,
       description,
       siteName,
       customizationFavicons,
@@ -6296,8 +6549,6 @@ export function createSeedBibleState(
     if (!page) {
       return null;
     }
-    const books =
-      selectedTab.value?.readingState.translationBooks.value?.books ?? [];
     const playlist = page.item;
     // Back where it was opened from in the app (My content, say), whose
     // address it replaced; else closing it leaves for the reader.
@@ -6313,10 +6564,7 @@ export function createSeedBibleState(
       <PlaylistPagePane
         playlist={playlist}
         authorName={page.authorName}
-        resolveBookName={(bookId) => {
-          const book = books.find((b) => b.id === bookId);
-          return book?.name ?? book?.commonName ?? bookId;
-        }}
+        resolveBookName={resolveBookName}
         onStart={startSharedPage}
         {...(resume
           ? {

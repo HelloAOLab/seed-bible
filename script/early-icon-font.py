@@ -46,6 +46,7 @@ ICONS = [
     "pause",
     "play_arrow",
     "search",
+    "settings",
     "share",
     "sticky_note_2",
 ]

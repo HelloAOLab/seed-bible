@@ -1060,6 +1060,48 @@ describe("createExtensionManager", () => {
     );
   });
 
+  it("loadExtensionSet() reports an extension whose translations fail to load as not installed, and still installs the rest", async () => {
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    const manager = createExtensionManager(login);
+    mockExtensionModule("pkg://missing-translations");
+    mockExtensionModule("pkg://has-translations");
+    const meta = (id: string) => ({
+      id,
+      translations: { en: { title: id, description: "" } },
+    });
+
+    const results = await manager.loadExtensionSet({
+      id: "set.translations",
+      extensions: [
+        {
+          import: importModule("pkg://missing-translations"),
+          meta: meta("ext.missing-translations"),
+          loadFullTranslations: () =>
+            Promise.reject(new Error("Missing translation chunk")),
+        },
+        {
+          url: "https://ext.example/index.js",
+          meta: meta("ext.missing-translations-sandboxed"),
+          loadFullTranslations: () =>
+            Promise.reject(new Error("Missing translation chunk")),
+        },
+        {
+          import: importModule("pkg://has-translations"),
+          meta: meta("ext.has-translations"),
+        },
+      ],
+    });
+    consoleError.mockRestore();
+
+    expect(Object.fromEntries(results)).toEqual({
+      "ext.missing-translations": false,
+      "https://ext.example/#ext.missing-translations-sandboxed": false,
+      "ext.has-translations": true,
+    });
+  });
+
   it("loadDefaultExtensions() auto-installs extensions when the matching query param is true", async () => {
     const defaultExtensions = {
       id: "set.autoinstall",
