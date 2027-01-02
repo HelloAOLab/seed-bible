@@ -153,6 +153,43 @@ export function convertToPlaylistItem(
   }
 }
 
+/**
+ * The fields of each step type that the AI's version of a step carries, and
+ * so the only ones an AI edit may set or clear. A link's preview goes with its
+ * address; the editor fetches it again for a new one.
+ */
+const AI_EDITED_FIELDS: {
+  [T in PlaylistItemData["type"]]: readonly (keyof Extract<
+    PlaylistItemData,
+    { type: T }
+  >)[];
+} = {
+  "bible-verse": ["ref", "note", "noteTitle"],
+  link: ["title", "url", "preview"],
+  html: ["title", "html"],
+};
+
+/**
+ * Applies an AI's edit of a step without losing what the AI never sees (a
+ * scripture step's video, translation and compare passages, a question's hint
+ * and answer, every step's settings): the step keeps all but the fields the
+ * AI edits. A step changed to another type starts over, since the old type's
+ * fields mean nothing to the new one.
+ */
+export function applyAiPlaylistItemEdit(
+  previous: PlaylistItemData | undefined,
+  edited: PlaylistItemData
+): PlaylistItemData {
+  if (!previous || previous.type !== edited.type) {
+    return edited;
+  }
+  const kept: Record<string, unknown> = { ...previous };
+  for (const field of AI_EDITED_FIELDS[edited.type]) {
+    delete kept[field];
+  }
+  return { ...kept, ...edited } as PlaylistItemData;
+}
+
 export function convertToAiPlaylistItem(
   item: PlaylistItemData
 ): GeneratedPlaylistItem {

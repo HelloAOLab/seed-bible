@@ -19,6 +19,8 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { hasOpenModalLayer } from "./useModalFocus";
 import {
   alignVerseToReaderTop,
+  centreVerseForHeader,
+  centreVerseInReader,
   revealFocusedElement,
   revealReadAlongVerse,
 } from "./BibleReader/readerViewport";
@@ -98,6 +100,34 @@ function isReaderCovered(state: SeedBibleState, tab: ReaderTab): boolean {
   return hasPane || isChatOpen || editorCoversReader;
 }
 
+/**
+ * Whether the phone's header and bottom bar are hidden once the reader has
+ * scrolled to `scrollTop` from `from`, given whether they were (`hidden`).
+ */
+function areBarsHiddenAt(
+  scrollTop: number,
+  from: number,
+  hidden: boolean,
+  scroller: HTMLElement,
+  isCovered: boolean
+): boolean {
+  const { scrollHeight, clientHeight } = scroller;
+  // Re-show the toolbar within a few px of the end so the chapter controls
+  // stay reachable even while scrolling down. Only when the content
+  // overflows — otherwise `scrollHeight - clientHeight` is meaningless.
+  const isScrollable = scrollHeight > clientHeight;
+  const distanceToBottom = scrollHeight - (scrollTop + clientHeight);
+  const reachedBottom =
+    isScrollable && distanceToBottom <= BOTTOM_REVEAL_MARGIN;
+  // A scroll behind something that covers the reader is the reader's own
+  // (going to a note's verse, say), and the cover stops above the bottom
+  // toolbar, so hiding it there would leave a gap onto the reader.
+  if (scrollTop <= 0 || reachedBottom || isCovered) return false;
+  if (scrollTop > from && scrollTop > 50) return true;
+  if (scrollTop < from) return false;
+  return hidden;
+}
+
 export function TabSlotReader(props: TabSlotReaderProps) {
   const { slot, tab, state } = props;
   const readingState = tab.readingState;
@@ -131,6 +161,9 @@ export function TabSlotReader(props: TabSlotReaderProps) {
   const showMobileSettingsRef = useRef(showMobileSettings);
   showMobileSettingsRef.current = showMobileSettings;
   const [isScrolled, setIsScrolled] = useState(false);
+  // Read by the scroll effects below, which outlive a render.
+  const isScrolledRef = useRef(isScrolled);
+  isScrolledRef.current = isScrolled;
 
   // Mirror scroll-direction state to a body class so chrome rendered outside
   // this component (e.g. the global BibleReaderToolbar in app/main.tsx) can
@@ -262,40 +295,101 @@ export function TabSlotReader(props: TabSlotReaderProps) {
     };
   }, [scroller, readingState]);
 
-  // Bring a linked verse into view once its chapter is on screen.
+  // A ref so the effect below, which holds on to the verse it placed, doesn't
+  // start over when one of these changes.
+  const placeVerseRef = useRef(centreVerseInReader);
+  placeVerseRef.current = (verse, within) => {
+    if (
+      !isCompactReader ||
+      isMinimalEmbed ||
+      !state.playlists.playingTabIds.peek().includes(tab.id)
+    ) {
+      centreVerseInReader(verse, within);
+      return;
+    }
+    centreVerseForHeader(verse, within, (scrollTop) =>
+      areBarsHiddenAt(
+        scrollTop,
+        lastScrollTopRef.current,
+        isScrolledRef.current,
+        within,
+        isReaderCovered(state, tab)
+      )
+    );
+  };
+
+  // Bring a linked verse into view once its chapter is on screen, and keep it
+  // centred while what covers the reader settles: a playlist step's video
+  // player and note sheet open as its verse is centred, and the room they
+  // take afterwards would push the verse down behind the bottom bars. Held
+  // until the reader is touched or scrolled some other way.
   useEffect(() => {
     if (!scroller) {
       return;
     }
 
     let frame = 0;
+    let held: { verse: number; chapter: string; scrollTop: number } | null =
+      null;
+    const chapterKey = () =>
+      `${readingState.bookId.peek()}:${readingState.chapterNumber.peek()}`;
+    const centre = (verseNumber: number): boolean => {
+      const verse = scroller.querySelector(
+        `[data-verse-number="${verseNumber}"]`
+      );
+      if (!(verse instanceof HTMLElement)) {
+        return false;
+      }
+      placeVerseRef.current(verse, scroller);
+      held = {
+        verse: verseNumber,
+        chapter: chapterKey(),
+        scrollTop: scroller.scrollTop,
+      };
+      readingState.scrollPosition.value = scroller.scrollTop;
+      return true;
+    };
+    const release = () => {
+      held = null;
+    };
+    const onScroll = () => {
+      if (held && Math.abs(scroller.scrollTop - held.scrollTop) > 1) {
+        release();
+      }
+    };
+    const resizes =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(() => {
+            if (!held) return;
+            if (held.chapter !== chapterKey() || !centre(held.verse)) {
+              release();
+            }
+          })
+        : null;
+    resizes?.observe(scroller);
+    for (const child of Array.from(scroller.children)) {
+      resizes?.observe(child);
+    }
+    scroller.addEventListener("scroll", onScroll, { passive: true });
+    scroller.addEventListener("wheel", release, { passive: true });
+    scroller.addEventListener("touchstart", release, { passive: true });
+    scroller.addEventListener("pointerdown", release);
+    window.addEventListener("keydown", release);
+
     const dispose = effect(() => {
       const verseToScroll = readingState.scrollToVerse.value;
       if (!readingState.chapterData.value || verseToScroll === null) {
         return;
       }
 
+      release();
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         frame = 0;
-        const targetVerse = scroller.querySelector(
-          `[data-verse-number="${verseToScroll}"]`
-        );
-        if (!(targetVerse instanceof HTMLElement)) {
-          return;
-        }
-
-        // Centred by moving the reader alone: `scrollIntoView` would also
-        // scroll every page around it, and a same-site frame's page (a
-        // showcase page's reader frames) would jump to the frame on load.
-        const verseBox = targetVerse.getBoundingClientRect();
-        scroller.scrollTop +=
-          verseBox.top -
-          scroller.getBoundingClientRect().top -
-          (scroller.clientHeight - verseBox.height) / 2;
         batch(() => {
-          readingState.scrollToVerse.value = null;
-          readingState.scrollPosition.value = scroller.scrollTop;
+          if (centre(verseToScroll)) {
+            readingState.scrollToVerse.value = null;
+          }
         });
       });
     });
@@ -303,6 +397,12 @@ export function TabSlotReader(props: TabSlotReaderProps) {
     return () => {
       cancelAnimationFrame(frame);
       dispose();
+      resizes?.disconnect();
+      scroller.removeEventListener("scroll", onScroll);
+      scroller.removeEventListener("wheel", release);
+      scroller.removeEventListener("touchstart", release);
+      scroller.removeEventListener("pointerdown", release);
+      window.removeEventListener("keydown", release);
     };
   }, [scroller, readingState]);
 
@@ -497,7 +597,7 @@ export function TabSlotReader(props: TabSlotReaderProps) {
     }
 
     const handleScroll = () => {
-      const { scrollTop, scrollHeight, clientHeight } = scroller;
+      const { scrollTop } = scroller;
 
       // Only record the offset while the text on screen is the text the
       // position points at. Between the two — the reader has moved but the new
@@ -515,23 +615,11 @@ export function TabSlotReader(props: TabSlotReaderProps) {
         return;
       }
 
-      // Re-show the toolbar within a few px of the end so the chapter controls
-      // stay reachable even while scrolling down. Only when the content
-      // overflows — otherwise `scrollHeight - clientHeight` is meaningless.
-      const isScrollable = scrollHeight > clientHeight;
-      const distanceToBottom = scrollHeight - (scrollTop + clientHeight);
-      const reachedBottom =
-        isScrollable && distanceToBottom <= BOTTOM_REVEAL_MARGIN;
-      // A scroll behind something that covers the reader is the reader's own
-      // (going to a note's verse, say), and the cover stops above the bottom
-      // toolbar, so hiding it there would leave a gap onto the reader.
-      if (scrollTop <= 0 || reachedBottom || isReaderCovered(state, tab)) {
-        setIsScrolled(false);
-      } else if (scrollTop > lastScrollTopRef.current && scrollTop > 50) {
-        setIsScrolled(true);
-      } else if (scrollTop < lastScrollTopRef.current) {
-        setIsScrolled(false);
-      }
+      const from = lastScrollTopRef.current;
+      const isCovered = isReaderCovered(state, tab);
+      setIsScrolled((hidden) =>
+        areBarsHiddenAt(scrollTop, from, hidden, scroller, isCovered)
+      );
       lastScrollTopRef.current = scrollTop;
     };
 

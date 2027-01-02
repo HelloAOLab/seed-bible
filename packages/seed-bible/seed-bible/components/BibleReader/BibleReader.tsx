@@ -98,6 +98,7 @@ import { usePublishSlotHeight } from "./usePublishSlotHeight";
 import { useWidthAtLeast } from "./useWidthAtLeast";
 import {
   ReturnToStepButton,
+  currentScriptureNoteItem,
   ScriptureNotePopover,
 } from "../ScriptureNote/ScriptureNote";
 import {
@@ -3610,7 +3611,8 @@ export function BibleReader(props: BibleReaderProps) {
   const isCompactReader =
     state?.app.isCompactReader?.value ?? state?.app.isMobile.value ?? false;
   // Without app state there's no server render to hydrate onto.
-  const hideSavedHighlights = !(state?.app.hydrated?.value ?? true);
+  const hydrated = state?.app.hydrated?.value ?? true;
+  const hideSavedHighlights = !hydrated;
 
   // Where the other people in this session are (#1692). Only participants
   // reading the same chapter can be placed against verses on this page, and
@@ -4717,8 +4719,13 @@ export function BibleReader(props: BibleReaderProps) {
   // a chapter it has nothing to do with (while that tab is off screen it's
   // paused; see inlineVideoAutoPause). The selected tab's reader has it only
   // when nothing recorded where it started.
+  const openInlineVideo = state?.discover.inlineVideo.value ?? null;
+  // A playlist step's video is the playlist's, not the library's, so it
+  // shows wherever the playlist plays.
   const playingInlineVideo =
-    state && showsLibrary ? state.discover.inlineVideo.value : null;
+    openInlineVideo && (showsLibrary || openInlineVideo.fromPlaylist)
+      ? openInlineVideo
+      : null;
   const inlineVideoHere = (() => {
     if (!state || !playingInlineVideo || currentSlot.tab == null) return false;
     const ownerTabId = state.discover.inlineVideoTabId.value;
@@ -4763,6 +4770,7 @@ export function BibleReader(props: BibleReaderProps) {
         pauses={state.discover.inlineVideoPauses.value}
         onPlay={state.discover.markInlineVideoPlaying}
         onPause={state.discover.markInlineVideoPaused}
+        showPlayer={hydrated}
       />
     ) : null;
   const inlineVideoSlotRef = usePublishSlotHeight();
@@ -4809,6 +4817,9 @@ export function BibleReader(props: BibleReaderProps) {
     playingHere.tab?.id === currentSlot.tab.id
       ? playingHere
       : null;
+  // Whether or not the note is hidden, so the video keeps its size when the
+  // reader hides the note or shows it again.
+  const stepHasNote = !!currentScriptureNoteItem(scriptureNotePlaying);
 
   return (
     <div
@@ -5177,7 +5188,7 @@ export function BibleReader(props: BibleReaderProps) {
               discoverBelow ? " sb-bible-reader-content--discover-below" : ""
             }${inlineVideoPanel ? " sb-bible-reader-content--inline-video" : ""}${
               hasRoomBeside ? " sb-bible-reader-content--room-beside" : ""
-            }`}
+            }${stepHasNote ? " sb-bible-reader-content--with-note" : ""}`}
           >
             <div className="sb-bible-reader-main-content">
               {renderMainContent()}

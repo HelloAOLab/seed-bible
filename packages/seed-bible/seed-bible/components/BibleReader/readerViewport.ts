@@ -29,9 +29,11 @@ export function readBottomChromeCover(): number {
 }
 
 function readRootLength(name: string): number {
-  const raw = getComputedStyle(document.documentElement)
-    .getPropertyValue(name)
-    .trim();
+  return readLength(document.documentElement, name);
+}
+
+function readLength(element: Element, name: string): number {
+  const raw = getComputedStyle(element).getPropertyValue(name).trim();
   const value = parseFloat(raw);
   if (!Number.isFinite(value)) return 0;
   if (raw.endsWith("rem")) {
@@ -52,13 +54,35 @@ function findMobileHeader(within: HTMLElement): Element | null {
 }
 
 /**
+ * The box of the inline video player when it lies across `within`'s column
+ * (floating over the top of a phone's chapter, or stuck above the text in a
+ * narrow window), else null. A player docked beside the text covers none of
+ * it.
+ */
+function playerAcross(within: HTMLElement): DOMRect | null {
+  const slots = within
+    .closest(".sb-bible-reader")
+    ?.querySelectorAll(".sb-inline-video-slot");
+  if (!slots?.length) return null;
+  const column = within.getBoundingClientRect();
+  for (const slot of slots) {
+    if (slot.contains(within)) continue;
+    const box = slot.getBoundingClientRect();
+    if (box.height > 0 && box.left < column.right && box.right > column.left) {
+      return box;
+    }
+  }
+  return null;
+}
+
+/**
  * Where the reader's text can actually be seen, in viewport pixels: inside
  * `scroller` (or the window, when the page itself scrolls), below the mobile
- * header floating over its top, and above the toolbar over its bottom. Text
- * under either isn't really on screen.
+ * header and the inline video player when they lie over its top, and above
+ * the toolbar over its bottom. Text under any of them isn't really on screen.
  *
  * `within` is any element inside the reader, used to find that reader's
- * header.
+ * header and player. The player only counts when it lies across `within`.
  *
  * By default the bottom edge also leaves the gap kept above the toolbar. With
  * `toToolbar` it ends at the toolbar itself, for things that should sit right
@@ -80,8 +104,84 @@ export function measureVisibleReaderBounds(
   if (header) {
     top = Math.max(top, header.getBoundingClientRect().bottom);
   }
+  const player = playerAcross(within);
+  if (player && player.top < bottom) {
+    top = Math.max(top, Math.min(player.bottom, bottom));
+  }
   const cover = toToolbar ? readBottomChromeCover() : readBottomChromeInset();
   return { top, bottom: bottom - cover };
+}
+
+/**
+ * Scrolls `scroller` so `verse` sits in the middle of the part of the reader
+ * that can be seen (see `measureVisibleReaderBounds`), or at its top when the
+ * verse is taller than that. Moves the reader alone: `scrollIntoView` would
+ * also scroll every page around it, and a same-site frame's page (a showcase
+ * page's reader frames) would jump to the frame on load.
+ */
+export function centreVerseInReader(
+  verse: HTMLElement,
+  scroller: HTMLElement
+): void {
+  const visible = measureVisibleReaderBounds(verse, scroller);
+  const box = verse.getBoundingClientRect();
+  const top = topOnArrival(box.top, visible.top, verse, scroller);
+  const landing = top + Math.max(0, (visible.bottom - top - box.height) / 2);
+  scroller.scrollTop += box.top - landing;
+}
+
+/**
+ * `centreVerseInReader` for a phone, where the scroll itself can hide or show
+ * the header, and the player over the chapter slides with it: centres the
+ * verse in what can be seen once they settle, not in what can be seen now.
+ *
+ * `headerHiddenAt` says whether scrolling to an offset leaves the header
+ * hidden. Near the end of a chapter neither place can agree with it: the one
+ * for a hidden header reaches the end, which shows it, and the one for a
+ * showing header stops short, which hides it. The second is used then, as it
+ * leaves spare room above the verse where the first would cover its start.
+ */
+export function centreVerseForHeader(
+  verse: HTMLElement,
+  scroller: HTMLElement,
+  headerHiddenAt: (scrollTop: number) => boolean
+): void {
+  const { bottom } = measureVisibleReaderBounds(verse, scroller);
+  const box = verse.getBoundingClientRect();
+  const end = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+  const offsetWith = (headerHidden: boolean) => {
+    const top = settledReaderTop(verse, scroller, headerHidden);
+    const landing = top + Math.max(0, (bottom - top - box.height) / 2);
+    return Math.min(end, Math.max(0, scroller.scrollTop + box.top - landing));
+  };
+  const hiddenOffset = offsetWith(true);
+  scroller.scrollTop = headerHiddenAt(hiddenOffset)
+    ? hiddenOffset
+    : offsetWith(false);
+}
+
+/**
+ * Where the visible reader starts on a phone once its header has finished
+ * hiding or showing. Worked out from sizes the slide doesn't change, since
+ * measuring the header or the player catches them wherever they are now.
+ */
+function settledReaderTop(
+  within: HTMLElement,
+  scroller: HTMLElement,
+  headerHidden: boolean
+): number {
+  const { top } = scroller.getBoundingClientRect();
+  const header = findMobileHeader(within);
+  const headerHeight =
+    header && !headerHidden
+      ? readLength(header, "--sb-mobile-header-height")
+      : 0;
+  const player = playerAcross(within);
+  const slide =
+    player && headerHidden
+      ? readLength(scroller, "--sb-inline-video-slide")
+      : 0;
+  return top + Math.max(headerHeight, (player?.height ?? 0) - slide);
 }
 
 /** The part of the chapter content box that is on screen, in content px. */
@@ -152,13 +252,7 @@ export function revealReadAlongVerse(
     return;
   }
 
-  let landingTop = top;
-  if (rect.top < top) {
-    landingTop = Math.max(
-      landingTop,
-      headerTopAfterScrollingUp(verse, scroller)
-    );
-  }
+  const landingTop = topOnArrival(rect.top, top, verse, scroller);
   target.scrollBy({
     top: rect.top - landingTop - READ_ALONG_TOP_GAP_PX,
     behavior,
@@ -198,13 +292,7 @@ export function alignVerseToReaderTop(
   }
 
   const rectTop = (headingAbove(verse) ?? verse).getBoundingClientRect().top;
-  let landingTop = top;
-  if (rectTop < top) {
-    landingTop = Math.max(
-      landingTop,
-      headerTopAfterScrollingUp(verse, scroller)
-    );
-  }
+  const landingTop = topOnArrival(rectTop, top, verse, scroller);
   const delta = rectTop - landingTop - READ_ALONG_TOP_GAP_PX;
   if (Math.abs(delta) < 2) {
     return;
@@ -241,6 +329,22 @@ function headingAbove(verse: HTMLElement): HTMLElement | null {
     if (sibling.classList.contains("sb-chapter-heading")) heading = sibling;
   }
   return heading;
+}
+
+/**
+ * Where the visible reader will start once `scroller` brings something whose
+ * top is at `elementTop` into view: at `top`, measured now, unless that means
+ * scrolling up, which brings the phone header back.
+ */
+function topOnArrival(
+  elementTop: number,
+  top: number,
+  within: HTMLElement,
+  scroller: HTMLElement | null
+): number {
+  return elementTop < top
+    ? Math.max(top, headerTopAfterScrollingUp(within, scroller))
+    : top;
 }
 
 /**

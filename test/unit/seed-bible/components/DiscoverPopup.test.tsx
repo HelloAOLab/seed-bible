@@ -401,6 +401,29 @@ describe("DiscoverPopup", () => {
     expect(popup()).toBeNull();
   });
 
+  it("stays open while a playlist step's video waits paused in the reader", async () => {
+    const state = await openPopup();
+    const url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+    const tabId = state.tabs.selectedTabId.peek();
+
+    // What a playing scripture step with a video runs.
+    act(() =>
+      state.discover.playInline(
+        {
+          id: `playlist-step:${tabId}:${url}`,
+          title: "Four Jewish Feasts",
+          url,
+          fromPlaylist: true,
+        },
+        { tabId, paused: true }
+      )
+    );
+
+    expect(state.discover.inlineVideo.value?.title).toBe("Four Jewish Feasts");
+    expect(state.discover.inlineVideoPaused.value).toBe(true);
+    expect(popup()).not.toBeNull();
+  });
+
   describe("on desktop, where Discover's content only shows in the popup", () => {
     async function desktopState() {
       stubViewport(DESKTOP);

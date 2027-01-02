@@ -2239,12 +2239,19 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
     // phone's tab bar, under the chapter pill. Chrome riding on the pill (the
     // playlist editor's bars) drops by this much with it.
     // `--sb-reader-bottom-bars` is the chrome's height without the mobile
-    // verse sheet: it keeps its last value while the sheet is open, for things
-    // that should stay put and be covered by the sheet rather than resize
-    // every time a verse is tapped (the inline video docked on a sideways
-    // phone).
-    const write = (chromePx: number, tabsPx = 0, isVerseSheet = false) => {
-      const next = `${chromePx + BOTTOM_CHROME_GAP_PX}px/${tabsPx}px/${isVerseSheet}`;
+    // verse sheet or a playing passage's note sheet, for things that should
+    // stay put and be covered by a sheet rather than shrink to fit above it
+    // (the inline video docked on a sideways phone, which a note would leave
+    // no room at all). It keeps its last value while the verse sheet is open.
+    const write = (
+      chromePx: number,
+      {
+        tabsPx = 0,
+        noteSheetPx = 0,
+        isVerseSheet = false,
+      }: { tabsPx?: number; noteSheetPx?: number; isVerseSheet?: boolean } = {}
+    ) => {
+      const next = `${chromePx + BOTTOM_CHROME_GAP_PX}px/${tabsPx}px/${noteSheetPx}px/${isVerseSheet}`;
       if (next === lastValue) return;
       lastValue = next;
       root.style.setProperty(
@@ -2254,7 +2261,10 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       root.style.setProperty("--sb-reader-bottom-chrome", `${chromePx}px`);
       root.style.setProperty("--sb-reader-bottom-tabs", `${tabsPx}px`);
       if (!isVerseSheet) {
-        root.style.setProperty("--sb-reader-bottom-bars", `${chromePx}px`);
+        root.style.setProperty(
+          "--sb-reader-bottom-bars",
+          `${chromePx - noteSheetPx}px`
+        );
       }
     };
 
@@ -2268,14 +2278,12 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
     // A playing passage's note sheet rides on top of the floating nav, outside
     // its box, so it's added on: a long note would otherwise cover the end of
     // the chapter and the discovered content after it.
-    const navHeight = (nav: HTMLElement) => {
+    const noteSheetHeight = (nav: HTMLElement) => {
       const noteSheet = nav.querySelector(".sb-scripture-note-sheet");
-      return (
-        nav.offsetHeight +
-        (noteSheet instanceof HTMLElement ? noteSheet.offsetHeight : 0) +
-        groupBarHeight(nav)
-      );
+      return noteSheet instanceof HTMLElement ? noteSheet.offsetHeight : 0;
     };
+    const navHeight = (nav: HTMLElement) =>
+      nav.offsetHeight + noteSheetHeight(nav) + groupBarHeight(nav);
 
     const measure = () => {
       const verse = verseToolbarRef.current;
@@ -2283,22 +2291,23 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       const toolbar = wrap?.querySelector(".sb-reader-toolbar");
       const nav = wrap?.querySelector(".sb-reader-floating-nav");
       const navHeightPx = nav instanceof HTMLElement ? navHeight(nav) : 0;
+      const noteSheetPx = nav instanceof HTMLElement ? noteSheetHeight(nav) : 0;
 
       if (verse?.classList.contains("sb-verse-toolbar-mobile")) {
-        write(verse.offsetHeight, 0, true);
+        write(verse.offsetHeight, { isVerseSheet: true });
         return;
       }
 
       if (nav instanceof HTMLElement && !(toolbar instanceof HTMLElement)) {
-        write(navHeightPx);
+        write(navHeightPx, { noteSheetPx });
         return;
       }
       if (!(toolbar instanceof HTMLElement)) return;
 
       let insetPx = toolbar.offsetHeight + groupBarHeight(toolbar);
       if (nav instanceof HTMLElement) {
-        insetPx += navHeight(nav);
-        write(insetPx, toolbar.offsetHeight);
+        insetPx += navHeightPx;
+        write(insetPx, { tabsPx: toolbar.offsetHeight, noteSheetPx });
         return;
       }
       // Desktop: toolbar floats above the viewport bottom.

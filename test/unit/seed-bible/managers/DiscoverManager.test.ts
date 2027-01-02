@@ -879,6 +879,45 @@ describe("inline video", () => {
 
     expect(manager.view.value).toBe("discover");
   });
+
+  it("shows a video in the tab it's given rather than the selected one", () => {
+    const manager = createDiscoverManager({
+      modals: createModalManager(),
+      selectedTabId: () => "tab-1",
+    });
+
+    manager.playInline(video, { tabId: "tab-2" });
+
+    expect(manager.inlineVideoTabId.value).toBe("tab-2");
+  });
+
+  it("opens a video paused when asked, leaving the Discover pane on a phone", () => {
+    const manager = createDiscoverManager({
+      modals: createModalManager(),
+      isCompactReader: () => true,
+    });
+    manager.view.value = "discover";
+
+    manager.playInline(video, { paused: true });
+
+    expect(manager.inlineVideo.value).toEqual(video);
+    expect(manager.inlineVideoPaused.value).toBe(true);
+    expect(manager.view.value).toBe("discover");
+  });
+
+  it("leaves an open video playing when it's shown again paused", () => {
+    const manager = createDiscoverManager({
+      modals: createModalManager(),
+      selectedTabId: () => "tab-1",
+    });
+
+    manager.playInline(video);
+    const starts = manager.inlineVideoStarts.value;
+    manager.playInline({ ...video }, { paused: true });
+
+    expect(manager.inlineVideoPaused.value).toBe(false);
+    expect(manager.inlineVideoStarts.value).toBe(starts);
+  });
 });
 
 describe("discovered media", () => {

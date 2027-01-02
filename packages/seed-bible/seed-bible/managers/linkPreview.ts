@@ -66,22 +66,54 @@ export function toLinkPreview(data: LinkPreviewResponse): LinkPreview | null {
 }
 
 /**
- * Keeps a link item's stored preview when it is re-saved with the same URL.
- * The link editor builds a fresh item from its fields, which would otherwise
- * drop the preview on every edit of the title or embed toggle.
+ * The URL whose preview is stored on `item` and the preview stored there: a
+ * link item's own, or a scripture item's video. Null for an item with neither.
+ */
+export function previewedLink(
+  item: PlaylistItemData | undefined
+): { url: string; preview: LinkPreview | undefined } | null {
+  if (item?.type === "link") {
+    return { url: item.url, preview: item.preview };
+  }
+  if (item?.type === "bible-verse" && item.video) {
+    return { url: item.video.url, preview: item.video.preview };
+  }
+  return null;
+}
+
+/** `item` with `preview` stored where `previewedLink` reads it from. */
+export function withLinkPreview(
+  item: PlaylistItemData,
+  preview: LinkPreview | undefined
+): PlaylistItemData {
+  if (item.type === "link") {
+    return { ...item, preview };
+  }
+  if (item.type === "bible-verse" && item.video) {
+    return { ...item, video: { ...item.video, preview } };
+  }
+  return item;
+}
+
+/**
+ * Keeps an item's stored preview when it is re-saved with the same URL. The
+ * editor builds a fresh item from its fields, which would otherwise drop the
+ * preview on every edit of a link's title or a passage's note.
  */
 export function carryOverLinkPreview(
   previous: PlaylistItemData | undefined,
   next: PlaylistItemData
 ): PlaylistItemData {
+  const before = previewedLink(previous);
+  const after = previewedLink(next);
   if (
-    next.type === "link" &&
-    !next.preview &&
-    previous?.type === "link" &&
-    previous.preview &&
-    previous.url === next.url
+    previous?.type === next.type &&
+    before?.preview &&
+    after &&
+    !after.preview &&
+    before.url === after.url
   ) {
-    return { ...next, preview: previous.preview };
+    return withLinkPreview(next, before.preview);
   }
   return next;
 }
@@ -94,8 +126,13 @@ const SETTLE_TIMEOUT_MS = 3000;
  * draft's final save wait briefly for any still in flight — otherwise a link
  * added just before "Save" would be stored without its preview.
  *
+ * A link whose preview couldn't be had isn't asked for again while it stays
+ * the same: every edit of a step re-saves it, so typing its note would
+ * otherwise send a request per keystroke. Changing the link, even just
+ * deleting a character and typing it again, asks again.
+ *
  * Once a save has taken its copy of the draft, `cancel` drops whatever is
- * still in flight. A preview landing after that would change a draft the save
+ * still in flight, and forgets the links that failed. A preview landing after that would change a draft the save
  * has already moved past, and the reading plan wizard autosaves on every
  * change, so it could write the old draft back over the finished plan.
  */
@@ -103,31 +140,49 @@ export function createLinkPreviewLoader(
   fetchPreview: (url: string) => Promise<LinkPreview | null>
 ) {
   const pending = new Set<Promise<void>>();
+  const failed = new Set<string>();
   // Bumped by `cancel`; a request only applies if it is still current.
   let generation = 0;
 
   return {
     /**
-     * Starts fetching a preview for `item` when it is a link without one.
-     * `apply` receives the item with its preview attached and is responsible
-     * for swapping it into the draft (if the item is still there).
+     * Starts fetching a preview for `item` when it is a link, or a passage
+     * with a video, without one. `apply` receives the item with its preview
+     * attached and is responsible for swapping it into the draft (if the item
+     * is still there).
+     *
+     * `replaces` is the item `item` was edited from, if any. When it holds the
+     * same link, and that link's preview couldn't be had, nothing is asked.
      */
     request(
       item: PlaylistItemData,
-      apply: (original: PlaylistItemData, previewed: PlaylistItemData) => void
+      apply: (original: PlaylistItemData, previewed: PlaylistItemData) => void,
+      replaces?: PlaylistItemData
     ): void {
-      if (item.type !== "link" || item.preview) {
+      const link = previewedLink(item);
+      if (!link || link.preview) {
+        return;
+      }
+      if (previewedLink(replaces)?.url !== link.url) {
+        failed.delete(link.url);
+      } else if (failed.has(link.url)) {
         return;
       }
       const startedIn = generation;
       const task = (async () => {
+        let preview: LinkPreview | null = null;
         try {
-          const preview = await fetchPreview(item.url);
-          if (preview && startedIn === generation) {
-            apply(item, { ...item, preview });
-          }
+          preview = await fetchPreview(link.url);
         } catch (error) {
           console.warn("[linkPreview] Could not fetch link preview:", error);
+        }
+        if (startedIn !== generation) {
+          return;
+        }
+        if (preview) {
+          apply(item, withLinkPreview(item, preview));
+        } else {
+          failed.add(link.url);
         }
       })();
       pending.add(task);
@@ -149,10 +204,11 @@ export function createLinkPreviewLoader(
       clearTimeout(timer);
     },
 
-    /** Drops the results of every request still in flight. */
+    /** Drops the results of every request still in flight, and forgets failures. */
     cancel(): void {
       generation++;
       pending.clear();
+      failed.clear();
     },
   };
 }

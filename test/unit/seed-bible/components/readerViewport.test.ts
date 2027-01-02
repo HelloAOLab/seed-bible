@@ -1,18 +1,25 @@
 // @vitest-environment jsdom
 import {
   alignVerseToReaderTop,
+  centreVerseForHeader,
+  centreVerseInReader,
   revealReadAlongVerse,
 } from "@packages/seed-bible/seed-bible/components/BibleReader/readerViewport";
 
 /** Gives `element` the on-screen box a browser would lay it out at. */
-function placeAt(element: HTMLElement, top: number, bottom: number) {
+function placeAt(
+  element: HTMLElement,
+  top: number,
+  bottom: number,
+  { left, right }: { left: number; right: number } = { left: 0, right: 300 }
+) {
   element.getBoundingClientRect = () =>
     ({
       top,
       bottom,
-      left: 0,
-      right: 300,
-      width: 300,
+      left,
+      right,
+      width: right - left,
       height: bottom - top,
       x: 0,
       y: top,
@@ -404,5 +411,207 @@ describe("alignVerseToReaderTop", () => {
       top: 784,
       behavior: "auto",
     });
+  });
+});
+
+describe("centreVerseInReader", () => {
+  let reader: HTMLDivElement;
+  let scroller: HTMLDivElement;
+  let verse: HTMLSpanElement;
+
+  beforeEach(() => {
+    // A scroller filling the screen from 0 to 800px, under a 60px header,
+    // with the bottom toolbar covering its last 100px.
+    reader = document.createElement("div");
+    reader.className = "sb-bible-reader";
+    const header = document.createElement("div");
+    header.className = "sb-bible-reader-mobile-header";
+    scroller = document.createElement("div");
+    verse = document.createElement("span");
+    scroller.appendChild(verse);
+    reader.append(header, scroller);
+    document.body.appendChild(reader);
+    placeAt(header, 0, 60);
+    placeAt(scroller, 0, 800);
+    document.documentElement.style.setProperty(
+      "--sb-reader-bottom-inset",
+      "100px"
+    );
+  });
+
+  afterEach(() => {
+    reader.remove();
+    document.documentElement.style.removeProperty("--sb-reader-bottom-inset");
+  });
+
+  function openPlayer(left: number, right: number) {
+    const slot = document.createElement("div");
+    slot.className = "sb-inline-video-slot";
+    reader.appendChild(slot);
+    placeAt(slot, 0, 260, { left, right });
+  }
+
+  it("centres the verse between the header and the toolbar", () => {
+    placeAt(verse, 1000, 1040);
+
+    centreVerseInReader(verse, scroller);
+
+    // The 640px between them leaves (640 - 40) / 2 above the verse, so it
+    // lands at 360.
+    expect(scroller.scrollTop).toBe(640);
+  });
+
+  it("centres the verse below a video player lying over the chapter", () => {
+    openPlayer(0, 300);
+    placeAt(verse, 1000, 1040);
+
+    centreVerseInReader(verse, scroller);
+
+    // 440px between the player and the toolbar: the verse lands at 460.
+    expect(scroller.scrollTop).toBe(540);
+  });
+
+  it("ignores a player docked beside the text", () => {
+    openPlayer(320, 600);
+    placeAt(verse, 1000, 1040);
+
+    centreVerseInReader(verse, scroller);
+
+    expect(scroller.scrollTop).toBe(640);
+  });
+
+  it("lines up a verse taller than the visible part with its top", () => {
+    placeAt(verse, 1000, 1900);
+
+    centreVerseInReader(verse, scroller);
+
+    expect(scroller.scrollTop).toBe(940);
+  });
+
+  it("lines up a tall verse above the screen below where the player will be once the header comes back", () => {
+    // The header hid while scrolling down, taking the player up with it: the
+    // player now ends at 260px, and the scroller keeps its 304px free.
+    placeAt(reader.querySelector(".sb-bible-reader-mobile-header")!, 0, 0);
+    openPlayer(0, 300);
+    scroller.style.paddingTop = "304px";
+    scroller.scrollTop = 2000;
+    placeAt(verse, -1000, -100);
+
+    centreVerseInReader(verse, scroller);
+
+    expect(scroller.scrollTop).toBe(696);
+  });
+});
+
+describe("centreVerseForHeader", () => {
+  let reader: HTMLDivElement;
+  let scroller: HTMLDivElement;
+  let verse: HTMLSpanElement;
+
+  beforeEach(() => {
+    // 800px of a chapter 3000px long, whose last 100px on screen are under
+    // the toolbar. The header is 60px tall; the player ends at 300px, and
+    // 40px higher when the header hides.
+    reader = document.createElement("div");
+    reader.className = "sb-bible-reader";
+    reader.style.setProperty("--sb-mobile-header-height", "60px");
+    reader.style.setProperty("--sb-inline-video-slide", "40px");
+    const header = document.createElement("div");
+    header.className = "sb-bible-reader-mobile-header";
+    scroller = document.createElement("div");
+    verse = document.createElement("span");
+    scroller.appendChild(verse);
+    reader.append(header, scroller);
+    document.body.appendChild(reader);
+    placeAt(scroller, 0, 800);
+    Object.defineProperty(scroller, "scrollHeight", { value: 3000 });
+    Object.defineProperty(scroller, "clientHeight", { value: 800 });
+    document.documentElement.style.setProperty(
+      "--sb-reader-bottom-inset",
+      "100px"
+    );
+  });
+
+  afterEach(() => {
+    reader.remove();
+    document.documentElement.style.removeProperty("--sb-reader-bottom-inset");
+  });
+
+  /** Opens the player, caught `offset` px into its slide. */
+  function openPlayer(offset = 0) {
+    const slot = document.createElement("div");
+    slot.className = "sb-inline-video-slot";
+    reader.appendChild(slot);
+    placeAt(slot, -offset, 300 - offset);
+  }
+
+  it.each([0, 25, 40])(
+    "centres the verse below where the player ends up, wherever it is now (%ipx up)",
+    (offset) => {
+      openPlayer(offset);
+      placeAt(verse, 1000, 1040);
+
+      // Hidden: 440px between 260 and 700, so the verse lands at 460.
+      centreVerseForHeader(verse, scroller, () => true);
+      expect(scroller.scrollTop).toBe(540);
+
+      // Showing: 400px between 300 and 700, so it lands at 480.
+      scroller.scrollTop = 0;
+      centreVerseForHeader(verse, scroller, () => false);
+      expect(scroller.scrollTop).toBe(520);
+    }
+  );
+
+  it("centres the verse below the header alone when there's no player", () => {
+    placeAt(verse, 1000, 1040);
+
+    centreVerseForHeader(verse, scroller, () => true);
+    expect(scroller.scrollTop).toBe(670);
+
+    scroller.scrollTop = 0;
+    centreVerseForHeader(verse, scroller, () => false);
+    expect(scroller.scrollTop).toBe(640);
+  });
+
+  it("keeps the verse's start clear of the player when reaching the end of the chapter shows the header again", () => {
+    openPlayer(40);
+    // As tall as the room with the header showing. With it hidden the verse
+    // would land at 280, past the end of the chapter's scroll.
+    placeAt(verse, 2490, 2890);
+
+    centreVerseForHeader(verse, scroller, (scrollTop) => scrollTop < 2196);
+
+    expect(scroller.scrollTop).toBe(2190);
+  });
+});
+
+describe("following a verse to the top with a video player over the chapter", () => {
+  it("lands the verse below the player, not behind it", () => {
+    const reader = document.createElement("div");
+    reader.className = "sb-bible-reader";
+    const scroller = document.createElement("div");
+    const verse = document.createElement("span");
+    const slot = document.createElement("div");
+    slot.className = "sb-inline-video-slot";
+    scroller.appendChild(verse);
+    reader.append(slot, scroller);
+    document.body.appendChild(reader);
+    placeAt(scroller, 0, 800);
+    placeAt(slot, 0, 260);
+    placeAt(verse, 500, 540);
+    scroller.scrollTop = 500;
+    const scrollTo = vi.fn();
+    scroller.scrollTo = scrollTo as unknown as HTMLElement["scrollTo"];
+    try {
+      alignVerseToReaderTop(verse, scroller);
+
+      // 16px below the player's bottom edge at 260.
+      expect(scrollTo).toHaveBeenCalledExactlyOnceWith({
+        top: 500 + 500 - 276,
+        behavior: "smooth",
+      });
+    } finally {
+      reader.remove();
+    }
   });
 });

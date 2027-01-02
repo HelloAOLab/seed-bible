@@ -36,6 +36,15 @@ const plain: PlaylistItemData = {
   type: "bible-verse",
   ref: { bookId: "GEN", chapter: 1 },
 };
+const video = {
+  url: "https://www.youtube.com/watch?v=abc123",
+  preview: {
+    title: "Creation",
+    imageUrl: "https://i.ytimg.com/vi/abc123/hq.jpg",
+  },
+};
+const videoOnly: PlaylistItemData = { ...plain, video } as PlaylistItemData;
+const notedVideo: PlaylistItemData = { ...noted, video } as PlaylistItemData;
 const text: PlaylistItemData = { type: "html", html: "<p>Pause here</p>" };
 
 function playlist(items: PlaylistItemData[]): SimplePlaylist {
@@ -164,6 +173,28 @@ describe("ScriptureNoteSheet", () => {
     expect(sheet()?.textContent).toContain("Listen for 'and God said'");
     expect(sheet()?.querySelector(".sb-scripture-note-body")).toBeNull();
     expect(sheet()?.querySelector("button")).toBeNull();
+  });
+
+  it("shows a step's video alone when it has no note, and nothing once it plays", () => {
+    const playing = createPlayingState([playlist([videoOnly])]);
+    act(() => {
+      render(
+        <ScriptureNoteSheet
+          playing={playing}
+          resolveBookName={resolveBookName}
+        />,
+        container
+      );
+    });
+    expect(sheet()?.textContent).toContain("Genesis 1");
+    const play = sheet()!.querySelector<HTMLButtonElement>(
+      '[aria-label="Play video: Creation"]'
+    )!;
+
+    act(() => play.click());
+
+    expect(playing.stepVideoInPlayer.value).toBe(true);
+    expect(sheet()).toBeNull();
   });
 
   it("collapses to its title, and opens again on the next noted step", async () => {
@@ -415,6 +446,140 @@ describe("ScriptureNotePopover", () => {
     expect(popover()!.querySelector(".sb-tour-arrow")).toBeNull();
   });
 
+  describe("with the inline video player open", () => {
+    function openPlayer(box: DOMRect) {
+      const slot = document.createElement("div");
+      slot.className = "sb-inline-video-slot";
+      slot.getBoundingClientRect = () => box;
+      reader.appendChild(slot);
+    }
+
+    /** The popover's box on screen, with the guessed height of an unmeasured note. */
+    function popoverBox() {
+      const layer = popover()!.parentElement!;
+      const top =
+        parseFloat(layer.style.top) + parseFloat(popover()!.style.top);
+      const left =
+        parseFloat(layer.style.left) + parseFloat(popover()!.style.left);
+      return {
+        top,
+        left,
+        right: left + parseFloat(popover()!.style.width),
+        bottom: top + 180,
+      };
+    }
+
+    function overlaps(
+      a: ReturnType<typeof popoverBox>,
+      b: { top: number; left: number; right: number; bottom: number }
+    ) {
+      return (
+        a.left < b.right &&
+        b.left < a.right &&
+        a.top < b.bottom &&
+        b.top < a.bottom
+      );
+    }
+
+    it("moves out of the gutter when the player opens there, beside the text", async () => {
+      layOutReader({ 16: 140, 17: 180 });
+      renderPopover(createPlayingState([playlist([noted])]));
+      await waitFor(() => !!popover()?.querySelector(".sb-tour-arrow-right"));
+
+      const player = rect(16, 540, 360, 203);
+      openPlayer(player);
+
+      await waitFor(() => !!popover()!.querySelector(".sb-tour-arrow-bottom"));
+      expect(overlaps(popoverBox(), player)).toBe(false);
+    });
+
+    it("stays below a player stuck above the text column", async () => {
+      layOutReader({ 16: 320, 17: 360 });
+      openPlayer(rect(0, 0, 1024, 300));
+      renderPopover(createPlayingState([playlist([noted])]));
+
+      await waitFor(() => !!popover());
+      expect(popover()!.querySelector(".sb-tour-arrow-right")).not.toBeNull();
+      expect(popoverBox().top).toBeGreaterThanOrEqual(300);
+    });
+
+    it("keeps a long note below a player above a text column that runs off the pane", async () => {
+      // Taller than the 418px left under the player.
+      const realRect = Element.prototype.getBoundingClientRect;
+      const spy = vi
+        .spyOn(Element.prototype, "getBoundingClientRect")
+        .mockImplementation(function (this: Element) {
+          return this.classList.contains("sb-scripture-note-popover")
+            ? rect(0, 0, 300, 500)
+            : realRect.call(this);
+        });
+      try {
+        layOutReader(
+          { 16: 140, 17: 180 },
+          { column: { left: 40, width: 1100 } }
+        );
+        openPlayer(rect(0, 0, 1024, 350));
+        renderPopover(createPlayingState([playlist([noted])]));
+
+        await waitFor(() => !!popover());
+        expect(popoverBox().top).toBeGreaterThanOrEqual(350);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it("doesn't point at verses scrolled under a player above the text", async () => {
+      layOutReader({ 16: 140, 17: 180 });
+      openPlayer(rect(0, 0, 1024, 300));
+      renderPopover(createPlayingState([playlist([noted])]));
+
+      await waitFor(() => !!popover());
+      expect(popover()!.classList).toContain(
+        "sb-scripture-note-popover--docked"
+      );
+      expect(popoverBox().top).toBeGreaterThanOrEqual(300);
+    });
+
+    it("keeps a readable height at the bottom, over the player, when a player above the text leaves too little room", async () => {
+      layOutReader({ 16: 710, 17: 740 });
+      // 68px left under the player, in a 768px-tall window.
+      openPlayer(rect(0, 0, 1024, 700));
+      renderPopover(createPlayingState([playlist([noted])]));
+
+      await waitFor(() => !!popover());
+      expect(popover()!.classList).toContain(
+        "sb-scripture-note-popover--docked"
+      );
+      // The note may be as tall as its layer, less 1rem at each edge.
+      const layer = popover()!.parentElement!.style;
+      expect(parseFloat(layer.height) - 32).toBe(160);
+      expect(parseFloat(layer.top) + parseFloat(layer.height)).toBe(768);
+    });
+
+    it("stays below the player while there's just enough room there", async () => {
+      layOutReader({ 16: 600, 17: 640 });
+      // 192px left: the least a note needs, edges included.
+      openPlayer(rect(0, 0, 1024, 576));
+      renderPopover(createPlayingState([playlist([noted])]));
+
+      await waitFor(() => !!popover());
+      expect(parseFloat(popover()!.parentElement!.style.top)).toBe(576);
+    });
+
+    it("docks in the other corner when the player fills its usual one", async () => {
+      layOutReader({ 16: 2000, 17: 2040 });
+      const player = rect(500, 680, 340, 260);
+      openPlayer(player);
+      renderPopover(createPlayingState([playlist([noted])]));
+
+      await waitFor(() => !!popover());
+      expect(popover()!.classList).toContain(
+        "sb-scripture-note-popover--docked"
+      );
+      expect(overlaps(popoverBox(), player)).toBe(false);
+    });
+  });
+
   it("steps through the playlist with previous and next", async () => {
     layOutReader({ 16: 140, 17: 180 });
     const second: PlaylistItemData = { ...noted, note: "<p>Second</p>" };
@@ -462,6 +627,85 @@ describe("ScriptureNotePopover", () => {
     act(() => button("Hide note")!.click());
     await act(() => playing.next());
     await waitFor(() => !!popover());
+  });
+
+  describe("with a video", () => {
+    const poster = () =>
+      popover()?.querySelector<HTMLButtonElement>(
+        '[aria-label="Play video: Creation"]'
+      );
+
+    it("shows it below the note, and closes when the reader plays it", async () => {
+      layOutReader({ 16: 140, 17: 180 });
+      const playing = createPlayingState([playlist([notedVideo])]);
+      renderPopover(playing);
+      await waitFor(() => !!popover()?.querySelector("strong"));
+
+      const note = popover()!.querySelector("strong")!;
+      expect(
+        note.compareDocumentPosition(poster()!) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+      expect(poster()!.querySelector("img")!.src).toBe(video.preview.imageUrl);
+
+      act(() => poster()!.click());
+
+      expect(playing.stepVideoInPlayer.value).toBe(true);
+      expect(popover()).toBeNull();
+    });
+
+    it("shows just the note while the video is in the player", async () => {
+      layOutReader({ 16: 140, 17: 180 });
+      const playing = createPlayingState([playlist([notedVideo])]);
+      renderPopover(playing);
+      await waitFor(() => !!poster());
+      act(() => poster()!.click());
+
+      act(() => playing.setNoteExpanded(true));
+      await waitFor(() => !!popover()?.querySelector("strong"));
+
+      expect(poster()).toBeFalsy();
+    });
+
+    it("shows it alone when the step has no note", async () => {
+      layOutReader({ 1: 140 });
+      const playing = createPlayingState([playlist([videoOnly])]);
+      renderPopover(playing);
+      await waitFor(() => !!poster());
+
+      expect(popover()!.getAttribute("aria-label")).toBe("Video on Genesis 1");
+      act(() => button("Hide video")!.click());
+      expect(popover()).toBeNull();
+    });
+
+    it("shows a compare step's, leaving its note to the passages", async () => {
+      layOutReader({ 16: 140, 17: 180 });
+      const playing = createPlayingState([
+        playlist([
+          {
+            ...notedVideo,
+            compare: { ref: { bookId: "GEN", chapter: 1 } },
+          } as PlaylistItemData,
+        ]),
+      ]);
+      renderPopover(playing);
+      await waitFor(() => !!poster());
+
+      expect(popover()!.textContent).not.toContain("God so loved");
+    });
+
+    it("names what the toolbar's tab brings back", () => {
+      const playing = createPlayingState([playlist([notedVideo, videoOnly])]);
+      act(() => render(<ScriptureNoteShowTab playing={playing} />, container));
+      expect(container.textContent).toBe("");
+
+      act(() => playing.setNoteExpanded(false));
+      expect(container.textContent).toContain("Show note and video");
+
+      act(() => playing.playStepVideo());
+      expect(container.textContent).toContain("Show note");
+      expect(container.textContent).not.toContain("video");
+    });
   });
 
   it("heads a titled note with its title and the passage it's about", async () => {

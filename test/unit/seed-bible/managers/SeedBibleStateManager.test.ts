@@ -6149,6 +6149,143 @@ describe("pausing the inline video when the reader is covered", () => {
   });
 });
 
+describe("pausing the inline video when a playlist starts", () => {
+  const video = {
+    id: "video-1",
+    title: "Genesis Overview",
+    url: "https://www.youtube.com/watch?v=abc123",
+  };
+
+  beforeEach(() => {
+    localStorage.clear();
+    jsdom.reconfigure({ url: "https://example.com" });
+  });
+
+  async function splitView() {
+    const state = await createStateWithTwoTabs();
+    state.tabsLayout.setLayout("split-2v");
+    state.tabsLayout.openTabInSlot(
+      state.tabsLayout.slots.value[1]!.id,
+      "tab-2"
+    );
+    return state;
+  }
+
+  it("keeps a video playing on one side of a split view when the reader clicks back into the playlist's side", async () => {
+    const state = await splitView();
+    state.app.selectTab("tab-2");
+    state.playlists.startPlaying(htmlPlaylist());
+    await waitFor(() => state.playlists.playing.value !== null);
+    state.app.selectTab("tab-1");
+    state.discover.playInline(video);
+
+    state.app.selectTab("tab-2");
+
+    expect(state.discover.inlineVideoTabId.value).toBe("tab-1");
+    expect(state.discover.inlineVideoPaused.value).toBe(false);
+    state.dispose();
+  });
+
+  it("pauses it when a playlist starts on the other side", async () => {
+    const state = await splitView();
+    state.discover.playInline(video);
+    state.app.selectTab("tab-2");
+    expect(state.discover.inlineVideoPaused.value).toBe(false);
+
+    state.playlists.startPlaying(htmlPlaylist());
+    await waitFor(() => state.playlists.playing.value !== null);
+
+    expect(state.discover.inlineVideoPaused.value).toBe(true);
+    state.dispose();
+  });
+
+  it("pauses it when the reader joins a session already playing a playlist on the other side", async () => {
+    const state = await splitView();
+    // Stands in for the session: a reading state playing a playlist already.
+    const sessionReadingState = state.tabs.addTab().readingState;
+    await waitForInitialLoad(sessionReadingState, 1000);
+    const playlist = htmlPlaylist();
+    sessionReadingState.enableExtension("playlist", {
+      playlists: [playlist],
+      queue: playlist.items,
+      step: 0,
+    });
+    state.app.selectTab("tab-1");
+    state.discover.playInline(video);
+    state.app.selectTab("tab-2");
+    expect(state.discover.inlineVideoPaused.value).toBe(false);
+    mockSessionsManager.joinSession.mockResolvedValue({
+      id: "group-abc",
+      readingState: sessionReadingState,
+      document: {} as SharedDocument,
+      options: signal({
+        allowedNavigators: null,
+        allowedDecorators: null,
+        hostUserId: null,
+        highlightDurationSeconds: 16,
+        endedAt: null,
+      }),
+      connectedUsers: signal([]),
+      updateOptions: vi.fn(),
+      removeSharedDecoration: vi.fn(),
+      dispose: vi.fn(),
+    });
+
+    await state.app.joinSharedSession("group-abc");
+
+    // The video's side is still on screen, so only the playlist can pause it.
+    const shown = state.tabsLayout.slots.value.map((slot) => slot.tab?.id);
+    expect(shown).toHaveLength(2);
+    expect(shown).toContain("tab-1");
+    expect(shown).toContain(state.tabs.selectedTabId.value);
+    expect(state.discover.inlineVideoPaused.value).toBe(true);
+    state.dispose();
+  });
+});
+
+describe("a Discover video and a playlist step's video in different tabs", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    jsdom.reconfigure({ url: "https://example.com" });
+  });
+
+  it("shows each tab its own again when the reader goes between them", async () => {
+    const state = await createStateWithTwoTabs();
+    const stepVideoUrl = "https://www.youtube.com/watch?v=abc123";
+    const picked = {
+      id: "video-1",
+      title: "Genesis Overview",
+      url: "https://vimeo.com/76979871",
+    };
+    state.app.selectTab("tab-1");
+    state.playlists.startPlaying({
+      ...htmlPlaylist(),
+      items: [
+        {
+          type: "bible-verse",
+          ref: { bookId: "GEN", chapter: 1 },
+          video: { url: stepVideoUrl },
+        },
+      ],
+    });
+    await waitFor(() => state.playlists.playing.value !== null);
+    state.playlists.playing.value!.playStepVideo();
+    expect(state.discover.inlineVideo.value?.url).toBe(stepVideoUrl);
+    state.app.selectTab("tab-2");
+    state.discover.playInline(picked);
+
+    state.app.selectTab("tab-1");
+    expect(state.discover.inlineVideo.value?.url).toBe(stepVideoUrl);
+    expect(state.discover.inlineVideoTabId.value).toBe("tab-1");
+
+    state.app.selectTab("tab-2");
+    expect(state.discover.inlineVideo.value).toEqual(picked);
+    expect(state.discover.inlineVideoTabId.value).toBe("tab-2");
+    expect(state.discover.inlineVideoPaused.value).toBe(true);
+    state.dispose();
+  });
+});
+
 describe("a friend's full profile", () => {
   const ADA = "ada0ada0-0000-4000-8000-000000000ada";
   let container: HTMLDivElement;

@@ -509,6 +509,8 @@ describe("createPlaylistManager", () => {
   let lastChatsAddContext: Mock;
   let lastChatsRemoveContext: Mock;
   let lastAudioPlayback: ReturnType<typeof createAudioPlaybackManager>;
+  /** The Discover manager, holding the inline player, from the most recent `makeManager()` call. */
+  let lastDiscover: ReturnType<typeof createDiscoverManager>;
 
   const makeManager = (
     id: string | null = "user-1",
@@ -560,6 +562,7 @@ describe("createPlaylistManager", () => {
     lastNavigation = navigation;
     lastReadingExtensionManager = readingExtensionManager;
     const discover = createDiscoverManager({ modals: createModalManager() });
+    lastDiscover = discover;
     lastChatsAddContext = addContext;
     lastChatsRemoveContext = removeContext;
     const audioPlayback = createAudioPlaybackManager();
@@ -2263,6 +2266,30 @@ describe("createPlaylistManager", () => {
       expect(manager.editingPlaylist.value).not.toBeNull();
     });
 
+    it("refuses to save a scripture step whose video link can't play, until it's fixed", async () => {
+      const { manager } = await openEditor();
+      const scripture = steps[0] as Extract<
+        PlaylistItemData,
+        { type: "bible-verse" }
+      >;
+
+      manager.updateEditingPlaylistItem(0, {
+        ...scripture,
+        video: { url: "https://example.com/page" },
+      });
+
+      expect(manager.editingPlaylistInvalidSteps()).toEqual([0]);
+      await expect(manager.saveEditingPlaylist()).rejects.toThrow(/Step 1/);
+      expect(recordDataMock).not.toHaveBeenCalled();
+
+      manager.updateEditingPlaylistItem(0, {
+        ...scripture,
+        video: { url: "https://www.youtube.com/watch?v=abc123" },
+      });
+
+      expect(manager.editingPlaylistInvalidSteps()).toEqual([]);
+    });
+
     it("saves step settings alongside the steps", async () => {
       const { manager } = await openEditor();
       manager.updateEditingPlaylistItem(1, {
@@ -2636,6 +2663,82 @@ describe("createPlaylistManager", () => {
       });
     });
 
+    describe("of a scripture step's video", () => {
+      const VIDEO_URL = "https://www.youtube.com/watch?v=abc123";
+      const scripture = {
+        type: "bible-verse" as const,
+        ref: { bookId: "GEN", chapter: 1 },
+      };
+
+      it("fetches the video's preview and saves it with the step", async () => {
+        getLinkPreviewMock.mockResolvedValue(
+          previewResponse({ title: "Creation", meta: { author_name: "BP" } })
+        );
+        const manager = await startEditing();
+
+        manager.addEditingPlaylistItem({
+          ...scripture,
+          video: { url: VIDEO_URL },
+        });
+        await flush();
+
+        expect(getLinkPreviewMock).toHaveBeenCalledWith({
+          url: VIDEO_URL,
+          locale: "en",
+        });
+        expect(manager.editingPlaylist.value!.items[0]).toMatchObject({
+          video: {
+            url: VIDEO_URL,
+            preview: { title: "Creation", author: "BP" },
+          },
+        });
+
+        await manager.saveEditingPlaylist();
+        expect(savedItems()[0]).toMatchObject({
+          video: { url: VIDEO_URL, preview: { title: "Creation" } },
+        });
+      });
+
+      it("keeps the video's preview when the step's note is edited", async () => {
+        getLinkPreviewMock.mockResolvedValue(previewResponse());
+        const manager = await startEditing();
+        manager.addEditingPlaylistItem({
+          ...scripture,
+          video: { url: VIDEO_URL },
+        });
+        await flush();
+        getLinkPreviewMock.mockClear();
+
+        manager.updateEditingPlaylistItem(0, {
+          ...scripture,
+          note: "<p>Light</p>",
+          video: { url: VIDEO_URL },
+        });
+
+        expect(manager.editingPlaylist.value!.items[0]).toMatchObject({
+          note: "<p>Light</p>",
+          video: { preview: { title: "The Bible Project" } },
+        });
+        await flush();
+        expect(getLinkPreviewMock).not.toHaveBeenCalled();
+      });
+
+      it("doesn't count the video's preview filling in as an unsaved change", async () => {
+        getLinkPreviewMock.mockResolvedValue(previewResponse());
+        const manager = makeManager("user-1");
+        await flush();
+        manager.editPlaylist(
+          makePlaylist({ items: [{ ...scripture, video: { url: VIDEO_URL } }] })
+        );
+        await flush();
+
+        expect(manager.editingPlaylist.value!.items[0]).toMatchObject({
+          video: { preview: { title: "The Bible Project" } },
+        });
+        expect(manager.isEditingPlaylistDirty()).toBe(false);
+      });
+    });
+
     it("drops an image URL that isn't http(s)", async () => {
       getLinkPreviewMock.mockResolvedValue(
         previewResponse({ imageUrl: "javascript:alert(1)" })
@@ -2676,6 +2779,79 @@ describe("createPlaylistManager", () => {
           (item) => item.type === "link" && item.preview?.title
         )
       ).toEqual(["The Bible Project", "The Bible Project"]);
+    });
+
+    describe("a video whose preview can't be had", () => {
+      const VIDEO_URL = "https://www.youtube.com/watch?v=abc123";
+      const step = (
+        extra: Partial<Extract<PlaylistItemData, { type: "bible-verse" }>> = {}
+      ): PlaylistItemData => ({
+        type: "bible-verse",
+        ref: { bookId: "GEN", chapter: 1 },
+        video: { url: VIDEO_URL },
+        ...extra,
+      });
+
+      // The server can't preview it: the default `getLinkPreviewMock` answer.
+      const failedOnce = async () => {
+        const manager = await startEditing();
+        manager.addEditingPlaylistItem(step());
+        await flush();
+        expect(getLinkPreviewMock).toHaveBeenCalledTimes(1);
+        return manager;
+      };
+
+      it("isn't asked for again while only the step's note changes", async () => {
+        const manager = await failedOnce();
+
+        for (const noteTitle of ["L", "Li", "Lig", "Ligh", "Light"]) {
+          manager.updateEditingPlaylistItem(0, step({ noteTitle }));
+          await flush();
+        }
+
+        expect(getLinkPreviewMock).toHaveBeenCalledTimes(1);
+      });
+
+      it("is asked for again once its link changes, even back to the same one", async () => {
+        const manager = await failedOnce();
+
+        // The box cleared, then the link typed back in.
+        manager.updateEditingPlaylistItem(0, step({ video: undefined }));
+        manager.updateEditingPlaylistItem(0, step());
+        await flush();
+
+        expect(getLinkPreviewMock).toHaveBeenCalledTimes(2);
+      });
+
+      it("is asked for again the next time the playlist is edited", async () => {
+        const playlist = makePlaylist({ items: [step()] });
+        const manager = makeManager("user-1");
+        await flush();
+        manager.editPlaylist(playlist);
+        await flush();
+        expect(getLinkPreviewMock).toHaveBeenCalledTimes(1);
+
+        manager.cancelEditingPlaylist();
+        manager.editPlaylist(playlist);
+        await flush();
+
+        expect(getLinkPreviewMock).toHaveBeenCalledTimes(2);
+      });
+    });
+
+    it("isn't asked for a step video link that can't play", async () => {
+      const manager = await startEditing();
+
+      for (const url of ["https://example.com/page", "not a link"]) {
+        manager.addEditingPlaylistItem({
+          type: "bible-verse",
+          ref: { bookId: "GEN", chapter: 1 },
+          video: { url },
+        });
+      }
+      await flush();
+
+      expect(getLinkPreviewMock).not.toHaveBeenCalled();
     });
   });
 
@@ -2844,6 +3020,184 @@ describe("createPlaylistManager", () => {
           noteTitle: "Love first",
         },
       ]);
+    });
+
+    describe("an AI edit of a step", () => {
+      const VIDEO_URL = "https://www.youtube.com/watch?v=abc123";
+
+      /**
+       * Opens a playlist holding `item`, then has the AI read the step back
+       * and hand it over again, changed by `edit`, as an AI editing it would.
+       */
+      async function editByAi(
+        item: PlaylistItemData,
+        edit: (
+          seen: Record<string, unknown> & { type: string }
+        ) => Record<string, unknown>
+      ) {
+        const manager = makeManager("user-1");
+        await flush();
+        await manager.createNewPlaylist();
+        manager.addEditingPlaylistItem(item);
+        const state = JSON.parse(
+          (await getTool("getPlaylistState").function({})) as string
+        );
+        await getTool("updatePlaylistItem").function({
+          ...edit(state.items[0]),
+          index: 0,
+        });
+        return manager.editingPlaylist.value!.items[0]!;
+      }
+
+      it("keeps what the AI never sees on a scripture step", async () => {
+        const step = await editByAi(
+          {
+            type: "bible-verse",
+            ref: { bookId: "JHN", chapter: 3, verse: 16 },
+            translationId: "BSB",
+            note: "<p>A long note about love.</p>",
+            video: { url: VIDEO_URL, preview: { title: "Love" } },
+            compare: { ref: { bookId: "ROM", chapter: 5, verse: 8 } },
+            minutes: 5,
+            pauseForGroup: true,
+            leaderOnly: true,
+          },
+          (seen) => ({
+            ...seen,
+            bibleVerse: {
+              ...(seen.bibleVerse as object),
+              note: "<p>Love.</p>",
+            },
+          })
+        );
+
+        expect(step).toEqual({
+          type: "bible-verse",
+          ref: { bookId: "JHN", chapter: 3, verse: 16 },
+          translationId: "BSB",
+          note: "<p>Love.</p>",
+          video: { url: VIDEO_URL, preview: { title: "Love" } },
+          compare: { ref: { bookId: "ROM", chapter: 5, verse: 8 } },
+          minutes: 5,
+          pauseForGroup: true,
+          leaderOnly: true,
+        });
+      });
+
+      it("keeps a question's hint and answer", async () => {
+        const step = await editByAi(
+          {
+            type: "html",
+            title: "Think",
+            html: "<p>What does this mean?</p>",
+            question: {
+              hint: "<p>Look at verse 2.</p>",
+              answer: "<p>Love.</p>",
+            },
+          },
+          (seen) => ({
+            ...seen,
+            html: { title: "Think it over", html: "<p>What does it mean?</p>" },
+          })
+        );
+
+        expect(step).toEqual({
+          type: "html",
+          title: "Think it over",
+          html: "<p>What does it mean?</p>",
+          question: { hint: "<p>Look at verse 2.</p>", answer: "<p>Love.</p>" },
+        });
+      });
+
+      it("keeps a link's embed and transcript settings", async () => {
+        const step = await editByAi(
+          {
+            type: "link",
+            title: "Talk",
+            url: VIDEO_URL,
+            embed: true,
+            transcript: true,
+            preview: { title: "The talk" },
+          },
+          (seen) => ({ ...seen, link: { title: "The talk", url: VIDEO_URL } })
+        );
+
+        expect(step).toEqual({
+          type: "link",
+          title: "The talk",
+          url: VIDEO_URL,
+          embed: true,
+          transcript: true,
+          preview: { title: "The talk" },
+        });
+      });
+
+      it("still lets the AI clear a note", async () => {
+        const step = await editByAi(
+          {
+            type: "bible-verse",
+            ref: { bookId: "JHN", chapter: 3, verse: 16 },
+            note: "<p>A note.</p>",
+            noteTitle: "Love",
+            video: { url: VIDEO_URL },
+          },
+          (seen) => ({
+            ...seen,
+            bibleVerse: {
+              ...(seen.bibleVerse as object),
+              note: null,
+              noteTitle: null,
+            },
+          })
+        );
+
+        expect(step).toEqual({
+          type: "bible-verse",
+          ref: { bookId: "JHN", chapter: 3, verse: 16 },
+          video: { url: VIDEO_URL },
+        });
+      });
+
+      it("drops a link's old preview when the AI changes its address", async () => {
+        const step = await editByAi(
+          {
+            type: "link",
+            url: VIDEO_URL,
+            preview: { title: "The talk" },
+          },
+          (seen) => ({
+            ...seen,
+            link: { title: null, url: "https://example.com/other" },
+          })
+        );
+
+        expect(step).toMatchObject({
+          type: "link",
+          url: "https://example.com/other",
+        });
+        expect(
+          (step as { preview?: { title?: string } }).preview?.title
+        ).not.toBe("The talk");
+      });
+
+      it("carries nothing over when the AI changes the step's type", async () => {
+        const step = await editByAi(
+          {
+            type: "bible-verse",
+            ref: { bookId: "JHN", chapter: 3, verse: 16 },
+            video: { url: VIDEO_URL },
+            minutes: 5,
+          },
+          () => ({
+            type: "html",
+            bibleVerse: null,
+            link: null,
+            html: { title: null, html: "<p>Pray.</p>" },
+          })
+        );
+
+        expect(step).toEqual({ type: "html", html: "<p>Pray.</p>" });
+      });
     });
 
     it("getPlaylistState reports an error when nothing is being edited", async () => {
@@ -3636,6 +3990,173 @@ describe("createPlaylistManager", () => {
     manager.stopPlaying();
     expect(manager.playing.value).toBeNull();
     expect(manager.view.value).toBe("discover");
+  });
+
+  describe("a playing scripture step's video", () => {
+    const VIDEO_URL = "https://www.youtube.com/watch?v=abc123";
+    const OTHER_VIDEO_URL = "https://vimeo.com/76979871";
+    const videoStep = (url: string, chapter = 1): PlaylistItemData => ({
+      type: "bible-verse",
+      ref: { bookId: "GEN", chapter },
+      video: { url },
+    });
+
+    it("plays in the playlist's tab once asked for, and goes when playback stops", async () => {
+      const manager = makeManager("user-1");
+      await flush();
+
+      manager.startPlaying(makePlaylist({ items: [videoStep(VIDEO_URL)] }));
+      const playing = manager.playing.value!;
+      expect(lastDiscover.inlineVideo.value).toBeNull();
+      expect(playing.noteExpanded.value).toBe(true);
+
+      playing.playStepVideo();
+
+      // Its popup makes way for the player.
+      expect(playing.noteExpanded.value).toBe(false);
+      expect(lastDiscover.inlineVideo.value).toMatchObject({
+        url: VIDEO_URL,
+        fromPlaylist: true,
+      });
+      expect(lastDiscover.inlineVideoPaused.value).toBe(false);
+      expect(lastDiscover.inlineVideoTabId.value).toBe("tab-1");
+
+      manager.stopPlaying();
+
+      expect(lastDiscover.inlineVideo.value).toBeNull();
+    });
+
+    it("closes when playback moves on to a step without one", async () => {
+      const manager = makeManager("user-1");
+      await flush();
+      manager.startPlaying(
+        makePlaylist({
+          items: [
+            videoStep(VIDEO_URL),
+            { type: "bible-verse", ref: { bookId: "GEN", chapter: 2 } },
+          ],
+        })
+      );
+      manager.playing.value!.playStepVideo();
+      expect(lastDiscover.inlineVideo.value?.url).toBe(VIDEO_URL);
+
+      await manager.playing.value!.next();
+
+      expect(lastDiscover.inlineVideo.value).toBeNull();
+    });
+
+    /**
+     * Plays a queue of a step without a video, the step with one, and one
+     * more without, stands on the video step, and has the reader close it.
+     */
+    async function closeOnSecondStep(
+      third: PlaylistItemData = {
+        type: "bible-verse",
+        ref: { bookId: "GEN", chapter: 3 },
+      }
+    ) {
+      const manager = makeManager("user-1");
+      await flush();
+      manager.startPlaying(
+        makePlaylist({
+          items: [
+            { type: "bible-verse", ref: { bookId: "GEN", chapter: 1 } },
+            videoStep(VIDEO_URL, 2),
+            third,
+          ],
+        })
+      );
+      const playing = manager.playing.value!;
+      await playing.next();
+      playing.playStepVideo();
+      expect(lastDiscover.inlineVideo.value?.url).toBe(VIDEO_URL);
+      lastDiscover.closeInlineVideo();
+      expect(playing.noteExpanded.value).toBe(false);
+      return playing;
+    }
+
+    it("stays closed while a queue edit moves its step down", async () => {
+      const playing = await closeOnSecondStep();
+
+      playing.reorderQueue(2, 0);
+
+      expect(playing.currentIndex.value).toBe(2);
+      expect(lastDiscover.inlineVideo.value).toBeNull();
+    });
+
+    it("stays closed while a queue edit moves its step up", async () => {
+      const playing = await closeOnSecondStep();
+
+      playing.removeFromQueue(0);
+
+      expect(playing.currentIndex.value).toBe(0);
+      expect(lastDiscover.inlineVideo.value).toBeNull();
+    });
+
+    it("is offered in the open popup again when the reader leaves its step and returns", async () => {
+      const playing = await closeOnSecondStep();
+
+      await playing.next();
+      await playing.previous();
+
+      expect(playing.noteExpanded.value).toBe(true);
+      expect(playing.stepVideoInPlayer.value).toBe(false);
+      expect(lastDiscover.inlineVideo.value).toBeNull();
+    });
+
+    it("is offered in the next step's open popup when that step is the same", async () => {
+      const playing = await closeOnSecondStep(videoStep(VIDEO_URL, 2));
+
+      await playing.next();
+
+      expect(playing.noteExpanded.value).toBe(true);
+      expect(lastDiscover.inlineVideo.value).toBeNull();
+    });
+
+    it("doesn't open a popup in the reader's face when they close a video that carried on into this step", async () => {
+      const manager = makeManager("user-1");
+      await flush();
+      manager.startPlaying(
+        makePlaylist({
+          items: [videoStep(VIDEO_URL, 1), videoStep(VIDEO_URL, 2)],
+        })
+      );
+      const playing = manager.playing.value!;
+      playing.playStepVideo();
+      await playing.next();
+      expect(lastDiscover.inlineVideo.value?.url).toBe(VIDEO_URL);
+
+      lastDiscover.closeInlineVideo();
+
+      expect(playing.stepVideoInPlayer.value).toBe(false);
+      expect(playing.noteExpanded.value).toBe(false);
+    });
+
+    it("comes back to a tab's playlist when that tab is selected again", async () => {
+      const first = makeTab("tab-1", selectTranslationAndChapterMock);
+      const second = makeTab("tab-2", selectTranslationAndChapterMock);
+      const tabsManager = makeTabs(first);
+      tabsManager.tabs.value = [first, second];
+      const manager = makeManager("user-1", tabsManager);
+      await flush();
+
+      manager.startPlaying(
+        makePlaylist({ id: "a", items: [videoStep(VIDEO_URL)] })
+      );
+      manager.playing.value!.playStepVideo();
+      tabsManager.selectedTabId.value = "tab-2";
+      manager.startPlaying(
+        makePlaylist({ id: "b", items: [videoStep(OTHER_VIDEO_URL)] })
+      );
+      manager.playing.value!.playStepVideo();
+      expect(lastDiscover.inlineVideo.value?.url).toBe(OTHER_VIDEO_URL);
+      expect(lastDiscover.inlineVideoTabId.value).toBe("tab-2");
+
+      tabsManager.selectedTabId.value = "tab-1";
+
+      expect(lastDiscover.inlineVideo.value?.url).toBe(VIDEO_URL);
+      expect(lastDiscover.inlineVideoTabId.value).toBe("tab-1");
+    });
   });
 
   it("startPlaying expands a cross-chapter item into one queue item per chapter", async () => {
@@ -6435,6 +6956,108 @@ describe("createPlaylistManager", () => {
       expect(reloaded.editorStepIndex.value).toBe(1);
     });
 
+    it("keeps a step's half-typed video link through a reload, along with the other edits", async () => {
+      const scripture = {
+        type: "bible-verse" as const,
+        ref: { bookId: "GEN", chapter: 1 },
+      };
+      const items = [scripture, ...STEPS];
+      getDataMock.mockResolvedValue({
+        success: true,
+        data: makePlaylist({ items }),
+      });
+      const manager = makeManager("user-1");
+      await flush();
+      manager.editPlaylist(makePlaylist({ items }));
+      manager.updateEditingPlaylistMetadata({ title: "Not saved yet" });
+      const halfTyped = {
+        ...scripture,
+        video: { url: "youtube.com/watch?v=abc" },
+      };
+      manager.updateEditingPlaylistItem(0, halfTyped);
+
+      const reloaded = reloadAt(window.location.pathname);
+
+      await vi.waitFor(() =>
+        expect(reloaded.editingPlaylist.value?.title).toBe("Not saved yet")
+      );
+      expect(reloaded.editingPlaylist.value?.items).toEqual([
+        halfTyped,
+        ...STEPS,
+      ]);
+    });
+
+    it("won't save a playlist without its published video after a reload while the link was being replaced", async () => {
+      const items = [
+        {
+          type: "bible-verse" as const,
+          ref: { bookId: "GEN", chapter: 1 },
+          video: {
+            url: "https://www.youtube.com/watch?v=abc123",
+            preview: { title: "Creation" },
+          },
+        },
+      ];
+      getDataMock.mockResolvedValue({
+        success: true,
+        data: makePlaylist({ items }),
+      });
+      const manager = makeManager("user-1");
+      await flush();
+      manager.editPlaylist(makePlaylist({ items }));
+      manager.updateEditingPlaylistItem(0, {
+        ...items[0]!,
+        video: { url: "youtube.com/watch?v=abc" },
+      });
+
+      const reloaded = reloadAt(window.location.pathname);
+      await vi.waitFor(() =>
+        expect(reloaded.editingPlaylist.value).not.toBeNull()
+      );
+      recordDataMock.mockClear();
+      await expect(reloaded.saveEditingPlaylist()).rejects.toThrow(
+        "Step 1 is incomplete"
+      );
+
+      expect(recordDataMock).not.toHaveBeenCalled();
+      expect(reloaded.editingPlaylist.value?.items[0]).toMatchObject({
+        video: { url: "youtube.com/watch?v=abc" },
+      });
+    });
+
+    it.each([
+      ["with no link yet", ""],
+      ["whose link is half typed", "youtube.com/watch?v=abc"],
+    ])(
+      "keeps a video step %s through a reload, along with the other edits",
+      async (_label, url) => {
+        getDataMock.mockResolvedValue({
+          success: true,
+          data: makePlaylist({ items: STEPS }),
+        });
+        const manager = makeManager("user-1");
+        await flush();
+        manager.editPlaylist(makePlaylist({ items: STEPS }));
+        manager.updateEditingPlaylistMetadata({ title: "Not saved yet" });
+        manager.addEditorStep("video", 2);
+        const added = manager.editingPlaylist.value!.items[2]!;
+        if (added.type !== "link") throw new Error("Expected a link item");
+        manager.updateEditingPlaylistItem(2, { ...added, url });
+        const items = manager.editingPlaylist.value!.items;
+
+        const reloaded = reloadAt(window.location.pathname);
+
+        await vi.waitFor(() =>
+          expect(reloaded.editingPlaylist.value?.title).toBe("Not saved yet")
+        );
+        expect(items).toHaveLength(3);
+        expect(reloaded.editingPlaylist.value?.items).toEqual(items);
+        await expect(reloaded.saveEditingPlaylist()).rejects.toThrow(
+          "Step 3 is incomplete"
+        );
+      }
+    );
+
     it("keeps a playlist that was never saved through a reload", async () => {
       getDataMock.mockResolvedValue({
         success: false,
@@ -7794,6 +8417,27 @@ describe("createPlayingState", () => {
         [undefined, undefined],
         [undefined, undefined],
       ]);
+    });
+
+    it("keeps a scripture step's video on the passage's first chapter only", () => {
+      const video = { url: "https://www.youtube.com/watch?v=abc123" };
+      const state = createPlayingState([
+        makePlaylist({
+          items: [
+            {
+              type: "bible-verse",
+              ref: { bookId: "JHN", chapter: 1, verse: 14, endChapter: 3 },
+              video,
+            },
+          ],
+        }),
+      ]);
+
+      expect(
+        state.queue.value.map((item) =>
+          item.type === "bible-verse" ? item.video : null
+        )
+      ).toEqual([video, undefined, undefined]);
     });
 
     it("does not expand when endChapter equals chapter", () => {

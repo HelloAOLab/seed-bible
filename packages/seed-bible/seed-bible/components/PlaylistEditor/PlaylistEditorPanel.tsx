@@ -105,6 +105,7 @@ export function requestCancelPlaylistEditor(
   playlists: PlaylistManager,
   modals: ModalManager
 ): void {
+  playlists.flushPendingStepEdits();
   if (!playlists.isEditingPlaylistDirty()) {
     playlists.cancelEditingPlaylist();
     return;

@@ -26,6 +26,7 @@ import type {
 } from "./BibleReadingExtensionManager";
 import {
   AIPlaylistItemSchema,
+  applyAiPlaylistItemEdit,
   convertToAiPlaylistItem,
   convertToPlaylistItem,
   generateFunctionTool,
@@ -73,7 +74,15 @@ import {
   type SharedPageSeed,
 } from "./SharedPageLoader";
 import type { LoadedCustomizationLookup } from "./customizationLookup";
-import { carryOverLinkPreview, createLinkPreviewLoader } from "./linkPreview";
+import {
+  carryOverLinkPreview,
+  createLinkPreviewLoader,
+  withLinkPreview,
+} from "./linkPreview";
+import {
+  hasUnplayableVideo,
+  startPlaylistStepVideo,
+} from "./playlistStepVideo";
 import { toShareableUrl } from "../app/publicLinks";
 import { isContentLibraryRecord, playlistMarker } from "./customContent/schema";
 import { contentStoreFor } from "./customContent/osStore";
@@ -105,17 +114,16 @@ function clonePlaylist(playlist: Playlist): Playlist {
 
 /**
  * Fields the unsaved-changes prompt cares about: name, description, cover, items.
- * Link previews are left out — they are fetched, not edited, so one filling in
- * after the editor opens isn't a change the author needs to be asked about.
+ * Link and video previews are left out — they are fetched, not edited, so one
+ * filling in after the editor opens isn't a change the author needs to be
+ * asked about.
  */
 function playlistEditorState(playlist: Playlist): string {
   return JSON.stringify({
     title: playlist.title ?? null,
     description: playlist.description ?? null,
     heroImageUrl: playlist.heroImageUrl ?? null,
-    items: playlist.items.map((item) =>
-      item.type === "link" ? { ...item, preview: undefined } : item
-    ),
+    items: playlist.items.map((item) => withLinkPreview(item, undefined)),
   });
 }
 
@@ -641,7 +649,7 @@ export function expandCrossChapterItem(
     return [item];
   }
 
-  const { ref, translationId, note, noteTitle } = item;
+  const { ref, translationId, note, noteTitle, video } = item;
   const endChapter = ref.endChapter;
   if (
     endChapter == null ||
@@ -658,10 +666,11 @@ export function expandCrossChapterItem(
       items.push({
         type: "bible-verse",
         translationId,
-        // The note is about the whole passage, so it shows once, where the
-        // passage starts, rather than again on every chapter of it.
+        // The note and video are about the whole passage, so they show once,
+        // where the passage starts, rather than again on every chapter of it.
         ...(note != null ? { note } : {}),
         ...(noteTitle != null ? { noteTitle } : {}),
+        ...(video != null ? { video } : {}),
         ref:
           ref.verse != null
             ? {
@@ -847,11 +856,20 @@ export function createPlayingState(
    */
   const finishPromptShown = signal(false);
   /**
-   * Whether the current step's note is open: the desktop popover shown, or the
-   * mobile sheet expanded. Every step starts with it open. While it is, the
+   * Whether the current step's popup, with its note and video, is open: the
+   * desktop popover shown, or the mobile sheet expanded. Every step starts with it open. While it is, the
    * passage stays highlighted; see `setNoteExpanded`.
    */
   const noteExpanded = signal(true);
+  /**
+   * Goes up each time the reader arrives at a step: a different step, or the
+   * same one again through `moveToStep`. Not when a queue edit only shifts
+   * the step's index. What the reader closed on a step (its note, its video)
+   * comes back with each visit.
+   */
+  const stepVisit = signal(0);
+  /** See `PlaylistStepVideoOptions.inPlayer`. */
+  const stepVideoInPlayer = signal(false);
   /**
    * The passage a note's link took the reader to, while it's showing that
    * rather than the step's own (see `visitReference`), else null. Playback
@@ -876,6 +894,7 @@ export function createPlayingState(
     if (!jsonEqual(item, lastItem)) {
       lastItem = item;
       noteExpanded.value = true;
+      stepVisit.value++;
     }
   });
 
@@ -993,6 +1012,14 @@ export function createPlayingState(
         }
       }, NOTE_CLOSED_HIGHLIGHT_MS);
     }
+  };
+
+  /** Moves the step's video from its popup, which closes, to the player. */
+  const playStepVideo = (): void => {
+    batch(() => {
+      setNoteExpanded(false);
+      stepVideoInPlayer.value = true;
+    });
   };
 
   /**
@@ -1135,7 +1162,10 @@ export function createPlayingState(
       currentIndex.value = index;
       detour.value = null;
       // Even onto an identical item, which the rearm effect can't tell apart.
+      // It's told this item is seen, so it doesn't count the visit again.
       noteExpanded.value = true;
+      lastItem = queue.peek()[index] ?? null;
+      stepVisit.value++;
     });
   };
 
@@ -1395,6 +1425,9 @@ export function createPlayingState(
     finishPromptShown: finishPromptShown as ReadonlySignal<boolean>,
     noteExpanded: noteExpanded as ReadonlySignal<boolean>,
     setNoteExpanded,
+    stepVisit: stepVisit as ReadonlySignal<number>,
+    stepVideoInPlayer,
+    playStepVideo,
     awayFromStep: awayFromStep as ReadonlySignal<boolean>,
     compareReadingStates: compareReadingStates as ReadonlySignal<
       readonly BibleReadingState[]
@@ -1514,6 +1547,10 @@ export function createPlaylistManager(
      * playlist to it doesn't read it again.
      */
     findLoadedCustomization?: LoadedCustomizationLookup;
+    /**
+     * The ids of the tabs on screen now. Omitted means only the selected one.
+     */
+    onScreenTabIds?: () => readonly string[];
   } = {}
 ) {
   const initialPlaybackRequest = playbackRequestFromUrl(
@@ -1611,23 +1648,34 @@ export function createPlaylistManager(
    * swaps it in. Matches by object identity, so an item edited or removed
    * while the fetch was in flight is left alone.
    */
-  const requestEditingItemPreview = (item: PlaylistItemData) => {
-    // A video step still waiting for its link has nothing to preview.
-    if (item.type === "link" && !URL.canParse(item.url)) {
+  const requestEditingItemPreview = (
+    item: PlaylistItemData,
+    replaces?: PlaylistItemData
+  ) => {
+    // A video step still waiting for its link, or a step video that can't
+    // play, has nothing to preview.
+    if (
+      (item.type === "link" && !URL.canParse(item.url)) ||
+      hasUnplayableVideo(item)
+    ) {
       return;
     }
-    linkPreviews.request(item, (original, previewed) => {
-      const current = editingPlaylist.peek();
-      if (!current) {
-        return;
-      }
-      editingPlaylist.value = {
-        ...current,
-        items: current.items.map((existing) =>
-          existing === original ? previewed : existing
-        ),
-      };
-    });
+    linkPreviews.request(
+      item,
+      (original, previewed) => {
+        const current = editingPlaylist.peek();
+        if (!current) {
+          return;
+        }
+        editingPlaylist.value = {
+          ...current,
+          items: current.items.map((existing) =>
+            existing === original ? previewed : existing
+          ),
+        };
+      },
+      replaces
+    );
   };
 
   /**
@@ -1881,6 +1929,17 @@ export function createPlaylistManager(
       ? (runtime.instance as PlaylistReadingExtensionInstance).playingState
       : null;
   });
+
+  /** The tabs a playlist is playing in, selected or not. */
+  const playingTabIds = computed(() =>
+    tabs.tabs.value
+      .filter((tab) =>
+        tab.readingState.enabledExtensions.value.some(
+          (r) => r.id === PLAYLIST_READING_EXTENSION_ID
+        )
+      )
+      .map((tab) => tab.id)
+  );
 
   const actualView = computed(() =>
     discover.resolveActualView(!!playing.value)
@@ -2686,6 +2745,7 @@ export function createPlaylistManager(
     baseline: Playlist,
     saved: boolean
   ): void => {
+    flushPendingStepEdits();
     keepDraftNow();
     editingSaved = saved;
     editingPlaylistSaved.value = saved;
@@ -2702,7 +2762,7 @@ export function createPlaylistManager(
     });
     // Links saved before previews existed, or whose preview missed the save
     // cutoff, get one now so the next save stores it.
-    draft.items.forEach(requestEditingItemPreview);
+    draft.items.forEach((item) => requestEditingItemPreview(item));
   };
 
   /**
@@ -2716,6 +2776,7 @@ export function createPlaylistManager(
   const saveEditingPlaylist = async (options?: {
     draft?: boolean;
   }): Promise<void> => {
+    flushPendingStepEdits();
     await linkPreviews.settle();
     linkPreviews.cancel();
     const current = editingPlaylist.value;
@@ -2823,6 +2884,29 @@ export function createPlaylistManager(
     return updated;
   };
 
+  // Edits a field holds back for a moment (a link being typed), each handed
+  // over by its function. They go to a step by its place in the list, so
+  // they're handed over before steps move, and before the draft is checked,
+  // saved, copied from or left, so it has them.
+  const pendingStepEdits = new Set<() => void>();
+
+  /**
+   * Has `flush` called by `flushPendingStepEdits`, such as before steps are
+   * added, removed or moved, so an edit held back lands on the step it was
+   * made on. Returns a function that stops it.
+   */
+  const holdPendingStepEdit = (flush: () => void): (() => void) => {
+    pendingStepEdits.add(flush);
+    return () => {
+      pendingStepEdits.delete(flush);
+    };
+  };
+
+  /** Hands over every edit held back (see `holdPendingStepEdit`). */
+  const flushPendingStepEdits = (): void => {
+    for (const flush of [...pendingStepEdits]) flush();
+  };
+
   /**
    * Appends an item to the currently-edited playlist. No-op when there is no
    * playlist being edited. Persisting happens later via `saveEditingPlaylist`.
@@ -2848,6 +2932,7 @@ export function createPlaylistManager(
     index: number,
     item: PlaylistItemData
   ): string => {
+    flushPendingStepEdits();
     const current = editingPlaylist.value;
     if (!current) {
       return "error: no editing playlist";
@@ -2890,14 +2975,15 @@ export function createPlaylistManager(
     if (index < 0 || index >= current.items.length) {
       return `error: index out of range (0-${current.items.length - 1})`;
     }
-    const updated = carryOverLinkPreview(current.items[index], item);
+    const previous = current.items[index];
+    const updated = carryOverLinkPreview(previous, item);
     editingPlaylist.value = {
       ...current,
       items: current.items.map((existing, i) =>
         i === index ? updated : existing
       ),
     };
-    requestEditingItemPreview(updated);
+    requestEditingItemPreview(updated, previous);
     return "success";
   };
 
@@ -2907,6 +2993,7 @@ export function createPlaylistManager(
    * `saveEditingPlaylist`.
    */
   const removeEditingPlaylistItem = (index: number): string => {
+    flushPendingStepEdits();
     const current = editingPlaylist.value;
     if (!current) {
       return "error: no editing playlist";
@@ -2945,6 +3032,7 @@ export function createPlaylistManager(
    * step follows the item it was on.
    */
   const reorderEditingPlaylistItem = (from: number, to: number): string => {
+    flushPendingStepEdits();
     const current = editingPlaylist.value;
     if (!current) {
       return "error: no editing playlist";
@@ -2982,6 +3070,7 @@ export function createPlaylistManager(
 
   /** Inserts a copy of a step right after it and opens the copy. */
   const duplicateEditingPlaylistItem = (index: number): string => {
+    flushPendingStepEdits();
     const item = editingPlaylist.peek()?.items[index];
     if (!item) {
       return "error: no such step";
@@ -3160,13 +3249,15 @@ export function createPlaylistManager(
   };
 
   /**
-   * The steps that can't be saved as they are (a video step with no link,
-   * say), by index. Saving refuses while there are any, since a playlist with
+   * The steps that can't be saved as they are (a video step with no link, or
+   * a scripture step whose video link can't play, say), by index. Saving refuses while there are any, since a playlist with
    * an invalid step would fail to load.
    */
   const editingPlaylistInvalidSteps = (): number[] =>
     (editingPlaylist.peek()?.items ?? []).flatMap((item, index) =>
-      PlaylistItem.safeParse(item).success ? [] : [index]
+      PlaylistItem.safeParse(item).success && !hasUnplayableVideo(item)
+        ? []
+        : [index]
     );
 
   const closeEditorUi = () => {
@@ -3201,6 +3292,7 @@ export function createPlaylistManager(
    * browser for when the playlist is next opened in the editor.
    */
   const leaveEditorKeepingDraft = (): void => {
+    flushPendingStepEdits();
     linkPreviews.cancel();
     keepDraftNow();
     closeEditor(
@@ -3983,6 +4075,25 @@ export function createPlaylistManager(
         }
       });
 
+      const disposeStepVideo = startPlaylistStepVideo({
+        discover,
+        currentItem: playingState.currentItem,
+        stepVisit: playingState.stepVisit,
+        inPlayer: playingState.stepVideoInPlayer,
+        onDismissed: () => {
+          // A popup holding only the video would open the moment the reader
+          // closed it, on a step the video carried on into.
+          const item = playingState.currentItem.peek();
+          if (!hasScriptureNote(item) || item.compare) {
+            playingState.setNoteExpanded(false);
+          }
+        },
+        tabId: () => findTab()?.id ?? null,
+        selectedTabId: () => tabs.selectedTabId.value,
+        onScreenTabIds:
+          options.onScreenTabIds ?? (() => [tabs.selectedTabId.value]),
+      });
+
       // Reports a `playlist_finished` event the first time *this client's
       // own* forward navigation reaches the last item in the queue. Hooked
       // onto `next()` itself rather than a reactive effect on `currentIndex`,
@@ -4181,6 +4292,7 @@ export function createPlaylistManager(
           disposeOut();
           disposeIn();
           disposeStepUrl();
+          disposeStepVideo();
           playingState.dispose();
           // Its Done stops this playback; with the playback gone some other
           // way (stopped, or by a session peer) it would stop the wrong one.
@@ -4718,6 +4830,7 @@ export function createPlaylistManager(
 
   /** Leaves the editor for the browser's Back, keeping its draft for Forward. */
   const leaveEditorForUrl = () => {
+    flushPendingStepEdits();
     keepDraftNow();
     urlBeforeEditor = null;
     const draft = editingPlaylist.peek();
@@ -4912,7 +5025,10 @@ export function createPlaylistManager(
         try {
           return updateEditingPlaylistItem(
             args.index,
-            convertToPlaylistItem(args)
+            applyAiPlaylistItemEdit(
+              editingPlaylist.peek()?.items[args.index],
+              convertToPlaylistItem(args)
+            )
           );
         } catch (err) {
           return `error: ${err instanceof Error ? err.message : String(err)}`;
@@ -5031,6 +5147,8 @@ export function createPlaylistManager(
     insertEditingPlaylistItem,
     updateEditingPlaylistItem,
     removeEditingPlaylistItem,
+    holdPendingStepEdit,
+    flushPendingStepEdits,
     reorderEditingPlaylistItem,
     duplicateEditingPlaylistItem,
     cancelEditingPlaylist,
@@ -5072,6 +5190,7 @@ export function createPlaylistManager(
       (() => void) | null
     >,
     playing,
+    playingTabIds,
     holdsReadingState,
     openingPlayback,
     openQueueItem,

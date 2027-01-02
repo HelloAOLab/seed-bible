@@ -1,4 +1,5 @@
 import { createBibleSelectorState } from "../managers/BibleSelectorManager";
+import { startDiscoverVideoReturn } from "./discoverVideoReturn";
 import { startInlineVideoAutoPause } from "./inlineVideoAutoPause";
 import type { BibleSelectorState } from "../managers/BibleSelectorManager";
 import {
@@ -2263,6 +2264,10 @@ export function createSeedBibleState(
   // on mobile every pane is displayed fullscreen, so opening one closes the
   // rest.
   const panes = createPanes(isMobile);
+  // Worked out from `effectiveSlots`, further down. A playlist can start
+  // playing before then, and only the selected tab counts as on screen until
+  // it's set.
+  let onScreenTabIds: ReadonlySignal<string[]> | null = null;
   const playlists = createPlaylistManager(
     os,
     login,
@@ -2279,6 +2284,7 @@ export function createSeedBibleState(
     {
       friendReads,
       findLoadedCustomization: customizations.findLoadedCustomization,
+      onScreenTabIds: () => onScreenTabIds?.value ?? [tabs.selectedTabId.value],
       pickChapter: (onPick, bookId) => {
         const slot = tabsLayout.slots
           .peek()
@@ -2664,6 +2670,11 @@ export function createSeedBibleState(
     return tabsLayout.slots.value;
   });
 
+  const screenTabIds = computed(() =>
+    effectiveSlots.value.flatMap((slot) => (slot.tab ? [slot.tab.id] : []))
+  );
+  onScreenTabIds = screenTabIds;
+  const openTabIds = computed(() => tabs.tabs.value.map((tab) => tab.id));
   const disposeInlineVideoAutoPause = startInlineVideoAutoPause({
     discover,
     audioPlayback,
@@ -2675,13 +2686,16 @@ export function createSeedBibleState(
           sidebar.isChatPanelOpen.value ||
           selector.isOpen.value)
     ),
-    onScreenTabIds: computed(() =>
-      effectiveSlots.value.flatMap((slot) => (slot.tab ? [slot.tab.id] : []))
-    ),
-    openTabIds: computed(() => tabs.tabs.value.map((tab) => tab.id)),
-    isPlaylistPlaying: computed(() => !!playlists.playing.value),
+    onScreenTabIds: screenTabIds,
+    openTabIds,
+    playlistTabIds: playlists.playingTabIds,
     pauseInBackground: isCompactReader,
     document: typeof document === "undefined" ? undefined : document,
+  });
+  const disposeDiscoverVideoReturn = startDiscoverVideoReturn({
+    discover,
+    onScreenTabIds: screenTabIds,
+    openTabIds,
   });
 
   const effectiveSlotLayout = computed<TabSlotLayoutId>(() => {
@@ -4609,8 +4623,12 @@ export function createSeedBibleState(
 
       wrapSessionLifecycle(session);
 
-      const tab = tabs.addTab(session);
-      tabsLayout.setSelectedSlotTab(tab.id);
+      // Together, so a playlist the session is already playing is seen starting
+      // in a tab on screen, which pauses the inline video.
+      batch(() => {
+        const tab = tabs.addTab(session);
+        tabsLayout.setSelectedSlotTab(tab.id);
+      });
 
       return session;
     } finally {
@@ -5571,6 +5589,7 @@ export function createSeedBibleState(
       disposeLayoutAttribute();
       disposeBrandingListForNotes();
       disposeInlineVideoAutoPause();
+      disposeDiscoverVideoReturn();
     },
     app: {
       createSharedSession: handleCreateSharedSession,

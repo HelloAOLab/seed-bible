@@ -31,8 +31,23 @@ export function InlineVideoPanel(props: {
   onPlay?: () => void;
   /** Runs whenever the video is paused, by the app or by the player's controls. */
   onPause?: () => void;
+  /**
+   * False leaves the player's box empty. A page the server drew has to wait
+   * until it has hydrated: the YouTube address only gets the setting that
+   * lets the page control the player in a browser, and hydration doesn't
+   * correct an address the server wrote without it.
+   */
+  showPlayer?: boolean;
 }) {
-  const { video, onClose, paused, pauses, onPlay, onPause } = props;
+  const {
+    video,
+    onClose,
+    paused,
+    pauses,
+    onPlay,
+    onPause,
+    showPlayer = true,
+  } = props;
   const { t } = useI18n();
   // Read once: the position keeps updating while this player plays, and
   // feeding it back into the player's URL would reload it. A player drawn
@@ -61,17 +76,19 @@ export function InlineVideoPanel(props: {
         />
       </div>
       <div className={isVideo ? "sb-inline-video-frame" : undefined}>
-        <PlaylistLinkContent
-          url={video.url}
-          title={video.title}
-          autoplay={autoplay}
-          startAt={startAt}
-          onTimeUpdate={(seconds) => resumePositions.set(video, seconds)}
-          paused={paused}
-          pauseRequest={pauses}
-          onPlay={onPlay}
-          onPause={onPause}
-        />
+        {showPlayer ? (
+          <PlaylistLinkContent
+            url={video.url}
+            title={video.title}
+            autoplay={autoplay}
+            startAt={startAt}
+            onTimeUpdate={(seconds) => resumePositions.set(video, seconds)}
+            paused={paused}
+            pauseRequest={pauses}
+            onPlay={onPlay}
+            onPause={onPause}
+          />
+        ) : null}
       </div>
     </section>
   );

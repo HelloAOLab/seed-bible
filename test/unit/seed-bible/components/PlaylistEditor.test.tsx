@@ -1,7 +1,10 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import type { Editor } from "@tiptap/core";
-import { PlaylistEditorPanel } from "@packages/seed-bible/seed-bible/components/PlaylistEditor/PlaylistEditorPanel";
+import {
+  PlaylistEditorPanel,
+  requestCancelPlaylistEditor,
+} from "@packages/seed-bible/seed-bible/components/PlaylistEditor/PlaylistEditorPanel";
 import { DiscoverPane } from "@packages/seed-bible/seed-bible/components/Discover/DiscoverPane";
 import { PlaylistEditorWorkspace } from "@packages/seed-bible/seed-bible/components/PlaylistEditor/PlaylistEditorWorkspace";
 import { PlaylistStepNoteSheet } from "@packages/seed-bible/seed-bible/components/PlaylistEditor/PlaylistStepNoteSheet";
@@ -1186,6 +1189,224 @@ describe("the playlist editor", () => {
           "https://youtube.com/watch?v=xyz"
       );
     });
+
+    describe("a link typed just before the assistant changes the steps", () => {
+      // The step takes a typed link only once typing pauses; fake time keeps
+      // that pause from ending before the change.
+      beforeEach(() => {
+        vi.useFakeTimers();
+      });
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      const LINK_STEP = {
+        type: "link" as const,
+        title: "Overview",
+        url: "https://youtu.be/abc",
+      };
+      const PSALM = {
+        type: "bible-verse" as const,
+        ref: { bookId: "PSA", chapter: 23 },
+      };
+      const NEW_URL = "https://youtube.com/watch?v=xyz";
+
+      it("goes with its step when the step is removed, leaving the next one as it was", () => {
+        openWorkspace([LINK_STEP, PSALM], 0);
+
+        type(container.querySelector("#sb-pe-link-0"), NEW_URL);
+        act(() => {
+          state.playlists.removeEditingPlaylistItem(0);
+        });
+        act(() => {
+          vi.advanceTimersByTime(1000);
+        });
+
+        expect(items()).toEqual([PSALM]);
+      });
+
+      it("stays on its step when a step is put before it", () => {
+        const added = { type: "html" as const, html: "<p>Before</p>" };
+        openWorkspace([LINK_STEP, PSALM], 0);
+
+        type(container.querySelector("#sb-pe-link-0"), NEW_URL);
+        act(() => {
+          state.playlists.insertEditingPlaylistItem(0, added);
+        });
+        act(() => {
+          vi.advanceTimersByTime(1000);
+        });
+
+        expect(items()).toEqual([added, { ...LINK_STEP, url: NEW_URL }, PSALM]);
+      });
+
+      it("moves with its step when the step is moved", () => {
+        openWorkspace([LINK_STEP, PSALM], 0);
+
+        type(container.querySelector("#sb-pe-link-0"), NEW_URL);
+        act(() => {
+          state.playlists.reorderEditingPlaylistItem(0, 1);
+        });
+        act(() => {
+          vi.advanceTimersByTime(1000);
+        });
+
+        expect(items()).toEqual([PSALM, { ...LINK_STEP, url: NEW_URL }]);
+      });
+
+      it("doesn't undo the change when the step is turned into a note", () => {
+        const note = { type: "html" as const, html: "<p>Instead</p>" };
+        openWorkspace([LINK_STEP, PSALM], 0);
+
+        type(container.querySelector("#sb-pe-link-0"), NEW_URL);
+        act(() => {
+          state.playlists.updateEditingPlaylistItem(0, note);
+        });
+        act(() => {
+          vi.advanceTimersByTime(1000);
+        });
+
+        expect(items()).toEqual([note, PSALM]);
+      });
+    });
+
+    describe("a link typed just before an action that leaves the cursor in its box", () => {
+      // As above, fake time keeps the pause in typing from ending first.
+      beforeEach(() => {
+        vi.useFakeTimers();
+      });
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      const LINK_STEP = {
+        type: "link" as const,
+        title: "Overview",
+        url: "https://youtu.be/abc",
+      };
+      const NEW_URL = "https://youtube.com/watch?v=xyz";
+      const typeLink = (url = NEW_URL) =>
+        type(container.querySelector("#sb-pe-link-0"), url);
+      const continueDraft = () => {
+        act(() => state.playlists.editPlaylist(makePlaylist([LINK_STEP])));
+        click(
+          byText(
+            document.body,
+            ".sb-pe-draft-choice-actions button",
+            "Continue from Draft"
+          )
+        );
+      };
+
+      it("is saved with the playlist, even as the link a new step was waiting for", async () => {
+        const recordData = vi
+          .spyOn(state.os, "recordData")
+          .mockResolvedValue(undefined as never);
+        openDesktopEditor([STEPS[0]!], 0);
+        act(() => state.playlists.addEditorStep("video", 0));
+
+        type(container.querySelector("#sb-pe-link-1"), NEW_URL);
+        click(byText(container, ".sb-pe-publish", "Save & Publish"));
+        // Saving waits up to three seconds for the link's preview.
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(4000);
+        });
+
+        expect(state.playlists.editingPlaylist.value).toBeNull();
+        const saved = recordData.mock.calls[0]![2] as Playlist;
+        expect(saved.items[1]).toMatchObject({ type: "link", url: NEW_URL });
+      });
+
+      it("is saved by a save that doesn't come from the editor's button", async () => {
+        const recordData = vi
+          .spyOn(state.os, "recordData")
+          .mockResolvedValue(undefined as never);
+        openWorkspace([LINK_STEP], 0);
+
+        typeLink();
+        await act(async () => {
+          const saving = state.playlists.saveEditingPlaylist();
+          await vi.advanceTimersByTimeAsync(4000);
+          await saving;
+        });
+
+        const saved = recordData.mock.calls[0]![2] as Playlist;
+        expect(saved.items).toMatchObject([{ type: "link", url: NEW_URL }]);
+      });
+
+      it("is in the copy when the step is duplicated", () => {
+        openWorkspace([LINK_STEP], 0);
+
+        typeLink();
+        act(() => {
+          state.playlists.duplicateEditingPlaylistItem(0);
+        });
+
+        expect(items()).toEqual([
+          { ...LINK_STEP, url: NEW_URL },
+          { ...LINK_STEP, url: NEW_URL },
+        ]);
+      });
+
+      it("counts as an unsaved change when the editor is closed", () => {
+        openWorkspace([LINK_STEP], 0);
+
+        typeLink();
+        act(() => {
+          requestCancelPlaylistEditor(state.playlists, state.modals);
+        });
+
+        expect(items()).toEqual([{ ...LINK_STEP, url: NEW_URL }]);
+        expect(document.body.textContent).toContain(
+          "You have unsaved changes. What would you like to do?"
+        );
+      });
+
+      it("is in the draft kept when leaving the editor", () => {
+        openWorkspace([LINK_STEP], 0);
+
+        typeLink();
+        act(() => state.playlists.leaveEditorKeepingDraft());
+
+        expect(state.playlists.editingPlaylist.value).toBeNull();
+        continueDraft();
+        expect(items()).toEqual([{ ...LINK_STEP, url: NEW_URL }]);
+      });
+
+      it("is in the draft kept when the browser's Back leaves the editor", () => {
+        openWorkspace([LINK_STEP], 0);
+
+        typeLink();
+        act(() => {
+          window.history.replaceState(null, "", "/en/bible/BSB/GEN/1");
+          window.dispatchEvent(new PopStateEvent("popstate"));
+        });
+
+        expect(state.playlists.editingPlaylist.value).toBeNull();
+        continueDraft();
+        expect(items()).toEqual([{ ...LINK_STEP, url: NEW_URL }]);
+      });
+
+      it("stays with its playlist when another is opened", () => {
+        const other = {
+          ...makePlaylist([{ ...LINK_STEP, title: "Other" }]),
+          id: "playlist-2",
+        };
+        openWorkspace([LINK_STEP], 0);
+
+        typeLink();
+        act(() => state.playlists.editPlaylist(other));
+        act(() => {
+          vi.advanceTimersByTime(1000);
+        });
+
+        expect(items()).toEqual(other.items);
+        continueDraft();
+        expect(items()).toEqual([{ ...LINK_STEP, url: NEW_URL }]);
+      });
+    });
   });
 
   describe("compare steps", () => {
@@ -1644,6 +1865,23 @@ describe("the playlist editor", () => {
       expect(recordData).not.toHaveBeenCalled();
     });
 
+    it("won't save while a scripture step's video link can't play, and links to it", () => {
+      const recordData = vi.spyOn(state.os, "recordData");
+      openDesktopEditor(STEPS, 1);
+      act(() => {
+        state.playlists.updateEditingPlaylistItem(0, {
+          ...STEPS[0]!,
+          video: { url: "https://example.com/page" },
+        } as Playlist["items"][number]);
+      });
+
+      click(byText(container, ".sb-pe-publish", "Save & Publish"));
+      click(byText(document.body, ".sb-pe-review-problems button", "Step 1"));
+
+      expect(state.playlists.editorStepIndex.value).toBe(0);
+      expect(recordData).not.toHaveBeenCalled();
+    });
+
     it("saves the playlist and leaves the editor", async () => {
       const recordData = vi
         .spyOn(state.os, "recordData")
@@ -1700,9 +1938,12 @@ describe("a scripture step's note sheet (phone)", () => {
     container.remove();
   });
 
-  const openSheet = (item: Playlist["items"][number]) => {
+  const openSheet = (
+    item: Playlist["items"][number],
+    after: Playlist["items"] = []
+  ) => {
     act(() => {
-      state.playlists.editPlaylist(makePlaylist([item]));
+      state.playlists.editPlaylist(makePlaylist([item, ...after]));
       state.playlists.selectEditorStep(0);
     });
     const Sheet = () => {
@@ -1795,6 +2036,280 @@ describe("a scripture step's note sheet (phone)", () => {
     });
     expect(header().textContent).toContain("Add note");
     expect(container.querySelector(".sb-pe-note-sheet-body")).toBeNull();
+  });
+
+  describe("its video row", () => {
+    const VIDEO_URL = "https://www.youtube.com/watch?v=abc123";
+    const videoHeader = () =>
+      container.querySelector(
+        ".sb-pe-step-video-row .sb-scripture-note-sheet-header"
+      )!;
+    const videoBox = () =>
+      container.querySelector<HTMLInputElement>("#sb-pe-note-sheet-video");
+    const noteTitleBox = () =>
+      container.querySelector("#sb-pe-note-sheet-title");
+
+    it("sits under the note's row, and gives the step a video", async () => {
+      openSheet({ type: "bible-verse", ref: { bookId: "GEN", chapter: 1 } });
+      expect(header().textContent).toContain("Add note");
+      expect(videoHeader().textContent).toContain("Add video");
+
+      click(videoHeader());
+      expect(noteTitleBox()).toBeNull();
+      type(videoBox(), VIDEO_URL);
+
+      await act(async () => {
+        await waitFor(
+          () => (item() as { video?: { url: string } }).video?.url === VIDEO_URL
+        );
+      });
+      expect(videoHeader().textContent).toContain(VIDEO_URL);
+      expect(header().textContent).toContain("Add note");
+    });
+
+    it("opens one row at a time", () => {
+      openSheet({ type: "bible-verse", ref: { bookId: "GEN", chapter: 1 } });
+
+      click(header());
+      expect(noteTitleBox()).not.toBeNull();
+
+      click(videoHeader());
+      expect(noteTitleBox()).toBeNull();
+      expect(videoBox()).not.toBeNull();
+
+      click(header());
+      expect(videoBox()).toBeNull();
+      expect(noteTitleBox()).not.toBeNull();
+    });
+
+    it("leaves focus in the link box while either heading is pressed, so nothing moves under the click", () => {
+      openSheet({ type: "bible-verse", ref: { bookId: "GEN", chapter: 1 } });
+      click(videoHeader());
+
+      // Pressing the mouse button is what moves focus out of the box in a
+      // browser. jsdom never moves it, so what's checked is that the press is
+      // cancelled.
+      for (const heading of [videoHeader(), header()]) {
+        const press = new MouseEvent("mousedown", {
+          bubbles: true,
+          cancelable: true,
+        });
+        expect(heading.dispatchEvent(press)).toBe(false);
+      }
+    });
+
+    it("shows the video's title once its preview is in, beside the note's", () => {
+      openSheet({
+        type: "bible-verse",
+        ref: { bookId: "GEN", chapter: 1 },
+        noteTitle: "Light",
+        note: "<p>God speaks.</p>",
+        video: { url: VIDEO_URL, preview: { title: "Creation" } },
+      });
+
+      expect(header().textContent).toContain("Light");
+      expect(videoHeader().textContent).toContain("Creation");
+    });
+
+    it("says when a link isn't a video, and keeps it on the step to be fixed", () => {
+      openSheet({
+        type: "bible-verse",
+        ref: { bookId: "GEN", chapter: 1 },
+        video: { url: VIDEO_URL },
+      });
+      click(videoHeader());
+
+      vi.useFakeTimers();
+      try {
+        type(videoBox(), "https://example.com/article");
+        expect(container.textContent).toContain(
+          "That isn't a YouTube or Vimeo link."
+        );
+        act(() => {
+          vi.advanceTimersByTime(1000);
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+
+      expect(item()).toEqual({
+        type: "bible-verse",
+        ref: { bookId: "GEN", chapter: 1 },
+        video: { url: "https://example.com/article" },
+      });
+      click(videoHeader());
+      expect(videoHeader().textContent).toContain(
+        "https://example.com/article"
+      );
+    });
+
+    it("opens on the video's row when its link can't play, so the reason shows", () => {
+      openSheet({
+        type: "bible-verse",
+        ref: { bookId: "GEN", chapter: 1 },
+        video: { url: "https://example.com/article" },
+      });
+
+      expect(videoBox()?.value).toBe("https://example.com/article");
+      expect(container.textContent).toContain(
+        "That isn't a YouTube or Vimeo link."
+      );
+    });
+
+    it("still says why a link can't play once its row is closed", () => {
+      openSheet({
+        type: "bible-verse",
+        ref: { bookId: "GEN", chapter: 1 },
+        video: { url: "https://example.com/article" },
+      });
+      expect(videoHeader().textContent).not.toContain(
+        "That isn't a YouTube or Vimeo link."
+      );
+
+      click(videoHeader());
+
+      expect(videoBox()).toBeNull();
+      expect(videoHeader().textContent).toContain(
+        "https://example.com/article"
+      );
+      expect(videoHeader().textContent).toContain(
+        "That isn't a YouTube or Vimeo link."
+      );
+    });
+
+    it("takes the video away when the link is cleared", async () => {
+      openSheet({
+        type: "bible-verse",
+        ref: { bookId: "GEN", chapter: 1 },
+        video: { url: VIDEO_URL },
+      });
+      click(videoHeader());
+
+      type(videoBox(), "");
+
+      await act(async () => {
+        await waitFor(() => !(item() as { video?: unknown }).video);
+      });
+      expect(videoHeader().textContent).toContain("Add video");
+    });
+
+    it("has Remove video, which leaves the note alone", () => {
+      openSheet({
+        type: "bible-verse",
+        ref: { bookId: "GEN", chapter: 1 },
+        note: "<p>God speaks.</p>",
+        video: { url: VIDEO_URL },
+      });
+      click(videoHeader());
+
+      click(container.querySelector(".sb-pe-video-remove"));
+
+      expect(item()).toEqual({
+        type: "bible-verse",
+        ref: { bookId: "GEN", chapter: 1 },
+        note: "<p>God speaks.</p>",
+      });
+      expect(videoBox()).toBeNull();
+      expect(videoHeader().textContent).toContain("Add video");
+    });
+
+    describe("a link pasted just before the box goes", () => {
+      // The step takes a typed link only once typing pauses; fake time keeps
+      // that pause from ever ending here.
+      beforeEach(() => {
+        vi.useFakeTimers();
+      });
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      const stepVideo = () => (item() as { video?: { url: string } }).video;
+
+      it("is kept when the row is closed straight away", () => {
+        openSheet({ type: "bible-verse", ref: { bookId: "GEN", chapter: 1 } });
+        click(videoHeader());
+
+        type(videoBox(), VIDEO_URL);
+        click(videoHeader());
+
+        expect(videoBox()).toBeNull();
+        expect(stepVideo()).toEqual({ url: VIDEO_URL });
+        expect(videoHeader().textContent).toContain(VIDEO_URL);
+      });
+
+      it("is taken at once when the box loses focus, as pressing Save does", () => {
+        openSheet({ type: "bible-verse", ref: { bookId: "GEN", chapter: 1 } });
+        click(videoHeader());
+
+        type(videoBox(), VIDEO_URL);
+        act(() => {
+          videoBox()!.focus();
+          videoBox()!.blur();
+        });
+
+        expect(stepVideo()).toEqual({ url: VIDEO_URL });
+      });
+
+      it("doesn't put the video back after Remove video", () => {
+        openSheet({
+          type: "bible-verse",
+          ref: { bookId: "GEN", chapter: 1 },
+          video: { url: VIDEO_URL },
+        });
+        click(videoHeader());
+
+        type(videoBox(), "https://www.youtube.com/watch?v=other");
+        click(container.querySelector(".sb-pe-video-remove"));
+        act(() => {
+          vi.advanceTimersByTime(1000);
+        });
+
+        expect(stepVideo()).toBeUndefined();
+        expect(videoHeader().textContent).toContain("Add video");
+      });
+
+      it("goes with its step when the assistant removes it, rather than onto the step that moves up", () => {
+        const psalm = {
+          type: "bible-verse" as const,
+          ref: { bookId: "PSA", chapter: 23 },
+        };
+        openSheet({ type: "bible-verse", ref: { bookId: "GEN", chapter: 1 } }, [
+          psalm,
+        ]);
+        click(videoHeader());
+
+        type(videoBox(), VIDEO_URL);
+        act(() => {
+          state.playlists.removeEditingPlaylistItem(0);
+        });
+        act(() => {
+          vi.advanceTimersByTime(1000);
+        });
+
+        expect(state.playlists.editingPlaylist.value!.items).toEqual([psalm]);
+      });
+    });
+
+    it("is offered on a compare step too", async () => {
+      openSheet({
+        type: "bible-verse",
+        ref: { bookId: "GEN", chapter: 1 },
+        compare: { ref: { bookId: "JHN", chapter: 1 } },
+      });
+
+      click(videoHeader());
+      type(videoBox(), VIDEO_URL);
+
+      await act(async () => {
+        await waitFor(
+          () => (item() as { video?: { url: string } }).video?.url === VIDEO_URL
+        );
+      });
+      expect(item()).toMatchObject({
+        compare: { ref: { bookId: "JHN", chapter: 1 } },
+      });
+    });
   });
 });
 

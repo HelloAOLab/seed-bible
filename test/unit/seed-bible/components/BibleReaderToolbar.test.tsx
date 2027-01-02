@@ -6438,6 +6438,13 @@ describe("BibleReaderToolbar — compact embed", () => {
         });
       }
       expect(inset()).toBe("398px");
+      // The video docked on a sideways phone sizes itself from this, and the
+      // note would leave it no room.
+      expect(
+        document.documentElement.style.getPropertyValue(
+          "--sb-reader-bottom-bars"
+        )
+      ).toBe("50px");
     } finally {
       if (originalResizeObserver) {
         globalThis.ResizeObserver = originalResizeObserver;
@@ -6453,6 +6460,7 @@ describe("BibleReaderToolbar — compact embed", () => {
         );
       }
       document.documentElement.style.removeProperty("--sb-reader-bottom-inset");
+      document.documentElement.style.removeProperty("--sb-reader-bottom-bars");
     }
   });
 
@@ -6787,6 +6795,56 @@ describe("BibleReaderToolbar — a playing passage's hidden note on desktop", ()
     act(() => showNote()!.click());
     expect(playing.noteExpanded.value).toBe(true);
     expect(showNote()).toBeNull();
+  });
+
+  it("offers Show video on the toolbar once the step's video is closed in the player", async () => {
+    const state = await createTestSeedBibleState();
+    await act(async () => {
+      window.dispatchEvent(new Event("resize"));
+    });
+    await act(async () => {
+      render(
+        <TestHost state={state}>
+          <BibleReaderToolbar state={state} />
+        </TestHost>,
+        container
+      );
+    });
+    const url = "https://www.youtube.com/watch?v=abc123";
+    await act(async () => {
+      state.playlists.startPlaying(
+        {
+          id: "p",
+          title: "P",
+          description: null,
+          items: [
+            {
+              type: "bible-verse",
+              ref: { bookId: "GEN", chapter: 1, verse: 1 },
+              video: { url },
+            },
+          ],
+        },
+        0,
+        { history: false }
+      );
+    });
+    const playing = state.playlists.playing.value!;
+    const tab = () =>
+      container.querySelector<HTMLButtonElement>(
+        ".sb-reader-toolbar .sb-scripture-note-show-tab"
+      );
+
+    act(() => playing.playStepVideo());
+    expect(state.discover.inlineVideo.value?.url).toBe(url);
+    expect(tab()).toBeNull();
+
+    act(() => state.discover.closeInlineVideo());
+    expect(tab()?.textContent).toContain("Show video");
+
+    act(() => tab()!.click());
+    expect(playing.noteExpanded.value).toBe(true);
+    expect(tab()).toBeNull();
   });
 
   it("carries a playlist scripture step's note and bars on the toolbar, and hides on the editor's other pages", async () => {

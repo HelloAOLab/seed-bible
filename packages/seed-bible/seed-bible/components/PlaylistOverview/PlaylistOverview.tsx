@@ -1,8 +1,10 @@
 import "../Discover/DiscoverPane.css";
 import "./PlaylistOverview.css";
+import "../visuallyHidden.inline.css";
 import type { ComponentChild, ComponentChildren } from "preact";
 import { useI18n } from "../../i18n/I18nManager";
 import type { PlaylistItemData } from "../../managers/PlaylistManager";
+import { hasUnplayableVideo } from "../../managers/playlistStepVideo";
 import { HeroImageBanner } from "../HeroImageField/HeroImageField";
 import { MaterialIcon, SeedBibleIcon } from "../icons";
 import { playlistItemLabel } from "../playlistItemLabel";
@@ -173,8 +175,10 @@ export function PlaylistStepIcon(props: { item: PlaylistItemData }) {
 
 /**
  * What a row of steps shows for one: its icon, name (with any note's title),
- * and its time estimate at the row's end. A titled compare step's note title
- * is its name, so it isn't repeated after it.
+ * a mark when a scripture step has a video, and its time estimate at the
+ * row's end. A titled compare step's note title is its name, so it isn't
+ * repeated after it. The video mark sits outside the name, so a long name cut
+ * short doesn't take it along.
  */
 export function PlaylistOverviewItemContent(props: {
   item: PlaylistItemData;
@@ -186,6 +190,8 @@ export function PlaylistOverviewItemContent(props: {
   const { t } = useI18n();
   const compareTitle = compareStepTitle(item);
   const name = props.label ?? playlistItemLabel(item, t, props.resolveBookName);
+  const hasVideo =
+    item.type === "bible-verse" && !!item.video && !hasUnplayableVideo(item);
   return (
     <>
       <PlaylistStepIcon item={item} />
@@ -193,6 +199,14 @@ export function PlaylistOverviewItemContent(props: {
         {name}
         {name !== compareTitle ? <PlaylistItemNoteTag item={item} /> : null}
       </span>
+      {hasVideo ? (
+        <span className="sb-playlist-step-video-tag">
+          <MaterialIcon aria-hidden="true">smart_display</MaterialIcon>
+          <span className="sb-visually-hidden">
+            {t("playlist-step-has-video", { defaultValue: "Has a video" })}
+          </span>
+        </span>
+      ) : null}
       <span className="sb-playlist-page-item-minutes">
         {t("playlist-editor-minutes", {
           minutes: playlistStepMinutes(item),

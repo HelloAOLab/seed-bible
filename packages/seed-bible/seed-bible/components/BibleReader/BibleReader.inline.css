@@ -279,6 +279,11 @@
    reader becomes a flex column whose body is a horizontal 3-panel track
    (prev/current/next chapter) for swipe navigation. */
 .sb-bible-reader-mobile {
+  /* Read by readerViewport.ts too, to place a verse where the header and the
+     player will be once they finish sliding. */
+  --sb-mobile-header-height: 3.5rem;
+  --sb-inline-video-slide: 2.75rem;
+
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -306,7 +311,7 @@
      uncovering the compact scroll header. The max-height/padding transitions
      collapse the header's layout space in sync with the slide so the chapter
      content rises to fill the gap (no leftover white strip). */
-  max-height: 3.5rem;
+  max-height: var(--sb-mobile-header-height);
   overflow: hidden;
   transition:
     transform var(--sb-duration-slow) ease,
@@ -541,7 +546,7 @@
 /* Matches the mobile header's slide (see `.sb-bible-reader-mobile-header`),
    leaving the same 0.5rem above the card as below it. */
 .sb-reader-mobile-body > .sb-inline-video-slot--header-hidden {
-  transform: translateY(-2.75rem);
+  transform: translateY(calc(-1 * var(--sb-inline-video-slide)));
 }
 
 /* The chapter starts below the player; the slot publishes its height. */
@@ -555,9 +560,9 @@
    above the text, so the player docks beside the chapter instead. It still
    slides with the header. Its width is also capped so the whole card fits
    between the header and the bottom bars: the 16:9 video sets its height,
-   plus about 4rem for the card's title row and padding. The verse sheet is
-   left out of that (`--sb-reader-bottom-bars`), so it covers the player
-   instead of shrinking it. */
+   plus about 4rem for the card's title row and padding. The verse sheet and a
+   playing passage's note are left out of that (`--sb-reader-bottom-bars`), so
+   they cover the player instead of shrinking it. */
 @media (orientation: landscape) {
   .sb-reader-mobile-body--inline-video {
     flex-direction: row;
@@ -1433,6 +1438,18 @@
   }
 }
 
+/* A playing step's note only gets the room under a player above the text, so
+   in a short window the player narrows, which makes its 16:9 video shorter.
+   The 29rem is what the rest of the window needs: the reader's header, the
+   player's title row, the note and the bottom toolbar. The layouts beside the
+   text below lift this. */
+.sb-bible-reader-content--with-note .sb-inline-video-slot > .sb-inline-video {
+  max-width: min(
+    var(--sb-scripture-width, 68ch),
+    max(18rem, calc((100dvh - 29rem) * 16 / 9))
+  );
+}
+
 /* Beside the scripture, above the compact Discover panel, both sticking while
    the chapter scrolls. The panel sticks just below the player (the slot
    publishes its height), so the two never overlap. Only when the reader
@@ -1530,6 +1547,10 @@
       margin-top: 0;
       padding: 0;
       background: none;
+
+      & > .sb-inline-video {
+        max-width: none;
+      }
     }
 
     & > .sb-bible-reader-discover-panel {
@@ -1567,6 +1588,10 @@
       margin-top: 0;
       padding: 0;
       background: none;
+
+      & > .sb-inline-video {
+        max-width: none;
+      }
     }
 
     /* `contain` keeps the panel's one-line item descriptions from setting
@@ -1607,6 +1632,10 @@
       margin-top: 0;
       padding: 0;
       background: none;
+
+      & > .sb-inline-video {
+        max-width: none;
+      }
     }
 
     /* `contain` keeps the panel's one-line item descriptions from setting
