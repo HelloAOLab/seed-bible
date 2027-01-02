@@ -3128,6 +3128,61 @@ describe("DiscoverContentPanel", () => {
           expect(document.activeElement).toBe(stop);
         });
 
+        it("stays near the deleted note instead of going back to the top of the list", () => {
+          vi.spyOn(window, "requestAnimationFrame").mockImplementation(
+            (callback: FrameRequestCallback) => {
+              callback(0);
+              return 1;
+            }
+          );
+          const note = (id: string, verseNumber: number) =>
+            createAnnotation({
+              id,
+              verseNumber,
+              data: { type: "comment", html: `<p>${id}</p>`, userId: "user-1" },
+            } as Partial<Annotation>);
+          const modals = createModalManager();
+          const tab = createMockTab();
+          const state = createMockState({
+            tab,
+            userId: "user-1",
+            modals,
+            annotationsForChapter: [
+              note("a1", 2),
+              note("a2", 5),
+              note("a3", 12),
+            ],
+          });
+          renderFull(tab, state);
+          const menus = container.querySelectorAll<HTMLElement>(
+            ".sb-annotation-item-menu"
+          );
+          act(() => {
+            menus[menus.length - 1]!.dispatchEvent(
+              new MouseEvent("click", { bubbles: true })
+            );
+          });
+          const deleteItem = Array.from(
+            document.querySelectorAll<HTMLElement>('[role="menuitem"]')
+          ).find((el) => el.textContent?.includes("Delete"))!;
+          act(() => {
+            deleteItem.dispatchEvent(
+              new MouseEvent("click", { bubbles: true, detail: 0 })
+            );
+          });
+          (document.activeElement as HTMLElement | null)?.blur();
+          const groups = container.querySelectorAll<HTMLElement>(
+            ".sb-annotation-group"
+          );
+          expect(groups).toHaveLength(3);
+          act(() => {
+            // The last note is deleted, and the window closes.
+            groups[2]!.remove();
+            modals.closeModal("delete-annotation-confirm-a3");
+          });
+          expect(document.activeElement).toBe(groups[1]);
+        });
+
         it("uses the note in its own list when the chapter is open in two readers", () => {
           const decoy = document.createElement("div");
           decoy.className = "sb-discover-content-panel-scroll";

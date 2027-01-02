@@ -1,4 +1,5 @@
 import { EmptyState } from "../EmptyState/EmptyState";
+import { DISCOVER_CARD_SELECTOR } from "./useDiscoverListNav";
 import "./DiscoverPane.css";
 import { effect, signal, useSignal } from "@preact/signals";
 import { lazy, Suspense } from "preact/compat";
@@ -321,9 +322,9 @@ for (const type of ["pointerdown", "mousedown", "touchstart"]) {
  * Gives focus back to a note once its delete window has closed. The window
  * would hand focus back to the Delete menu item, which is gone by then, or to
  * the popup around the list. The note takes it first, which shows its ⋮, and
- * the ⋮ follows when it can. If the note was deleted, the list's own Tab stop
- * takes it instead. Only the note in `list` counts, since the same chapter can
- * be open in another reader.
+ * the ⋮ follows when it can. If the note was deleted, the card it was in (or
+ * the one that took its place) takes it instead. Only the note in `list`
+ * counts, since the same chapter can be open in another reader.
  */
 function focusNoteWhenClosed(
   modals: ModalManager,
@@ -331,6 +332,18 @@ function focusNoteWhenClosed(
   annotationId: string,
   list: Element | null
 ) {
+  // Taken now, before the window opens moves the list's Tab stop to its first
+  // item, so a deleted note's place can still be found afterwards.
+  const boxes = () =>
+    Array.from(
+      list?.querySelectorAll<HTMLElement>(DISCOVER_CARD_SELECTOR) ?? []
+    );
+  const index = boxes().findIndex((box) =>
+    Array.from(box.querySelectorAll<HTMLElement>("[data-annotation-id]")).some(
+      (el) => el.dataset.annotationId === annotationId
+    )
+  );
+  const box = boxes()[index];
   let opened = false;
   const stop = effect(() => {
     const open = modals.modals.value.some((m) => m.id === modalId);
@@ -346,7 +359,13 @@ function focusNoteWhenClosed(
       const item = Array.from(
         (list ?? document).querySelectorAll<HTMLElement>(".sb-annotation-item")
       ).find((el) => el.dataset.annotationId === annotationId);
-      const target = item ?? list?.querySelector<HTMLElement>('[tabindex="0"]');
+      const left = boxes();
+      // Still there (another note on the verse), or the one that took its
+      // place, and the list's Tab stop only when it can't be found.
+      const target =
+        item ??
+        (box?.isConnected ? box : left[Math.min(index, left.length - 1)]) ??
+        list?.querySelector<HTMLElement>('[tabindex="0"]');
       const active = document.activeElement;
       // Focus on something around the note (the page, the popup) counts as
       // lost; focus on anything else is left where it is.
