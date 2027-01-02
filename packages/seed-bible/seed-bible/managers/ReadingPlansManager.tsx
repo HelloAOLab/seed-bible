@@ -1157,6 +1157,13 @@ export interface BookLength {
   totalNumberOfVerses: number;
 }
 
+/** Looks up books' lengths in `books`, for {@link estimateReadingMinutes}. */
+export function bookLengthResolver(
+  books: readonly (BookLength & { id: string })[]
+): (bookId: string) => BookLength | null {
+  return (bookId) => books.find((book) => book.id === bookId) ?? null;
+}
+
 /**
  * Rough reading-time estimate in minutes for a set of readings, counted in
  * verses rather than chapters so a long chapter reads as longer than a short
@@ -1170,7 +1177,7 @@ export interface BookLength {
  * only available once the chapter itself has been loaded.
  */
 export function estimateReadingMinutes(
-  readings: PlanReading[],
+  readings: readonly Pick<PlanReading, "item">[],
   resolveBook?: (bookId: string) => BookLength | null | undefined
 ): number {
   let verses = 0;

@@ -109,6 +109,7 @@ function createMockPlaylists(
     openingPlayback: signal(false),
     isMobile: signal(false),
     playingAuthorName: signal(null),
+    scriptureEstimatorFor: () => () => 1,
     isEditingPlaylistDirty: vi.fn(() => false),
     cancelEditingPlaylist: vi.fn(),
     saveEditingPlaylist: vi.fn().mockResolvedValue(undefined),
@@ -370,6 +371,7 @@ describe("DiscoverPane", () => {
           : view.value
       ),
       playing,
+      scriptureEstimatorFor: () => () => 1,
     } as unknown as PlaylistManager;
     const { annotations } = createMockAnnotations();
     const state = createMockState();

@@ -112,6 +112,68 @@ export function pauseEmbed(iframe: HTMLIFrameElement, provider: EmbedProvider) {
   }
 }
 
+/** Asks a YouTube player to start sending its messages to the page. */
+function askYouTubeToListen(iframe: HTMLIFrameElement) {
+  post(iframe, "youtube", { event: "listening", id: 1, channel: "widget" });
+}
+
+/**
+ * A YouTube video's length in seconds, or null when it can't be played here
+ * or the player doesn't say within `timeoutMs`.
+ *
+ * YouTube only tells its own player the length without an API key, so this
+ * loads that player out of sight, never playing it, and removes it after.
+ */
+export function fetchYouTubeDuration(
+  embedUrl: string,
+  timeoutMs: number
+): Promise<number | null> {
+  return new Promise((resolve) => {
+    const iframe = document.createElement("iframe");
+    const finish = (seconds: number | null) => {
+      clearInterval(retry);
+      clearTimeout(timer);
+      window.removeEventListener("message", onMessage);
+      iframe.remove();
+      resolve(seconds);
+    };
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin !== YOUTUBE_ORIGIN) return;
+      if (event.source !== iframe.contentWindow) return;
+      let message: {
+        event?: unknown;
+        info?: { duration?: unknown } | number | null;
+      } | null;
+      try {
+        message = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      if (message?.event === "onError") {
+        finish(null);
+        return;
+      }
+      const info = message?.info;
+      if (!info || typeof info !== "object") return;
+      // Zero until the player knows it.
+      if (typeof info.duration === "number" && info.duration > 0) {
+        finish(info.duration);
+      }
+    };
+    const retry = setInterval(
+      () => askYouTubeToListen(iframe),
+      YOUTUBE_LISTEN_RETRY_MS
+    );
+    const timer = setTimeout(() => finish(null), timeoutMs);
+    window.addEventListener("message", onMessage);
+    iframe.style.display = "none";
+    iframe.setAttribute("aria-hidden", "true");
+    iframe.referrerPolicy = "strict-origin-when-cross-origin";
+    iframe.src = withEmbedPlayback(embedUrl, { enableMessages: true });
+    document.body.append(iframe);
+  });
+}
+
 /**
  * Listens to an embedded YouTube or Vimeo player: `onTime` gets YouTube's
  * playback position as it plays (Vimeo's isn't asked for), `onPlay` runs
@@ -160,20 +222,14 @@ export function useEmbedMessages(
       if (provider === "youtube") {
         answered = false;
         stopRetrying();
-        const ask = () =>
-          post(iframe, provider, {
-            event: "listening",
-            id: 1,
-            channel: "widget",
-          });
-        ask();
+        askYouTubeToListen(iframe);
         const startedAt = Date.now();
         retry = setInterval(() => {
           if (answered || Date.now() - startedAt > YOUTUBE_LISTEN_GIVE_UP_MS) {
             stopRetrying();
             return;
           }
-          ask();
+          askYouTubeToListen(iframe);
         }, YOUTUBE_LISTEN_RETRY_MS);
       } else {
         post(iframe, provider, { method: "addEventListener", value: "play" });

@@ -2279,6 +2279,7 @@ export function createSeedBibleState(
     {
       friendReads,
       findLoadedCustomization: customizations.findLoadedCustomization,
+      loadChapter: data.getTranslationBookChapter,
       pickChapter: (onPick, bookId) => {
         const slot = tabsLayout.slots
           .peek()
@@ -6565,6 +6566,9 @@ export function createSeedBibleState(
         playlist={playlist}
         authorName={page.authorName}
         resolveBookName={resolveBookName}
+        estimateScriptureMinutes={playlists.scriptureEstimatorFor(
+          playlist.items
+        )}
         onStart={startSharedPage}
         {...(resume
           ? {

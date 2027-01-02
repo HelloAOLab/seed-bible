@@ -46,6 +46,7 @@ import {
   type BookId,
   type VerseRef as ReaderVerseRef,
 } from "./BibleDataManager";
+import type { TranslationBookChapter } from "./FreeUseBibleAPI";
 import { addCivilDays, civilDateInZone, civilDateToISO } from "./civilDate";
 import { savePhotoToGallery } from "./UserGalleryManager";
 import {
@@ -73,7 +74,20 @@ import {
   type SharedPageSeed,
 } from "./SharedPageLoader";
 import type { LoadedCustomizationLookup } from "./customizationLookup";
-import { carryOverLinkPreview, createLinkPreviewLoader } from "./linkPreview";
+import {
+  carryOverLinkPreview,
+  createLinkPreviewLoader,
+  withMediaDuration,
+} from "./linkPreview";
+import { fetchMediaDuration } from "./mediaDuration";
+import {
+  createChapterWordCounts,
+  READING_WORDS_PER_MINUTE,
+} from "./chapterWordCounts";
+import {
+  bookLengthResolver,
+  estimateReadingMinutes,
+} from "./ReadingPlansManager";
 import { toShareableUrl } from "../app/publicLinks";
 import { isContentLibraryRecord, playlistMarker } from "./customContent/schema";
 import { contentStoreFor } from "./customContent/osStore";
@@ -736,6 +750,24 @@ export function scriptureStepVerses(
 
 type ScripturePlaylistItem = Extract<PlaylistItemData, { type: "bible-verse" }>;
 
+/** Minutes a scripture or compare step's passages take to read, unrounded. */
+export type EstimateScriptureMinutes = (item: ScripturePlaylistItem) => number;
+
+/**
+ * The most chapters a step can cover and still have its words counted, which
+ * means loading them. Past it (a whole book, say) the time is estimated from
+ * how many verses there are.
+ */
+export const MAX_COUNTED_CHAPTERS = 10;
+
+/**
+ * The most chapters a list of steps loads to count their words. Steps past it
+ * are estimated from how many verses there are, unless their chapters have
+ * been loaded anyway, so a long playlist doesn't download all its scripture
+ * just to be looked at.
+ */
+export const MAX_COUNTED_CHAPTERS_IN_LIST = 30;
+
 /** A compare step's passages in order: two at least, as many as it has. */
 export function comparePassages(item: ScripturePlaylistItem): VerseRef[] {
   return item.compare
@@ -813,6 +845,18 @@ export function createPlayingState(
       playlist.items.flatMap(expandCrossChapterItem)
     )
   );
+  /**
+   * The steps as their author made them, before the queue split the ones
+   * covering several chapters. Their times are the author's, and add up to
+   * what the playlist's page says. If the queue has had steps added or
+   * removed, it's the queue itself.
+   */
+  const authoredSteps = computed<PlaylistItemData[]>(() => {
+    const steps = playlists.value.flatMap((playlist) => playlist.items);
+    return steps.flatMap(expandCrossChapterItem).length === queue.value.length
+      ? steps
+      : queue.value;
+  });
   const currentIndex = signal<number>(queue.value.length > 0 ? 0 : -1);
 
   /** The item at `currentIndex`, or null when the queue is empty. */
@@ -1386,6 +1430,7 @@ export function createPlayingState(
   return {
     playlists,
     queue,
+    authoredSteps,
     currentIndex,
     currentItem,
     hasNext,
@@ -1514,6 +1559,15 @@ export function createPlaylistManager(
      * playlist to it doesn't read it again.
      */
     findLoadedCustomization?: LoadedCustomizationLookup;
+    /**
+     * Loads a chapter, to count the words a scripture step has to read.
+     * Omitted means its time is estimated from how many verses it has.
+     */
+    loadChapter?: (
+      translationId: string,
+      bookId: string,
+      chapter: number
+    ) => Promise<TranslationBookChapter>;
   } = {}
 ) {
   const initialPlaybackRequest = playbackRequestFromUrl(
@@ -1602,8 +1656,164 @@ export function createPlaylistManager(
     });
   };
 
-  const linkPreviews = createLinkPreviewLoader((url) =>
-    os.getLinkPreview(url, i18n.language.peek())
+  /**
+   * The reading state playback is bound to: the shared-session tab if one
+   * exists (so session participants converge on it), otherwise the selected
+   * tab. Every playback operation and the URL sync target THIS tab only, so
+   * playback on other tabs is never disturbed — switching tabs just changes
+   * which reading state the UI reflects, it never stops or starts playback.
+   */
+  const activeTab = computed<ReaderTab | null>(
+    () =>
+      tabs.tabs.value.find((tab) => tab.id === tabs.selectedTabId.value) ?? null
+  );
+
+  const chapterWordCounts = options.loadChapter
+    ? createChapterWordCounts(options.loadChapter)
+    : null;
+
+  /**
+   * The chapters a step's passages cover, one ref each, and the translation
+   * they're read in. Null for a step whose words aren't counted.
+   */
+  const countedChapters = (item: ScripturePlaylistItem) => {
+    const translationId =
+      item.translationId ?? activeTab.value?.readingState.translationId.value;
+    if (!translationId) {
+      return null;
+    }
+    const refs = comparePassages(item).flatMap((ref) =>
+      expandCrossChapterItem({ type: "bible-verse", ref }).flatMap((piece) =>
+        piece.type === "bible-verse" ? [piece.ref] : []
+      )
+    );
+    return refs.length <= MAX_COUNTED_CHAPTERS
+      ? refs.map((ref) => ({
+          ref,
+          translationId,
+          key: `${translationId}/${ref.bookId}/${ref.chapter}`,
+        }))
+      : null;
+  };
+
+  /**
+   * {@link countedChapters} with each one's words counted (see
+   * {@link createChapterWordCounts}), loading those whose key `mayLoad` allows.
+   */
+  const scriptureWordCounts = (
+    item: ScripturePlaylistItem,
+    mayLoad: (key: string) => boolean
+  ) =>
+    (chapterWordCounts &&
+      countedChapters(item)?.map(({ ref, translationId, key }) => ({
+        ref,
+        counts: chapterWordCounts.get(
+          translationId,
+          ref.bookId,
+          ref.chapter,
+          mayLoad(key)
+        ),
+      }))) ??
+    null;
+
+  /**
+   * How long a step's passages take to read, from the words in their verses in
+   * the translation it's read in. Until those load (or when they can't), it's
+   * what a reading plan would say: an estimate from how many verses there are.
+   */
+  const estimatePassageMinutes = (
+    item: ScripturePlaylistItem,
+    mayLoad: (key: string) => boolean
+  ): number => {
+    const chapters = scriptureWordCounts(item, mayLoad);
+    let words: number | null = chapters ? 0 : null;
+    for (const { ref, counts } of chapters ?? []) {
+      if (!counts || counts === "failed") {
+        words = null;
+        break;
+      }
+      const span = passageVerses(ref, {
+        bookId: ref.bookId,
+        chapter: ref.chapter,
+        numberOfVerses: Infinity,
+      });
+      for (const [verse, count] of counts) {
+        if (!span || (verse >= span.start && verse <= span.end)) {
+          words = (words ?? 0) + count;
+        }
+      }
+    }
+    return words !== null
+      ? words / READING_WORDS_PER_MINUTE
+      : estimateReadingMinutes(
+          comparePassages(item).map((ref) => ({
+            item: { type: "bible-verse", ref },
+          })),
+          bookLengthResolver(
+            activeTab.value?.readingState.translationBooks.value?.books ?? []
+          )
+        );
+  };
+
+  /**
+   * {@link estimatePassageMinutes} for one step on its own. Reactive, so
+   * what's showing the time is updated once the step's text has loaded.
+   */
+  const estimateScriptureMinutes: EstimateScriptureMinutes = (item) =>
+    estimatePassageMinutes(item, () => true);
+
+  /**
+   * An {@link estimateScriptureMinutes} for showing the times of `steps`
+   * together, which loads at most {@link MAX_COUNTED_CHAPTERS_IN_LIST} of
+   * their chapters: the first ones without a time from their author.
+   */
+  const scriptureEstimatorFor = (
+    steps: readonly PlaylistItemData[]
+  ): EstimateScriptureMinutes => {
+    const loadable = new Set<string>();
+    for (const step of steps) {
+      if (step.type !== "bible-verse" || step.minutes != null) {
+        continue;
+      }
+      const withStep = new Set(loadable);
+      countedChapters(step)?.forEach(({ key }) => withStep.add(key));
+      if (withStep.size <= MAX_COUNTED_CHAPTERS_IN_LIST) {
+        withStep.forEach((key) => loadable.add(key));
+      }
+    }
+    return (item) => estimatePassageMinutes(item, (key) => loadable.has(key));
+  };
+
+  /**
+   * Whether a step's {@link estimateScriptureMinutes} is about to change, as
+   * the text it's counted from is still loading. Reactive. False once any of
+   * it has failed to load, since the estimate is then all there is.
+   */
+  const isScriptureEstimateLoading = (item: ScripturePlaylistItem): boolean => {
+    const chapters = scriptureWordCounts(item, () => true) ?? [];
+    return (
+      chapters.some(({ counts }) => counts === null) &&
+      !chapters.some(({ counts }) => counts === "failed")
+    );
+  };
+
+  const linkPreviews = createLinkPreviewLoader(
+    (url) => os.getLinkPreview(url, i18n.language.peek()),
+    {
+      fetch: fetchMediaDuration,
+      apply: (url, durationSeconds) => {
+        const current = editingPlaylist.peek();
+        if (!current) {
+          return;
+        }
+        editingPlaylist.value = {
+          ...current,
+          items: current.items.map((item) =>
+            withMediaDuration(item, url, durationSeconds)
+          ),
+        };
+      },
+    }
   );
 
   /**
@@ -1636,18 +1846,6 @@ export function createPlaylistManager(
    */
   const activePlayHistoryId = signal<string | null>(null);
   const activePlayHistoryStartedAtMs = signal<number | null>(null);
-
-  /**
-   * The reading state playback is bound to: the shared-session tab if one
-   * exists (so session participants converge on it), otherwise the selected
-   * tab. Every playback operation and the URL sync target THIS tab only, so
-   * playback on other tabs is never disturbed — switching tabs just changes
-   * which reading state the UI reflects, it never stops or starts playback.
-   */
-  const activeTab = computed<ReaderTab | null>(
-    () =>
-      tabs.tabs.value.find((tab) => tab.id === tabs.selectedTabId.value) ?? null
-  );
 
   /**
    * The open step while it's scripture, as a key that only changes when the
@@ -1819,6 +2017,17 @@ export function createPlaylistManager(
       ...(end > start ? { endVerse: end } : {}),
     };
   });
+
+  /**
+   * The passage Apply would give the open scripture step: the verses being
+   * picked for it, or the chapter the reader has moved to. Null when there's
+   * nothing to apply.
+   */
+  const editorPendingRef = computed<VerseRef | null>(() =>
+    editorVersePickIndex.value === editorStepIndex.value
+      ? editorVersePickRef.value
+      : editorChapterChange.value
+  );
 
   // Picking verses in the reader while a scripture step is open is how its
   // passage is changed: the first verse picked starts it, and Apply in the
@@ -2703,6 +2912,7 @@ export function createPlaylistManager(
     // Links saved before previews existed, or whose preview missed the save
     // cutoff, get one now so the next save stores it.
     draft.items.forEach(requestEditingItemPreview);
+    void linkPreviews.requestMissingDurations(draft.items);
   };
 
   /**
@@ -5046,9 +5256,13 @@ export function createPlaylistManager(
     editorVersePickIndex,
     editorVersePickRef,
     editorChapterChange,
+    editorPendingRef,
     applyEditorChapterChange,
     editorDetailsSheetOpen,
     editorStepSettingsOpen,
+    estimateScriptureMinutes,
+    scriptureEstimatorFor,
+    isScriptureEstimateLoading,
     selectEditorStep,
     addEditorStep,
     applyEditorVersePick,

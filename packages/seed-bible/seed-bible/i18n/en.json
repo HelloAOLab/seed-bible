@@ -1797,6 +1797,7 @@
   "playlist-editor-reading-time": "Reading time",
   "playlist-editor-less-time": "Less time",
   "playlist-editor-minutes": "{{minutes}} min",
+  "playlist-editor-minutes-estimate": "~{{minutes}} min",
   "playlist-editor-more-time": "More time",
   "playlist-step-scripture": "Scripture",
   "playlist-step-compare": "Compare",

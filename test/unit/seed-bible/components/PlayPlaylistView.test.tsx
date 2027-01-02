@@ -68,6 +68,7 @@ function createMockPlaylists(
       isMobile: signal(isMobile),
       goBackFromPlayingView,
       openQueueItem,
+      scriptureEstimatorFor: () => () => 3,
       getPlaylistShareUrl: (playlist: Playlist) =>
         `https://example.com/${playlist.recordName}.${playlist.id}`,
     } as unknown as PlaylistManager,
@@ -378,7 +379,7 @@ describe("PlayPlaylistView", () => {
 
     expect(
       container.querySelector(".sb-playlist-page-count")?.textContent
-    ).toBe("3 items · ~6 min");
+    ).toBe("3 items · ~8 min");
   });
 
   it("describes the playlist exactly as its own page does", () => {
@@ -415,6 +416,7 @@ describe("PlayPlaylistView", () => {
           playlist={playlist}
           authorName="Ruth"
           resolveBookName={(bookId) => bookId}
+          estimateScriptureMinutes={() => 3}
           onStart={() => {}}
           onBack={() => {}}
           isSaved={false}
@@ -445,7 +447,36 @@ describe("PlayPlaylistView", () => {
     expect(page.count).toBe("2 items · ~4 min");
   });
 
-  it("ends each step's row with its time estimate, a minute where its author gave none", () => {
+  it("counts the author's own time for a step that plays a chapter at a time", () => {
+    const playing = createPlayingState([
+      createPlaylist({
+        items: [
+          verseItem({
+            ref: { bookId: "GEN", chapter: 1, endChapter: 40 },
+            minutes: 30,
+          }),
+        ],
+      }),
+    ]);
+
+    act(() => {
+      render(
+        <PlayPlaylistView
+          playlists={createMockPlaylists(playing).playlists}
+          tabs={createMockTabs()}
+          modals={modals}
+          state={state}
+        />,
+        container
+      );
+    });
+
+    expect(
+      container.querySelector(".sb-playlist-page-count")?.textContent
+    ).toBe("40 items · ~30 min");
+  });
+
+  it("ends each step's row with its time estimate, an estimate where its author gave none", () => {
     const playlist = createPlaylist({
       items: [
         verseItem({ ref: { bookId: "GEN", chapter: 1 }, minutes: 4 }),
@@ -472,7 +503,7 @@ describe("PlayPlaylistView", () => {
     ).toBe("4 min");
     expect(
       rows[1]?.querySelector(".sb-playlist-page-item-minutes")?.textContent
-    ).toBe("1 min");
+    ).toBe("~3 min");
     // Never what kind of step it is.
     expect(rows[0]?.textContent).toBe("drag_indicatorGEN 14 min");
   });
@@ -685,6 +716,7 @@ describe("PlayPlaylistView", () => {
               noteTitle: "Two creation accounts",
             })}
             resolveBookName={(id) => id}
+            estimateScriptureMinutes={() => 3}
             label="Draft step"
           />
         </ul>,

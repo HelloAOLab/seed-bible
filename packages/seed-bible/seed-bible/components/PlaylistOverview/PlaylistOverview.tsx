@@ -2,7 +2,10 @@ import "../Discover/DiscoverPane.css";
 import "./PlaylistOverview.css";
 import type { ComponentChild, ComponentChildren } from "preact";
 import { useI18n } from "../../i18n/I18nManager";
-import type { PlaylistItemData } from "../../managers/PlaylistManager";
+import type {
+  EstimateScriptureMinutes,
+  PlaylistItemData,
+} from "../../managers/PlaylistManager";
 import { HeroImageBanner } from "../HeroImageField/HeroImageField";
 import { MaterialIcon, SeedBibleIcon } from "../icons";
 import { playlistItemLabel } from "../playlistItemLabel";
@@ -10,7 +13,7 @@ import { PlaylistItemNoteTag } from "../PlaylistItemNoteTag/PlaylistItemNoteTag"
 import {
   compareStepTitle,
   playlistStepKind,
-  playlistStepMinutes,
+  playlistStepMinutesLabel,
   playlistTotalMinutes,
   type PlaylistStepKind,
 } from "../PlaylistEditor/playlistSteps";
@@ -37,6 +40,9 @@ export function PlaylistOverview(props: {
   description: string | null;
   /** The steps, for the count and time estimate. */
   items: readonly PlaylistItemData[];
+  /** What the total time is worked out from, when it isn't `items`. */
+  timedItems?: readonly PlaylistItemData[];
+  estimateScriptureMinutes: EstimateScriptureMinutes;
   /** The button pinned below the steps, if any. */
   action?: {
     label: string;
@@ -59,7 +65,10 @@ export function PlaylistOverview(props: {
   const summary =
     items.length > 0
       ? `${count} · ${t("playlist-page-total-minutes", {
-          minutes: playlistTotalMinutes(items),
+          minutes: playlistTotalMinutes(
+            props.timedItems ?? items,
+            props.estimateScriptureMinutes
+          ),
           defaultValue: "~{{minutes}} min",
         })}`
       : count;
@@ -179,6 +188,7 @@ export function PlaylistStepIcon(props: { item: PlaylistItemData }) {
 export function PlaylistOverviewItemContent(props: {
   item: PlaylistItemData;
   resolveBookName: (bookId: string) => string;
+  estimateScriptureMinutes: EstimateScriptureMinutes;
   /** In place of the step's usual name, as the editor names a draft's. */
   label?: string;
 }) {
@@ -194,10 +204,7 @@ export function PlaylistOverviewItemContent(props: {
         {name !== compareTitle ? <PlaylistItemNoteTag item={item} /> : null}
       </span>
       <span className="sb-playlist-page-item-minutes">
-        {t("playlist-editor-minutes", {
-          minutes: playlistStepMinutes(item),
-          defaultValue: "{{minutes}} min",
-        })}
+        {playlistStepMinutesLabel(item, t, props.estimateScriptureMinutes)}
       </span>
     </>
   );
@@ -212,6 +219,7 @@ export function PlaylistOverviewItemContent(props: {
 export function PlaylistStepRow(props: {
   item: PlaylistItemData;
   resolveBookName: (bookId: string) => string;
+  estimateScriptureMinutes: EstimateScriptureMinutes;
   label?: string;
   /** Highlighted as the step that's playing, or open in the editor. */
   current?: boolean;
@@ -230,6 +238,7 @@ export function PlaylistStepRow(props: {
     <PlaylistOverviewItemContent
       item={item}
       resolveBookName={resolveBookName}
+      estimateScriptureMinutes={props.estimateScriptureMinutes}
       label={props.label}
     />
   );

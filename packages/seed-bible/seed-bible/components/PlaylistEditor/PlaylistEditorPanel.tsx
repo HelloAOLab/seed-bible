@@ -228,6 +228,7 @@ export function PlaylistStepList(props: {
   const { t } = useI18n();
   const resolveBookName = useResolveBookName(tabs);
   const items = playlists.editingPlaylist.value?.items ?? [];
+  const estimateScriptureMinutes = playlists.scriptureEstimatorFor(items);
   const openIndex = playlists.editorStepIndex.value;
   const pickIndex = playlists.editorVersePickIndex.value;
   const invalid = new Set(playlists.editingPlaylistInvalidSteps());
@@ -283,6 +284,7 @@ export function PlaylistStepList(props: {
             key={index}
             item={item}
             resolveBookName={resolveBookName}
+            estimateScriptureMinutes={estimateScriptureMinutes}
             label={playlistStepLabel(item, t, resolveBookName)}
             current={active}
             ariaCurrent={active ? "step" : undefined}
@@ -587,13 +589,14 @@ export function PlaylistStepsSummary(props: {
   const { playlists, tabs } = props;
   const { t } = useI18n();
   const items = playlists.editingPlaylist.value?.items ?? [];
+  const estimateScriptureMinutes = playlists.scriptureEstimatorFor(items);
   return (
     <>
       {items.length > 0 ? (
         <p className="sb-pe-step-count">
           {t("playlist-editor-step-count", {
             steps: items.length,
-            minutes: playlistTotalMinutes(items),
+            minutes: playlistTotalMinutes(items, estimateScriptureMinutes),
             defaultValue: "{{steps}} steps · ~{{minutes}} min",
           })}
         </p>
