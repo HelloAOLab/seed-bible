@@ -36,8 +36,6 @@ type UseReadingHistoryProvider = () => ReadingHistoryContextType;
 
 const timelineMinYear = 2023;
 
-const initialTimelineRangeKey = new Date().getFullYear();
-
 export const useReadingHistoryProvider: UseReadingHistoryProvider = () => {
   const {
     mode,
@@ -103,8 +101,8 @@ export const useReadingHistoryProvider: UseReadingHistoryProvider = () => {
     return rangesMap;
   }, [timelineRangeMethod]);
 
-  const [selectedTimelineKey, setSelectedTimelineKey] = useState<number>(
-    initialTimelineRangeKey
+  const [selectedTimelineKey, setSelectedTimelineKey] = useState<number>(() =>
+    new Date().getFullYear()
   );
   const timelineRange = useMemo<DateRange>(() => {
     let range = timelineRangesMap.get(selectedTimelineKey);

@@ -82,20 +82,22 @@ describe("ReadingHistoryManager", () => {
   });
 
   describe("getCurrentYearTimeSpan", () => {
-    it("returns a time span for current year", () => {
-      const span = getCurrentYearTimeSpan();
-
-      expect(span.start).toBeDefined();
-      expect(span.end).toBeDefined();
-      expect(span.end).toBeGreaterThan(span.start);
+    afterEach(() => {
+      vi.useRealTimers();
     });
 
-    it("start is Jan 1 of current year and end is today", () => {
-      const span = getCurrentYearTimeSpan();
-      const now = new Date();
-      const expectedStart = Date.UTC(now.getUTCFullYear(), 1, 1);
+    it.each([
+      ["in the first days of the year", "2027-01-02T12:00:00Z", "2027-01-02"],
+      ["later in the year", "2026-06-15T12:00:00Z", "2026-06-15"],
+    ])("goes from Jan 1 to the end of today %s", (_, now, today) => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date(now));
 
-      expect(span.start).toBe(Math.floor(expectedStart / 1000));
+      const year = today.slice(0, 4);
+      expect(getCurrentYearTimeSpan()).toEqual({
+        start: Date.parse(`${year}-01-01T00:00:00Z`) / 1000,
+        end: Date.parse(`${today}T23:59:59Z`) / 1000,
+      });
     });
   });
 
