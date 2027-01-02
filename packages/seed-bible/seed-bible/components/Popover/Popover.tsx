@@ -176,7 +176,12 @@ export function usePopover(options: UsePopoverOptions): {
       if (trapTab?.()) {
         const stops = Array.from(
           content.querySelectorAll<HTMLElement>(FOCUSABLE)
-        ).filter((el) => getComputedStyle(el).visibility !== "hidden");
+        ).filter(
+          // Rows held out of the Tab order (a list that is one Tab stop and
+          // moves with the arrow keys) stay out.
+          (el) =>
+            el.tabIndex >= 0 && getComputedStyle(el).visibility !== "hidden"
+        );
         event.preventDefault();
         if (stops.length === 0) return;
         const at = stops.indexOf(document.activeElement as HTMLElement);

@@ -1,5 +1,6 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import { useState } from "preact/hooks";
 import {
   ContextMenu,
   ContextMenuItem,
@@ -397,6 +398,12 @@ describe("ContextMenu", () => {
       expect(document.activeElement?.id).toBe("search");
     });
 
+    it("skips rows that are kept out of the Tab order", () => {
+      document.getElementById("row1")!.setAttribute("tabindex", "-1");
+      tab();
+      expect(document.activeElement?.id).toBe("row2");
+    });
+
     it("gives focus back to its button when something is picked", () => {
       const trigger = container.querySelector<HTMLElement>(
         ".sb-context-menu-button"
@@ -440,6 +447,51 @@ describe("ContextMenu", () => {
       tab(true);
       expect(document.activeElement?.id).toBe("row2");
       expect(document.querySelector('[role="menu"]')).not.toBeNull();
+    });
+  });
+
+  describe("a picker whose filter options are a menu inside it", () => {
+    function Picker() {
+      const [showFilters, setShowFilters] = useState(false);
+      return (
+        <ContextMenuWithButton label="Pick">
+          <input id="search" />
+          <button id="filters" onClick={() => setShowFilters(true)}>
+            Filters
+          </button>
+          {showFilters && (
+            <div role="menu">
+              <button role="menuitem" id="opt1">
+                Option
+              </button>
+            </div>
+          )}
+        </ContextMenuWithButton>
+      );
+    }
+
+    it("keeps Tab inside while those options show, and reaches them", () => {
+      act(() => {
+        render(<Picker />, container);
+      });
+      const trigger = container.querySelector<HTMLElement>(
+        ".sb-context-menu-button"
+      )!;
+      trigger.focus();
+      act(() => trigger.click());
+      const filters = document.getElementById("filters")!;
+      filters.focus();
+      act(() => filters.click());
+      const event = new KeyboardEvent("keydown", {
+        key: "Tab",
+        bubbles: true,
+        cancelable: true,
+      });
+      act(() => {
+        filters.dispatchEvent(event);
+      });
+      expect(document.querySelector(".sb-context-menu")).not.toBeNull();
+      expect(document.activeElement?.id).toBe("opt1");
     });
   });
 });

@@ -3045,6 +3045,62 @@ describe("DiscoverContentPanel", () => {
         );
       });
 
+      describe("after cancelling a delete", () => {
+        function deleteThenClose(detail: number, closeIt = true) {
+          vi.spyOn(window, "requestAnimationFrame").mockImplementation(
+            (callback: FrameRequestCallback) => {
+              callback(0);
+              return 1;
+            }
+          );
+          const annotation = createAnnotation({
+            id: "a1",
+            data: { type: "comment", html: "<p>Hello</p>", userId: "user-1" },
+          } as Partial<Annotation>);
+          const modals = createModalManager();
+          const tab = createMockTab();
+          const state = createMockState({
+            tab,
+            userId: "user-1",
+            modals,
+            annotationsForChapter: [annotation],
+          });
+          renderFull(tab, state);
+          const deleteItem = openNoteMenu().find((el) =>
+            el.textContent?.includes("Delete")
+          )!;
+          act(() => {
+            deleteItem.dispatchEvent(
+              new MouseEvent("click", { bubbles: true, detail })
+            );
+          });
+          // The window had focus; closing it leaves nothing focused.
+          (document.activeElement as HTMLElement | null)?.blur();
+          if (closeIt) {
+            act(() => {
+              modals.closeModal("delete-annotation-confirm-a1");
+            });
+          }
+        }
+
+        it("puts keyboard focus back on the note", () => {
+          deleteThenClose(0);
+          expect(document.activeElement).toBe(
+            container.querySelector(".sb-annotation-item-menu")
+          );
+        });
+
+        it("leaves focus alone after a mouse click", () => {
+          deleteThenClose(1);
+          expect(document.activeElement).toBe(document.body);
+        });
+
+        it("does nothing while the window is still open", () => {
+          deleteThenClose(0, false);
+          expect(document.activeElement).toBe(document.body);
+        });
+      });
+
       it("leaves focus alone after a mouse click", () => {
         editThenReturn(1);
         expect(document.activeElement).toBe(document.body);

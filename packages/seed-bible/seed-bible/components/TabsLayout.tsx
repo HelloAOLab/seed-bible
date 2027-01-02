@@ -1,4 +1,7 @@
-import { handleReaderTabOrder } from "./BibleReader/readerTabOrder";
+import {
+  handleReaderTabOrder,
+  handleTabBackIntoReader,
+} from "./BibleReader/readerTabOrder";
 import { MOUSE_FOCUS_ATTRIBUTE } from "../app/keyboardNav";
 import {
   BibleReader,
@@ -184,6 +187,22 @@ export function TabSlotReader(props: TabSlotReaderProps) {
     },
     [isCompactReader]
   );
+
+  const paneRef = useRef<HTMLDivElement | null>(null);
+  const paneRefCallback = useCallback(
+    (element: HTMLDivElement | null) => {
+      paneRef.current = element;
+      slotScrollerRefCallback(element);
+    },
+    [slotScrollerRefCallback]
+  );
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (paneRef.current) handleTabBackIntoReader(event, paneRef.current);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   const currentScrollerRefCallback = useCallback(
     (element: HTMLDivElement | null) => {
@@ -1106,7 +1125,7 @@ export function TabSlotReader(props: TabSlotReaderProps) {
   const reader = (
     <div
       className={`sb-pane-reader${isCompactReader ? " sb-pane-reader-mobile" : ""}`}
-      ref={slotScrollerRefCallback}
+      ref={paneRefCallback}
       onKeyDown={(event) => handleReaderTabOrder(event, event.currentTarget)}
     >
       <BibleReader

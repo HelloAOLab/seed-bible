@@ -218,7 +218,12 @@ export function ContextMenuWithButton({
     returnFocusRef: triggerRef,
     // A menu of actions closes on Tab; one holding a search box and a list
     // (no menu items) is worked in, so Tab stays inside it.
-    trapTab: () => !menuRef.current?.querySelector('[role^="menuitem"]'),
+    // Only the menu's own items count, not those of a menu inside it (a
+    // picker's filter options).
+    trapTab: () =>
+      !Array.from(
+        menuRef.current?.querySelectorAll('[role^="menuitem"]') ?? []
+      ).some((el) => el.closest('[role="menu"]') === menuRef.current),
   });
 
   // Picking something closes the menu and removes the control that had focus,

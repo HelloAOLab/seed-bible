@@ -485,6 +485,35 @@ describe("TabSlotReader integration", () => {
     expect(document.activeElement?.id).toBe("p");
   });
 
+  it("Shift+Tab from the next pane goes back into Discover, not onto the buttons under the chapter", () => {
+    const { slot, readingState } = createFixture();
+    renderTabSlotReader(slot, readingState, createDesktopState(), container);
+    const pane = container.querySelector(".sb-pane-reader") as HTMLElement;
+    pane
+      .querySelectorAll(
+        ".sb-bible-reader-main-content, .sb-bible-reader-side-column, .sb-below-reader-toolbar"
+      )
+      .forEach((node) => node.remove());
+    pane.insertAdjacentHTML(
+      "beforeend",
+      `<div class="sb-bible-reader-main-content"><span tabindex="0">v</span></div>
+       <div class="sb-bible-reader-side-column"><button id="d">Discover</button></div>
+       <div class="sb-below-reader-toolbar"><button id="p">Pill</button></div>`
+    );
+    const next = document.createElement("button");
+    container.appendChild(next);
+    next.focus();
+    next.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Tab",
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      })
+    );
+    expect(document.activeElement?.id).toBe("d");
+  });
+
   it("saves scroll position in non-mobile layout", () => {
     const { slot, readingState } = createFixture();
     const state = createDesktopState();

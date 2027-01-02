@@ -317,6 +317,46 @@ for (const type of ["pointerdown", "mousedown", "touchstart"]) {
   }
 }
 
+/**
+ * Gives focus back to a note once its delete window has closed without
+ * deleting it (Cancel, Escape, the X). The window would hand focus back to the
+ * Delete menu item, which is gone by then. The note takes it first, which shows
+ * its ⋮, and the ⋮ follows when it can.
+ */
+function focusNoteWhenClosed(
+  modals: ModalManager,
+  modalId: string,
+  annotationId: string
+) {
+  let opened = false;
+  const stop = effect(() => {
+    const open = modals.modals.value.some((m) => m.id === modalId);
+    if (open) {
+      opened = true;
+      return;
+    }
+    if (!opened) return;
+    // Disposed after this run, so the callback below can't re-enter it.
+    queueMicrotask(() => stop());
+    // After the window's own focus handling has run.
+    requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (
+        active &&
+        active !== document.body &&
+        active !== document.documentElement
+      ) {
+        return;
+      }
+      const item = Array.from(
+        document.querySelectorAll<HTMLElement>(".sb-annotation-item")
+      ).find((el) => el.dataset.annotationId === annotationId);
+      item?.focus();
+      item?.querySelector<HTMLElement>(".sb-annotation-item-menu")?.focus();
+    });
+  });
+}
+
 function AnnotationItem(props: {
   annotation: Annotation;
   /** The verse label of the group this note belongs to, e.g. "Genesis 3:3-5". */
@@ -526,6 +566,8 @@ function AnnotationItem(props: {
             className="sb-context-menu-item--danger"
             onClick={(e) => {
               e.stopPropagation();
+              // detail is 0 for a click made with Enter or Space.
+              const byKeyboard = e.detail === 0;
               openDeleteAnnotationConfirm(
                 modals,
                 annotations,
@@ -543,6 +585,13 @@ function AnnotationItem(props: {
                   }),
                 }
               );
+              if (byKeyboard) {
+                focusNoteWhenClosed(
+                  modals,
+                  `delete-annotation-confirm-${annotation.id}`,
+                  annotation.id
+                );
+              }
             }}
           >
             <MaterialIcon className="sb-context-menu-item-icon">
