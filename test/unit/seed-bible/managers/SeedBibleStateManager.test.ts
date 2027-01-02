@@ -6184,6 +6184,49 @@ describe("pausing the inline video when a playlist starts", () => {
     expect(state.discover.inlineVideoPaused.value).toBe(true);
     state.dispose();
   });
+
+  it("pauses it when the reader joins a session already playing a playlist on the other side", async () => {
+    const state = await splitView();
+    // Stands in for the session: a reading state playing a playlist already.
+    const sessionReadingState = state.tabs.addTab().readingState;
+    await waitForInitialLoad(sessionReadingState, 1000);
+    const playlist = htmlPlaylist();
+    sessionReadingState.enableExtension("playlist", {
+      playlists: [playlist],
+      queue: playlist.items,
+      step: 0,
+    });
+    state.app.selectTab("tab-1");
+    state.discover.playInline(video);
+    state.app.selectTab("tab-2");
+    expect(state.discover.inlineVideoPaused.value).toBe(false);
+    mockSessionsManager.joinSession.mockResolvedValue({
+      id: "group-abc",
+      readingState: sessionReadingState,
+      document: {} as SharedDocument,
+      options: signal({
+        allowedNavigators: null,
+        allowedDecorators: null,
+        hostUserId: null,
+        highlightDurationSeconds: 16,
+        endedAt: null,
+      }),
+      connectedUsers: signal([]),
+      updateOptions: vi.fn(),
+      removeSharedDecoration: vi.fn(),
+      dispose: vi.fn(),
+    });
+
+    await state.app.joinSharedSession("group-abc");
+
+    // The video's side is still on screen, so only the playlist can pause it.
+    const shown = state.tabsLayout.slots.value.map((slot) => slot.tab?.id);
+    expect(shown).toHaveLength(2);
+    expect(shown).toContain("tab-1");
+    expect(shown).toContain(state.tabs.selectedTabId.value);
+    expect(state.discover.inlineVideoPaused.value).toBe(true);
+    state.dispose();
+  });
 });
 
 describe("a Discover video and a playlist step's video in different tabs", () => {

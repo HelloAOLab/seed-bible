@@ -4623,8 +4623,12 @@ export function createSeedBibleState(
 
       wrapSessionLifecycle(session);
 
-      const tab = tabs.addTab(session);
-      tabsLayout.setSelectedSlotTab(tab.id);
+      // Together, so a playlist the session is already playing is seen starting
+      // in a tab on screen, which pauses the inline video.
+      batch(() => {
+        const tab = tabs.addTab(session);
+        tabsLayout.setSelectedSlotTab(tab.id);
+      });
 
       return session;
     } finally {
