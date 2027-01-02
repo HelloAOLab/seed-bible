@@ -223,8 +223,17 @@ function LinkCard(props: { ctx: StepCardContext; item: LinkItem }) {
   const { ctx, item } = props;
   const { t } = useI18n();
   const kind = playlistStepKind(item);
-  const update = (changes: Partial<LinkItem>) =>
-    ctx.playlists.updateEditingPlaylistItem(ctx.index, { ...item, ...changes });
+  // Re-read at each edit: a typed link arrives a moment later, when the step
+  // may have been changed, even into another kind, by the assistant.
+  const update = (changes: Partial<LinkItem>) => {
+    const current = ctx.playlists.editingPlaylist.peek()?.items[ctx.index];
+    if (current?.type === "link") {
+      ctx.playlists.updateEditingPlaylistItem(ctx.index, {
+        ...current,
+        ...changes,
+      });
+    }
+  };
   const linkId = `sb-pe-link-${ctx.index}`;
 
   return (

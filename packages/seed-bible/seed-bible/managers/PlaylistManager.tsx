@@ -2745,6 +2745,7 @@ export function createPlaylistManager(
     baseline: Playlist,
     saved: boolean
   ): void => {
+    flushPendingStepEdits();
     keepDraftNow();
     editingSaved = saved;
     editingPlaylistSaved.value = saved;
@@ -2775,6 +2776,7 @@ export function createPlaylistManager(
   const saveEditingPlaylist = async (options?: {
     draft?: boolean;
   }): Promise<void> => {
+    flushPendingStepEdits();
     await linkPreviews.settle();
     linkPreviews.cancel();
     const current = editingPlaylist.value;
@@ -2884,13 +2886,14 @@ export function createPlaylistManager(
 
   // Edits a field holds back for a moment (a link being typed), each handed
   // over by its function. They go to a step by its place in the list, so
-  // they're handed over before steps move.
+  // they're handed over before steps move, and before the draft is checked,
+  // saved, copied from or left, so it has them.
   const pendingStepEdits = new Set<() => void>();
 
   /**
-   * Has `flush` handed over before steps are added, removed or moved, so an
-   * edit held back lands on the step it was made on. Returns a function that
-   * stops it.
+   * Has `flush` called by `flushPendingStepEdits`, such as before steps are
+   * added, removed or moved, so an edit held back lands on the step it was
+   * made on. Returns a function that stops it.
    */
   const holdPendingStepEdit = (flush: () => void): (() => void) => {
     pendingStepEdits.add(flush);
@@ -2899,7 +2902,8 @@ export function createPlaylistManager(
     };
   };
 
-  const flushPendingStepEdits = () => {
+  /** Hands over every edit held back (see `holdPendingStepEdit`). */
+  const flushPendingStepEdits = (): void => {
     for (const flush of [...pendingStepEdits]) flush();
   };
 
@@ -3066,6 +3070,7 @@ export function createPlaylistManager(
 
   /** Inserts a copy of a step right after it and opens the copy. */
   const duplicateEditingPlaylistItem = (index: number): string => {
+    flushPendingStepEdits();
     const item = editingPlaylist.peek()?.items[index];
     if (!item) {
       return "error: no such step";
@@ -3287,6 +3292,7 @@ export function createPlaylistManager(
    * browser for when the playlist is next opened in the editor.
    */
   const leaveEditorKeepingDraft = (): void => {
+    flushPendingStepEdits();
     linkPreviews.cancel();
     keepDraftNow();
     closeEditor(
@@ -4824,6 +4830,7 @@ export function createPlaylistManager(
 
   /** Leaves the editor for the browser's Back, keeping its draft for Forward. */
   const leaveEditorForUrl = () => {
+    flushPendingStepEdits();
     keepDraftNow();
     urlBeforeEditor = null;
     const draft = editingPlaylist.peek();
@@ -5141,6 +5148,7 @@ export function createPlaylistManager(
     updateEditingPlaylistItem,
     removeEditingPlaylistItem,
     holdPendingStepEdit,
+    flushPendingStepEdits,
     reorderEditingPlaylistItem,
     duplicateEditingPlaylistItem,
     cancelEditingPlaylist,

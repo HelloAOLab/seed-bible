@@ -397,6 +397,8 @@ export function PublishButton(props: { state: SeedBibleState }) {
   const inLibrary = isContentLibraryRecord(editing?.recordName ?? "");
   const canSaveDraft = inLibrary && editing?.draft === true;
   const save = (draft: boolean) => {
+    // A link just typed can be what finishes a step, or leaves it unfinished.
+    state.playlists.flushPendingStepEdits();
     if (state.playlists.editingPlaylistInvalidSteps().length > 0) {
       state.modals.openModal({
         id: UNFINISHED_STEPS_MODAL_ID,

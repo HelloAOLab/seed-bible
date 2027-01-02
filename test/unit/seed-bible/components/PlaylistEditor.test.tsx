@@ -1,7 +1,10 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import type { Editor } from "@tiptap/core";
-import { PlaylistEditorPanel } from "@packages/seed-bible/seed-bible/components/PlaylistEditor/PlaylistEditorPanel";
+import {
+  PlaylistEditorPanel,
+  requestCancelPlaylistEditor,
+} from "@packages/seed-bible/seed-bible/components/PlaylistEditor/PlaylistEditorPanel";
 import { DiscoverPane } from "@packages/seed-bible/seed-bible/components/Discover/DiscoverPane";
 import { PlaylistEditorWorkspace } from "@packages/seed-bible/seed-bible/components/PlaylistEditor/PlaylistEditorWorkspace";
 import { PlaylistStepNoteSheet } from "@packages/seed-bible/seed-bible/components/PlaylistEditor/PlaylistStepNoteSheet";
@@ -1250,6 +1253,158 @@ describe("the playlist editor", () => {
         });
 
         expect(items()).toEqual([PSALM, { ...LINK_STEP, url: NEW_URL }]);
+      });
+
+      it("doesn't undo the change when the step is turned into a note", () => {
+        const note = { type: "html" as const, html: "<p>Instead</p>" };
+        openWorkspace([LINK_STEP, PSALM], 0);
+
+        type(container.querySelector("#sb-pe-link-0"), NEW_URL);
+        act(() => {
+          state.playlists.updateEditingPlaylistItem(0, note);
+        });
+        act(() => {
+          vi.advanceTimersByTime(1000);
+        });
+
+        expect(items()).toEqual([note, PSALM]);
+      });
+    });
+
+    describe("a link typed just before an action that leaves the cursor in its box", () => {
+      // As above, fake time keeps the pause in typing from ending first.
+      beforeEach(() => {
+        vi.useFakeTimers();
+      });
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      const LINK_STEP = {
+        type: "link" as const,
+        title: "Overview",
+        url: "https://youtu.be/abc",
+      };
+      const NEW_URL = "https://youtube.com/watch?v=xyz";
+      const typeLink = (url = NEW_URL) =>
+        type(container.querySelector("#sb-pe-link-0"), url);
+      const continueDraft = () => {
+        act(() => state.playlists.editPlaylist(makePlaylist([LINK_STEP])));
+        click(
+          byText(
+            document.body,
+            ".sb-pe-draft-choice-actions button",
+            "Continue from Draft"
+          )
+        );
+      };
+
+      it("is saved with the playlist, even as the link a new step was waiting for", async () => {
+        const recordData = vi
+          .spyOn(state.os, "recordData")
+          .mockResolvedValue(undefined as never);
+        openDesktopEditor([STEPS[0]!], 0);
+        act(() => state.playlists.addEditorStep("video", 0));
+
+        type(container.querySelector("#sb-pe-link-1"), NEW_URL);
+        click(byText(container, ".sb-pe-publish", "Save & Publish"));
+        // Saving waits up to three seconds for the link's preview.
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(4000);
+        });
+
+        expect(state.playlists.editingPlaylist.value).toBeNull();
+        const saved = recordData.mock.calls[0]![2] as Playlist;
+        expect(saved.items[1]).toMatchObject({ type: "link", url: NEW_URL });
+      });
+
+      it("is saved by a save that doesn't come from the editor's button", async () => {
+        const recordData = vi
+          .spyOn(state.os, "recordData")
+          .mockResolvedValue(undefined as never);
+        openWorkspace([LINK_STEP], 0);
+
+        typeLink();
+        await act(async () => {
+          const saving = state.playlists.saveEditingPlaylist();
+          await vi.advanceTimersByTimeAsync(4000);
+          await saving;
+        });
+
+        const saved = recordData.mock.calls[0]![2] as Playlist;
+        expect(saved.items).toMatchObject([{ type: "link", url: NEW_URL }]);
+      });
+
+      it("is in the copy when the step is duplicated", () => {
+        openWorkspace([LINK_STEP], 0);
+
+        typeLink();
+        act(() => {
+          state.playlists.duplicateEditingPlaylistItem(0);
+        });
+
+        expect(items()).toEqual([
+          { ...LINK_STEP, url: NEW_URL },
+          { ...LINK_STEP, url: NEW_URL },
+        ]);
+      });
+
+      it("counts as an unsaved change when the editor is closed", () => {
+        openWorkspace([LINK_STEP], 0);
+
+        typeLink();
+        act(() => {
+          requestCancelPlaylistEditor(state.playlists, state.modals);
+        });
+
+        expect(items()).toEqual([{ ...LINK_STEP, url: NEW_URL }]);
+        expect(document.body.textContent).toContain(
+          "You have unsaved changes. What would you like to do?"
+        );
+      });
+
+      it("is in the draft kept when leaving the editor", () => {
+        openWorkspace([LINK_STEP], 0);
+
+        typeLink();
+        act(() => state.playlists.leaveEditorKeepingDraft());
+
+        expect(state.playlists.editingPlaylist.value).toBeNull();
+        continueDraft();
+        expect(items()).toEqual([{ ...LINK_STEP, url: NEW_URL }]);
+      });
+
+      it("is in the draft kept when the browser's Back leaves the editor", () => {
+        openWorkspace([LINK_STEP], 0);
+
+        typeLink();
+        act(() => {
+          window.history.replaceState(null, "", "/en/bible/BSB/GEN/1");
+          window.dispatchEvent(new PopStateEvent("popstate"));
+        });
+
+        expect(state.playlists.editingPlaylist.value).toBeNull();
+        continueDraft();
+        expect(items()).toEqual([{ ...LINK_STEP, url: NEW_URL }]);
+      });
+
+      it("stays with its playlist when another is opened", () => {
+        const other = {
+          ...makePlaylist([{ ...LINK_STEP, title: "Other" }]),
+          id: "playlist-2",
+        };
+        openWorkspace([LINK_STEP], 0);
+
+        typeLink();
+        act(() => state.playlists.editPlaylist(other));
+        act(() => {
+          vi.advanceTimersByTime(1000);
+        });
+
+        expect(items()).toEqual(other.items);
+        continueDraft();
+        expect(items()).toEqual([{ ...LINK_STEP, url: NEW_URL }]);
       });
     });
   });
